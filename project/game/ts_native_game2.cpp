@@ -10903,8 +10903,19 @@ namespace
 
 #include "ts_native_room.inl"
 #include "ts_native_props.inl"
+#include "ts_native_visibility.inl"
 
     constexpr NativeEntry kObjectFunctions[] = {
+        {"bgPortalTick", 0x2586c0, &bgPortalTick_0x2586c0, &nativePortalTick, &setupPortalTick, false,
+         kVisibilityGlobals, kVisibilityCount},
+        {"bgRoomCalcClip", 0x257b80, &bgRoomCalcClip_0x257b80, &nativeRoomClip, &setupPortalGraph, false,
+         kVisibilityGlobals, kVisibilityCount},
+        {"bgPortalCalcInit", 0x257680, &bgPortalCalcInit_0x257680, &nativePortalInit, &setupPortalGraph, false,
+         kVisibilityGlobals, kVisibilityCount},
+        {"bgPortalCalcBackFace", 0x2578f0, &bgPortalCalcBackFace_0x2578f0, &nativePortalFaces, &setupPortalGraph, false,
+         kVisibilityGlobals, kVisibilityCount},
+        {"bgPortalCalcRoomDepth", 0x2579f8, &bgPortalCalcRoomDepth_0x2579f8, &nativePortalDepth, &setupPortalGraph, false,
+         kVisibilityGlobals, kVisibilityCount},
         {"obInstGfx", 0x262a60, &obInstGfx_0x262a60, &nativeObInstGfx, &setupInstanceDraw, false, kRoomGlobals, kRoomGlobalCount},
         {"propGfxRoom", 0x26fe08, &propGfxRoom_0x26fe08, &nativePropGfxRoom, &setupRoomDraw, false, kRoomGlobals, kRoomGlobalCount},
         {"propUpdate", 0x269d78, &propUpdate_0x269d78, &nativePropUpdate, &setupSingleProp, false, kTickGlobals, kTickGlobalCount},
@@ -10919,6 +10930,7 @@ namespace
         uint8_t *rdram = runtime.memory().getRDRAM();
         static uint8_t scratch[kScratchBytes];
         uint8_t globals[kExtraBytesMax];
+        static_assert(regionBytes(kVisibilityGlobals, kVisibilityCount) <= kExtraBytesMax);
         static_assert(regionBytes(kRoomGlobals, kRoomGlobalCount) <= kExtraBytesMax);
         static_assert(regionBytes(kTickGlobals, kTickGlobalCount) <= kExtraBytesMax);
         std::memcpy(scratch, rdram + kScratch, kScratchBytes);
@@ -10946,6 +10958,7 @@ namespace
 #if TS_XBOX60_QA
         roomWork = {};
         propWork = {};
+        portalWork = {};
         partTotals.children = partTotals.siblings = partTotals.exits = 0;
 #endif
 #endif
