@@ -58,6 +58,9 @@
 #if TS_NATIVE_CALL_SLOTS
 #include "ps2_native_call_xbox.h"
 #endif
+#if TS_INDIRECT_CACHE
+#include "ps2_indirect_call_xbox.h"
+#endif
 // TS_NATIVE_TRANSCRIBED_{ANIM,LIGHT,COLLISION,PORTAL} 0 (B-LOGIC, src/xbox/
 // PUSH-BC-PLAN.md section 3.6 item 6, through src/xbox/mk/b_logic.mk): drops
 // this file's transcriptions of that module (their bodies, table entries and
@@ -10899,6 +10902,61 @@ namespace
     }
 
 #include "ts_native_room.inl"
+#include "ts_native_props.inl"
+
+    constexpr NativeEntry kObjectFunctions[] = {
+        {"obInstGfx", 0x262a60, &obInstGfx_0x262a60, &nativeObInstGfx, &setupInstanceDraw, false, kRoomGlobals, kRoomGlobalCount},
+        {"propGfxRoom", 0x26fe08, &propGfxRoom_0x26fe08, &nativePropGfxRoom, &setupRoomDraw, false, kRoomGlobals, kRoomGlobalCount},
+        {"propUpdate", 0x269d78, &propUpdate_0x269d78, &nativePropUpdate, &setupSingleProp, false, kTickGlobals, kTickGlobalCount},
+        {"propTickAfter", 0x26f9e8, &propTickAfter_0x26f9e8, &nativePropTickAfter, &setupPropTick, false, kTickGlobals, kTickGlobalCount},
+    };
+    constexpr unsigned kObjectCount = sizeof(kObjectFunctions) / sizeof(kObjectFunctions[0]);
+
+    bool registerObjectFunctions(PS2Runtime &runtime)
+    {
+        unsigned failed = 0;
+#if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
+        uint8_t *rdram = runtime.memory().getRDRAM();
+        static uint8_t scratch[kScratchBytes];
+        uint8_t globals[kExtraBytesMax];
+        static_assert(regionBytes(kRoomGlobals, kRoomGlobalCount) <= kExtraBytesMax);
+        static_assert(regionBytes(kTickGlobals, kTickGlobalCount) <= kExtraBytesMax);
+        std::memcpy(scratch, rdram + kScratch, kScratchBytes);
+        {
+            ClockHold hold(runtime);
+            constexpr NativeEntry tree{"partTree", 0x260ae0, &partGfx_0x260ae0, &nativePartGfx,
+                                       &setupPartTree, false, kRoomGlobals, kRoomGlobalCount};
+            for (unsigned i = 0; i <= kObjectCount; ++i)
+            {
+                const auto &entry = i == kObjectCount ? tree : kObjectFunctions[i];
+                gatherRegions(entry.extra, entry.extraCount, rdram, globals);
+                const auto outcome = testFunction(runtime, rdram, entry, "objects", 0, nullptr, 96);
+                scatterRegions(entry.extra, entry.extraCount, rdram, globals);
+                if (outcome.mismatches)
+                {
+                    failed |= 1u << i;
+                    g_tsNativeMath.mismatches += outcome.mismatches;
+                    ++g_tsNativeMath.failed;
+                    if (!g_tsNativeMath.firstFailed) g_tsNativeMath.firstFailed = entry.name;
+                }
+                std::fprintf(stderr, "[TS:roomcheck] %s diff=%u/96\n", entry.name, outcome.mismatches);
+            }
+        }
+        std::memcpy(rdram + kScratch, scratch, kScratchBytes);
+#if TS_XBOX60_QA
+        roomWork = {};
+        propWork = {};
+        partTotals.children = partTotals.siblings = partTotals.exits = 0;
+#endif
+#endif
+        for (unsigned i = 0; i < kObjectCount; ++i)
+        {
+            if (failed & (1u << i)) continue;
+            runtime.replaceFunction(kObjectFunctions[i].address, kObjectFunctions[i].native);
+            ++g_tsNativeMath.native;
+        }
+        return (failed & (1u << kObjectCount)) == 0;
+    }
 
     // ts_native_selftest.h's testFunction with the heap: the scratch, the
     // heap and the function's static regions are restored before the
@@ -11021,7 +11079,7 @@ void registerTsNativeGame2(PS2Runtime &runtime)
 #if TS_NATIVE_MATH_SELFTEST
     enabled = selfTest(runtime);
 #endif
-    const bool treeOk = registerRoomDraws(runtime);
+    const bool treeOk = registerObjectFunctions(runtime);
     uint32_t native = 0;
     for (uint32_t i = 0; i < kNativeGame2Count; ++i)
     {
