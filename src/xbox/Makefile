@@ -225,6 +225,8 @@ $(PBKIT_OBJ): $(OBJ)/src/xbox/%.obj: $(XBOX)/%.c
 	@echo "[ CC      ] src/xbox/$*.c"
 	@nxdk-cc -O2 $(PBKIT_CFLAGS) -I$(NXDK_DIR)/lib/pbkit -I$(NXDK_DIR)/lib/winapi -Wno-everything -c -o $@ $<
 
+$(OBJ)/src/xbox/pbkit/pbkit_ts.obj: $(XBOX)/pbkit/ts_scan.h
+
 # NV2A shaders (src/xbox/shaders): Cg -> vp20/fp20 assembly -> pushbuffer .inl.
 CGC    := $(NXDK_DIR)/tools/cg/win/cgc.exe
 VP20   := $(NXDK_DIR)/tools/vp20compiler/vp20compiler.exe

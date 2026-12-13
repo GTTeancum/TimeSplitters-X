@@ -40,6 +40,7 @@
 
 #if TS_PERF
 #include "gs_nv2a_backend.h"
+#include "pbkit/ts_scan.h"
 #include "runtime/ee_scheduler.h"
 #include "runtime/gs/ps2_gif_arbiter.h"
 #include "runtime/ps2_io_stats.h"
@@ -108,6 +109,90 @@ namespace
     };
     ReportLine g_reportLines[kPerfReportLines];
     uint32_t g_reportLineCount = 0;
+
+    // The display interrupt publishes at most one entry per refresh. Drain
+    // on the reporting thread. A slow report must never hide lost samples
+    // or turn two disconnected stretches into one synthetic interval.
+    uint32_t g_tscHz = 733000000u;
+    uint32_t g_drawRead = 0;
+
+    uint32_t scanUs(uint64_t cycles)
+    {
+        if (cycles >= uint64_t(g_tscHz) * 4295u)
+            return 0xffffffffu;
+        const uint64_t us = cycles * 1000000u / g_tscHz;
+        return us > 0xffffffffu ? 0xffffffffu : uint32_t(us);
+    }
+
+    void reportScan(uint32_t seconds)
+    {
+        static uint32_t cursor, lastGame, lastBlank, streak;
+        static uint64_t lastCycles;
+        const uint32_t end = ts60_scan_next;
+        uint32_t lost = 0, other = 0, repeats = 0, skipped = 0, shown = 0;
+        uint32_t n = 0, over60 = 0, over30 = 0, longest = 0, worstGame = 0, worstRead = 0;
+        uint32_t two = 0, longer = 0, maxBlanks = 0;
+        uint64_t total = 0, worst = 0;
+        while (cursor != end)
+        {
+            const volatile TsScanSample &s = ts60_scan_samples[cursor % TS_SCAN_COUNT];
+            const uint32_t game = s.game, read = s.scriptRead, blank = s.vblank;
+            const uint64_t cycles = s.cyclesLo | (uint64_t(s.cyclesHi) << 32);
+            // Single CPU. An interrupt during the copy can only destroy
+            // this record by publishing more than a ring's worth of data.
+            const uint32_t distance = ts60_scan_next - cursor;
+            if (distance > TS_SCAN_COUNT)
+            {
+                const uint32_t drop = distance - TS_SCAN_COUNT;
+                const uint32_t count = drop < end - cursor ? drop : end - cursor;
+                cursor += count;
+                lost += count;
+                lastGame = streak = 0;
+                lastCycles = 0;
+                continue;
+            }
+            ++cursor;
+            if (!game) { ++other; continue; }
+            if (game == lastGame) { ++repeats; continue; }
+            ++shown;
+            if (lastGame)
+            {
+                const uint32_t blanks = blank - lastBlank;
+                skipped += game - lastGame - 1u;
+                two += blanks == 2;
+                longer += blanks > 2;
+                if (blanks > maxBlanks) maxBlanks = blanks;
+                const uint64_t dt = cycles - lastCycles;
+                ++n;
+                total += dt;
+                over60 += dt > g_tscHz / 60u;
+                if (dt > g_tscHz / 30u)
+                {
+                    ++over30;
+                    if (++streak > longest) longest = streak;
+                }
+                else
+                    streak = 0;
+                if (dt > worst)
+                {
+                    worst = dt;
+                    worstGame = game;
+                    worstRead = read;
+                }
+            }
+            lastGame = game;
+            lastBlank = blank;
+            lastCycles = cycles;
+        }
+        Line line("[TS:scan]");
+        line.add(" t=%u game=%u shown=%u n=%u avgUs=%u over60=%u over30=%u streak30=%u",
+                 seconds, lastGame, shown, n, n ? scanUs(total / n) : 0u, over60, over30, longest);
+        line.add(" worstUs=%u at=%u read=%u ageUs=%u twoVbl=%u moreVbl=%u maxVbl=%u",
+                 scanUs(worst), worstGame, worstRead, lastCycles ? scanUs(rdtsc() - lastCycles) : 0u,
+                 two, longer, maxBlanks);
+        line.add(" repeat=%u skipped=%u other=%u lost=%u", repeats, skipped, other, lost);
+        line.write();
+    }
 
     // ---------------------------------------------------------- frame times
     constexpr uint32_t kBins = 128; // 1 ms each; the last also holds longer frames
@@ -681,12 +766,15 @@ void xboxPerfInit()
     const uint64_t hz = dq && frequency ? (dt * frequency / dq) : 0u;
     const bool calibrated = hz >= 100000000u && hz <= 3000000000u;
     if (calibrated)
+    {
+        g_tscHz = uint32_t(hz);
         g_tscPerUs = (hz + 500000u) / 1000000u;
+    }
     {
         char clock[160];
         const int nclock = std::snprintf(clock, sizeof(clock),
-            "[TS:clock] RDTSC=%u cyc/us QPC=%u Hz ticks=%u source=%s\n",
-            unsigned(g_tscPerUs), unsigned(frequency), unsigned(dq),
+            "[TS:clock] RDTSC=%u cyc/us QPC=%u Hz ticks=%u scanHz=%u source=%s\n",
+            unsigned(g_tscPerUs), unsigned(frequency), unsigned(dq), g_tscHz,
             calibrated ? "counter-ratio" : "nominal-fallback");
         xboxLogWrite(clock, nclock > 0 ? unsigned(nclock) : 0u);
     }
@@ -711,8 +799,18 @@ void xboxPerfInit()
     TS_MEASURE(xboxMeasureInit()); // the measurement build's once-only probes and its report lines
 }
 
-void xboxPerfGameFrame([[maybe_unused]] uint32_t scriptRead)
+XboxGameDraw xboxPerfCurrentDraw()
 {
+#if TS_PERF_DETAIL
+    if (!g_open[kPerfKick].open)
+        return {};
+#endif
+    return {g_nv2aTextureStats.gameFrames, g_drawRead};
+}
+
+void xboxPerfGameFrame(uint32_t scriptRead)
+{
+    g_drawRead = scriptRead;
     TS_MEASURE(xboxMeasureFrame());
     const uint64_t now = rdtsc();
     const int64_t waited = ps2x::schedulerWaitProbe().waitedMicroseconds.load(std::memory_order_relaxed);
@@ -914,6 +1012,8 @@ void xboxPerfReport(const XboxPerfInputs &in)
     const uint64_t busyUs = wallUs - (idle < wallUs ? idle : wallUs);
     const uint64_t audioUs = uint64_t(uint32_t(now.audioKcyc - was.audioKcyc)) * 1000u / g_tscPerUs;
     auto usOf = [](uint64_t cycles) { return cycles / g_tscPerUs; };
+
+    reportScan(in.seconds);
 
     // [TS:perf]: the old fields first (t, vsync, game, idle = EE waits since
     // boot, reads), then this interval per frame: wall time, busy time

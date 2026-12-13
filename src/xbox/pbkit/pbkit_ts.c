@@ -5,6 +5,7 @@
 //  - pb_ts_set_depth_format(): a 16-bit depth buffer (0.6 MB instead of 1.2);
 //  - pb_ts_front_buffer(): the buffer on screen;
 //  - pb_vbl_handler retires a queued frame only once it is on screen;
+//  - tag the selected buffer with the game draw at submission;
 //  - pb_ts_back_buffer_on_screen(): the renderer's ownership guard;
 //  - pb_ts_end_count: pb_end calls so far (the renderer's status line);
 //  - pb_init's early failures (-2, -3) free the Dma buffers;
@@ -57,6 +58,7 @@ int pb_ts_diag_back_buffers = 2; //back buffers: 2 (release, three buffers) or 1
 #include <winapi/synchapi.h>
 
 #include "pbkit.h"
+#include "ts_scan.h"
 #include "outer.h"
 #include "nv_objects.h"  //shared with renouveau files
 #include "nv20_shader.h" //(search "nouveau" on wiki)
@@ -157,6 +159,28 @@ static  int         pb_BackBufferNxt=0;
 static  int         pb_BackBufferNxtVBL=0;
 static  int         pb_BackBufferbReady[3]={0,0,0};
 static  int         pb_BackBufferIndex[3];
+
+// TS: the CPU owns the back buffer until submission. The GPU completion
+// moves its tag to the queued flip. Only the checked retirement below
+// publishes it. No logging, division, floating point or waits in the DPC.
+typedef struct { uint32_t game, read; } TsDrawTag;
+static volatile TsDrawTag ts_buffer_tag[3], ts_flip_tag[3];
+volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];
+volatile uint32_t ts60_scan_next;
+
+static void ts_record_scan(int slot)
+{
+    const uint64_t now = __builtin_ia32_rdtsc();
+    const uint32_t seq = ts60_scan_next;
+    volatile TsScanSample *s = &ts60_scan_samples[seq % TS_SCAN_COUNT];
+    s->game = ts_flip_tag[slot].game;
+    s->scriptRead = ts_flip_tag[slot].read;
+    s->vblank = pb_vbl_counter;
+    s->cyclesLo = (uint32_t)now;
+    s->cyclesHi = (uint32_t)(now >> 32);
+    __asm__ volatile("" ::: "memory");
+    ts60_scan_next = seq + 1;
+}
 
 //TS: frames left queued by pb_vbl_handler because the screen did not show
 //    them yet (read from thread context over XBDM: build/xbox/main.map).
@@ -286,6 +310,7 @@ static void pb_vbl_handler(void)
         if (pb_debug_screen_active ||
             (VIDEOREG(PCRTC_START)&0x03FFFFFF)==(pb_FBAddr[pb_BackBufferIndex[next]]&0x03FFFFFF))
         {
+        if (!pb_debug_screen_active) ts_record_scan(next);
         //screen swapping has been done already, theoretically, in ISR
         pb_BackBufferbReady[next]=0;
 
@@ -358,6 +383,8 @@ static void pb_subprog(DWORD subprogID, DWORD paramA, DWORD paramB)
         case PB_FINISHED: //warns that all drawing has been finished for the frame
             next=pb_BackBufferNxt;
             pb_BackBufferIndex[next]=paramA;
+            ts_flip_tag[next].game=ts_buffer_tag[paramA].game;
+            ts_flip_tag[next].read=ts_buffer_tag[paramA].read;
             pb_BackBufferbReady[next]=1;
             next=(next+1)%pb_FrameBuffersCount; //TS: was %3 (triple buffering)
             pb_BackBufferNxt=next;
@@ -2074,9 +2101,18 @@ void pb_erase_depth_stencil_buffer(int x, int y, int w, int h)
 //returns 1 if we have to retry later (means no free buffer, draw more details next time)
 int pb_finished(void)
 {
+    return pb_ts_finished(0, 0);
+}
+
+int pb_ts_finished(uint32_t game, uint32_t scriptRead)
+{
     uint32_t        *p;
 
     if (pb_BackBufferbReady[pb_BackBufferNxt]) return 1; //table is full, retry later
+
+    ts_buffer_tag[pb_back_index].game=game;
+    ts_buffer_tag[pb_back_index].read=scriptRead;
+    __asm__ volatile("" ::: "memory");
 
     //insert in push buffer the commands to trigger screen swapping at next VBlank
     p=pb_begin();

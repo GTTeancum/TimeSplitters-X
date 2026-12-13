@@ -7,6 +7,7 @@
 #include "gs_nv2a_screen_math.h" // the screen-vertex arithmetic (shared with the host test)
 #include "xbox_perf.h"           // TS_NATIVE_EMIT_TIER0 (the Tier 0 switch the bulk path follows)
 #include "xbox_texture_pack.h"
+#include "pbkit/ts_scan.h"
 #include "runtime/ps2_host_settings.h" // widescreen: the bulk path declines (gs_nv2a_screen.inl)
 #include "runtime/ps2_measure.h" // TS_MEASURE_PUSHBC: beginXfRun, keyFor, texture() and the DrawKey compares timed
 #include "runtime/gs/gs_texture_hash.h"
@@ -700,6 +701,7 @@ struct GSNv2aBackend::Impl
     // one the GPU frame is drawing into.
     std::array<uint32_t, 2> displayFbp{UINT32_MAX, UINT32_MAX};
     bool frameOpen = false;
+    XboxGameDraw frameDraw{};
     uint32_t frameFbp = 0, frameFbw = 10, framePsm = GS_PSM_CT16, frameHeight = 224;
 #if TS_NV2A_DISPLAY_HEIGHT
     // What the display showed at the last presentation (rows 0: nothing yet;
@@ -993,6 +995,7 @@ struct GSNv2aBackend::Impl
         diagRefresh();
 #endif
         frameOpen = true;
+        frameDraw = xboxPerfCurrentDraw();
         frameFbp = state.context.frame.fbp;
         frameFbw = state.context.frame.fbw;
         framePsm = state.context.frame.psm;
@@ -1127,7 +1130,10 @@ struct GSNv2aBackend::Impl
 #endif
         shownBuffer = pb_back_buffer(); // drawn into; on screen until the next flip
         g_nv2aStep = 31;
-        while (pb_finished()) // only while both buffers wait for a vblank
+        // Discard ambiguous ownership if a buffer spans several slots.
+        if (frameDraw.game != g_nv2aTextureStats.gameFrames)
+            frameDraw = {};
+        while (pb_ts_finished(frameDraw.game, frameDraw.scriptRead))
         {
         }
         ++g_tsFramesPresented;
@@ -1909,6 +1915,7 @@ PresentationFrame GSNv2aBackend::Present(const GSPresentationRequest &request)
         state.context.frame.psm = uint8_t((request.dispfb1 >> 15) & 0x1Fu);
         state.context.scissor.y1 = uint16_t(((request.display1 >> 44) & 0x7FFu));
         m->beginFrame(state);
+        m->frameDraw = {}; // CPU image, even if a signal arrived in a kick
         m->finishFrame();
     }
     else

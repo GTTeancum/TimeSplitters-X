@@ -8,6 +8,7 @@
 // Timing, CPU and memory telemetry for real-hardware runs (xbox_perf.cpp).
 // Always on: every few seconds the status hook (xbox_main.cpp) writes
 //   [TS:perf]  frames, busy ms a frame, fps-equivalent, frame-time percentiles
+//   [TS:scan]  unique displayed game draws and their untrimmed intervals
 //   [TS:phase] the frame's steps (game tick, per player, per viewport, the
 //              draw kick and what inside it is measured)
 //   [TS:kick]  TS_PERF_BACKEND only: the draw kick split into its parts
@@ -194,10 +195,14 @@ struct XboxPerfInputs
 // operator new (xbox_shims.cpp) reports requests of this many bytes or more.
 constexpr size_t kPerfBigAllocation = 64u * 1024u;
 
+struct XboxGameDraw { uint32_t game, scriptRead; };
+
 #if TS_PERF
 // Once, early in main: clock rate, idle thread, performance counters.
 void xboxPerfInit();
-// The game finished a frame (gameFrames++, the game thread).
+// A slot starts its first draw. Associate only its own display list
+// with a renderer frame. The flip may happen much later.
+XboxGameDraw xboxPerfCurrentDraw();
 void xboxPerfGameFrame(uint32_t scriptRead = 0);
 // A bracketed step starts / returns to its caller (the game thread). A
 // close without an open does nothing.
@@ -230,6 +235,7 @@ uint64_t xboxPerfKickCycles(bool gif);
 #endif
 #else
 inline void xboxPerfInit() {}
+inline XboxGameDraw xboxPerfCurrentDraw() { return {}; }
 inline void xboxPerfGameFrame(uint32_t = 0) {}
 inline void xboxPerfPhaseOpen(uint32_t) {}
 inline void xboxPerfPhaseClose(uint32_t) {}

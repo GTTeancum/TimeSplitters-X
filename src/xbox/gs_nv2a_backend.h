@@ -32,7 +32,7 @@ struct GSNv2aTextureStats
     // all, same address but local memory changed since, same contents
     // but a different CLUT/TEXA, or evicted/one-frame last frame.
     uint32_t missNew = 0, missVersion = 0, missClut = 0, missEvicted = 0;
-    uint32_t frames = 0; // GPU frames finished (what the screen actually shows)
+    uint32_t frames = 0; // GPU frames queued for a flip
     // Screen read-backs (GPU pixels copied to local memory) by cause: a
     // texture read of the screen, an off-screen draw reading it, a CLUT
     // load from it, a transfer reading it, a CPU write into it.
