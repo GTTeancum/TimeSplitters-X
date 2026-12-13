@@ -38,7 +38,21 @@
 #define TS_GS_BULK_ALL_PATH1 0
 #endif
 #if defined(PLATFORM_XBOX) && TS_XBOX60_QA
-uint32_t ts60SamePrim = 0, ts60SameTexture = 0, ts60DirectTexture = 0;
+uint32_t ts60SamePrim = 0, ts60SameTexture = 0, ts60DirectTexture = 0, ts60DecodedTexture = 0;
+uint32_t ts60TextureChecks = 0, ts60TextureDiffs = 0, ts60StateDeltas = 0;
+
+static bool validateMaterialTexture(const GSTex0Reg &t, uint64_t raw)
+{
+    // Reconstruct the write before touching the register shadow or
+    // palette mirrors. Even the unused fields were decoded from raw.
+    const uint64_t packed = uint64_t(t.tbp0) | (uint64_t(t.tbw) << 14) | (uint64_t(t.psm) << 20) |
+        (uint64_t(t.tw) << 26) | (uint64_t(t.th) << 30) | (uint64_t(t.tcc) << 34) |
+        (uint64_t(t.tfx) << 35) | (uint64_t(t.cbp) << 37) | (uint64_t(t.cpsm) << 51) |
+        (uint64_t(t.csm) << 55) | (uint64_t(t.csa) << 56) | (uint64_t(t.cld) << 61);
+    ++ts60TextureChecks;
+    ts60TextureDiffs += packed != raw;
+    return packed == raw;
+}
 #endif
 // TS_GS_STATE_SELFCHECK 1: every drawState() served from the cache is
 // compared with a fresh build (stateDiffs, the fresh one is used), and one
@@ -78,28 +92,32 @@ namespace
 
     // The registers whose value is part of the drawing state a draw takes
     // (buildDrawState): a write with a new value moves the state serial.
-    constexpr bool drawStateRegister(uint8_t reg)
+    enum : uint8_t { kPrimChange = 1, kTextureChange = 2, kWindowChange = 4, kFullChange = 0x80 };
+    constexpr uint8_t drawStateRegister(uint8_t reg)
     {
         switch (reg)
         {
         case GS_REG_PRIM: case GS_REG_PRMODECONT: case GS_REG_PRMODE:
+            return kPrimChange;
         case GS_REG_TEX0_1: case GS_REG_TEX0_2: case GS_REG_CLAMP_1: case GS_REG_CLAMP_2:
         case GS_REG_TEX1_1: case GS_REG_TEX1_2: case GS_REG_TEX2_1: case GS_REG_TEX2_2:
-        case GS_REG_XYOFFSET_1: case GS_REG_XYOFFSET_2: case GS_REG_TEXCLUT: case GS_REG_SCANMSK:
         case GS_REG_MIPTBP1_1: case GS_REG_MIPTBP1_2: case GS_REG_MIPTBP2_1: case GS_REG_MIPTBP2_2:
-        case GS_REG_TEXA: case GS_REG_FOGCOL:
+            return kTextureChange;
         case GS_REG_SCISSOR_1: case GS_REG_SCISSOR_2: case GS_REG_ALPHA_1: case GS_REG_ALPHA_2:
+            return kWindowChange;
+        case GS_REG_XYOFFSET_1: case GS_REG_XYOFFSET_2: case GS_REG_TEXCLUT: case GS_REG_SCANMSK:
+        case GS_REG_TEXA: case GS_REG_FOGCOL:
         case GS_REG_DIMX: case GS_REG_DTHE: case GS_REG_COLCLAMP: case GS_REG_TEST_1: case GS_REG_TEST_2:
         case GS_REG_PABE: case GS_REG_FBA_1: case GS_REG_FBA_2: case GS_REG_FRAME_1: case GS_REG_FRAME_2:
         case GS_REG_ZBUF_1: case GS_REG_ZBUF_2:
-            return true;
+            return kFullChange;
         default:
-            return false;
+            return 0;
         }
     }
     struct DrawStateRegisterTable
     {
-        bool bits[256];
+        uint8_t bits[256];
         constexpr DrawStateRegisterTable() : bits{}
         {
             for (unsigned r = 0; r < 256u; ++r)
@@ -2199,8 +2217,9 @@ void GS::notePrimNoDraw(uint32_t prim)
     ++s_gsStats.primsNoDraw;
 }
 
-void GS::bumpStateSerial()
+void GS::bumpStateSerial(uint8_t changed)
 {
+    m_drawStateChanges |= changed;
     if (++m_stateSerialCounter == 0u)
         m_stateSerialCounter = 1u;
     m_stateSerial = m_stateSerialCounter;
@@ -2213,8 +2232,13 @@ void GS::noteStateWrite(uint8_t regAddr, uint64_t value)
     const uint64_t bit = 1ull << (regAddr & 63u);
     if ((valid & bit) != 0u && m_rawReg[regAddr] == value)
         return; // the same value again: the same state
+    commitStateWrite(regAddr, value);
+}
+
+inline void GS::commitStateWrite(uint8_t regAddr, uint64_t value)
+{
     m_rawReg[regAddr] = value;
-    valid |= bit;
+    m_rawValid[regAddr >> 6] |= 1ull << (regAddr & 63u);
     // TEX0 and TEX2 of a context write the same TEX0 fields: after one, the
     // other's last value no longer says what the fields hold.
     switch (regAddr)
@@ -2225,7 +2249,7 @@ void GS::noteStateWrite(uint8_t regAddr, uint64_t value)
     case GS_REG_TEX2_2: m_rawValid[GS_REG_TEX0_2 >> 6] &= ~(1ull << (GS_REG_TEX0_2 & 63u)); break;
     default: break;
     }
-    bumpStateSerial();
+    bumpStateSerial(kDrawStateRegisters.bits[regAddr]);
 }
 
 void GS::buildDrawState(GSDrawState &out) const
@@ -2264,7 +2288,7 @@ const GSDrawState &GS::drawState() const
 const GSDrawState &GS::drawStateUnlocked() const
 {
 #if TS_GS_DRAWSTATE_CACHE
-    if (m_drawStateCacheSerial == m_stateSerial)
+    if (!m_drawStateChanges && m_drawStateCacheSerial == m_stateSerial)
     {
         ++s_gsStats.drawStateHits;
 #if TS_GS_STATE_SELFCHECK
@@ -2284,7 +2308,56 @@ const GSDrawState &GS::drawStateUnlocked() const
         return m_drawStateCache;
     }
     ++s_gsStats.drawStateBuilds;
-    buildDrawState(m_drawStateCache);
+    // Collect changes over the whole packet. A context switch, reset,
+    // restored state or unclassified field requires a complete snapshot.
+    auto &out = m_drawStateCache;
+    const unsigned changed = m_drawStateChanges;
+    if (changed && !(changed & kFullChange) && out.prim.ctxt == m_prim.ctxt &&
+        !s_gsStats.stateDiffs)
+    {
+        const auto &src = m_ctx[m_prim.ctxt ? 1 : 0];
+        if (changed & kPrimChange)
+            out.prim = m_prim;
+        if (changed & kWindowChange)
+        {
+            out.context.scissor = src.scissor;
+            out.context.alpha = src.alpha;
+        }
+        if (changed & kTextureChange)
+        {
+            out.context.tex0 = src.tex0;
+            out.context.tex1 = src.tex1;
+            out.context.clamp = src.clamp;
+            out.context.miptbp1 = src.miptbp1;
+            out.context.miptbp2 = src.miptbp2;
+            out.textureWidth = uint16_t(1u << std::min<uint32_t>(src.tex0.tw, 10u));
+            out.textureHeight = uint16_t(1u << std::min<uint32_t>(src.tex0.th, 10u));
+            const uint32_t filter = uint32_t(src.tex1) >> 5;
+            out.linearFilter = (filter & 9u) != 0 || (filter & 14u) == 2u;
+        }
+        out.serial = m_stateSerial;
+#if TS_XBOX60_QA
+        ++ts60StateDeltas;
+#endif
+#if TS_GS_STATE_SELFCHECK || TS_XBOX60_QA
+#if !TS_GS_STATE_SELFCHECK
+        if ((ts60StateDeltas & 255u) == 1u)
+#endif
+        {
+            GSDrawState fresh;
+            buildDrawState(fresh);
+            ++s_gsStats.stateChecks;
+            if (!sameDrawState(fresh, out) || fresh.serial != out.serial)
+            {
+                ++s_gsStats.stateDiffs;
+                out = fresh;
+            }
+        }
+#endif
+    }
+    else
+        buildDrawState(out);
+    m_drawStateChanges = 0;
     m_drawStateCacheSerial = m_stateSerial;
     return m_drawStateCache;
 #else
@@ -3206,9 +3279,41 @@ GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool r
                         m_backend->LoadClut(m_ctx[reg == GS_REG_TEX0_2 || reg == GS_REG_TEX2_2].tex0, m_texclut);
                     continue;
                 }
+                if (i == block.textureSlot && gs_material::isClutRegister(reg))
+                {
+#if TS_XBOX60_QA
+                    if (ts60TextureDiffs || (!(ts60DecodedTexture & 255u) &&
+                        !validateMaterialTexture(block.texture, value)))
+                    {
+                        writeRegisterUnlocked(reg, value);
+                        continue;
+                    }
+#endif
+                    commitStateWrite(reg, value);
+                    auto &t = m_ctx[reg == GS_REG_TEX0_2 || reg == GS_REG_TEX2_2].tex0;
+                    if (reg == GS_REG_TEX0_1 || reg == GS_REG_TEX0_2)
+                        t = block.texture;
+                    else
+                    {
+                        // TEX2 keeps the live TEX0 dimensions and sampling
+                        // parameters. Only format and palette fields move.
+                        t.psm = block.texture.psm;
+                        t.cbp = block.texture.cbp;
+                        t.cpsm = block.texture.cpsm;
+                        t.csm = block.texture.csm;
+                        t.csa = block.texture.csa;
+                        t.cld = block.texture.cld;
+                    }
+                    ++m_textureStateWrites;
+#if TS_XBOX60_QA
+                    ++ts60DecodedTexture;
+#endif
+                    m_backend->LoadClut(t, m_texclut);
+                    continue;
+                }
                 if (!gs_material::isClutRegister(reg))
                 {
-                    noteStateWrite(reg, value);
+                    commitStateWrite(reg, value);
                     switch (reg)
                     {
                     case GS_REG_CLAMP_1: case GS_REG_CLAMP_2: m_ctx[reg == GS_REG_CLAMP_2].clamp = value; break;

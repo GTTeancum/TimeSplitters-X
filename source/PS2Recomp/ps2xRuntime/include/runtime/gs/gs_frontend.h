@@ -356,7 +356,8 @@ private:
     // A drawing-state register written (writeRegisterUnlocked): the serial
     // moves unless the raw value is the one the shadow holds.
     void noteStateWrite(uint8_t regAddr, uint64_t value);
-    void bumpStateSerial();
+    void commitStateWrite(uint8_t regAddr, uint64_t value);
+    void bumpStateSerial(uint8_t changed = 0xffu);
     // submitPrimitives under the lock (PRIM written first).
     void submitPrimitivesUnlocked(uint32_t primRegister, const GSVertex *vertices, uint32_t count);
 #endif
@@ -443,6 +444,7 @@ private:
     uint64_t m_rawValid[2] = {}; // bit r: m_rawReg[r] holds register r's last value
     mutable GSDrawState m_drawStateCache{};
     mutable uint32_t m_drawStateCacheSerial = 0;
+    mutable uint8_t m_drawStateChanges = 0xffu; // all fields until the first build
     bool m_bulkChecking = false; // TS_GS_BULK_SELFCHECK: inside a check (no nested check)
     bool m_outerCheck = false;   // setOuterCheck: no sampled check of the front end's own
 #endif

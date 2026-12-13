@@ -50,12 +50,14 @@ struct GSStateBlock
     static constexpr uint32_t kMaxWrites = 8u;
     uint32_t serial = 0;     // the material id (0: none)
     uint32_t count = 0;      // A+D writes, in packet order
-    uint32_t nloop = 0, nreg = 0;
+    uint8_t nloop = 0, nreg = 0; // nonzero product at most kMaxWrites
     bool repeatable = false; // see GS::applyStateBlock
     bool idempotent = false; // applying it twice is applying it once (but for TEXFLUSH)
     bool flushes = false;    // writes TEXFLUSH
+    uint8_t textureSlot = kMaxWrites;
     uint8_t regs[kMaxWrites] = {};
     uint64_t values[kMaxWrites] = {};
+    GSTex0Reg texture{}; // decoded only on table insertion, never a palette snapshot
 };
 
 namespace gs_material
@@ -132,8 +134,9 @@ namespace gs_material
         if (writes > GSStateBlock::kMaxWrites || 16u + writes * 16u != sizeBytes)
             return false;
         out.count = writes;
-        out.nloop = nloop;
-        out.nreg = nreg;
+        out.nloop = uint8_t(nloop);
+        out.nreg = uint8_t(nreg);
+        out.textureSlot = GSStateBlock::kMaxWrites;
         out.flushes = false;
         out.idempotent = true;
         uint32_t clutWrites = 0;
@@ -335,9 +338,37 @@ private:
         m.use = m_tick;
         m.block = decoded;
         m.block.serial = m.id;
+        prepareTexture(m.block);
         m.flags = (textureOnly ? GSMaterial::kTextureOnly : 0u) | (completeFlag(decoded) ? GSMaterial::kComplete : 0u);
         ++m_inserts;
         return &m;
+    }
+
+    // Decode the first palette-capable register once per material. A
+    // second write in the same packet still goes through the full writer.
+    static void prepareTexture(GSStateBlock &block)
+    {
+        block.textureSlot = GSStateBlock::kMaxWrites;
+        for (uint32_t i = 0; i < block.count; ++i)
+        {
+            if (!gs_material::isClutRegister(block.regs[i])) continue;
+            block.textureSlot = uint8_t(i);
+            const uint32_t lo = uint32_t(block.values[i]), hi = uint32_t(block.values[i] >> 32);
+            auto &t = block.texture;
+            t.tbp0 = lo & 0x3fffu;
+            t.tbw = (lo >> 14) & 63u;
+            t.psm = (lo >> 20) & 63u;
+            t.tw = (lo >> 26) & 15u;
+            t.th = (lo >> 30) | ((hi & 3u) << 2);
+            t.tcc = (hi >> 2) & 1u;
+            t.tfx = (hi >> 3) & 3u;
+            t.cbp = (hi >> 5) & 0x3fffu;
+            t.cpsm = (hi >> 19) & 15u;
+            t.csm = (hi >> 23) & 1u;
+            t.csa = (hi >> 24) & 31u;
+            t.cld = hi >> 29;
+            return;
+        }
     }
 
     // TEX0 (not TEX2 alone), TEX1 and CLAMP of one context.

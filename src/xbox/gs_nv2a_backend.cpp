@@ -547,7 +547,8 @@ extern "C" volatile uint32_t g_tsScanoutGuardWaitMs = 0;   // time those frames 
 extern "C" volatile uint32_t g_tsScanoutGuardTimeouts = 0; // waits given up (drew into the screen)
 GSNv2aTextureStats g_nv2aTextureStats{};
 #if TS_XBOX60_QA
-extern uint32_t ts60SamePrim, ts60SameTexture, ts60DirectTexture;
+extern uint32_t ts60SamePrim, ts60SameTexture, ts60DirectTexture, ts60DecodedTexture;
+extern uint32_t ts60TextureChecks, ts60TextureDiffs, ts60StateDeltas;
 #endif
 #if TS_XF_COMPACT_TRACE
 TsXfInputStats g_tsXfInputStats{};
@@ -575,7 +576,7 @@ namespace
     void reportXf(XboxReportLine &line)
     {
         static XfCosts prev{};
-        static uint32_t frames, changed, prim, same, direct;
+        static uint32_t frames, changed, prim, same, direct, decoded, deltas;
         const XfCosts cur = s_xfCosts;
         const uint32_t frame = g_nv2aTextureStats.gameFrames;
         line.add(" f=%u texK=%u constK=%u submitK=%u draws=%u", frame - frames,
@@ -592,6 +593,10 @@ namespace
         prim = ts60SamePrim;
         same = ts60SameTexture;
         direct = ts60DirectTexture;
+        line.add(" decoded=%u texDiff=%u/%u", ts60DecodedTexture - decoded, ts60TextureDiffs, ts60TextureChecks);
+        decoded = ts60DecodedTexture;
+        line.add(" partial=%u", ts60StateDeltas - deltas);
+        deltas = ts60StateDeltas;
         prev = cur;
     }
     [[maybe_unused]] const bool s_xfReport = xboxRegisterReportLine("[TS:xf]", &reportXf);
@@ -614,8 +619,8 @@ std::ostream &operator<<(std::ostream &out, const GSNv2aLookupStats &s)
     return out << "look=" << s.textures << " slow=" << s.textureSlow << " ovf=" << s.indexOverflows
                << " idxdiff=" << s.indexDiffs << " clut=" << s.clutLoads << " hit=" << s.clutHits
                << " miss new/conf/ver/other=" << s.clutNew << "/" << s.clutConflicts << "/" << s.clutVersions << "/"
-               << s.clutOther << " old hit/new/conf/ver=" << s.oldHits << "/" << s.oldNew << "/" << s.oldConflicts
-               << "/" << s.oldVersions << " fill=" << s.clutFills << " cdiff=" << s.clutDiffs << " krows=" << s.constRows
+               << s.clutOther << " direct=" << s.clutDirect << " fill=" << s.clutFills
+               << " cdiff=" << s.clutDiffs << "/" << s.clutChecks << " krows=" << s.constRows
                << " kup=" << s.constUploads << " keyhit=" << s.keyHits << " keydiff=" << s.keyChecks << "/" << s.keyDiffs
 #if TS_XBOX60_QA
                << " cont=" << s_continued << " contdiff=" << s_continueDiffs << "/" << s_continueChecks

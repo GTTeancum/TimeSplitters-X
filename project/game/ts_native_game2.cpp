@@ -26,11 +26,9 @@
 // read back from the context, whatever the callee did to them. Backward
 // branches keep the original's scheduler checkpoint: when it comes due the
 // state is stored and pc is the branch target, where the original resumes.
-// A self-call (partGfx draws a part's children and siblings with itself,
-// moveTest retries a slide) is a host recursion, without the dispatcher
-// (the translation's is a goto); past kSelfCallDepth levels the original
-// takes the call and the native levels above it return, their remaining
-// work resuming in the original through the scheduler.
+// partGfx uses the game's own stack to draw children and siblings.
+// moveTest recurses to retry a slide. At kSelfCallDepth the translation
+// takes over, with any remaining work resumable through the scheduler.
 //
 // The routines were transcribed mechanically from the listings (the
 // instruction comments of the generated files) and are checked against the
@@ -7010,7 +7008,7 @@ namespace
 #if TS_XBOX60_QA
     struct PartTotals
     {
-        uint32_t groups[3], triples, checks, diffs;
+        uint32_t groups[3], triples, checks, diffs, children, siblings, exits;
     } partTotals{};
     struct PartCheck
     {
@@ -7027,6 +7025,8 @@ namespace
                  g_nv2aTextureStats.gameFrames - frames, p.groups[0] - last.groups[0],
                  p.groups[1] - last.groups[1], p.groups[2] - last.groups[2],
                  p.triples - last.triples, p.diffs, p.checks);
+        line.add(" child=%u sibling=%u exits=%u", p.children - last.children,
+                 p.siblings - last.siblings, p.exits - last.exits);
         last = p;
         frames = g_nv2aTextureStats.gameFrames;
     }
@@ -7171,10 +7171,13 @@ namespace
 #endif
     }
 
-    // A level of partGfx_0x260ae0: true when it returned to its caller, false when it
-    // stopped (a yield, or the original took over below it).
-    bool nativePartGfxLevel(G_ARGS, uint32_t depth)
+    // One host frame for the entire part tree. Each level still writes
+    // the 944-byte guest frame, including the actual return address.
+    // Only the expected return site is kept here to detect a changed RA.
+    bool walkPartGfx(G_ARGS)
     {
+        uint32_t depth = 0;
+        uint32_t expected[kSelfCallDepth ? kSelfCallDepth : 1];
         PartGfxRegs r;
         bool t;
         uint32_t jt;
@@ -7183,8 +7186,9 @@ namespace
         // Render counters (ps2_render_counters.h): the list each part's
         // model goes by, counted at L_261c38 (precalc CALL), L_261c74
         // (Dbuf CALL) and the three REF loops.
-        TS_RENDER_COUNT(++g_renderCounters.partGfx);
         LOAD_GPR(a0, 4); LOAD_GPR(a1, 5); LOAD_GPR(a2, 6); LOAD_GPR(t5, 13); LOAD_GPR(s0, 16); LOAD_GPR(s1, 17); LOAD_GPR(s2, 18); LOAD_GPR(s3, 19); LOAD_GPR(s4, 20); LOAD_GPR(s5, 21); LOAD_GPR(s6, 22); LOAD_GPR(s7, 23); LOAD_GPR(gp, 28); LOAD_GPR(sp, 29); LOAD_GPR(fp, 30); LOAD_GPR(ra, 31); LOAD_F(0); LOAD_F(1); LOAD_F(2); LOAD_F(3); LOAD_F(9); LOAD_F(20); LOAD_F(21); r.fcr31 = ctx->fcr31; r.lo = ctx->lo; r.hi = ctx->hi;
+    L_part_enter:
+        TS_RENDER_COUNT(++g_renderCounters.partGfx);
         r.sp = addiu(r.sp, -944);                                // 260ae0 addiu $sp, $sp, -0x3B0
         r.v1 = addiu(0u, 80);                                    // 260ae4 addiu $v1, $zero, 0x50
         WRITE32(lo32(r.sp) + 0x2b8u, lo32(r.a0));                // 260ae8 sw $a0, 0x2B8($sp)
@@ -9697,11 +9701,7 @@ namespace
         if (t) goto L_262a10;
         r.ra = 0x262a10u;                                        // 262a08 jal func_260AE0
         r.a2 = LW(lo32(r.sp) + 0x2c0u);                          // 262a0c lw $a2, 0x2C0($sp)
-        STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(t1, 9); STORE_GPR(t2, 10); STORE_GPR(t3, 11); STORE_GPR(t4, 12); STORE_GPR(t5, 13); STORE_GPR(t6, 14); STORE_GPR(s0, 16); STORE_GPR(s1, 17); STORE_GPR(s2, 18); STORE_GPR(s3, 19); STORE_GPR(s4, 20); STORE_GPR(s5, 21); STORE_GPR(s6, 22); STORE_GPR(s7, 23); STORE_GPR(sp, 29); STORE_GPR(fp, 30); STORE_GPR(ra, 31); STORE_F(0); STORE_F(1); STORE_F(2); STORE_F(3); STORE_F(9); ctx->fcr31 = r.fcr31; ctx->lo = r.lo; ctx->hi = r.hi;
-        ctx->pc = 0x260ae0u;
-        if (depth >= kSelfCallDepth) { partGfx_0x260ae0(G_PASS); return false; }
-        if (!nativePartGfxLevel(G_PASS, depth + 1u) || ctx->pc != 0x262a10u) return false;
-        LOAD_GPR(v0, 2); LOAD_GPR(v1, 3); LOAD_GPR(a2, 6); LOAD_GPR(a3, 7); LOAD_GPR(t0, 8); LOAD_GPR(t1, 9); LOAD_GPR(t2, 10); LOAD_GPR(t3, 11); LOAD_GPR(t5, 13); LOAD_GPR(t6, 14); LOAD_GPR(s0, 16); LOAD_GPR(s1, 17); LOAD_GPR(s2, 18); LOAD_GPR(s3, 19); LOAD_GPR(s4, 20); LOAD_GPR(s5, 21); LOAD_GPR(s6, 22); LOAD_GPR(s7, 23); LOAD_GPR(sp, 29); LOAD_GPR(fp, 30); LOAD_F(0); LOAD_F(1); LOAD_F(2); LOAD_F(3); LOAD_F(9); r.fcr31 = ctx->fcr31; r.lo = ctx->lo; r.hi = ctx->hi;
+        goto L_part_descend;
     L_262a10:
         r.t4 = LW(lo32(r.sp) + 0x2c4u);                          // 262a10 lw $t4, 0x2C4($sp)
         r.a1 = LB(lo32(r.t4) + 0x4u);                            // 262a14 lb $a1, 0x4($t4)
@@ -9710,11 +9710,7 @@ namespace
         if (t) goto L_262a28;
         r.ra = 0x262a28u;                                        // 262a20 jal func_260AE0
         r.a2 = LW(lo32(r.sp) + 0x2c0u);                          // 262a24 lw $a2, 0x2C0($sp)
-        STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(t1, 9); STORE_GPR(t2, 10); STORE_GPR(t3, 11); STORE_GPR(t4, 12); STORE_GPR(t5, 13); STORE_GPR(t6, 14); STORE_GPR(s0, 16); STORE_GPR(s1, 17); STORE_GPR(s2, 18); STORE_GPR(s3, 19); STORE_GPR(s4, 20); STORE_GPR(s5, 21); STORE_GPR(s6, 22); STORE_GPR(s7, 23); STORE_GPR(sp, 29); STORE_GPR(fp, 30); STORE_GPR(ra, 31); STORE_F(0); STORE_F(1); STORE_F(2); STORE_F(3); STORE_F(9); ctx->fcr31 = r.fcr31; ctx->lo = r.lo; ctx->hi = r.hi;
-        ctx->pc = 0x260ae0u;
-        if (depth >= kSelfCallDepth) { partGfx_0x260ae0(G_PASS); return false; }
-        if (!nativePartGfxLevel(G_PASS, depth + 1u) || ctx->pc != 0x262a28u) return false;
-        LOAD_GPR(v0, 2); LOAD_GPR(v1, 3); LOAD_GPR(a0, 4); LOAD_GPR(a1, 5); LOAD_GPR(a2, 6); LOAD_GPR(a3, 7); LOAD_GPR(t0, 8); LOAD_GPR(t1, 9); LOAD_GPR(t2, 10); LOAD_GPR(t3, 11); LOAD_GPR(t4, 12); LOAD_GPR(t5, 13); LOAD_GPR(t6, 14); LOAD_GPR(sp, 29); LOAD_F(0); LOAD_F(1); LOAD_F(2); LOAD_F(3); LOAD_F(9); r.fcr31 = ctx->fcr31; r.lo = ctx->lo; r.hi = ctx->hi;
+        goto L_part_descend;
     L_262a28:
         r.ra = READ64(lo32(r.sp) + 0x390u);                      // 262a28 ld $ra, 0x390($sp)
         r.fp = READ64(lo32(r.sp) + 0x380u);                      // 262a2c ld $fp, 0x380($sp)
@@ -9730,12 +9726,46 @@ namespace
         r.f20 = LWC1(lo32(r.sp) + 0x3a0u);                       // 262a54 lwc1 $f20, 0x3A0($sp)
         jt = lo32(r.ra);                                         // 262a58 jr $ra
         r.sp = addiu(r.sp, 944);                                 // 262a5c addiu $sp, $sp, 0x3B0
+        if (depth && expected[depth - 1u] == jt)
+        {
+            // The only work between an inner return and the next
+            // descendant or outer return is on these same registers.
+            // An intervening sibling must see the restored saved floats.
+            --depth;
+            STORE_F(20); STORE_F(21);
+            if (jt == 0x262a10u) goto L_262a10;
+            goto L_262a28;
+        }
+#if TS_XBOX60_QA
+        if (depth) ++partTotals.exits;
+#endif
         STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(t1, 9); STORE_GPR(t2, 10); STORE_GPR(t3, 11); STORE_GPR(t4, 12); STORE_GPR(t5, 13); STORE_GPR(t6, 14); STORE_GPR(s0, 16); STORE_GPR(s1, 17); STORE_GPR(s2, 18); STORE_GPR(s3, 19); STORE_GPR(s4, 20); STORE_GPR(s5, 21); STORE_GPR(s6, 22); STORE_GPR(s7, 23); STORE_GPR(sp, 29); STORE_GPR(fp, 30); STORE_GPR(ra, 31); STORE_F(0); STORE_F(1); STORE_F(2); STORE_F(3); STORE_F(9); STORE_F(20); STORE_F(21); ctx->fcr31 = r.fcr31; ctx->lo = r.lo; ctx->hi = r.hi;
         ctx->pc = jt;
-        return true;
+        return depth == 0;
+
+    L_part_descend:
+        // A callee can yield or call a translated helper. Preserve
+        // the lazy register stores that those paths depend on.
+        STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(t1, 9); STORE_GPR(t2, 10); STORE_GPR(t3, 11); STORE_GPR(t4, 12); STORE_GPR(t5, 13); STORE_GPR(t6, 14); STORE_GPR(s0, 16); STORE_GPR(s1, 17); STORE_GPR(s2, 18); STORE_GPR(s3, 19); STORE_GPR(s4, 20); STORE_GPR(s5, 21); STORE_GPR(s6, 22); STORE_GPR(s7, 23); STORE_GPR(sp, 29); STORE_GPR(fp, 30); STORE_GPR(ra, 31); STORE_F(0); STORE_F(1); STORE_F(2); STORE_F(3); STORE_F(9); ctx->fcr31 = r.fcr31; ctx->lo = r.lo; ctx->hi = r.hi;
+        ctx->pc = 0x260ae0u;
+        if (depth >= kSelfCallDepth)
+        {
+#if TS_XBOX60_QA
+            ++partTotals.exits;
+#endif
+            partGfx_0x260ae0(G_PASS);
+            return false;
+        }
+#if TS_XBOX60_QA
+        if (r.ra == 0x262a10u) ++partTotals.children;
+        else ++partTotals.siblings;
+#endif
+        expected[depth++] = lo32(r.ra);
+        LOAD_GPR(gp, 28); LOAD_F(20); LOAD_F(21);
+        goto L_part_enter;
     }
 
-    void nativePartGfx(G_ARGS) { nativePartGfxLevel(G_PASS, 0u); }
+    void nativePartGfx(G_ARGS) { walkPartGfx(G_PASS); }
 
     // ---- The boot-time differential test
 
@@ -10868,6 +10898,8 @@ namespace
         }
     }
 
+#include "ts_native_room.inl"
+
     // ts_native_selftest.h's testFunction with the heap: the scratch, the
     // heap and the function's static regions are restored before the
     // native run and compared after it.
@@ -10989,9 +11021,11 @@ void registerTsNativeGame2(PS2Runtime &runtime)
 #if TS_NATIVE_MATH_SELFTEST
     enabled = selfTest(runtime);
 #endif
+    const bool treeOk = registerRoomDraws(runtime);
     uint32_t native = 0;
     for (uint32_t i = 0; i < kNativeGame2Count; ++i)
     {
+        if (!treeOk && kNativeGame2[i].address == 0x260ae0u) continue;
         if ((enabled & (1u << i)) != 0u)
         {
             runtime.replaceFunction(kNativeGame2[i].address, kNativeGame2[i].native);

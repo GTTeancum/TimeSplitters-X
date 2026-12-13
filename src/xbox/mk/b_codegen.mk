@@ -20,6 +20,8 @@ TS_CALL_SLOT_CHECK ?= 0
 CODEGEN_SLOTS_H := $(OUT)/gen/ps2_function_slots_xbox.h
 CODEGEN_NATIVE_SRCS := $(GAME)/ts_native_game.cpp $(GAME)/ts_native_game2.cpp $(GAME)/ts_native_game3.cpp \
     $(GAME)/ts_native_math.cpp
+CODEGEN_CALL_SOURCES := $(CODEGEN_NATIVE_SRCS) $(GAME)/ts_native_room.inl
+$(OBJ)/project/game/ts_native_game2.obj: $(GAME)/ts_native_room.inl
 CODEGEN_OBJS := $(patsubst $(ROOT)/%.cpp,$(OBJ)/%.obj,$(CODEGEN_NATIVE_SRCS)) $(OBJ)/src/xbox/xbox_codegen.obj
 ifeq ($(TS_NATIVE_CALL_SLOTS),1)
 EXTRA_DEFINES += -DTS_NATIVE_CALL_SLOTS=1 -I$(OUT)/gen
@@ -31,11 +33,11 @@ endif
 
 # The natives' call targets resolved against this build's compact table.
 # Rewritten only when its text changes, so the natives recompile only then.
-$(CODEGEN_SLOTS_H): $(OUT)/gen/register_functions_xbox.cpp $(CODEGEN_NATIVE_SRCS) \
+$(CODEGEN_SLOTS_H): $(OUT)/gen/register_functions_xbox.cpp $(CODEGEN_CALL_SOURCES) \
                     $(XBOX)/tools/compact_function_table.py $(XBOX)/tools/direct_calls.py
 	@mkdir -p $(dir $@)
 	@echo "[ SLOTS   ] $(notdir $@)"
-	@python $(XBOX)/tools/compact_function_table.py --slots $< $@ $(CODEGEN_NATIVE_SRCS)
+	@python $(XBOX)/tools/compact_function_table.py --slots $< $@ $(CODEGEN_CALL_SOURCES)
 
 # ---- patch_generated.py options (M3.5, M3.9, the indirect-call cache,
 # direct leaf calls). The Xbox60 profile uses all four flow passes and

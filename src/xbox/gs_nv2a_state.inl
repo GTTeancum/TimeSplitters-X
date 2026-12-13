@@ -230,43 +230,55 @@
     uint32_t paletteTick = 0;
     bool clutIdentity = true;  // false: the boot self-test found the load order wrong
     bool clutOrderChecked = false;
-    // The palette cache this replaces, as tags only (1 KB): what it would
-    // have done with each full load, so the [TS:tex] line tells whether its
-    // misses were slot conflicts or GS pages changing (old hit/new/conf/ver).
-    struct OldPaletteTag
-    {
-        uint32_t key = UINT32_MAX, versions = 0; // (versions: the sum's low half)
-    };
-    std::array<OldPaletteTag, kPalettes> oldPaletteTags{};
+    // The upper six hash bits choose a set, the next four select a
+    // hint within it. A stale hint can only cost another search.
+    std::array<uint8_t, kPaletteSets * 16> paletteWays{};
+    static_assert(kPaletteWays <= 256 && kPaletteSets == 64);
 
-    // Loads that take this path: full loads whose source is contiguous.
     bool identityLoad(const GSTex0Reg &t) const
     {
-        return clutIdentity && vram && GSCpuBackend::FullClutLoad(t) && t.cbp <= GSCpuBackend::kLastContiguousClutCbp;
+        return clutIdentity && vram && fullClutLoad(t) && t.cbp <= GSCpuBackend::kLastContiguousClutCbp;
+    }
+
+    // Keep the cold 1 KiB unswizzle off the cache-hit call frame.
+    __attribute__((noinline)) uint64_t readPaletteHash(const GSTex0Reg &tex0)
+    {
+        uint16_t clut[512];
+        cpu.ReadFullClut(tex0.cbp, tex0.cpsm, clut);
+        return GSCpuBackend::HashClut(clut);
     }
 
     void loadFullClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
     {
         const uint32_t key = tex0.cbp | (uint32_t(tex0.cpsm) << 16);
-        const uint64_t versions = versionSum(GSCpuBackend::ClutRange(tex0));
-        OldPaletteTag &old = oldPaletteTags[(tex0.cbp ^ (tex0.cbp >> 7)) % kPalettes]; // (its slot)
-        if (old.key != key)
-            ++(old.key == UINT32_MAX ? s_lookupStats.oldNew : s_lookupStats.oldConflicts);
-        else
-            ++(old.versions != uint32_t(versions) ? s_lookupStats.oldVersions : s_lookupStats.oldHits);
-        old = {key, uint32_t(versions)};
-        PaletteId *const set = &paletteIds[((tex0.cbp * 0x9E3779B1u) >> 26) * kPaletteWays];
-        PaletteId *entry = nullptr, *victim = set;
-        for (uint32_t way = 0; way < kPaletteWays; ++way)
+        // One contiguous 1 KiB palette starting on a 256-byte block.
+        // Keep the two page generations verbatim. At the final page
+        // the contiguous-source admission proves there is no wrap.
+        static_assert(kPageBytes == 32u * 256u);
+        const uint32_t page = tex0.cbp >> 5;
+        const uint64_t versions = pageVersion[page] |
+            (page + 1 < kPageCount ? uint64_t(pageVersion[page + 1]) << 32 : 0ull);
+        const uint32_t slot = (tex0.cbp * 0x9E3779B1u) >> 22;
+        PaletteId *const set = &paletteIds[(slot >> 4) * kPaletteWays];
+        PaletteId *entry = &set[paletteWays[slot]];
+        PaletteId *victim = set;
+        if (entry->key != key)
         {
-            if (set[way].key == key)
+            entry = nullptr;
+            for (uint32_t way = 0; way < kPaletteWays; ++way)
             {
-                entry = &set[way];
-                break;
+                if (set[way].key == key)
+                {
+                    entry = &set[way];
+                    break;
+                }
+                if (set[way].lastUse < victim->lastUse)
+                    victim = &set[way];
             }
-            if (set[way].lastUse < victim->lastUse)
-                victim = &set[way];
+            paletteWays[slot] = uint8_t((entry ? entry : victim) - set);
         }
+        else if (entry->versions == versions)
+            ++s_lookupStats.clutDirect;
         if (entry && entry->versions == versions)
         {
             ++s_lookupStats.clutHits;
@@ -282,12 +294,26 @@
                 entry = victim;
                 entry->key = key;
             }
-            uint16_t clut[512];
-            cpu.ReadFullClut(tex0.cbp, tex0.cpsm, clut); // (identityLoad: the source is contiguous)
             entry->versions = versions;
-            entry->hash = GSCpuBackend::HashClut(clut);
+            entry->hash = readPaletteHash(tex0);
         }
         entry->lastUse = ++paletteTick;
+#if TS_XBOX60_QA && !TS_NV2A_SELFCHECK
+        // Read the live source without forcing a deferred load, advancing
+        // the CPU CLUT generation twice or changing a CLD mirror.
+        if ((paletteTick & 1023u) == 1u)
+        {
+            ++s_lookupStats.clutChecks;
+            const uint64_t fresh = readPaletteHash(tex0);
+            if (fresh != entry->hash)
+            {
+                ++s_lookupStats.clutDiffs;
+                noteDrawDiff("palette page versions", entry->hash, fresh);
+                entry->hash = fresh;
+                clutIdentity = false;
+            }
+        }
+#endif
         cpu.DeferClutLoad(tex0, entry->hash);
         clutHash = entry->hash;
 #if TS_NV2A_SELFCHECK
@@ -299,6 +325,7 @@
         cpu.LoadClutAgain(tex0, texclut);
         cpu.GetClutState(full, mirror);
         const uint64_t fullHash = cpu.ClutHash();
+        ++s_lookupStats.clutChecks;
         if (fast != full || fullHash != clutHash)
         {
             ++s_lookupStats.clutDiffs;

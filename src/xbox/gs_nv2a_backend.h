@@ -132,10 +132,8 @@ struct GSNv2aLookupStats
     // self-check: loads whose result differed from the CPU renderer's.
     uint32_t clutLoads = 0, clutHits = 0, clutNew = 0, clutConflicts = 0, clutVersions = 0, clutOther = 0;
     uint32_t clutFills = 0, clutDiffs = 0;
-    // With palette identities (TS_CLUT_IDENTITY): what the 128-slot
-    // direct-mapped palette cache they replaced would have done with the
-    // same full loads (hit, new, conflict, page versions changed).
-    uint32_t oldHits = 0, oldNew = 0, oldConflicts = 0, oldVersions = 0;
+    // Full loads resolved by the first candidate, sampled live checks.
+    uint32_t clutDirect = 0, clutChecks = 0;
     // Transform-constant rows rebuilt with a new value, rows sent to the GPU.
     uint32_t constRows = 0, constUploads = 0;
     // B-GS (TS_NV2A_KEY_CACHE): draw keys given again for the same state
