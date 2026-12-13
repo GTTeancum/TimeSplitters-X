@@ -10906,6 +10906,7 @@ namespace
 #include "ts_native_visibility.inl"
 
     constexpr NativeEntry kObjectFunctions[] = {
+        {"bgGfx", 0x256830, &bgGfx_0x256830, &nativeBgGfx, &setupBgGfx, false, kBgGlobals, kBgGlobalCount},
         {"bgPortalTick", 0x2586c0, &bgPortalTick_0x2586c0, &nativePortalTick, &setupPortalTick, false,
          kVisibilityGlobals, kVisibilityCount},
         {"bgRoomCalcClip", 0x257b80, &bgRoomCalcClip_0x257b80, &nativeRoomClip, &setupPortalGraph, false,
@@ -10932,6 +10933,7 @@ namespace
         uint8_t globals[kExtraBytesMax];
         static_assert(regionBytes(kVisibilityGlobals, kVisibilityCount) <= kExtraBytesMax);
         static_assert(regionBytes(kRoomGlobals, kRoomGlobalCount) <= kExtraBytesMax);
+        static_assert(regionBytes(kBgGlobals, kBgGlobalCount) <= kExtraBytesMax);
         static_assert(regionBytes(kTickGlobals, kTickGlobalCount) <= kExtraBytesMax);
         std::memcpy(scratch, rdram + kScratch, kScratchBytes);
         {

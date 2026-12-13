@@ -8,6 +8,7 @@ constexpr uint32_t kRoomSizes = 0x01fe9598u;
 struct RoomWork
 {
     uint32_t passes, props, eligible, instances, visible, doublePass, clipped;
+    uint32_t views, scanned, ordered, drawn;
 } roomWork{};
 
 void reportRoomWork(XboxReportLine &line)
@@ -19,6 +20,8 @@ void reportRoomWork(XboxReportLine &line)
              g_nv2aTextureStats.gameFrames - frame, v.passes - last.passes, v.props - last.props,
              v.eligible - last.eligible, v.instances - last.instances, v.visible - last.visible,
              v.doublePass - last.doublePass, v.clipped - last.clipped);
+    line.add(" views=%u scanned=%u ordered=%u drawn=%u", v.views - last.views, v.scanned - last.scanned,
+             v.ordered - last.ordered, v.drawn - last.drawn);
     frame = g_nv2aTextureStats.gameFrames;
     last = v;
 }
@@ -233,6 +236,356 @@ void nativePropGfxRoom(G_ARGS)
         SET_GPR_U64(ctx, 16 + i, READ64(sp + 16u * i));
     SET_GPR_S32(ctx, 29, sp + 0x80u);
     ctx->pc = GPR_U32(ctx, 31);
+}
+
+// bgGfx builds 25 depth lists per view. Preserve insertion order within
+// each list, the per-room marker string on the guest stack and every
+// checkpoint. Calls can change the active view and the room rectangles.
+constexpr uint32_t kBgCounts = 0x01fc4a10u;
+constexpr uint32_t kBgOrder = 0x01fc4a78u;
+constexpr uint32_t kBgDepth = kViewportRoomTables + 16u;
+
+inline bool groupViewRooms(G_ARGS)
+{
+    const uint32_t gp = GPR_U32(ctx, 28), sp = GPR_U32(ctx, 29);
+    const uint32_t view = READ32(gp - 0x4dccu);
+    const uint32_t limit = kBgDepth + 4u * READ32(view);
+    if (int32_t(READ32(limit)) > 24) WRITE32(limit, 24);
+    const uint32_t liveLimit = kBgDepth + 4u * READ32(view);
+    const int32_t last = int32_t(READ32(liveLimit));
+    const uint32_t rooms = READ32(gp - 0x5d9cu);
+    SET_GPR_S32(ctx, 8, view);
+    SET_GPR_U64(ctx, 30, GPR_U64(ctx, 2));
+    SET_GPR_U64(ctx, 5, kBgDepth);
+    SET_GPR_S32(ctx, 6, view);
+    SET_GPR_S32(ctx, 7, rooms);
+    SET_GPR_U64(ctx, 19, 0x330000u);
+    uint32_t cleared = 0;
+    if (last >= 0)
+    {
+        SET_GPR_U64(ctx, 23, 0x1fc0000u);
+        SET_GPR_U64(ctx, 4, kBgDepth);
+        for (;;)
+        {
+            WRITE32(kBgCounts + 4u * cleared, 0);
+            ++cleared;
+            const uint32_t at = kBgDepth + 4u * READ32(view);
+            if (int32_t(READ32(at)) < int32_t(cleared)) break;
+            if (loopCheckpoint(ctx, runtime, 0x2568c0u))
+            {
+                SET_GPR_S32(ctx, 2, at);
+                SET_GPR_S32(ctx, 3, cleared << 2);
+                SET_GPR_S32(ctx, 18, cleared);
+                return false;
+            }
+        }
+        SET_GPR_S32(ctx, 3, cleared << 2);
+    }
+    else
+    {
+        SET_GPR_S32(ctx, 4, limit);
+        SET_GPR_S32(ctx, 3, last);
+    }
+    SET_GPR_S32(ctx, 18, cleared);
+    uint32_t player = READ32(view);
+    if (!player) WRITE32(gp - 0x6cd0u, 0);
+    SET_GPR_U64(ctx, 16, 1);
+    SET_GPR_U64(ctx, 2, 0);
+    if (int32_t(rooms + 1u) <= 1) return true;
+
+    SET_GPR_U64(ctx, 22, 0x350000u);
+    SET_GPR_U64(ctx, 23, 0x1fc0000u);
+    uint32_t a2 = view;
+    bool used = false;
+    for (uint32_t room = 1;; ++room)
+    {
+        const uint32_t table = READ32(kViewportRoomTables + 4u * player);
+        const uint32_t depth = READ32(table + 20u * room);
+        if (depth < 25u)
+        {
+            const uint32_t address = kBgCounts + depth * 4u;
+            const uint32_t index = READ32(address);
+            WRITE32(address, index + 1u);
+            WRITE8(kBgOrder + depth * 200u + index, uint8_t(room));
+            used = true;
+            a2 = kBgOrder;
+        }
+        else a2 = depth;
+        const uint32_t digit = room % 10u;
+        WRITE8(sp + room - 1u, digit == 9 ? ':' : '.');
+#if TS_XBOX60_QA
+        ++roomWork.scanned;
+        roomWork.ordered += depth < 25u;
+#endif
+        const bool more = room < rooms;
+        if (more)
+        {
+            player = READ32(view);
+            if (!loopCheckpoint(ctx, runtime, 0x256928u)) continue;
+        }
+        // The intervening multiplies die at DIV. Only a yield or the last
+        // iteration needs the quotient, remainder and temporary registers.
+        ctx->lo = room / 10u;
+        ctx->hi = digit;
+        SET_GPR_U64(ctx, 2, more);
+        SET_GPR_S32(ctx, 3, more ? player : 10u);
+        SET_GPR_U64(ctx, 4, digit);
+        SET_GPR_S32(ctx, 5, sp + room - 1u);
+        SET_GPR_S32(ctx, 6, a2);
+        SET_GPR_S32(ctx, 16, room + 1u);
+        if (used) SET_GPR_U64(ctx, 21, 0x1fc0000u);
+        return !more;
+    }
+}
+
+inline bool drawViewRooms(G_ARGS)
+{
+    const uint32_t gp = GPR_U32(ctx, 28);
+    const uint32_t view = READ32(gp - 0x4dccu);
+    const uint32_t limit = kBgDepth + 4u * READ32(view);
+    SET_GPR_S32(ctx, 2, view);
+    SET_GPR_S32(ctx, 3, limit);
+    SET_GPR_U64(ctx, 4, kBgDepth);
+    SET_GPR_U64(ctx, 18, LW(limit));
+    SET_GPR_U64(ctx, 23, 0x1fc0000u);
+    if (neg64(GPR_U64(ctx, 18))) return true;
+    SET_GPR_U64(ctx, 3, kBgCounts);
+    for (;;)
+    {
+        const uint32_t at = kBgCounts + 4u * GPR_U32(ctx, 18);
+        SET_GPR_S32(ctx, 2, at);
+        SET_GPR_U64(ctx, 20, LW(at));
+        SET_GPR_U64(ctx, 17, 0);
+        SET_GPR_U64(ctx, 19, addiu(GPR_U64(ctx, 18), -1));
+        if (gtz64(GPR_U64(ctx, 20)))
+        {
+            SET_GPR_U64(ctx, 22, 0x350000u);
+            SET_GPR_U64(ctx, 21, 0x1fc0000u);
+            do
+            {
+                const uint32_t slot = GPR_U32(ctx, 18) * 200u + GPR_U32(ctx, 17);
+                const uint32_t room = READ8(kBgOrder + slot);
+                const uint32_t player = READ32(READ32(gp - 0x4dccu));
+                const uint32_t offset = 20u * room;
+                const uint32_t rec = READ32(kViewportRoomTables + 4u * player) + offset;
+                const int32_t right = int32_t(READ32(rec + 12u));
+                const int32_t left = right < 0 ? 0 : int32_t(READ32(rec + 4u));
+                ctx->lo = offset;
+                ctx->hi = 0;
+                SET_GPR_U64(ctx, 16, room);
+                SET_GPR_S32(ctx, 4, right < 0 ? offset : uint32_t(left));
+                SET_GPR_U64(ctx, 5, kViewportRoomTables);
+                SET_GPR_U64(ctx, 6, kBgOrder);
+                SET_GPR_S32(ctx, 7, player);
+                if (right >= 0 && left < 640 && left < right)
+                {
+#if TS_XBOX60_QA
+                    ++roomWork.drawn;
+#endif
+                    const uint32_t count = READ32(gp - 0x6cd0u) + (player == 0);
+                    if (!player) WRITE32(gp - 0x6cd0u, count);
+                    SET_GPR_S32(ctx, 2, count);
+                    SET_GPR_S32(ctx, 3, right);
+                    SET_GPR_U64(ctx, 4, 0);
+                    if (!guestCall(G_PASS, 0x2b7ea8u, 0x256b3c, 0x256b44)) return false;
+                    SET_GPR_U64(ctx, 4, 3);
+                    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256b44, 0x256b4c)) return false;
+                    SET_GPR_U64(ctx, 4, 1);
+                    if (!guestCall(G_PASS, 0x2b7df0u, 0x256b4c, 0x256b54)) return false;
+                    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                    SET_GPR_U64(ctx, 5, 0);
+                    if (!guestCall(G_PASS, 0x26fe08u, 0x256b58, 0x256b60)) return false;
+                    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                    if (!guestCall(G_PASS, 0x2a61c8u, 0x256b60, 0x256b68)) return false;
+                    SET_GPR_U64(ctx, 4, 1);
+                    if (!guestCall(G_PASS, 0x2b7ea8u, 0x256b68, 0x256b70)) return false;
+                    SET_GPR_U64(ctx, 4, 2);
+                    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256b70, 0x256b78)) return false;
+                    if (!guestCall(G_PASS, 0x226df8u, 0x256b78, 0x256b80)) return false;
+                    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 2));
+                    if (!guestCall(G_PASS, 0x2b7df0u, 0x256b80, 0x256b88)) return false;
+                    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                    SET_GPR_U64(ctx, 5, 1);
+                    if (!guestCall(G_PASS, 0x26fe08u, 0x256b8c, 0x256b94)) return false;
+                    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                    if (!guestCall(G_PASS, 0x258888u, 0x256b94, 0x256b9c)) return false;
+                    const uint32_t id = GPR_U32(ctx, 16);
+                    const uint32_t out = GPR_U32(ctx, 29) + id;
+                    divide(id, 10, ctx->lo, ctx->hi);
+                    SET_GPR_S32(ctx, 4, out);
+                    WRITE8(out - 1u, uint8_t(ctx->hi + '0'));
+                }
+                SET_GPR_U64(ctx, 17, addiu(GPR_U64(ctx, 17), 1));
+                const bool more = slt(GPR_U64(ctx, 17), GPR_U64(ctx, 20));
+                SET_GPR_U64(ctx, 2, more);
+                SET_GPR_U64(ctx, 3, 200);
+                if (!more) break;
+                if (loopCheckpoint(ctx, runtime, 0x256ad0u)) return false;
+            } while (true);
+        }
+        SET_GPR_U64(ctx, 18, GPR_U64(ctx, 19));
+        SET_GPR_U64(ctx, 3, kBgCounts);
+        if (neg64(GPR_U64(ctx, 18))) return true;
+        if (loopCheckpoint(ctx, runtime, 0x256aa8u)) return false;
+    }
+}
+
+void nativeBgGfx(G_ARGS)
+{
+#if TS_XBOX60_QA
+    ++roomWork.views;
+#endif
+    const uint32_t stack = GPR_U32(ctx, 29) - 0x490u;
+    SET_GPR_S32(ctx, 29, stack);
+    WRITE64(stack + 0x470, GPR_U64(ctx, 30));
+    WRITE64(stack + 0x480, GPR_U64(ctx, 31));
+    for (unsigned i = 0; i < 8; ++i)
+        WRITE64(stack + 0x3f0 + 16u * i, GPR_U64(ctx, 16 + i));
+    SET_GPR_U64(ctx, 17, 0x350000u);
+    SET_GPR_U64(ctx, 4, 0);
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256860, 0x256868)) return;
+    if (!groupViewRooms(G_PASS)) return;
+    SET_GPR_U64(ctx, 4, 0);
+    if (!guestCall(G_PASS, 0x2b7ea8u, 0x2569d0, 0x2569d8)) return;
+    SET_GPR_U64(ctx, 3, kViewportAddress);
+    SET_GPR_U64(ctx, 4, LW(kViewportAddress));
+    SET_GPR_U64(ctx, 7, LW(kViewportAddress + 0x18));
+    SET_GPR_U64(ctx, 5, LW(kViewportAddress + 0x14));
+    SET_GPR_U64(ctx, 6, LW(kViewportAddress + 4));
+    if (!guestCall(G_PASS, 0x2b8050u, 0x2569e8, 0x2569f0)) return;
+    const uint32_t view = READ32(GPR_U32(ctx, 28) - 0x4dccu);
+    SET_GPR_S32(ctx, 4, view);
+    SET_GPR_U64(ctx, 2, LW(view + 0x184u));
+    SET_GPR_U64(ctx, 5, 0);
+    if (GPR_U64(ctx, 2))
+    {
+        SET_GPR_S32(ctx, 4, READ32(view) + 0xcdu);
+        if (!guestCall(G_PASS, 0x26fe08u, 0x256a04, 0x256a0c)) return;
+    }
+
+    // Special rooms have independent pass order before and after
+    // the regular depth lists. Restore the initial depth mode last.
+    SET_GPR_U64(ctx, 4, 1);
+    if (!guestCall(G_PASS, 0x2b7ea8u, 0x256a0c, 0x256a14)) return;
+    SET_GPR_U64(ctx, 4, 2);
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256a14, 0x256a1c)) return;
+    SET_GPR_U64(ctx, 4, 0xd3);
+    SET_GPR_U64(ctx, 5, 1);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256a20, 0x256a28)) return;
+    SET_GPR_U64(ctx, 4, 3);
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256a28, 0x256a30)) return;
+    SET_GPR_U64(ctx, 4, 0xd1);
+    SET_GPR_U64(ctx, 5, 0);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256a34, 0x256a3c)) return;
+    SET_GPR_U64(ctx, 4, 0xd1);
+    SET_GPR_U64(ctx, 5, 1);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256a40, 0x256a48)) return;
+    SET_GPR_U64(ctx, 4, 0);
+    if (!guestCall(G_PASS, 0x2b7ea8u, 0x256a48, 0x256a50)) return;
+    SET_GPR_U64(ctx, 4, 3);
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256a50, 0x256a58)) return;
+    SET_GPR_U64(ctx, 4, 0xd4);
+    SET_GPR_U64(ctx, 5, 0);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256a5c, 0x256a64)) return;
+    SET_GPR_U64(ctx, 4, 1);
+    if (!guestCall(G_PASS, 0x2b7ea8u, 0x256a64, 0x256a6c)) return;
+    SET_GPR_U64(ctx, 4, 2);
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256a6c, 0x256a74)) return;
+    SET_GPR_U64(ctx, 4, 0xd4);
+    SET_GPR_U64(ctx, 5, 1);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256a78, 0x256a80)) return;
+
+    if (!drawViewRooms(G_PASS)) return;
+    if (!guestCall(G_PASS, 0x2a6250u, 0x256be4, 0x256bec)) return;
+    SET_GPR_U64(ctx, 4, 1);
+    if (!guestCall(G_PASS, 0x2b7ea8u, 0x256bec, 0x256bf4)) return;
+    SET_GPR_U64(ctx, 4, 3);
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256bf4, 0x256bfc)) return;
+    SET_GPR_U64(ctx, 4, 0xd2);
+    SET_GPR_U64(ctx, 5, 0);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256c00, 0x256c08)) return;
+    SET_GPR_U64(ctx, 4, 0xd2);
+    SET_GPR_U64(ctx, 5, 1);
+    if (!guestCall(G_PASS, 0x26fe08u, 0x256c0c, 0x256c14)) return;
+    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 30));
+    if (!guestCall(G_PASS, 0x2b7cd0u, 0x256c14, 0x256c1c)) return;
+
+    const uint32_t sp = GPR_U32(ctx, 29);
+    const uint32_t n = READ32(GPR_U32(ctx, 28) - 0x5d9cu);
+    SET_GPR_S32(ctx, 3, n);
+    SET_GPR_S32(ctx, 2, sp + n);
+    SET_GPR_U64(ctx, 31, READ64(sp + 0x480));
+    SET_GPR_U64(ctx, 30, READ64(sp + 0x470));
+    for (unsigned i = 8; i--;)
+        SET_GPR_U64(ctx, 16 + i, READ64(sp + 0x3f0 + 16u * i));
+    WRITE8(sp + n, 0);
+    SET_GPR_S32(ctx, 29, sp + 0x490u);
+    ctx->pc = GPR_U32(ctx, 31);
+}
+
+// Cover the whole view, including the real blend/depth packets, an
+// empty glass list, both decal passes and room markers. Limit fixtures
+// to twelve rooms at three depths so the saved order spans stay small.
+constexpr uint32_t kBgDecals = 0x01fe9d48u;
+constexpr SavedRegion kBgGlobals[] = {
+    {kViewportIndexPointer, 4}, {kViewportRoomTables, 32}, {kViewportAddress, 28},
+    {kRoomCountAddress, 4}, {kRoomTableAddress, 4}, {kBgCounts, 100},
+    {kBgOrder, 12}, {kBgOrder + 200u, 12}, {kBgOrder + 24u * 200u, 12},
+    {kRoomSizes, 13 * 4}, {kRoomSizes + 205u * 4, 8 * 4}, {kBgDecals, 13 * 4},
+    {kGameGp - 0x4cf4u, 4}, {kGameGp - 0x6090u, 4}, {kGameGp - 0x6cd0u, 4},
+    {kGameGp - 0x4b5cu, 12}, {kDlListAddress, 4}, {kMemdbPointerAddress, 4}, {kMemdbUsedAddress, 4},
+};
+constexpr uint32_t kBgGlobalCount = sizeof(kBgGlobals) / sizeof(kBgGlobals[0]);
+
+void setupBgGfx(TestRng &rng, R5900Context &, uint8_t *rdram)
+{
+    auto put = [&](uint32_t at, uint32_t value) { writeTestWord(rdram, at, value); };
+    constexpr uint32_t view = kScratch, order = kScratch + 0x200, rooms = kScratch + 0x340;
+    constexpr uint32_t matrix = kScratch + 0x600, empty = kScratch + 0x640;
+    const unsigned player = rng.next() & 3u;
+    const int limits[] = {-1, 0, 1, 24, 25};
+    const int limit = limits[rng.next() % 5];
+    const unsigned count = rng.next() % 13;
+    put(kViewportIndexPointer, view);
+    put(view, player);
+    put(view + 0x184, rng.next() & 1u);
+    put(view + 0x6e4, matrix);
+    put(kViewportRoomTables + 4 * player, order);
+    put(kBgDepth + 4 * player, uint32_t(limit));
+    put(kRoomTableAddress, rooms);
+    put(kRoomCountAddress, count);
+    put(kViewportAddress, 320 * (player & 1u));
+    put(kViewportAddress + 4, 320 * (1 + (player & 1u)));
+    put(kViewportAddress + 20, 112 * (player >> 1));
+    put(kViewportAddress + 24, 112 * (1 + (player >> 1)));
+    put(kGameGp - 0x6cd0u, rng.next());
+    put(kGameGp - 0x4cf4u, 0);
+    put(kGameGp - 0x6090u, (rng.next() & 1u) ? 23 : 0);
+    put(kGameGp - 0x4b5cu, rng.next() % 4);
+    put(kGameGp - 0x4b58u, rng.next() % 3);
+    put(kGameGp - 0x4b54u, rng.next() % 3);
+    put(kDlListAddress, kScratch + 0x800);
+    put(kMemdbPointerAddress, kScratch + 0x1100);
+    put(kMemdbUsedAddress, 0);
+    put(empty, 0);
+    put(kBgDecals, 0);
+    for (unsigned i = 205; i <= 212; ++i) put(kRoomSizes + 4u * i, 0);
+    for (unsigned i = 1; i <= count; ++i)
+    {
+        const int depth[] = {0, 0, 1, 24, 25, -1};
+        const int d = depth[rng.next() % 6];
+        const uint32_t rec = order + i * 20u;
+        put(rec, d <= limit || d == 25 ? uint32_t(d) : ~0u);
+        // Bound display list writes even if all six eligible rooms pass.
+        const int left[] = {-1, 0, 639, 640, 320, 32};
+        const int right[] = {0, -1, 640, 641, 320, 600};
+        const unsigned pair = i > 6 ? 1 : rng.next() % 6;
+        put(rec + 4, uint32_t(left[pair]));
+        put(rec + 12, uint32_t(right[pair]));
+        put(kRoomSizes + 4u * i, 0);
+        put(kBgDecals + 4u * i, 0);
+        put(rooms + 44u * i + 16u, empty);
+    }
 }
 
 // Use the normal guest call table for children. One eligible prop can
