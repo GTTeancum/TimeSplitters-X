@@ -326,6 +326,8 @@ namespace
         line.add(" splitSix=%u", g_vif1Timing.splitSix - previous.splitSix);
         line.add(" folded=%u blocks=%u bytes=%u single=%u", g.folded - prev.folded,
                  g.blocks - prev.blocks, g.blockBytes - prev.blockBytes, g.single - prev.single);
+        line.add(" next=%u posDiff=%u/%u", g_vif1Timing.following - previous.following,
+                 g_vif1Timing.cursorDiffs, g_vif1Timing.cursorChecks);
         previous = g_vif1Timing;
         prev = g;
         frame = g_nv2aTextureStats.gameFrames;

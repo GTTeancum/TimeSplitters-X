@@ -125,36 +125,99 @@ public:
     // STCYCL 4/4 and four rows in the middle piece. A rectangle inherits
     // the cycle and starts its six rows with one at the end of the first
     // piece. Prove both remaining pieces and the call before consuming.
-    const uint8_t *takeUploadCall(uint32_t cycle, const uint8_t *&head, uint32_t &upload, uint32_t &call)
+    const uint8_t *takeUploadCall(uint32_t cycle, const uint8_t *&head, uint32_t &upload, uint32_t &call,
+                                  bool following = false)
     {
-        const auto left = m_end - m_cur;
-        if ((left != 12 && left != 28) || m_last - m_next < 2 || m_savedNext || m_next[1].second != 16)
+        if (m_savedNext) return nullptr;
+        auto next = m_next;
+        const uint8_t *start = m_cur;
+        uint32_t left = uint32_t(m_end - m_cur);
+        uint32_t extra = 0;
+        if (following)
+        {
+            if (left) return nullptr;
+#if TS_XBOX60_QA
+            if (g_vif1Timing.cursorDiffs) return nullptr;
+#endif
+            // Chained call after finishUploadCall. Inspect the next complete
+            // header without entering it. A token or any partial sequence
+            // stays at its original command boundary for the outer loop.
+            if (m_last - next < 3 || (next->second != 16 && next->second != 32) ||
+                g_vif1Tokens.entryOf(next->first)) return nullptr;
+            uint32_t nop;
+            std::memcpy(&nop, next->first, 4);
+            if (nop) return nullptr;
+            extra = next->second;
+            start = next->first + 4;
+            left = extra - 4;
+            ++next;
+        }
+        if ((left != 12 && left != 28) || m_last - next < 2 || next[1].second != 16)
             return nullptr;
         uint32_t header[3];
-        std::memcpy(header, m_cur, sizeof(header));
+        std::memcpy(header, start, sizeof(header));
         if (header[0]) return nullptr;
         if (left == 12)
         {
-            if (m_next[0].second != 64 || header[1] != 0x01000404u || (header[2] & 0xfffffc00u) != 0x6c048000u)
+            if (next[0].second != 64 || header[1] != 0x01000404u || (header[2] & 0xfffffc00u) != 0x6c048000u)
                 return nullptr;
         }
-        else if (m_next[0].second != 80 || header[1] || header[2] != 0x6c068000u ||
+        else if (next[0].second != 80 || header[1] || header[2] != 0x6c068000u ||
                  ((cycle ^ (cycle >> 8)) & 255u))
             return nullptr;
-        const auto *rows = m_next[0].first;
-        const auto *tail = m_next[1].first;
+        const auto *rows = next[0].first;
+        const auto *tail = next[1].first;
         if (g_vif1Tokens.entryOf(rows) || g_vif1Tokens.entryOf(tail)) return nullptr;
         std::memcpy(&call, tail, 4);
         if ((call & 0xffff0000u) != 0x14000000u) return nullptr;
-        head = left == 12 ? nullptr : m_cur + 12;
+        head = left == 12 ? nullptr : start + 12;
         upload = header[2];
-        m_tail -= m_next[0].second + 16;
-        m_next += 2;
+#if TS_XBOX60_QA
+        if (following && !(g_vif1Timing.following++ & 255u))
+        {
+            ++g_vif1Timing.cursorChecks;
+            if (!checkFollowing(cycle, head, rows, upload, call, tail, next + 2,
+                                m_tail - extra - next[0].second - 16))
+            {
+                ++g_vif1Timing.cursorDiffs;
+                return nullptr;
+            }
+        }
+#endif
+        m_tail -= extra + next[0].second + 16;
+        m_next = next + 2;
         m_end = tail + 16;
         m_cur = tail + 4;
         loadNext();
         return rows;
     }
+
+#if TS_XBOX60_QA
+    // Inspect a copy, never execute the program twice. All three pieces
+    // have already been checked for tokens and exact lengths.
+    __attribute__((noinline)) bool checkFollowing(uint32_t cycle, const uint8_t *head, const uint8_t *rows,
+                                                  uint32_t upload, uint32_t call, const uint8_t *tail,
+                                                  const PS2Memory::Vif1Piece *after, uint32_t unread) const
+    {
+        Vif1PieceReader scan = *this;
+        uint32_t word;
+        if (scan.tokenAhead() || !scan.word(word) || word || !scan.word(word) || word ||
+            !scan.word(word) || word != (head ? 0u : 0x01000404u) ||
+            !scan.word(word) || word != upload)
+            return false;
+        if (head)
+        {
+            if (((cycle ^ (cycle >> 8)) & 255u) || scan.avail() != 16 || scan.here() != head)
+                return false;
+            scan.advance(16);
+        }
+        const unsigned bytes = head ? 80 : 64;
+        if (scan.avail() != bytes || scan.here() != rows) return false;
+        scan.advance(bytes);
+        return scan.word(word) && word == call && scan.here() == tail + 4 && scan.avail() == 12 &&
+               scan.piece() == after && scan.left() == unread + 12;
+    }
+#endif
 
     // Recheck the trailing VIFcodes after MSCAL, which may have written
     // memory. Leave any other sequence for the regular command loop.

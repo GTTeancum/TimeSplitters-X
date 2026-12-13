@@ -2225,39 +2225,48 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
                     const uint8_t *head;
                     if (const uint8_t *src = in.takeUploadCall(vif1_regs.cycle, head, upload, call))
                     {
-                        const uint32_t row = (upload + vif1_regs.tops) & 1023u;
-                        if (head)
+                        // Process complete adjacent uploads at the same command
+                        // boundary. Read the next header only after the prior
+                        // program and its trailing words have completed.
+                        do
                         {
-                            window.finish(*this);
-                            g_vu1WatchedRows.note(row, 6);
-                            copyQword(m_vu1Data + 16u * row, head);
-                            copyVuRows(m_vu1Data, (row + 1u) & 1023u, src, 5);
-                            counts.fast += 6;
-#if TS_XBOX60_QA
-                            ++g_vif1Timing.splitSix;
-#endif
-                        }
-                        else
-                        {
-                            if (window.settle && !window.acceptMatrix(*this, upload, call, src))
+                            vif1_regs.code = 0;
+                            vif1_regs.num = 0;
+                            const uint32_t row = (upload + vif1_regs.tops) & 1023u;
+                            if (head)
+                            {
                                 window.finish(*this);
-                            vif1_regs.cycle = 0x0404;
-                            g_vu1WatchedRows.note(row, 4);
-                            copyVuRows(m_vu1Data, row, src, 4);
-                            counts.fast += 4;
+                                g_vu1WatchedRows.note(row, 6);
+                                copyQword(m_vu1Data + 16u * row, head);
+                                copyVuRows(m_vu1Data, (row + 1u) & 1023u, src, 5);
+                                counts.fast += 6;
 #if TS_XBOX60_QA
-                            ++g_vif1Timing.matrices;
+                                ++g_vif1Timing.splitSix;
 #endif
-                        }
-                        vif1_regs.code = call;
-                        vif1_regs.num = 0;
-                        vif1Mscal(call);
-                        uint32_t finalCode;
-                        if (in.finishUploadCall(head != nullptr, finalCode))
-                        {
+                            }
+                            else
+                            {
+                                if (window.settle && !window.acceptMatrix(*this, upload, call, src))
+                                    window.finish(*this);
+                                vif1_regs.cycle = 0x0404;
+                                g_vu1WatchedRows.note(row, 4);
+                                copyVuRows(m_vu1Data, row, src, 4);
+                                counts.fast += 4;
+#if TS_XBOX60_QA
+                                ++g_vif1Timing.matrices;
+#endif
+                            }
+                            vif1_regs.code = call;
+                            vif1_regs.num = 0;
+                            vif1Mscal(call);
+                            uint32_t finalCode;
+                            if (!in.finishUploadCall(head != nullptr, finalCode)) break;
                             vif1_regs.code = finalCode;
                             vif1_regs.num = 0;
-                        }
+                            if (m_vif1PendingPath2ImageQwc || !m_vu1Data || (vif1_regs.mode & 3u) || g_vif1DryDecode)
+                                break;
+                            src = in.takeUploadCall(vif1_regs.cycle, head, upload, call, true);
+                        } while (src);
                         continue;
                     }
                 }
