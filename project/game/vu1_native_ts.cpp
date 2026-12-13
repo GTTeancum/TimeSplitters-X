@@ -92,6 +92,7 @@ namespace
                  now.uniform - old.uniform, now.streamed - old.streamed, now.planChecks - old.planChecks,
                  now.fused - old.fused, now.fusedRepeat - old.fusedRepeat,
                  unsigned((now.setup - old.setup) / 1000), unsigned((now.begin - old.begin) / 1000));
+        line.add(" reused=%u", now.prefixes - old.prefixes);
         old = now;
 #endif
 #if TS_GS_MATERIAL_TABLE

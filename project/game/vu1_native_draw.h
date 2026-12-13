@@ -127,6 +127,7 @@ namespace ts_native_draw
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
         uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
+        uint32_t prefixes = 0;
     };
     inline StripTotals g_stripTotals;
 #endif
@@ -269,7 +270,7 @@ namespace ts_native_draw
         uint32_t tag;
         uint16_t vertices;
         uint8_t count;
-        uint8_t sizes[24];
+        uint8_t codes[24]; // low 7 bits length, high bit parity of all preceding vertices
     };
     static_assert(sizeof(StripPlan) == 32);
 
@@ -292,13 +293,13 @@ namespace ts_native_draw
             return nullptr;
         const uint32_t available = kDataQwords - top - L.vertexBase - (L.lit ? 144u : 128u);
         unsigned total = 0;
-        for (unsigned i = 0; i < sizeof(p.sizes); ++i)
+        for (unsigned i = 0; i < sizeof(p.codes); ++i)
         {
             const uint32_t header = word(i * 16u);
             const uint32_t n = header & 0x7fffu;
             if (n < 3 || n > 64 || (word(i * 16u + 4) & mask) != tag || total + n > available)
                 return nullptr;
-            p.sizes[i] = uint8_t(n);
+            p.codes[i] = uint8_t(n | ((total & 1u) << 7));
             total += n;
             if (header & 0x8000u)
             {
@@ -354,68 +355,104 @@ namespace ts_native_draw
     };
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-    // One pass over owned XYZ/RGBA/indices and live ST, in store order
-    // for the write-combined ring. Keep the same field offsets, odd-strip
-    // prefixes, low-byte colours and signed-zero Q handling as the VU path.
+    // A packed group starts at vertex zero in the owned bank. The plan
+    // already knows each strip's parity relative to that first vertex.
+    // Fold in the incoming winding once. A repeated vertex is decoded
+    // once and stored twice, without reading write-combined memory.
     template <uint32_t kind>
-    inline void emitPacked(GSXfCursor &c, const ts_geometry::Bank &bank, const uint8_t *data,
-                           uint32_t vi, uint32_t n)
+    inline void writePackedGroup(GSXfCursor &c, const ts_geometry::Bank &bank,
+                                 const uint8_t *data, const StripPlan &plan, unsigned base)
     {
         using namespace ts_native_xf;
         constexpr Layout L = kLayouts[kind];
-        constexpr uint32_t stride = L.lit ? sizeof(GSXfVertex) : sizeof(CompactVertex);
+        constexpr unsigned stride = L.lit ? sizeof(GSXfVertex) : sizeof(CompactVertex);
         uint8_t *out = L.lit ? reinterpret_cast<uint8_t *>(c.next) : c.compactNext;
-        const unsigned base = vi - (bank.top + L.vertexBase);
-        const uint8_t *row = data + vi * 16;
-        for (uint32_t i = base; i < base + n; ++i, row += 16, out += stride)
-        {
-            // Exact-width stores keep the write-combined stream monotonic.
-            // Never touch the next attribute or load a fourth packed lane.
-            auto pair = [&](unsigned offset, const uint8_t *in) {
-                _mm_storel_pi(reinterpret_cast<__m64 *>(out + offset),
-                              _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(in)));
-            };
-            auto triple = [&](unsigned offset, const uint8_t *in) {
-                pair(offset, in);
-                std::memcpy(out + offset + 8, in + 8, 4);
-            };
-            triple(0, bank.xyz + 12 * i);
+        const uint8_t *tex = data + (base + L.st) * 16;
+        auto pair = [](const uint8_t *in) {
+            return _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(in));
+        };
+        auto lane = [](const uint8_t *in) {
+            return _mm_load_ss(reinterpret_cast<const float *>(in));
+        };
+        auto emit = [&](unsigned i, bool twice) __attribute__((always_inline)) {
+            // Only XYZ is guaranteed for the last packed position and normal.
+            const uint8_t *xyz = bank.xyz + 12 * i;
+            const __m128 xy = pair(xyz), z = lane(xyz + 8);
+            __m128 nxny, nz, st;
             if constexpr (L.lit || L.envMap)
-                triple(12, bank.normals + 12 * i);
-            auto writeColor = [&]() {
-                uint32_t rgba;
-                std::memcpy(&rgba, bank.rgba + 4 * i, 4);
-                const uint32_t reversed = __builtin_bswap32(rgba);
-                const uint32_t argb = (reversed >> 8) | (reversed << 24);
-                std::memcpy(out + 24, &argb, 4);
-            };
-            if constexpr (L.lit) writeColor();
+            {
+                const uint8_t *normal = bank.normals + 12 * i;
+                nxny = pair(normal);
+                nz = lane(normal + 8);
+            }
+            uint32_t rgba;
+            std::memcpy(&rgba, bank.rgba + 4 * i, 4);
+            const uint32_t reversed = __builtin_bswap32(rgba);
+            const uint32_t argb = (reversed >> 8) | (reversed << 24);
+            uint32_t q, bone = 0;
             if constexpr (!L.envMap)
             {
-                constexpr unsigned offset = L.lit ? 28 : 12;
-                const uint8_t *st = row + L.st * 16;
-                pair(offset, st);
-                uint32_t q;
-                std::memcpy(&q, st + 8, 4);
+                st = pair(tex + 16 * i);
+                std::memcpy(&q, tex + 16 * i + 8, 4);
                 if (!(q & 0x7fffffffu)) q = 0x3f800000u;
-                std::memcpy(out + offset + 8, &q, 4);
             }
-            if constexpr (!L.lit) writeColor();
-            if constexpr (L.lit)
+            if constexpr (L.skinned)
             {
-                uint32_t bone = 0;
-                if constexpr (L.skinned)
-                {
-                    // After expansion the low word is clamped to [0,2].
-                    // Sign-extended bytes also land in the last bucket.
-                    const uint8_t index = bank.indices[4 * i];
-                    bone = index == 0 ? 0 : index == 1 ? 0x40800000u : 0x41000000u;
-                }
-                std::memcpy(out + 40, &bone, 4);
+                const uint8_t index = bank.indices[4 * i];
+                bone = index == 0 ? 0 : index == 1 ? 0x40800000u : 0x41000000u;
             }
+            auto store = [&](uint8_t *dst) __attribute__((always_inline)) {
+                _mm_storel_pi(reinterpret_cast<__m64 *>(dst), xy);
+                _mm_store_ss(reinterpret_cast<float *>(dst + 8), z);
+                if constexpr (L.lit || L.envMap)
+                {
+                    _mm_storel_pi(reinterpret_cast<__m64 *>(dst + 12), nxny);
+                    _mm_store_ss(reinterpret_cast<float *>(dst + 20), nz);
+                }
+                if constexpr (L.lit) std::memcpy(dst + 24, &argb, 4);
+                if constexpr (!L.envMap)
+                {
+                    constexpr unsigned off = L.lit ? 28 : 12;
+                    _mm_storel_pi(reinterpret_cast<__m64 *>(dst + off), st);
+                    std::memcpy(dst + off + 8, &q, 4);
+                }
+                if constexpr (!L.lit) std::memcpy(dst + 24, &argb, 4);
+                else std::memcpy(dst + 40, &bone, 4);
+            };
+            store(out);
+            if (twice) store(out + stride);
+            out += twice ? 2 * stride : stride;
+        };
+
+        const uint8_t flip = c.odd ? 0x80u : 0u;
+        uint8_t *codes = c.ranges + c.strips;
+        unsigned vertex = 0, limit = 0, k = 0;
+        for (;;)
+        {
+            // Combine strips with no physical prefix into a single run.
+            unsigned stop = plan.vertices;
+            while (k < plan.count)
+            {
+                const unsigned code = plan.codes[k] ^ flip;
+                codes[k++] = uint8_t(code);
+                const unsigned first = limit;
+                limit += code & 127u;
+                if (code & 128u)
+                {
+                    stop = first;
+                    break;
+                }
+            }
+            for (; vertex < stop; ++vertex) emit(vertex, false);
+            if (stop == plan.vertices) break;
+            emit(vertex++, true);
         }
-        if constexpr (L.lit) c.next += n;
+        if constexpr (L.lit) c.next = reinterpret_cast<GSXfVertex *>(out);
         else c.compactNext = out;
+        c.join = true;
+        c.odd ^= (plan.vertices & 1u) != 0;
+        c.strips += plan.count;
+        c.vertices += plan.vertices;
     }
 
     // Each strip takes its own range code, but adjacent vertex arrays
@@ -425,10 +462,10 @@ namespace ts_native_draw
     inline void writeRanges(GSXfCursor &c, const uint8_t *data, const Strip *first, uint32_t count,
                             const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
     {
+        if (packed && plan)
+            return writePackedGroup<kind>(c, *packed, data, *plan, base);
         uint32_t start = base;
         auto emit = [&](uint32_t limit) {
-            if (packed)
-                return emitPacked<kind>(c, *packed, data, start, limit - start);
             if constexpr (kind == ts_native_xf::Plain || kind == ts_native_xf::EnvMap)
                 c.compactNext = ts_native_xf::decodeCompactSpan<kind == ts_native_xf::EnvMap>(
                     c.compactNext, data, start, limit - start);
@@ -443,7 +480,7 @@ namespace ts_native_draw
         uint32_t limit = base;
         for (uint32_t k = 0; k < count; ++k)
         {
-            const uint32_t n = plan ? plan->sizes[k] : first[k].n;
+            const uint32_t n = plan ? plan->codes[k] & 127u : first[k].n;
             *codes++ = uint8_t(n | (unsigned(odd) << 7));
             if (odd)
             {
@@ -545,7 +582,14 @@ namespace ts_native_draw
         if (packed) packed->emitted = true;
 #if TS_NATIVE_RING_SELFCHECK
         const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
-        g_stripTotals.bytes += uint32_t(end - begin);
+        const uint32_t bytes = uint32_t(end - begin);
+        g_stripTotals.bytes += bytes;
+        if (packed && plan)
+        {
+            const unsigned records = cursor.compact ? bytes / sizeof(ts_native_xf::CompactVertex)
+                                                    : bytes / sizeof(GSXfVertex);
+            g_stripTotals.prefixes += records - plan->vertices;
+        }
         ++g_stripTotals.batches;
 #endif
     }
@@ -832,8 +876,11 @@ namespace ts_native_draw
             const uint32_t count = readHeaders();
             bool diff = count != plan->count;
             for (uint32_t k = 0; !diff && k < count; ++k)
-                diff = strips[k].n != plan->sizes[k] ||
+            {
+                const unsigned parity = (strips[k].vi - top - L.vertexBase) & 1u;
+                diff = (strips[k].n | (parity << 7)) != plan->codes[k] ||
                        ((strips[k].tag[1] >> 14) & 4095u) != ((plan->tag >> 14) & 4095u);
+            }
             if (diff || !count || strips[count - 1].vi + strips[count - 1].n != top + L.vertexBase + plan->vertices)
             {
                 ++g_nv2aTextureStats.ringDiffs;
