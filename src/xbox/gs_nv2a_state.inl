@@ -1773,21 +1773,40 @@
         return uint32_t(out - start);
     }
 
-    struct DrawKey
+    struct TextureRegs
     {
         const Texture *texture = nullptr;
         int program = 0;
         uint32_t address = 0, filter = 0, levels = 0; // levels: the texture's mip count (CONTROL0's LOD clamp)
+        bool operator==(const TextureRegs &) const = default;
+    };
+    struct RasterRegs
+    {
         uint32_t blendEnable = 0, sfactor = 0, dfactor = 0, equation = 0, blendColor = 0;
         uint32_t alphaTest = 0, alphaFunc = 0, alphaRef = 0;
         uint32_t depthTest = 0, depthFunc = 0, depthMask = 0;
         uint32_t colorMask = 0, shade = 0;
+        bool operator==(const RasterRegs &) const = default;
+    };
+    struct DrawKey : TextureRegs, RasterRegs
+    {
         uint32_t vertexMode = 0, constSerial = 0; // transform programs (BeginXfRun)
         uint32_t topology = 0;                    // 0 triangle list, 1 one triangle strip (joined)
 #if TS_NV2A_SCISSOR
         uint32_t clipX = 0, clipY = 0; // the GS scissor as window-clip words (clipFor)
 #endif
-        bool operator==(const DrawKey &) const = default;
+        // Only an accelerator for applyState. A different derivation can
+        // still produce the same registers and must allow the same joins.
+        uint32_t rasterId = 0;
+        bool operator==(const DrawKey &other) const
+        {
+            return static_cast<const TextureRegs &>(*this) == static_cast<const TextureRegs &>(other) &&
+                   vertexMode == other.vertexMode && constSerial == other.constSerial && topology == other.topology &&
+#if TS_NV2A_SCISSOR
+                   clipX == other.clipX && clipY == other.clipY &&
+#endif
+                   static_cast<const RasterRegs &>(*this) == static_cast<const RasterRegs &>(other);
+        }
     };
     DrawKey applied{};
     bool stateValid = false;
@@ -1955,8 +1974,29 @@
     // serial 0 (not from the front end's cached drawState) is always built.
     // TS_NV2A_KEY_SELFCHECK: every key given again is built afresh too and
     // compared (keydiff=, nv2aLookupStats; the fresh one is used).
+    // Everything used by blendState, alpha/depth tests, write masks,
+    // shading and clipping. Frame mapping is compared separately below.
+    struct RasterInputs
+    {
+        uint64_t alpha, test, scissor;
+        uint32_t mask;
+        uint8_t psm;
+        bool zmask, abe, iip;
+        bool operator==(const RasterInputs &) const = default;
+    };
+    static RasterInputs rasterInputs(const GSDrawState &state)
+    {
+        const auto &ctx = state.context;
+        uint64_t scissor;
+        static_assert(sizeof(ctx.scissor) == sizeof(scissor));
+        std::memcpy(&scissor, &ctx.scissor, sizeof(scissor));
+        return {ctx.alpha, ctx.test, scissor, ctx.frame.fbmsk, ctx.frame.psm, ctx.zbuf.zmask,
+                state.prim.abe, state.prim.iip};
+    }
+    uint32_t nextRaster = 1;
     struct KeyMemo
     {
+        RasterInputs raster{};
         uint32_t serial = 0; // 0: none
         const Texture *texture = nullptr;
         bool unitAlpha = false, forceLinear = false;
@@ -1999,29 +2039,67 @@
 #endif
             return m.key;
         }
-        const DrawKey k = buildKey(state, tex);
-        if (state.serial != 0u)
+        if (!state.serial)
         {
-            keyMemo.serial = state.serial;
-            keyMemo.texture = tex;
-            keyMemo.unitAlpha = tex && tex->unitAlpha;
-            keyMemo.forceLinear = tex && tex->forceLinear;
-            keyMemo.levels = tex ? tex->levels : 0u;
-            keyMemo.fbw = frameFbw;
-            keyMemo.height = frameHeight;
-            keyMemo.key = k;
+            keyMemo.serial = 0;
+            return buildKey(state, tex);
+        }
+        // The resolved texture can be different even at the same GS
+        // serial. Replace every sampler and pixel-program field in place.
+        const RasterInputs inputs = rasterInputs(state);
+#if !TS_DIAG
+        if (m.serial && m.fbw == frameFbw && m.height == frameHeight && inputs == m.raster
+#if TS_XBOX60_QA
+            && !s_bindStats.rasterDiffs
+#endif
+            )
+        {
+            textureRegs(state, tex, keyMemo.key);
+#if TS_XBOX60_QA || TS_NV2A_KEY_SELFCHECK
+#if TS_XBOX60_QA
+            const bool audit = !(s_bindStats.reused++ & 255u);
+#else
+            constexpr bool audit = false;
+#endif
+            if (audit || TS_NV2A_KEY_SELFCHECK)
+            {
+                const DrawKey fresh = buildKey(state, tex);
+                ++s_lookupStats.keyChecks;
+                if (!(fresh == keyMemo.key))
+                {
+                    ++s_lookupStats.keyDiffs;
+#if TS_XBOX60_QA
+                    ++s_bindStats.rasterDiffs;
+#endif
+                    noteDrawDiff("raster key", state.serial, m.serial);
+                    keyMemo.key = fresh;
+                }
+            }
+#endif
         }
         else
-            keyMemo.serial = 0;
-        return k;
+#endif
+        {
+            keyMemo.key = buildKey(state, tex);
+            // Never recycle an ID while any copied key could still exist.
+            if (nextRaster) keyMemo.key.rasterId = nextRaster++;
+            keyMemo.raster = inputs;
+        }
+        keyMemo.serial = state.serial;
+        keyMemo.texture = tex;
+        keyMemo.unitAlpha = tex && tex->unitAlpha;
+        keyMemo.forceLinear = tex && tex->forceLinear;
+        keyMemo.levels = tex ? tex->levels : 0u;
+        keyMemo.fbw = frameFbw;
+        keyMemo.height = frameHeight;
+        return keyMemo.key;
 #else
         return buildKey(state, tex);
 #endif
     }
 
-    DrawKey buildKey(const GSDrawState &state, const Texture *tex)
+    static void textureRegs(const GSDrawState &state, const Texture *tex, TextureRegs &k)
     {
-        DrawKey k;
         k.texture = tex;
         k.program = tex ? pixelProgramFor(state, tex->unitAlpha) : 0;
         const uint64_t clamp = state.context.clamp;
@@ -2037,6 +2115,12 @@
         k.levels = tex ? tex->levels : 0u;
         if (linear && k.levels > 1u)
             k.filter = 0x02062000u;
+    }
+
+    DrawKey buildKey(const GSDrawState &state, const Texture *tex)
+    {
+        DrawKey k;
+        textureRegs(state, tex, k);
         blendState(state, k);
         const uint64_t test = state.context.test;
         if (test & 1u)
@@ -2130,22 +2214,38 @@
         }
         else if (all || o.texture)
             p = push1(p, NV097_SET_TEXTURE_CONTROL0, 0);
+        bool reuse = !all && k.rasterId && k.rasterId == o.rasterId;
+#if TS_XBOX60_QA
+        if (reuse)
+        {
+            if (!(s_bindStats.rasterSkips++ & 255u) &&
+                !(static_cast<const RasterRegs &>(k) == static_cast<const RasterRegs &>(o)))
+            {
+                ++s_bindStats.rasterDiffs;
+                noteDrawDiff("raster registers", k.rasterId, o.rasterId);
+            }
+            if (s_bindStats.rasterDiffs) reuse = false;
+        }
+#endif
+        if (!reuse)
+        {
 #define TS_SET(field, reg)     if (all || o.field != k.field)         p = push1(p, reg, k.field);
-        TS_SET(blendEnable, NV097_SET_BLEND_ENABLE)
-        TS_SET(sfactor, NV097_SET_BLEND_FUNC_SFACTOR)
-        TS_SET(dfactor, NV097_SET_BLEND_FUNC_DFACTOR)
-        TS_SET(equation, NV097_SET_BLEND_EQUATION)
-        TS_SET(blendColor, NV097_SET_BLEND_COLOR)
-        TS_SET(alphaTest, NV097_SET_ALPHA_TEST_ENABLE)
-        if (all || o.alphaFunc != k.alphaFunc)
-            p = push1(p, NV097_SET_ALPHA_FUNC, k.alphaFunc ? k.alphaFunc : NV097_SET_ALPHA_FUNC_V_ALWAYS);
-        TS_SET(alphaRef, NV097_SET_ALPHA_REF)
-        TS_SET(depthTest, NV097_SET_DEPTH_TEST_ENABLE)
-        TS_SET(depthFunc, NV097_SET_DEPTH_FUNC)
-        TS_SET(depthMask, NV097_SET_DEPTH_MASK)
-        TS_SET(colorMask, NV097_SET_COLOR_MASK)
-        TS_SET(shade, NV097_SET_SHADE_MODEL)
+            TS_SET(blendEnable, NV097_SET_BLEND_ENABLE)
+            TS_SET(sfactor, NV097_SET_BLEND_FUNC_SFACTOR)
+            TS_SET(dfactor, NV097_SET_BLEND_FUNC_DFACTOR)
+            TS_SET(equation, NV097_SET_BLEND_EQUATION)
+            TS_SET(blendColor, NV097_SET_BLEND_COLOR)
+            TS_SET(alphaTest, NV097_SET_ALPHA_TEST_ENABLE)
+            if (all || o.alphaFunc != k.alphaFunc)
+                p = push1(p, NV097_SET_ALPHA_FUNC, k.alphaFunc ? k.alphaFunc : NV097_SET_ALPHA_FUNC_V_ALWAYS);
+            TS_SET(alphaRef, NV097_SET_ALPHA_REF)
+            TS_SET(depthTest, NV097_SET_DEPTH_TEST_ENABLE)
+            TS_SET(depthFunc, NV097_SET_DEPTH_FUNC)
+            TS_SET(depthMask, NV097_SET_DEPTH_MASK)
+            TS_SET(colorMask, NV097_SET_COLOR_MASK)
+            TS_SET(shade, NV097_SET_SHADE_MODEL)
 #undef TS_SET
+        }
 #if TS_NV2A_SCISSOR
         // Against what the GPU holds, not `applied` (beginFrame also sets
         // it): the game's full-screen scissor never pushes it.

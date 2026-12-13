@@ -572,6 +572,7 @@ namespace
     struct BindingStats
     {
         uint32_t hits, checks, diffs, models, modelChecks, modelDiffs, submits, submitChecks, submitDiffs;
+        uint32_t reused, rasterSkips, rasterDiffs;
     } s_bindStats{};
     void reportBindings(XboxReportLine &line)
     {
@@ -582,6 +583,8 @@ namespace
                  s.modelDiffs, s.modelChecks, s.submits - prev.submits, s.submitDiffs, s.submitChecks);
         static uint32_t sets;
         line.add(" sets=%u setDiff=%u/%u", ts60TextureSets - sets, ts60SetDiffs, ts60SetChecks);
+        line.add(" raster=%u kept=%u rasterDiff=%u", s.reused - prev.reused,
+                 s.rasterSkips - prev.rasterSkips, s.rasterDiffs);
         sets = ts60TextureSets;
         prev = s;
     }
