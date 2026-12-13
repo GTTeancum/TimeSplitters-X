@@ -354,7 +354,7 @@ namespace ts_native_draw
     };
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-    // One pass over owned XYZ/RGBA and live ST/bone rows, in store order
+    // One pass over owned XYZ/RGBA/indices and live ST, in store order
     // for the write-combined ring. Keep the same field offsets, odd-strip
     // prefixes, low-byte colours and signed-zero Q handling as the VU path.
     template <uint32_t kind>
@@ -369,16 +369,24 @@ namespace ts_native_draw
         const uint8_t *row = data + vi * 16;
         for (uint32_t i = base; i < base + n; ++i, row += 16, out += stride)
         {
-            auto copy = [&](unsigned offset, const uint8_t *in) {
-                _mm_storeu_ps(reinterpret_cast<float *>(out + offset), _mm_loadu_ps(reinterpret_cast<const float *>(in)));
+            // Exact-width stores keep the write-combined stream monotonic.
+            // Never touch the next attribute or load a fourth packed lane.
+            auto pair = [&](unsigned offset, const uint8_t *in) {
+                _mm_storel_pi(reinterpret_cast<__m64 *>(out + offset),
+                              _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(in)));
             };
-            copy(0, bank.xyz + 12 * i);
+            auto triple = [&](unsigned offset, const uint8_t *in) {
+                pair(offset, in);
+                std::memcpy(out + offset + 8, in + 8, 4);
+            };
+            triple(0, bank.xyz + 12 * i);
             if constexpr (L.lit || L.envMap)
-                copy(12, bank.normals + 12 * i);
+                triple(12, bank.normals + 12 * i);
             auto writeColor = [&]() {
                 uint32_t rgba;
                 std::memcpy(&rgba, bank.rgba + 4 * i, 4);
-                const uint32_t argb = (rgba & 0xff00ff00u) | ((rgba & 255u) << 16) | ((rgba >> 16) & 255u);
+                const uint32_t reversed = __builtin_bswap32(rgba);
+                const uint32_t argb = (reversed >> 8) | (reversed << 24);
                 std::memcpy(out + 24, &argb, 4);
             };
             if constexpr (L.lit) writeColor();
@@ -386,14 +394,11 @@ namespace ts_native_draw
             {
                 constexpr unsigned offset = L.lit ? 28 : 12;
                 const uint8_t *st = row + L.st * 16;
-                copy(offset, st);
+                pair(offset, st);
                 uint32_t q;
                 std::memcpy(&q, st + 8, 4);
-                if (!(q & 0x7fffffffu))
-                {
-                    constexpr uint32_t one = 0x3f800000u;
-                    std::memcpy(out + offset + 8, &one, 4);
-                }
+                if (!(q & 0x7fffffffu)) q = 0x3f800000u;
+                std::memcpy(out + offset + 8, &q, 4);
             }
             if constexpr (!L.lit) writeColor();
             if constexpr (L.lit)
@@ -401,8 +406,9 @@ namespace ts_native_draw
                 uint32_t bone = 0;
                 if constexpr (L.skinned)
                 {
-                    uint16_t index;
-                    std::memcpy(&index, row + L.boneIndex * 16, 2);
+                    // After expansion the low word is clamped to [0,2].
+                    // Sign-extended bytes also land in the last bucket.
+                    const uint8_t index = bank.indices[4 * i];
                     bone = index == 0 ? 0 : index == 1 ? 0x40800000u : 0x41000000u;
                 }
                 std::memcpy(out + 40, &bone, 4);
@@ -808,7 +814,7 @@ namespace ts_native_draw
             }
             return stripCount;
         };
-        // Headers, state, constants, ST and bone indices are always current.
+        // Headers, state, constants and ST are always current.
         // Only a complete uniform group may bypass the VU attribute rows.
         auto restore = [&]() {
             if (packed)

@@ -284,10 +284,14 @@ namespace
         return desc->pieces();
     }
 
-    Vif1ExecResult execute(void *, PS2Memory &memory, const Vif1Token &token, bool dry)
+    Vif1ExecResult execute(void *, PS2Memory &memory, const Vif1Token &token, bool dry,
+                           Vif1RecordWindow &window)
     {
         if (token.kind == Vif1TokenKind::List)
+        {
+            window.finish(memory);
             return tsListTokenRun(memory, token, dry);
+        }
         const RecDesc *desc = static_cast<const RecDesc *>(token.info);
         if (dry || !desc)
             return Vif1ExecResult::Expand;
@@ -302,6 +306,7 @@ namespace
             if (s_checkEvery != 0u && ++s_checkTick >= s_checkEvery)
             {
                 s_checkTick = 0;
+                window.finish(memory);
                 if (!recordSelfCheck(memory, *desc))
                 {
                     // Both dry runs have restored the live machine. All
@@ -312,7 +317,7 @@ namespace
                 }
             }
 #endif
-            if (replayRecord(memory, *desc))
+            if (replayRecord(memory, *desc, &window))
             {
 #if TS_XBOX60_QA
                 noteReplay(token.id, *desc);

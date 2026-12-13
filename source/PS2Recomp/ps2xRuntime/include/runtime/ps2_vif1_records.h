@@ -6,9 +6,8 @@
 // and Tier 1 emitter ops (C-EMIT). src/xbox/PUSH-BC-PLAN.md section 6, I-1;
 // the mechanism is section 2, D1 and D2.
 //
-// Week 0 (W0-I): the types and PS2Memory::setVif1RecordHooks exist. No
-// walker or decoder site calls a hook yet, and with every hook null the
-// chain walk and the decode run exactly as before. The decoder helpers an
+// PS2Memory::setVif1RecordHooks installs the optional handlers. With every
+// hook null the walker and decoder use the ordinary path. The helpers an
 // executor replays a chain's commands with (W0-C: vif1Unpack<Reader>,
 // vif1Stxx<Reader>, vif1Immediate, vif1Mscal, vif1MscalState,
 // vif1NativeEnter/Exit, vif1Interpret, vif1NativeActive, noteNativeMscal)
@@ -63,6 +62,24 @@ enum class Vif1ExecResult : uint8_t
     Rejected = 2, // neither (a list token a data read crossed into): counted, fatal in check builds
 };
 
+// Owned by one synchronous decode. A chain may keep a private image of
+// some VU rows until an incompatible reader, write or the end of this
+// decode. Only a recognised full matrix upload can cross that boundary.
+struct Vif1RecordWindow
+{
+    void (*settle)(PS2Memory &) = nullptr;
+    bool (*acceptMatrix)(PS2Memory &, uint32_t upload, uint32_t call, const uint8_t *rows) = nullptr;
+
+    void finish(PS2Memory &memory)
+    {
+        if (!settle) return;
+        const auto flush = settle;
+        settle = nullptr;
+        acceptMatrix = nullptr;
+        flush(memory);
+    }
+};
+
 // The hooks, all optional (null: the walker / decoder does what it does
 // today at that site). owner is passed back to every call.
 struct Vif1RecordHooks
@@ -77,7 +94,8 @@ struct Vif1RecordHooks
     // The decoder reached a token piece at a command boundary. dry: a
     // self-check decode (vif1SelfCheck) that must have no side effects
     // beyond VIF/VU1 state.
-    Vif1ExecResult (*execute)(void *owner, PS2Memory &memory, const Vif1Token &token, bool dry) = nullptr;
+    Vif1ExecResult (*execute)(void *owner, PS2Memory &memory, const Vif1Token &token, bool dry,
+                              Vif1RecordWindow &window) = nullptr;
     // A chain token's original pieces (kept by the registry), for a data
     // read that crosses into it (tokmid) and for dry decodes.
     const Vif1Piece *(*expand)(void *owner, const Vif1Token &token, size_t &count) = nullptr;

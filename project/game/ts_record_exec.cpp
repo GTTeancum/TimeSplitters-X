@@ -261,8 +261,8 @@ namespace
     }
 
 #if !TS_VU1_DEBT_SITES
-    // Two independent TOP windows can alternate inside a chain. Attribute
-    // uploads replace a prefix. Keep its longest live tail so restoring
+    // Two TOP windows can alternate across chains. Attribute uploads
+    // replace a prefix. Keep its longest live tail so restoring
     // after a shorter upload still reproduces the complete VU data image.
     // These buffers are private to the synchronous renderer, like its
     // vertex scratch. The worker and dry replay never enter here.
@@ -300,6 +300,7 @@ namespace
     struct GeometryStats
     {
         uint32_t groups, packed, rows, replaced, settled, declined, samples, diffs;
+        uint32_t continued, matrices, patched, bones;
         uint64_t restore;
     } s_geometry{};
     void geometryReport(XboxReportLine &line)
@@ -318,6 +319,9 @@ namespace
                  g_vif1Timing.inlineCalls - previous.inlineCalls);
         line.add(" matrices=%u directRefs=%u", g_vif1Timing.matrices - previous.matrices,
                  g_vif1Timing.directRefs - previous.directRefs);
+        line.add(" continued=%u bridged=%u patched=%u bones=%u",
+                 g.continued - prev.continued, g.matrices - prev.matrices,
+                 g.patched - prev.patched, g.bones - prev.bones);
         previous = g_vif1Timing;
         prev = g;
         frame = g_nv2aTextureStats.gameFrames;
@@ -345,6 +349,7 @@ namespace
             expand(bank.position, bank.xyz);
             expand(bank.normal, bank.normals);
             expand(bank.color, bank.rgba);
+            expand(bank.bone, bank.indices);
             // Do not clear payload or top. A sampled ring comparison
             // still needs the snapshot until the current draw returns.
             bank.layout = nullptr;
@@ -362,6 +367,72 @@ namespace
             s_compare = false;
         }
 #endif
+    }
+
+    void closeWindow(PS2Memory &memory)
+    {
+        restoreGeometry(memory);
+        s_busy = false;
+    }
+
+    // A part's model and light references each upload exactly the four
+    // rows consumed by the following constant entry. Its only other inputs
+    // and destinations are the fixed rows below every accepted TOP.
+    bool acceptMatrix(PS2Memory &memory, uint32_t upload, uint32_t call, const uint8_t *rows)
+    {
+        unsigned offset;
+        switch ((call & 65535u) * 8u)
+        {
+        case 0x3d40: offset = 4; break;
+        case 0x3e20: offset = 8; break;
+        case 0x3f00: offset = 12; break;
+        case 0x3af8: offset = 22; break;
+        case 0x3b50: offset = 26; break;
+        case 0x3ba8: offset = 30; break;
+        case 0x3c00: offset = 34; break;
+        default: return false;
+        }
+        const unsigned top = memory.vif1_regs.tops;
+        if ((upload & 1023u) != offset || top < 122u || top > 1024u - 38u ||
+            !memory.vif1NativeActive(ts_geometry::program()))
+            return false;
+
+        for (const auto &bank : s_banks)
+            if (bank.layout && bank.top != top && top < bank.top + 224u && bank.top < top + 224u)
+                return false;
+
+        // Light uploads can intersect the previous position array. Mirror
+        // only those XYZ lanes. The real V4 write maintains every W, even
+        // if the next draw replaces only a prefix or uses another layout.
+        if (offset + 4 > 24)
+        {
+            for (auto &bank : s_banks)
+            {
+                if (!bank.layout || bank.top != top) continue;
+                const unsigned start = bank.layout->vertexBase;
+                const unsigned end = std::min(offset + 4, start + bank.position.count());
+                for (unsigned i = std::max(start, offset); i < end; ++i)
+                {
+                    std::memcpy(bank.xyz + (i - start) * 12, rows + (i - offset) * 16, 12);
+#if TS_XBOX60_QA
+                    ++s_geometry.patched;
+#endif
+                }
+            }
+        }
+#if TS_XBOX60_QA
+        ++s_geometry.matrices;
+        if (s_compare)
+        {
+            mirror(rows, upload, top);
+            // Run the normal constant code on the eager reference image.
+            // Its dirty flags must never reach the live renderer.
+            const auto watched = g_vu1WatchedRows;
+            vu1NativeConstantEntry((call & 65535u) * 8u, s_expected, top);
+            g_vu1WatchedRows = watched;
+        }
+#endif
+        return true;
     }
 
     Bank *windowFor(uint32_t top, const ts_native_xf::Layout *layout)
@@ -384,18 +455,17 @@ namespace
         return free;
     }
 
-    inline bool capture(Bank &bank, uint32_t cmd, const uint8_t *src,
+    enum Route : unsigned { kImmediate, kPosition, kNormal, kColor, kBone };
+
+    inline bool capture(Bank &bank, unsigned route, uint32_t cmd, const uint8_t *src,
                         PS2Memory::Vif1UnpackCounts &counts)
     {
-        const uint32_t start = cmd & 1023u;
-        const uint32_t n = (((cmd >> 16) - 1u) & 255u) + 1u;
-        const uint32_t format = (cmd >> 24) & 31u;
-        const auto &L = *bank.layout;
-        const unsigned base = L.vertexBase, capacity = L.rgba;
+        // The builder checked the nonzero count against the plane capacity.
+        const uint32_t n = (cmd >> 16) & 255u;
         auto store = [&](Plane &plane, uint8_t *dst, uint32_t bytes) {
             const unsigned old = plane.count();
             // Signed and unsigned byte expansion cannot share one tail.
-            if (old > n && format == 14u && ((plane.cmd ^ cmd) & 0x4000u))
+            if (old > n && bytes == 4u && ((plane.cmd ^ cmd) & 0x4000u))
                 return false;
             // SSE is available on the synchronous render thread. Stores
             // go to aligned scratch. A tail can end on any source word.
@@ -411,24 +481,27 @@ namespace
 #if TS_XBOX60_QA
             s_geometry.rows += n;
             s_geometry.replaced += std::min(n, old);
-            if (format == 8u) s_uploads.xyz += n;
+            if (bytes == 12u) s_uploads.xyz += n;
             else s_uploads.rows[2] += n;
 #endif
             return true;
         };
-        if (n <= capacity)
+        switch (route)
         {
-            if (format == 8u && start == base)
-                return store(bank.position, bank.xyz, 12);
-            if (format == 8u && (L.lit || L.envMap) && start == base + L.normal)
-                return store(bank.normal, bank.normals, 12);
-            if (format == 14u && start == base + L.rgba)
-                return store(bank.color, bank.rgba, 4);
+        case kPosition: return store(bank.position, bank.xyz, 12);
+        case kNormal: return store(bank.normal, bank.normals, 12);
+        case kColor: return store(bank.color, bank.rgba, 4);
+        case kBone:
+            if (!store(bank.bone, bank.indices, 4)) return false;
+#if TS_XBOX60_QA
+            s_geometry.bones += n;
+#endif
+            return true;
+        default: return false;
         }
-        return false;
     }
 
-    // Eager uploads may cover the headers, ST, bone indices, unused gap
+    // Eager uploads may cover the headers, ST, unused gap
     // and state block. Reject any crossing into a packed plane.
     inline bool independent(const ts_native_xf::Layout &L, uint32_t cmd)
     {
@@ -437,6 +510,8 @@ namespace
         const unsigned base = L.vertexBase;
         if (end <= base || start >= 216u) return true;
         if (start < base + 2 * L.rgba) return false;
+        if (L.skinned && start < base + L.boneIndex + L.rgba && end > base + L.boneIndex)
+            return false;
         return !(L.lit || L.envMap) || end <= base + L.normal || start >= base + L.normal + L.rgba;
     }
 
@@ -480,24 +555,31 @@ namespace
     // Reuse the prefetch scan to identify the next draw. The first
     // irregular command is left untouched for ordinary replay.
     void runPacked(PS2Memory &memory, uint32_t extent, const ts_record::RecOp *&op,
-                   const ts_record::RecOp *end, PS2Memory::Vif1UnpackCounts &counts)
+                   const ts_record::RecOp *end, PS2Memory::Vif1UnpackCounts &counts,
+                   Vif1RecordWindow *window)
     {
-        s_busy = true;
 #if TS_XBOX60_QA
         static uint32_t sequence;
-        s_compare = (++sequence & 255u) == 1u;
-        if (s_compare) std::memcpy(s_expected, memory.getVU1Data(), sizeof(s_expected));
+        if ((++sequence & 255u) == 1u && !s_compare)
+        {
+            if (window) window->finish(memory);
+            s_compare = true;
+            std::memcpy(s_expected, memory.getVU1Data(), sizeof(s_expected));
+        }
+        if (window && window->settle) ++s_geometry.continued;
 #endif
+        s_busy = true;
         auto &regs = memory.vif1_regs;
         const auto *stop = prefetchBatch<true>(op, end);
         while (stop != end)
         {
             const uint32_t top = regs.tops;
-            if (top < g_vu1WatchedRows.pastLast || top > 1024u - std::max(217u, extent) ||
+            if (top < std::max(122u, g_vu1WatchedRows.pastLast) || top > 1024u - std::max(217u, extent) ||
                 (regs.mode & 3u) || ((regs.cycle ^ (regs.cycle >> 8)) & 255u))
                 break;
-            const auto *layout = vu1NativeDrawLayout((stop->cmd & 65535u) * 8u);
-            if (!layout) break;
+            uint32_t routes = stop->routes;
+            if (!routes) break;
+            const auto *layout = &ts_native_xf::kLayouts[(routes >> 24) - 1];
             Bank *bank = windowFor(top, layout);
             if (!bank)
             {
@@ -512,11 +594,12 @@ namespace
                     regs.cycle = cmd & 65535u;
                     continue;
                 }
-                if (!capture(*bank, cmd, op->data, counts))
-                {
-                    if (!independent(*layout, cmd)) goto finish;
+                const unsigned route = routes & 7u;
+                routes >>= 3;
+                if (route == kImmediate)
                     uploadRows<true>(memory, cmd, op->data, counts, top);
-                }
+                else if (!capture(*bank, route, cmd, op->data, counts))
+                    goto finish;
 #if TS_XBOX60_QA
                 if (s_compare) mirror(op->data, cmd, top);
                 ++s_uploads.packets;
@@ -531,27 +614,40 @@ namespace
 #if TS_XBOX60_QA
         s_geometry.declined += op != end;
 #endif
-        restoreGeometry(memory);
-        s_busy = false;
+        if (op == end && window &&
+#if TS_XBOX60_QA
+            !s_geometry.diffs && !g_nv2aTextureStats.ringDiffs &&
+#endif
+            (s_banks[0].layout || s_banks[1].layout))
+        {
+            window->settle = &closeWindow;
+            window->acceptMatrix = &acceptMatrix;
+            return;
+        }
+        if (window && window->settle) window->finish(memory);
+        else closeWindow(memory);
     }
 
     // Only MSCAL can change the live destination. A failed guard resumes
     // general replay at the first unexecuted op, including after a draw.
     inline void runLinear(PS2Memory &memory, uint32_t extent, const ts_record::RecOp *&op,
-                          const ts_record::RecOp *end, PS2Memory::Vif1UnpackCounts &counts)
+                          const ts_record::RecOp *end, PS2Memory::Vif1UnpackCounts &counts,
+                          Vif1RecordWindow *window)
     {
         auto &regs = memory.vif1_regs;
 #if TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-        if (extent <= 248u && !PS2Memory::onVif1Worker() && !s_busy && memory.getVU1Data() &&
+        if (extent <= 248u && !PS2Memory::onVif1Worker() && (!s_busy || (window && window->settle)) &&
+            memory.getVU1Data() &&
 #if TS_XBOX60_QA
             !s_geometry.diffs && !g_nv2aTextureStats.ringDiffs &&
 #endif
-            memory.vif1NativeActive())
+            memory.vif1NativeActive(ts_geometry::program()))
         {
-            runPacked(memory, extent, op, end, counts);
+            runPacked(memory, extent, op, end, counts, window);
             if (op == end) return;
         }
 #endif
+        if (window) window->finish(memory);
         prefetchBatch<true>(op, end);
         while (op != end)
         {
@@ -562,10 +658,10 @@ namespace
             do
             {
                 const uint32_t cmd = op->cmd;
-                const uint8_t *data = op++->data;
-                if (data)
+                const auto *current = op++;
+                if (cmd & 0x40000000u) // linear UNPACK, never a call or STCYCL
                 {
-                    uploadRows<true>(memory, cmd, data, counts, top);
+                    uploadRows<true>(memory, cmd, current->data, counts, top);
 #if TS_XBOX60_QA
                     ++s_uploads.packets;
                     ++s_uploads.linear;
@@ -587,6 +683,50 @@ namespace
 
 namespace ts_record
 {
+    // A linear chain has only data uploads, equal-cycle STCYCL and calls.
+    // The low 24 bits hold three bits per upload. The high byte identifies
+    // the program's layout. No row contents or per-draw TOP are cached.
+    uint32_t compileDraw(const RecOp *first, const RecOp *call)
+    {
+#if TS_VU1_DEBT_SITES
+        (void)first;
+        (void)call;
+        return 0;
+#else
+        const auto *layout = vu1NativeDrawLayout((call->cmd & 65535u) * 8u);
+        if (!layout) return 0;
+        const auto &L = *layout;
+        const unsigned base = L.vertexBase;
+        uint32_t plan = uint32_t(layout - ts_native_xf::kLayouts + 1) << 24;
+        unsigned shift = 0;
+        for (; first != call; ++first)
+        {
+            if (!first->data) continue;
+            if (shift == 24) return 0;
+            const uint32_t cmd = first->cmd;
+            const unsigned start = cmd & 1023u;
+            const unsigned n = (((cmd >> 16) - 1u) & 255u) + 1u;
+            const unsigned format = (cmd >> 24) & 31u;
+            unsigned route = kImmediate;
+            if (n <= L.rgba)
+            {
+                if (format == 8u && start == base)
+                    route = kPosition;
+                else if (format == 8u && (L.lit || L.envMap) && start == base + L.normal)
+                    route = kNormal;
+                else if (format == 14u && start == base + L.rgba)
+                    route = kColor;
+                else if (format == 14u && L.skinned && start == base + L.boneIndex)
+                    route = kBone;
+            }
+            if (route == kImmediate && !independent(L, cmd)) return 0;
+            plan |= route << shift;
+            shift += 3;
+        }
+        return plan;
+#endif
+    }
+
 #if TS_XBOX60_QA
     // Registry reuse is an upper bound. Separately compare every payload
     // byte for one sampled precalc chain per frame. Never reuse this data.
@@ -627,8 +767,7 @@ namespace ts_record
             ++s_uploads.sampled;
         for (const RecOp *op = desc.ops(); op < desc.ops() + desc.opCount; ++op)
         {
-            if (!op->data)
-                continue;
+            if (!(op->cmd & 0x40000000u)) continue; // linear UNPACK only
             const unsigned n = payloadBytes(op->cmd);
             if (bytes + n > sizeof(snapshot))
                 return;
@@ -664,7 +803,7 @@ namespace ts_record
         return true;
     }
 
-    bool replayRecord(PS2Memory &memory, const RecDesc &desc)
+    bool replayRecord(PS2Memory &memory, const RecDesc &desc, Vif1RecordWindow *window)
     {
         if (!recordEntryHolds(memory, desc))
             return false;
@@ -677,7 +816,11 @@ namespace ts_record
         PS2Memory::Vif1UnpackCounts counts;
 #if !TS_VU1_DEBT_SITES
         if (desc.linearRows)
-            runLinear(memory, desc.linearRows, op, end, counts);
+            runLinear(memory, desc.linearRows, op, end, counts, window);
+        else if (window)
+            window->finish(memory);
+#else
+        (void)window;
 #endif
         prefetchBatch(op, end);
         for (; op < end; ++op)

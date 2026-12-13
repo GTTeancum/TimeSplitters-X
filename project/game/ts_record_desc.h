@@ -82,13 +82,20 @@ namespace ts_record
     };
 
     // One command R1 runs: its VIFcode and where its data lies in guest
-    // memory (UNPACK, STMASK, STROW, STCOL; null for the others). NOP and
+    // memory (UNPACK, STMASK, STROW, STCOL). Calls never need a pointer,
+    // so their second word can describe the preceding uploads. NOP and
     // FLUSH* have no effect beyond CODE/NUM (finalCode) and are left out.
     struct RecOp
     {
         uint32_t cmd;
-        const uint8_t *data;
+        union
+        {
+            const uint8_t *data;
+            uint32_t routes;
+        };
     };
+
+    uint32_t compileDraw(const RecOp *first, const RecOp *call);
 
     // A chain's descriptor in the arena, followed by its pieces (the walk's,
     // merged where contiguous) and its ops. Relocatable: every pointer in it
@@ -132,7 +139,7 @@ namespace ts_record
 #if TS_XBOX60_QA
     void noteReplay(uint32_t slot, const RecDesc &desc);
 #endif
-    bool replayRecord(PS2Memory &memory, const RecDesc &desc);
+    bool replayRecord(PS2Memory &memory, const RecDesc &desc, Vif1RecordWindow *window = nullptr);
     bool recordEntryHolds(const PS2Memory &memory, const RecDesc &desc);
 
     // TS_NATIVE_RECORD_SELFCHECK (ts_record_selfcheck.cpp): T0 and R1 dry

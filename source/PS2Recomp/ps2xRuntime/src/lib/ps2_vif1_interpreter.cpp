@@ -1662,7 +1662,7 @@ void PS2Memory::vif1Interpret(uint32_t startPC, uint32_t runTop, uint32_t runIto
 #endif
 }
 
-bool PS2Memory::vif1NativeActive()
+bool PS2Memory::vif1NativeActive(Vu1NativeFn expected)
 {
 #if TS_MSCAL_FAST
     Vu1MscalFast &fast = m_vu1MscalFast;
@@ -1670,8 +1670,9 @@ bool PS2Memory::vif1NativeActive()
         return false;
     if (!fast.fbrst || fast.generation != getVU1CodeGeneration())
         fast.lookup(fast.owner, fast);
-    return fast.native != nullptr;
+    return expected ? fast.native == expected : fast.native != nullptr;
 #else
+    (void)expected;
     return false;
 #endif
 }
@@ -1777,7 +1778,8 @@ namespace
     // every chain token and runs nothing. What can be neither run nor
     // expanded is read as its 16 bytes, four NOPs: counted (tokBad when
     // the executor rejected it).
-    __attribute__((noinline)) void vif1RunToken(PS2Memory &memory, Vif1PieceReader &in, const Vif1TokenEntry *entry)
+    __attribute__((noinline)) void vif1RunToken(PS2Memory &memory, Vif1PieceReader &in, const Vif1TokenEntry *entry,
+                                                Vif1RecordWindow &window)
     {
         const bool dry = g_vif1DryDecode;
         if (!dry)
@@ -1785,12 +1787,13 @@ namespace
         Vif1ExecResult result = Vif1ExecResult::Expand;
         const Vif1RecordHooks &hooks = PS2Memory::vif1RecordHooks();
         if (!dry && hooks.execute)
-            result = hooks.execute(hooks.owner, memory, entry->token, false);
+            result = hooks.execute(hooks.owner, memory, entry->token, false, window);
         if (result == Vif1ExecResult::Done)
         {
             ++g_renderCounters.tokRun;
             return;
         }
+        window.finish(memory);
         if (result == Vif1ExecResult::Expand && in.expandToken(entry))
         {
             ++g_renderCounters.tokExpand;
@@ -1890,6 +1893,7 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
     uint32_t carry = 0; // chainEnd false: bytes left for the next call
 #if defined(PLATFORM_XBOX)
 #if TS_NATIVE_RECORDS
+    Vif1RecordWindow window;
     // Where the command being decoded started (vif1Carry).
     uint32_t cmdLeft = 0, cmdExpansions = 0;
     bool cmdInExpansion = false;
@@ -1930,6 +1934,9 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
     {
         if (m_vif1PendingPath2ImageQwc != 0u)
         {
+#if defined(PLATFORM_XBOX) && TS_NATIVE_RECORDS
+            window.finish(*this);
+#endif
             const uint32_t availableQw = in.left() / 16u;
             if (availableQw == 0u)
             {
@@ -1954,7 +1961,7 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
         // A command boundary: a token piece next is run here (D1).
         if (const Vif1TokenEntry *entry = in.tokenAhead())
         {
-            vif1RunToken(*this, in, entry);
+            vif1RunToken(*this, in, entry, window);
             continue;
         }
         cmdLeft = in.left();
@@ -1988,6 +1995,11 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
             }
         }
 #endif
+#endif
+#if defined(PLATFORM_XBOX) && TS_NATIVE_RECORDS
+        // Literal zero may open a matrix triple below. No other command
+        // may observe or overwrite the pending image.
+        if (cmd) window.finish(*this);
 #endif
 
         // Track most-recent command for VIFn_CODE emulation.
@@ -2212,6 +2224,8 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
                 {
                     if (const uint8_t *src = in.takeMatrix(upload, call))
                     {
+                        if (window.settle && !window.acceptMatrix(*this, upload, call, src))
+                            window.finish(*this);
                         const uint32_t row = (upload + vif1_regs.tops) & 1023u;
                         vif1_regs.cycle = 0x0404;
                         g_vu1WatchedRows.note(row, 4);
@@ -2479,6 +2493,9 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
         }
     }
 #if defined(PLATFORM_XBOX)
+#if TS_NATIVE_RECORDS
+    window.finish(*this);
+#endif
     g_vif1StreamStats.fastVectors += counts.fast;
     g_vif1StreamStats.slowVectors += counts.slow;
 #else

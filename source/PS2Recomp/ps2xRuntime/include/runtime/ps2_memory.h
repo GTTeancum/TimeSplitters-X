@@ -563,7 +563,8 @@ public:
     // Whether an MSCAL now would run the native VU1 program through the
     // fast path (the lookups done); false during a dry decode
     // (vif1SelfCheck) and when there is no native program for the code.
-    bool vif1NativeActive();
+    // An expected entry additionally pins the program identity.
+    bool vif1NativeActive(Vu1NativeFn expected = nullptr);
     // The bookkeeping of `count` MSCALs of the entry at startPC that a native
     // replacement ran without the VIF (C-EMIT's Tier 1 ops): the register
     // effect of each (vif1MscalState), the MSCAL counters, the VU1 state as

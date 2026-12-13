@@ -231,7 +231,7 @@ namespace ts_record
                 replayable = false;
                 return;
             }
-            ops[opCount++] = RecOp{cmd, data};
+            ops[opCount++] = RecOp{cmd, {data}};
         };
         while (replayable && in.left != 0u)
         {
@@ -310,12 +310,17 @@ namespace ts_record
         // Keep each original command for the general path. Even a single
         // state change other than an equal cycle invalidates this shortcut.
         uint32_t extent = 0;
+        RecOp *first = ops;
         for (uint32_t i = 0; i < opCount; ++i)
         {
             const uint32_t cmd = ops[i].cmd;
             const uint32_t code = (cmd >> 24) & 127u;
             if (code == kMscal || code == kMscalf)
+            {
+                ops[i].routes = origin == kPrecalc ? compileDraw(first, ops + i) : 0;
+                first = ops + i + 1;
                 continue;
+            }
             if (code == kStcycl && ((cmd ^ (cmd >> 8)) & 255u) == 0u)
                 continue;
             if ((code != 0x68u && code != 0x6cu && code != 0x6eu) || !(cmd & 0x8000u))
