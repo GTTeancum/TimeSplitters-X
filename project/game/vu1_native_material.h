@@ -43,7 +43,7 @@
 #define TS_XF_DIRTY_ROWS 1
 #endif
 #if defined(PLATFORM_XBOX)
-#define TS_XF_ROWS_CHANGED(serial, rows) nv2aXfConstantsChanged(serial, rows)
+#define TS_XF_ROWS_CHANGED(serial, rows) nv2aXfConstantsChanged(serial, rows, (rows) != ~0ull)
 #else
 #define TS_XF_ROWS_CHANGED(serial, rows) ((void)0)
 #endif
@@ -336,8 +336,17 @@ namespace ts_native_draw
                                           106, 107, 108, 109, 20,  21,  4,   5,   6};
     static_assert(offsetof(GSXfConstants, variant) == sizeof(kXfSourceRow) * 16u, "GSXfConstants rows");
 
-    // The rows of xc whose VU1 rows were written (dirty: g_vu1WatchedRows'
-    // bits) copied again; returns them (bit r: row r).
+    // Compare on the way into the retained image. A write of the same
+    // bits (including negative zero and NaN payloads) needs no new serial.
+    inline uint32_t replaceRow(uint8_t *out, const uint8_t *in)
+    {
+        if (__builtin_memcmp(out, in, 16) == 0)
+            return 0;
+        __builtin_memcpy(out, in, 16);
+        return 1;
+    }
+
+    // The returned bits describe actual changes since the preceding serial.
     inline uint64_t loadDirtyConstants(GSXfConstants &xc, const uint8_t *data, uint64_t dirty)
     {
         // The two native watches cover rows [4,22) and [106,122).
@@ -349,53 +358,66 @@ namespace ts_native_draw
             const uint64_t mask = ((dirty >> 4) & 0xfffu) | (((dirty >> 22) & 0xfffu) << 12) |
                                   (((dirty >> 18) & 15u) << 24) | (((dirty >> 16) & 3u) << 28) |
                                   ((dirty & 7u) << 30);
-            // Rows 0..27 are seven aligned matrices. All four rows of
-            // each are consecutive in both images. A full matrix needs
-            // one address calculation. Keep partial writes exact.
             auto *out = reinterpret_cast<uint8_t *>(&xc);
+            uint32_t low = 0, high = 0;
             uint32_t bits = uint32_t(mask) & 0x0fffffffu;
             while (bits)
             {
                 const unsigned r = std::countr_zero(bits);
                 const uint8_t *in = data + kXfSourceRow[r] * 16u;
+                uint8_t *dst = out + r * 16u;
+                // Four consecutive rows in both layouts for each matrix.
                 if (!(r & 3u) && ((bits >> r) & 15u) == 15u)
                 {
-                    std::memcpy(out + r * 16u, in, 16);
-                    std::memcpy(out + r * 16u + 16, in + 16, 16);
-                    std::memcpy(out + r * 16u + 32, in + 32, 16);
-                    std::memcpy(out + r * 16u + 48, in + 48, 16);
+                    uint32_t m = replaceRow(dst, in);
+                    m |= replaceRow(dst + 16, in + 16) << 1;
+                    m |= replaceRow(dst + 32, in + 32) << 2;
+                    m |= replaceRow(dst + 48, in + 48) << 3;
+                    low |= m << r;
                     bits &= ~(15u << r);
                 }
                 else
                 {
-                    std::memcpy(out + r * 16u, in, 16);
+                    low |= replaceRow(dst, in) << r;
                     bits &= bits - 1;
                 }
             }
             for (bits = uint32_t(mask >> 28); bits; bits &= bits - 1u)
             {
-                const unsigned r = 28 + std::countr_zero(bits);
-                std::memcpy(out + r * 16u, data + kXfSourceRow[r] * 16u, 16);
+                const unsigned b = std::countr_zero(bits);
+                const unsigned r = 28 + b;
+                high |= replaceRow(out + r * 16u, data + kXfSourceRow[r] * 16u) << b;
             }
-            return mask;
-        }
-        static uint64_t s_rowBit[33];
-        static bool s_bitsKnown = false;
-        if (!s_bitsKnown)
-        {
-            for (uint32_t r = 0; r < 33u; ++r)
-                s_rowBit[r] = g_vu1WatchedRows.rowBit(kXfSourceRow[r]);
-            s_bitsKnown = true;
+            return low | (uint64_t(high) << 28);
         }
         uint64_t rows = 0;
         for (uint32_t r = 0; r < 33u; ++r)
-            if (dirty & s_rowBit[r])
-            {
-                std::memcpy(reinterpret_cast<uint8_t *>(&xc) + r * 16u, data + kXfSourceRow[r] * 16u, 16);
+            if ((dirty & w.rowBit(kXfSourceRow[r])) &&
+                replaceRow(reinterpret_cast<uint8_t *>(&xc) + r * 16u, data + kXfSourceRow[r] * 16u))
                 rows |= 1ull << r;
-            }
         return rows;
     }
+
+#if TS_NATIVE_DRAW_SELFCHECK
+    __attribute__((noinline)) inline uint64_t checkDirtyConstants(GSXfConstants &xc, const uint8_t *data,
+                                                                  uint64_t dirty)
+    {
+        GSXfConstants fresh{};
+        loadConstants(fresh, data);
+        const auto *prior = reinterpret_cast<const uint8_t *>(&xc);
+        const auto *current = reinterpret_cast<const uint8_t *>(&fresh);
+        uint64_t expected = 0;
+        for (unsigned r = 0; r < 33; ++r)
+            if (std::memcmp(prior + r * 16u, current + r * 16u, 16) != 0)
+                expected |= 1ull << r;
+        const uint64_t changed = loadDirtyConstants(xc, data, dirty);
+        if (expected == changed && std::memcmp(&fresh, &xc, offsetof(GSXfConstants, variant)) == 0)
+            return changed;
+        noteDrawDiff("transform constants (rows or change mask)");
+        std::memcpy(&xc, &fresh, offsetof(GSXfConstants, variant));
+        return ~0ull;
+    }
+#endif
 #endif
 
     // The GPU transform's constants (raw VU1 rows 4-21 and 106-121), copied
@@ -429,24 +451,14 @@ namespace ts_native_draw
         const uint64_t dirty = g_vu1WatchedRows.takeDirty();
         if (!full)
         {
-            uint64_t changed = loadDirtyConstants(s_xc, data, dirty);
+            const uint64_t changed =
 #if TS_NATIVE_DRAW_SELFCHECK
-            if (check)
-            {
-                // The rows left out must be the VU1 rows' values still.
-                GSXfConstants fresh{};
-                loadConstants(fresh, data);
-                if (std::memcmp(&fresh, &s_xc, offsetof(GSXfConstants, variant)) != 0)
-                {
-                    noteDrawDiff("transform constants (dirty rows)");
-                    std::memcpy(&s_xc, &fresh, offsetof(GSXfConstants, variant));
-                    changed = ~0ull;
-                }
-            }
+                check ? checkDirtyConstants(s_xc, data, dirty) :
 #endif
+                loadDirtyConstants(s_xc, data, dirty);
             s_writes = g_vu1WatchedRows.writes;
             if (changed == 0u)
-                return s_xc; // only rows the constants do not use: the same serial
+                return s_xc; // retained bytes are unchanged
             s_xc.serial = ++s_serial ? s_serial : ++s_serial;
             TS_XF_ROWS_CHANGED(s_xc.serial, changed);
             TS_NATIVE_STAT(++g_nv2aTextureStats.constRebuilds);
@@ -457,6 +469,7 @@ namespace ts_native_draw
         s_xc.serial = ++s_serial ? s_serial : ++s_serial;
         s_writes = g_vu1WatchedRows.writes;
         s_valid = true;
+        TS_XF_ROWS_CHANGED(s_xc.serial, ~0ull);
         TS_NATIVE_STAT(++g_nv2aTextureStats.constRebuilds);
         return s_xc;
     }

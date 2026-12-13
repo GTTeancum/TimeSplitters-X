@@ -588,7 +588,7 @@ namespace
     struct XfCosts
     {
         uint64_t texture, constants, submit;
-        uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows;
+        uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows, exact;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -613,7 +613,7 @@ namespace
         direct = ts60DirectTexture;
         line.add(" decoded=%u texDiff=%u/%u", ts60DecodedTexture - decoded, ts60TextureDiffs, ts60TextureChecks);
         decoded = ts60DecodedTexture;
-        line.add(" partial=%u", ts60StateDeltas - deltas);
+        line.add(" partial=%u exact=%u", ts60StateDeltas - deltas, cur.exact - prev.exact);
         deltas = ts60StateDeltas;
         prev = cur;
     }
@@ -623,13 +623,15 @@ namespace
     // nv2aXfConstantsChanged's last serial and its rows.
     uint32_t s_xfChangedSerial = 0;
     uint64_t s_xfChangedRows = ~0ull;
+    bool s_xfExactRows = false;
 }
 GSNv2aLookupStats nv2aLookupStats() { return s_lookupStats; }
 
-void nv2aXfConstantsChanged(uint32_t serial, uint64_t rows)
+void nv2aXfConstantsChanged(uint32_t serial, uint64_t rows, bool exactRows)
 {
     s_xfChangedSerial = serial;
     s_xfChangedRows = rows;
+    s_xfExactRows = exactRows;
 }
 
 std::ostream &operator<<(std::ostream &out, const GSNv2aLookupStats &s)

@@ -149,7 +149,9 @@ GSNv2aLookupStats nv2aLookupStats();
 // in which constants serial `serial` may differ from the serial before it
 // (serials skip 0). The renderer rebuilds only those when it built that
 // serial before; a serial it was not told about changes every row.
-void nv2aXfConstantsChanged(uint32_t serial, uint64_t rows);
+// With exactRows, every set bit also guarantees a byte change in the
+// source image. Only consecutive, previously consumed raw rows qualify.
+void nv2aXfConstantsChanged(uint32_t serial, uint64_t rows, bool exactRows = false);
 // One compact line of them (no allocation): look= slow= ovf= idxdiff= clut=
 // hit= miss new/conf/ver/other= old hit/new/conf/ver= fill= cdiff= krows= kup=
 std::ostream &operator<<(std::ostream &out, const GSNv2aLookupStats &stats);

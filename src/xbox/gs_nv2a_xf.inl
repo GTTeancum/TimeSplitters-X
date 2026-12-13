@@ -157,12 +157,8 @@
 #endif
         // A method takes at most eight adjacent registers. Jump directly
         // to each run of set bits and preserve ascending register order.
-        while (dirty)
-        {
-            const uint32_t r = std::countr_zero(dirty);
-            const uint32_t n = std::countr_one(uint32_t(dirty >> r) & 0xffu);
+        const auto send = [&](uint32_t r, uint32_t n) {
             const uint32_t end = r + n;
-            dirty &= ~(((1ull << n) - 1u) << r);
             p = push1(p, NV097_SET_TRANSFORM_CONSTANT_LOAD, kConstantBase + r);
             p = pushMethod(p, NV097_SET_TRANSFORM_CONSTANT, (end - r) * 4u);
             for (uint32_t i = r; i < end; ++i)
@@ -172,6 +168,28 @@
 #if TS_NV2A_SELFCHECK
             std::memcpy(gpuK[r], xfK[r], (end - r) * 16u);
 #endif
+        };
+        // Use the processor's word width for ordinary matrix updates.
+        // The wide path keeps runs crossing row 31 in one method.
+        if (dirty == 15u)
+            send(0, 4);
+        else if (!(dirty >> 32))
+        {
+            uint32_t bits = uint32_t(dirty);
+            while (bits)
+            {
+                const uint32_t r = std::countr_zero(bits);
+                const uint32_t n = std::countr_one((bits >> r) & 0xffu);
+                bits &= ~(((1u << n) - 1u) << r);
+                send(r, n);
+            }
+        }
+        else while (dirty)
+        {
+            const uint32_t r = std::countr_zero(dirty);
+            const uint32_t n = std::countr_one(uint32_t(dirty >> r) & 0xffu);
+            dirty &= ~(((1ull << n) - 1u) << r);
+            send(r, n);
         }
 #if TS_NV2A_SELFCHECK
         gpuKValid = true;
@@ -441,10 +459,17 @@
             // even when the source serial has not moved at all.
             const uint32_t next = xfBuiltSerial + 1u ? xfBuiltSerial + 1u : 1u;
             uint64_t rows = kAllXfRows;
+            bool exactRaw = false;
             if (xfBuiltSerial && c.serial == xfBuiltSerial)
                 rows = 0;
             else if (xfBuiltSerial && c.serial == next && c.serial == s_xfChangedSerial)
+            {
                 rows = s_xfChangedRows & kAllXfRows;
+                // A pending row can change back before its shader uses
+                // it. The delta from the immediate predecessor cannot
+                // tell us whether that row differs from the open batch.
+                exactRaw = s_xfExactRows && !(uint32_t(xfPending & needed) & 0x0fffffffu) && !c.check;
+            }
             if (!mapped)
                 rows |= kViewportRows;
 #if TS_XBOX60_QA
@@ -455,7 +480,9 @@
             rows = xfPending & needed;
             xfPending &= ~needed;
 #if TS_XBOX60_QA
-            s_xfCosts.compared += std::popcount(rows);
+            const unsigned direct = exactRaw ? std::popcount(uint32_t(rows) & 0x0fffffffu) : 0;
+            s_xfCosts.exact += direct;
+            s_xfCosts.compared += std::popcount(rows) - direct;
 #endif
 #endif
             xfBuiltSerial = c.serial;
@@ -472,12 +499,32 @@
                 xfMapping = mapping();
 #if TS_XF_DIRTY_ROWS
             // The first 28 rows have identical byte layout in c and xfK.
-            // Compare in place, using a native-width mask. Only viewport
-            // and literal rows require construction. Never float-compare
-            // a row: the sign of zero and NaN payloads are significant.
+            // With an exact delta we can flush once and copy directly.
+            // Otherwise compare bytes here, including on sampled checks.
             const auto *source = reinterpret_cast<const uint8_t *>(&c);
             uint32_t rawChanges = 0;
-            for (uint32_t bits = uint32_t(rows) & 0x0fffffffu; bits; bits &= bits - 1u)
+            const uint32_t raw = uint32_t(rows) & 0x0fffffffu;
+            if (raw && exactRaw)
+            {
+                if (batchCount)
+                    flushBatch();
+                rawChanges = raw;
+                // A model matrix is the common update.
+                if (raw == 15u)
+                {
+                    for (unsigned r = 0; r < 4; ++r)
+                        __builtin_memcpy(xfK[r], source + r * 16u, 16);
+                    s_lookupStats.constRows += 4;
+                }
+                else
+                    for (uint32_t bits = raw; bits; bits &= bits - 1u)
+                    {
+                        const unsigned r = std::countr_zero(bits);
+                        __builtin_memcpy(xfK[r], source + r * 16u, 16);
+                        ++s_lookupStats.constRows;
+                    }
+            }
+            else for (uint32_t bits = raw; bits; bits &= bits - 1u)
             {
                 const unsigned r = std::countr_zero(bits);
                 const auto *src = source + r * 16u;
