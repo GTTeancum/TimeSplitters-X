@@ -26,6 +26,10 @@
 
 #if defined(PLATFORM_XBOX)
 #include "ps2_runtime.h"
+#if TS_XBOX60_QA
+#include "../../src/xbox/xbox_perf.h"
+#include "../../src/xbox/gs_nv2a_backend.h"
+#endif
 #include "ps2_runtime_macros.h"
 #include "ps2_recompiled_functions.h"
 #include "runtime/ee_scheduler.h"
@@ -1289,6 +1293,8 @@ namespace
     constexpr uint16_t kNoYieldLight = 0x7401u; // the region's tag in B-SCHED's counters
 #endif
 
+#include "ts_native_bones.inl"
+
 #if TS_NATIVE_TRANSCRIBED_LIGHT
     void nativeObInstLightUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -2290,8 +2296,7 @@ namespace
         s3 = v1;
         SET_GPR_U64(ctx, 2, v0);
         SET_GPR_U64(ctx, 19, s3);
-        if (static_cast<int64_t>(v1) <= 0)
-            goto L25d090; // blez: never, the count was clamped to one
+        // The preceding movz clamps the signed count to at least one.
         s6 = sext32(frame + 0x160u);
         s4 = sext32(frame + 0xE0u);
         s1 = sext32(frame + 0x120u);
@@ -2300,6 +2305,17 @@ namespace
         SET_GPR_U64(ctx, 20, s4);
         SET_GPR_U64(ctx, 17, s1);
         SET_GPR_U64(ctx, 18, s2);
+#if TS_XBOX60_QA
+        const uint64_t boneStart = __builtin_ia32_rdtsc();
+#endif
+        LightBatch batch;
+        if (batch.prepare(rdram, ctx, runtime, frame, object, lo32(fp), lo32(s3)))
+        {
+            s2 = (s3 - 1) * 64;
+            s3 = 1;
+            SET_GPR_U64(ctx, 18, s2);
+            SET_GPR_U64(ctx, 19, s3);
+        }
         for (;;)
         {
             // 0x25cf10: the three directions, copied for this matrix.
@@ -2452,7 +2468,11 @@ namespace
             if (runtime->eeCheckpointDue())
                 return;
         }
-    L25d090:
+        batch.finish();
+#if TS_XBOX60_QA
+        batch.verify(rdram);
+        skeletonCosts.lightCycles += __builtin_ia32_rdtsc() - boneStart;
+#endif
         // The colours: first, second and bullet light, then the ambient one
         // from obinstCalcAmbientLight, each (r, g, b, 0) but the last (r, g, b, 1).
         f0 = floatOf(READ32(frame + 0x60u));
@@ -4010,6 +4030,13 @@ void registerTsNativeMath(PS2Runtime &runtime)
     selfTest(runtime);
 #endif
     g_tsNativeMath.native = kNativeMathCount - g_tsNativeMath.failed;
+#if TS_XBOX60_QA
+    if (checkGlobalMatrices(runtime))
+#endif
+    {
+        runtime.replaceFunction(0x2149b0u, &nativeGlobalMatrices);
+        ++g_tsNativeMath.native;
+    }
 #if TS_NATIVE_DIRECT_LEAF
     // The leaves the lighting update may call directly: those the table
     // holds natively now (the self-test puts a failing one back).

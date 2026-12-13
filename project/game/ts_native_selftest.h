@@ -406,7 +406,7 @@ namespace ts_native_test
     }
 
     inline TestOutcome testFunction(PS2Runtime &runtime, uint8_t *rdram, const NativeEntry &fn, const char *tag,
-                                    uint32_t seed = 0u, const AbiMask *abi = nullptr)
+                                    uint32_t seed = 0u, const AbiMask *abi = nullptr, int cases = kTestCases)
     {
         static uint8_t abiKinds[sizeof(R5900Context) / 4u];
         if (abi)
@@ -421,7 +421,7 @@ namespace ts_native_test
         for (uint32_t offset = 0; offset < kScratchBytes; offset += 4u)
             writeTestWord(rdram, kScratch + offset, rng.next());
         randomContext(rng, base);
-        for (int i = 0; i < kTestCases; ++i)
+        for (int i = 0; i < cases; ++i)
         {
             randomInputs(rng, base);
             for (uint32_t offset = 0; offset < kOperandBytes; offset += 4u)

@@ -49,6 +49,7 @@ extern "C" {
     uint32_t ts60_timeline[512][8]{};
 }
 uint32_t ts60TickInfo[4]{};
+uint32_t ts60FrameCredits = 0, ts60RetiredSlots = 0, ts60Unready = 0;
 #endif
 
 namespace
@@ -783,9 +784,9 @@ namespace
     //    slots only), as the handler makes it: an interrupt-style signal,
     //    so gsMain (the higher priority) takes over when the game thread's
     //    wait blocks, and is released by gsMain's end-of-draw signal as
-    //    before. Only when that wait will block (its semaphore at 0): a
-    //    leftover signal would let the game thread run on while gsMain
-    //    signals again. The 60 Hz vblank count still times the game. Both
+    //    before. The frame-taken semaphore starts with one credit, which
+    //    lets the CPU queue two frames in a burst. Consume it at a confirmed
+    //    publication before entering the original wait. Both
     //    slot checks in the generated handler use this same minimum age.
     static_assert(TS_FRAME_VBLANKS == 1 || TS_FRAME_VBLANKS == 2);
     constexpr uint32_t kFrameSlots = 0x2F2C00u, kFrameSlotBytes = 12u;
@@ -793,6 +794,8 @@ namespace
     constexpr uint32_t kGpSlotReady = 0x6CCCu;  // semaphore gsMain waits on
     constexpr uint32_t kGpFrameTaken = 0x6CC4u; // semaphore the game thread waits on
     constexpr uint32_t kGpDrawSlot = 0x6CE4u;   // slot gsMain draws
+    constexpr uint32_t kGpNextSlot = 0x6CE8u;   // cpuMain has already toggled it
+    constexpr uint32_t kGpCpuWaiting = 0x6CB0u;
     constexpr uint32_t kGpVblanks = 0x4BACu;    // vblank count
 
     void xboxHandOutFrame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t gp)
@@ -800,8 +803,45 @@ namespace
         if (READ32(gp - kGpGsWaiting) == 0u)
             return;
         EeScheduler &scheduler = runtime->eeScheduler();
-        const EeSemaphore *taken = scheduler.semaphore(static_cast<int>(GPR_U32(ctx, 4)));
-        if (!taken || taken->count != 0)
+        const int id = int(GPR_U32(ctx, 4));
+        const EeSemaphore *taken = scheduler.semaphore(id);
+        if (!taken)
+            return;
+        const uint32_t next = READ32(gp - kGpNextSlot);
+        if (GPR_U32(ctx, 31) == 0x200E7Cu && next < 2 && READ32(gp - kGpCpuWaiting))
+        {
+            // 0x200e58 publishes the completed list. Only a still-pending
+            // first draw with gsMain idle can prove a credit is unrelated
+            // to this list. In-flight work and the iLink wait stay untouched.
+            const uint32_t submitted = kFrameSlots + (next ^ 1u) * kFrameSlotBytes;
+            const uint32_t other = kFrameSlots + next * kFrameSlotBytes;
+            const EeSemaphore *ready = scheduler.semaphore(int(READ32(gp - kGpSlotReady)));
+            if (READ32(submitted) == 0 && READ32(submitted + 8) == 0 &&
+                (READ32(other) != 0 || READ32(other + 8) >= 2) &&
+                ready && ready->count == 0 && taken->waiters.empty())
+            {
+                if (taken->count == 1 && taken->maxCount == 1 && scheduler.pollSemaphore(id) == id)
+                {
+#if TS_XBOX60_QA && TS_BENCH_WALL
+                    ++ts60FrameCredits;
+#endif
+                }
+                // Keep the retired slot out of vblIntHandler's newest-slot
+                // choice. cpuMain republishes it after writing the next list.
+                if (READ32(other) == 0)
+                {
+                    WRITE32(other, 1u);
+#if TS_XBOX60_QA && TS_BENCH_WALL
+                    ++ts60RetiredSlots;
+#endif
+                }
+            }
+#if TS_XBOX60_QA && TS_BENCH_WALL
+            else
+                ++ts60Unready;
+#endif
+        }
+        if (taken->count != 0)
             return;
         const uint32_t vblanks = READ32(gp - kGpVblanks);
         int best = -1;

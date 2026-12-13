@@ -77,6 +77,13 @@ public:
     }
     const uint8_t *here() const { return m_cur; }
     void advance(uint32_t n) { m_cur += n; } // n <= avail()
+    // No piece transitions. A token or split word belongs to the main loop.
+    bool peekLocal(uint32_t &word) const
+    {
+        if (m_end - m_cur < 4) return false;
+        std::memcpy(&word, m_cur, 4);
+        return true;
+    }
     // Called after a literal zero VIFcode. Stop short of a split word or
     // a piece boundary so that token recognition and carry stay intact.
     __attribute__((always_inline)) uint32_t skipZeroCodes()

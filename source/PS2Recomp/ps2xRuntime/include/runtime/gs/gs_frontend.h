@@ -184,6 +184,7 @@ public:
 
     // NotApplied leaves the packet and the run to the caller. Otherwise
     // the block has been consumed and opened says whether to call endXfRun.
+    bool submitEmptyXf(uint32_t prim, const GSXfConstants &constants);
     StateBlockResult beginMaterialRun(const StateBlock &block, uint32_t prim, const GSXfConstants &constants,
                                       GSXfCursor &cursor, bool &opened);
 
@@ -349,7 +350,7 @@ private:
 #endif
     GSPrimitiveBatch buildDrawBatch(int vertexCount) const;
 #if defined(PLATFORM_XBOX)
-    bool beginXfLocked(uint32_t prim, const GSXfConstants &constants, GSXfCursor &cursor);
+    bool beginXfLocked(uint32_t prim, const GSXfConstants &constants, GSXfCursor &cursor, bool empty = false);
     void buildDrawState(GSDrawState &out) const;
     const GSDrawState &drawStateUnlocked() const; // drawState under the lock
     // A drawing-state register written (writeRegisterUnlocked): the serial

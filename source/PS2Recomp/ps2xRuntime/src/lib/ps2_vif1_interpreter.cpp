@@ -2006,6 +2006,51 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
             ++g_measure.unpacks;
             if (!unpacked)
 #else
+#if TS_NATIVE_RECORDS && !TS_VU1_DEBT_SITES && TS_RENDER_COUNTERS < 2
+            // Dynamic matrices, lights and screen packets arrive between
+            // registered chains. Whole V4-32 uploads need neither format
+            // decoding nor a per-vector cursor. Only enter the next piece
+            // after proving the total byte count (carry and token rules).
+            if (opcode == 0x6cu && num && m_vu1Data && !(vif1_regs.mode & 3u) &&
+                !((vif1_regs.cycle ^ (vif1_regs.cycle >> 8)) & 255u) &&
+                in.has(num * 16u) && in.avail() >= num * 16u)
+            {
+                const uint32_t row = (imm + ((imm & 0x8000u) ? vif1_regs.tops : 0u)) & 1023u;
+                g_vu1WatchedRows.note(row, num);
+                copyVuRows(m_vu1Data, row, in.here(), num);
+                in.advance(num * 16u);
+                counts.fast += num;
+#if TS_XBOX60_QA
+                if (!g_vif1DryDecode)
+                {
+                    ++g_vif1Timing.inlinePackets;
+                    g_vif1Timing.inlineRows += num;
+                }
+#endif
+                // Only complete, local commands with no interrupt bit.
+                // Never look beyond an MSCAL, which can change live state.
+                uint32_t next;
+                while (in.peekLocal(next))
+                {
+                    const unsigned code = next >> 24;
+                    const bool call = code == VIF_MSCAL || code == VIF_MSCALF;
+                    if (!call && next && code != VIF_FLUSH && code != VIF_FLUSHE && code != VIF_FLUSHA)
+                        break;
+                    in.advance(4);
+                    vif1_regs.code = next;
+                    vif1_regs.num = (next >> 16) & 255u;
+                    if (call)
+                    {
+#if TS_XBOX60_QA
+                        if (!g_vif1DryDecode) ++g_vif1Timing.inlineCalls;
+#endif
+                        vif1Mscal(next);
+                        break;
+                    }
+                }
+                continue;
+            }
+#endif
             if (!vif1Unpack(cmd, in, counts, chainEnd))
 #endif
 #else

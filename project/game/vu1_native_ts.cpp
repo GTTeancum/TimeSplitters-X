@@ -221,9 +221,9 @@ namespace
         return true;
     }
 
-    bool runInner(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs);
+    bool runInner(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs, ts_geometry::Draw *packed);
 
-    bool run(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs)
+    bool runTimed(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs, ts_geometry::Draw *packed)
     {
 #if defined(PLATFORM_XBOX) && TS_MEASURE_PUSHBC
         // The run's time by entry class (runtime/ps2_measure.h): a draw
@@ -232,7 +232,7 @@ namespace
         const uint32_t entry = pc & 0x3FFFu;
         const uint32_t cls = entry == 0x3fe0u ? 2u : layoutFor(entry) ? 0u : 1u;
         MeasureTimer timed(g_measure.vu1Cycles[cls], g_measure.vu1Runs[cls]);
-        return runInner(pc, vuData, dataSize, top, memory, gs);
+        return runInner(pc, vuData, dataSize, top, memory, gs, packed);
 #elif defined(PLATFORM_XBOX) && TS_NATIVE_RUN_LEAN && TS_NATIVE_KCYC
         // CPU cycles spent here, for the Xbox status block: the same count,
         // the cycles short of the next thousand carried instead of a 64-bit
@@ -244,7 +244,7 @@ namespace
         };
         static uint32_t s_carry = 0;
         const uint64_t start = rdtsc();
-        const bool handled = runInner(pc, vuData, dataSize, top, memory, gs);
+        const bool handled = runInner(pc, vuData, dataSize, top, memory, gs, packed);
         const uint32_t elapsed = uint32_t(rdtsc() - start);
 #if TS_XBOX60_QA
         const uint32_t entry = pc & 0x3fffu;
@@ -265,16 +265,16 @@ namespace
         };
         static uint64_t s_cycles = 0;
         const uint64_t start = rdtsc();
-        const bool handled = runInner(pc, vuData, dataSize, top, memory, gs);
+        const bool handled = runInner(pc, vuData, dataSize, top, memory, gs, packed);
         s_cycles += rdtsc() - start;
         g_nv2aTextureStats.kcycNative = uint32_t(s_cycles / 1000u);
         return handled;
 #else
-        return runInner(pc, vuData, dataSize, top, memory, gs);
+        return runInner(pc, vuData, dataSize, top, memory, gs, packed);
 #endif
     }
 
-    bool runInner(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs)
+    bool runInner(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs, ts_geometry::Draw *packed)
     {
         if (dataSize < kDataQwords * 16u)
             return false;
@@ -287,9 +287,15 @@ namespace
         const Layout *layout = layoutFor(entry);
         if (!layout)
             return false;
-        ts_native_draw::VuSource source{vuData};
+        ts_native_draw::VuSource source{vuData, packed};
         ts_native_draw::ProductionSink sink;
         return ts_native_draw::runDrawT(*layout, source, top, memory, gs, sink);
+    }
+
+
+    bool run(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs)
+    {
+        return runTimed(pc, vuData, dataSize, top, memory, gs, nullptr);
     }
 
     struct Register
@@ -326,6 +332,13 @@ bool vu1NativeConstantEntry(uint32_t pc, uint8_t *vuData, uint32_t top)
     case 0x3f00: modelViewProjection(vuData, top + 12, 16); return true; // bone 2
     default: return false;
     }
+}
+
+PS2Memory::Vu1NativeFn ts_geometry::program() { return &run; }
+
+bool ts_geometry::submit(uint32_t pc, uint32_t top, PS2Memory &memory, Draw &draw)
+{
+    return runTimed(pc, memory.getVU1Data(), kDataQwords * 16u, top, &memory, *memory.vif1NativeGs(), &draw);
 }
 
 const ts_native_xf::Layout *vu1NativeDrawLayout(uint32_t pc)

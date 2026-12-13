@@ -25,7 +25,7 @@
 // (no host state between calls), so a call unwound and resumed part-way is
 // no different, and the original keeps its own resume entries.
 //
-// pacing.carry 0 (the default until Train 3's checks): the original alone,
+// pacing.carry 0 disables the Xbox fractional carry: the original alone,
 // byte for byte; the wrapper only counts frames and framesi for [TS:pace].
 // TS_PACING 0 leaves timeTickStart's table entry alone altogether.
 #if defined(PLATFORM_XBOX)
@@ -46,6 +46,7 @@
 #if TS_PACING
 #if TS_XBOX60_QA && TS_BENCH_WALL
 extern uint32_t ts60TickInfo[4];
+extern uint32_t ts60FrameCredits, ts60RetiredSlots, ts60Unready;
 #endif
 namespace
 {
@@ -88,6 +89,7 @@ namespace
     {
         const uint32_t gp = GPR_U32(ctx, 28);
         const uint64_t vsync = runtime->eeScheduler().vsyncTick();
+        const bool hadPreviousTick = g_seen;
         if (g_seen)
         {
             g_pace.framesi += READ32(gp - kGpFramesi);
@@ -103,7 +105,7 @@ namespace
         ts60TickInfo[3] = g_pace.framesi; // through the preceding tick
 #endif
 
-        if (g_carryKnob != 0u)
+        if (g_carryKnob != 0u && hadPreviousTick)
         {
             // What the last call saw (its difference, carry included) and
             // chose; the wrap by 128 as the original applies it.
@@ -134,12 +136,15 @@ namespace
         line.add(" carry=%u frames=%u framesi=%u vbl=%u lag=%d carried=%u held=%u c=%dm", g_carryKnob, g_pace.frames,
                  g_pace.framesi, g_pace.vblanks, int(g_pace.vblanks) - int(g_pace.framesi), g_pace.carried, g_pace.held,
                  g_pace.carryMilli);
+#if TS_XBOX60_QA && TS_BENCH_WALL
+        line.add(" credits=%u retired=%u unready=%u", ts60FrameCredits, ts60RetiredSlots, ts60Unready);
+#endif
     }
 }
 
 void registerTsPacing(PS2Runtime &runtime)
 {
-    tsKnobRegister("pacing.carry", &g_carryKnob, 0u);
+    tsKnobRegister("pacing.carry", &g_carryKnob, 1u);
     runtime.replaceFunction(kTimeTickStart, &pacedTimeTickStart);
     xboxRegisterReportLine("[TS:pace]", &paceLine);
 }

@@ -166,6 +166,13 @@ public:
     virtual void EmitXfStrip(const GSXfVertex *, uint32_t /*count*/) {}
     virtual void EndXfRun(GSXfCursor &) {}
 #if defined(PLATFORM_XBOX)
+    // A zero-area texture setup primitive has no vertex output.
+    virtual bool SubmitEmptyXf(const GSDrawState &state, const GSXfConstants &constants, GSXfCursor &cursor)
+    {
+        if (!BeginXfRun(state, constants, cursor)) return false;
+        EndXfRun(cursor);
+        return true;
+    }
     // Inside an open run: strips the GPU fetches from guest RAM in place
     // (M8, C-XF) instead of records written into the ring. The default does
     // nothing: the caller then writes the records as before (it checks

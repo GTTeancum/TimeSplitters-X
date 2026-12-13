@@ -2125,8 +2125,18 @@ GS::StateBlockResult GS::beginMaterialRun(const StateBlock &block, uint32_t prim
     return result;
 }
 
-// Owns the lock until either a decline or the matching endXfRun.
-bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GSXfCursor &cursor)
+bool GS::submitEmptyXf(uint32_t prim, const GSXfConstants &constants)
+{
+    GSXfCursor cursor;
+    m_stateMutex.lock();
+    if (!beginXfLocked(prim, constants, cursor, true))
+        return false; // declined and unlocked
+    m_stateMutex.unlock(); // backend already finished the empty run
+    return true;
+}
+
+// On success the caller owns the lock until it closes the run.
+bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GSXfCursor &cursor, bool empty)
 {
     // Even an identical PRE starts a new primitive. PRMODE and PRMODECONT
     // already keep the active attributes in sync when they change.
@@ -2149,7 +2159,9 @@ bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GS
     {
 #if defined(PLATFORM_XBOX)
         // The state by reference (the cached one: no copy per run).
-        if (m_backend->BeginXfRun(drawStateUnlocked(), constants, cursor))
+        const auto &state = drawStateUnlocked();
+        if (empty ? m_backend->SubmitEmptyXf(state, constants, cursor)
+                  : m_backend->BeginXfRun(state, constants, cursor))
 #else
         const GSPrimitiveBatch batch = buildDrawBatch(0);
         if (m_backend->BeginXfRun(batch.state, constants, cursor))

@@ -674,6 +674,188 @@ namespace
     }
 
 #endif // TS_NATIVE_TRANSCRIBED_COLLISION
+    // HUD and text. Keep the guest list format, including the untouched
+    // bytes between fields in a REF tag. A later pass can edit these tags.
+    void nativeDlSetZB(G_ARGS)
+    {
+        const uint32_t gp = GPR_U32(ctx, 28);
+        const uint64_t mode = GPR_U64(ctx, 4), prev = LW(gp - 0x4b5cu);
+        SET_GPR_U64(ctx, 6, mode);
+        SET_GPR_U64(ctx, 7, prev);
+        if (mode != prev)
+        {
+            const uint32_t list = READ32(gp - 0x6c60u);
+            SET_GPR_S32(ctx, 5, int32_t(list));
+            if (mode != ~0ull)
+            {
+                const uint32_t tag = 0x380670u + (lo32(mode) << 6);
+                WRITE8(list + 3, 0x30);
+                WRITE32(gp - 0x4b5cu, lo32(mode));
+                WRITE32(list + 4, tag);
+                WRITE16(list, 4);
+                WRITE32(gp - 0x6c60u, list + 16);
+                SET_GPR_S32(ctx, 3, int32_t(tag));
+                SET_GPR_S32(ctx, 4, int32_t(list + 16));
+                SET_GPR_U64(ctx, 5, 4);
+            }
+        }
+        SET_GPR_U64(ctx, 2, prev);
+        returnToCaller(ctx);
+    }
+
+    void nativeDlSelectTextureKick(G_ARGS)
+    {
+        const uint32_t gp = GPR_U32(ctx, 28);
+        const uint32_t table = READ32(gp - 0x4b68u);
+        if (neg64(GPR_U64(ctx, 4)))
+            SET_GPR_VEC(ctx, 4, GPR_VEC(ctx, 0));
+        const uint32_t list = READ32(gp - 0x6c60u);
+        const uint32_t offset = lo32(mult(GPR_U64(ctx, 4), 40, ctx->lo, ctx->hi));
+        const uint32_t entry = READ32(table + 4) + offset;
+        const uint32_t packet = READ32(entry + 32);
+        WRITE8(list + 3, 0x30);
+        WRITE32(list + 4, packet);
+        WRITE16(list, 8);
+        WRITE8(list + 19, 0x30);
+        WRITE32(list + 20, 0x3805b0u);
+        WRITE16(list + 16, 6);
+        WRITE32(gp - 0x6c60u, list + 32);
+        SET_GPR_S32(ctx, 2, int32_t(list + 16));
+        SET_GPR_S32(ctx, 3, int32_t(list + 32));
+        SET_GPR_S32(ctx, 4, int32_t(entry));
+        SET_GPR_U64(ctx, 5, 0x3805b0u);
+        SET_GPR_S32(ctx, 6, int32_t(packet));
+        SET_GPR_U64(ctx, 7, 0x30);
+        SET_GPR_S32(ctx, 8, int32_t(list));
+        SET_GPR_U64(ctx, 9, 8);
+        SET_GPR_U64(ctx, 10, 6);
+        returnToCaller(ctx);
+    }
+
+    // Both ABIs emit five qwords between two immutable list templates.
+    // Retain the call boundaries so the guest can resume after allocation
+    // or after the depth switch with exactly its saved registers.
+    template <bool fractional>
+    void nativeTextureRectangle(G_ARGS)
+    {
+        constexpr unsigned size = fractional ? 0x90 : 0xb0;
+        constexpr unsigned first = fractional ? 0 : 16;
+        constexpr unsigned count = fractional ? 6 : 8;
+        const uint32_t sp = GPR_U32(ctx, 29) - size;
+        SET_GPR_S32(ctx, 29, int32_t(sp));
+#pragma clang loop unroll(full)
+        for (unsigned i = 0; i < count; ++i)
+            WRITE64(sp + first + 16 * i, GPR_U64(ctx, 16 + i));
+        WRITE64(sp + (fractional ? 0x60 : 0xa0), GPR_U64(ctx, 31));
+        if constexpr (fractional)
+        {
+#pragma clang loop unroll(full)
+            for (unsigned i = 0; i < 4; ++i)
+            {
+                SWC1(sp + 0x70 + 8 * i, ctx->f[20 + i]);
+                ctx->f[20 + i] = FPU_MOV_S(ctx->f[12 + i]);
+            }
+            SET_GPR_U64(ctx, 17, GPR_U64(ctx, 8));
+            SET_GPR_U64(ctx, 18, GPR_U64(ctx, 5));
+            SET_GPR_U64(ctx, 19, GPR_U64(ctx, 4));
+            SET_GPR_U64(ctx, 20, GPR_U64(ctx, 6));
+            SET_GPR_U64(ctx, 21, GPR_U64(ctx, 7));
+        }
+        else
+        {
+            WRITE64(sp + 0x90, GPR_U64(ctx, 30));
+            WRITE32(sp, GPR_U32(ctx, 11));
+            SET_GPR_U64(ctx, 17, LW(sp + size));
+            SET_GPR_U64(ctx, 18, GPR_U64(ctx, 4));
+            SET_GPR_U64(ctx, 19, GPR_U64(ctx, 5));
+            SET_GPR_U64(ctx, 20, GPR_U64(ctx, 8));
+            SET_GPR_U64(ctx, 21, GPR_U64(ctx, 9));
+            SET_GPR_U64(ctx, 22, GPR_U64(ctx, 6));
+            SET_GPR_U64(ctx, 23, GPR_U64(ctx, 7));
+            SET_GPR_U64(ctx, 30, GPR_U64(ctx, 10));
+        }
+        SET_GPR_U64(ctx, 4, 80);
+        constexpr uint32_t alloc = fractional ? 0x2b8e4c : 0x2b8c58;
+        if (!guestCall(G_PASS, 0x201F78u, alloc, alloc + 8)) return;
+        SET_GPR_U64(ctx, 16, GPR_U64(ctx, 2));
+        SET_GPR_U64(ctx, 4, 0);
+        if (!guestCall(G_PASS, 0x2B7CD0u, alloc + 12, alloc + 20)) return;
+
+        const uint32_t gp = GPR_U32(ctx, 28);
+        const uint32_t list = READ32(gp - 0x6c60u);
+        const uint32_t packet = GPR_U32(ctx, 16), color = GPR_U32(ctx, 17);
+        uint32_t x0, y0, x1, y1, u0, v0, u1, v1;
+        if constexpr (fractional)
+        {
+            auto scaled = [&](unsigned i) { return uint32_t(FPU_CVT_W_S(FPU_MUL_S(ctx->f[i], 16.0f))); };
+            x0 = scaled(20); y0 = scaled(21); x1 = scaled(22); y1 = scaled(23);
+            std::memcpy(&ctx->f[1], &y0, 4);
+            std::memcpy(&ctx->f[0], &y1, 4);
+            u0 = GPR_U32(ctx, 19); v0 = GPR_U32(ctx, 18);
+            u1 = GPR_U32(ctx, 20); v1 = GPR_U32(ctx, 21);
+            SET_GPR_U64(ctx, 1, 0x41800000u);
+            SET_GPR_U64(ctx, 5, 1);
+            SET_GPR_U64(ctx, 6, 0x380910u);
+            SET_GPR_S32(ctx, 7, int32_t(x1 + 0x6c00));
+            SET_GPR_S32(ctx, 8, int32_t(y1 + 0x7900));
+            SET_GPR_S32(ctx, 9, int32_t(list + 16));
+            SET_GPR_U64(ctx, 10, ~0ull);
+            SET_GPR_U64(ctx, 11, 0x30);
+            SET_GPR_S32(ctx, 12, int32_t(list + 32));
+        }
+        else
+        {
+            x0 = GPR_U32(ctx, 18) << 4; y0 = GPR_U32(ctx, 19) << 4;
+            x1 = GPR_U32(ctx, 22) << 4; y1 = GPR_U32(ctx, 23) << 4;
+            u0 = GPR_U32(ctx, 20); v0 = GPR_U32(ctx, 21);
+            u1 = GPR_U32(ctx, 30); v1 = READ32(sp);
+            SET_GPR_U64(ctx, 5, 0x380910u);
+            SET_GPR_S32(ctx, 6, int32_t(list + 32));
+            SET_GPR_U64(ctx, 7, 1);
+            SET_GPR_U64(ctx, 8, ~0ull);
+            SET_GPR_S32(ctx, 9, int32_t(u1 + 8));
+            SET_GPR_U64(ctx, 10, 0x30);
+            SET_GPR_S32(ctx, 11, int32_t(v1 + 8));
+        }
+        const uint32_t words[20] = {
+            color >> 24, (color >> 16) & 255u, (color >> 8) & 255u, color & 255u,
+            u0 + 8, v0 + 8, 0, 0, x0 + 0x6c00, y0 + 0x7900, ~0u, 0,
+            u1 + 8, v1 + 8, 0, 0, x1 + 0x6c00, y1 + 0x7900, ~0u, 0
+        };
+#if !PS2X_WRITE_JOURNAL && !TS_NATIVE_INPLACE
+        if (Ps2XboxInRam<uint8_t[80]>(packet))
+            std::memcpy(rdram + packet, words, sizeof(words));
+        else
+#endif
+            for (unsigned i = 0; i < 20; ++i) WRITE32(packet + i * 4, words[i]);
+        WRITE8(list + 3, 0x30);
+        WRITE32(list + 4, 0x3808f0u);
+        WRITE16(list, 2);
+        WRITE8(list + 19, 0x30);
+        WRITE32(list + 20, packet);
+        WRITE16(list + 16, 5);
+        WRITE8(list + 35, 0x30);
+        WRITE32(list + 36, 0x380910u);
+        WRITE16(list + 32, 1);
+        WRITE32(gp - 0x6c60u, list + 48);
+        SET_GPR_U64(ctx, 4, GPR_U64(ctx, 2));
+        SET_GPR_S32(ctx, 2, int32_t(list + 32));
+        SET_GPR_S32(ctx, 3, int32_t(list + 48));
+        SET_GPR_U64(ctx, 31, READ64(sp + (fractional ? 0x60 : 0xa0)));
+#pragma clang loop unroll(full)
+        for (unsigned i = 0; i < count; ++i)
+            SET_GPR_U64(ctx, 16 + i, READ64(sp + first + 16 * i));
+        if constexpr (fractional)
+        {
+            for (unsigned i = 0; i < 4; ++i) ctx->f[20 + i] = LWC1(sp + 0x70 + 8 * i);
+        }
+        else
+            SET_GPR_U64(ctx, 30, READ64(sp + 0x90));
+        SET_GPR_S32(ctx, 29, int32_t(sp + size));
+        ctx->pc = 0x2b7cd0u;
+        runtime->lookupFunction(ctx->pc)(G_PASS);
+    }
+
     // ---- dlSetClip (0x2b8050), dlSetBlend (0x2b7ea8)
     //
     // Display-list builders: memdbAlloc(size) (a call) takes a block from
@@ -2702,14 +2884,18 @@ namespace
     constexpr uint32_t kRoomTableAddress = kGameGp - 0x5DC0u;     // bgPortalCrossed: the rooms
     constexpr uint32_t kPortalTableAddress = kGameGp - 0x5DBCu;   // bgPortalCrossed: the portal pointers
 
+    constexpr uint32_t kDepthMode = kGameGp - 0x4b5cu, kTextureTable = kGameGp - 0x4b68u;
     constexpr SavedRegion kTestGlobals[] = {
+        {kDepthMode, 4u}, {kTextureTable, 4u},
         {kLibVersion, 4u},        {kDlListAddress, 4u},    {kMemdbPointerAddress, 4u}, {kMemdbUsedAddress, 4u},
         {kBlendModeAddress, 4u},  {kBlendTestAddress, 4u}, {kClipPoolAddress, 8u},    {kClipPlanesAddress, 16u},
         {kFloorStartAddress, 4u}, {kSlerpHalfPiAddress, 4u}, {kAnimScaleAddress, 4u},  {kRoomTableAddress, 8u},
     };
-    constexpr uint32_t kTestGlobalBytes = 4u * 9u + 8u + 16u + 8u;
+    constexpr uint32_t kTestGlobalBytes = 4u * 11u + 8u + 16u + 8u;
 
     // The regions outside the scratch each function writes.
+    constexpr SavedRegion kSpriteExtra[] = {{kDlListAddress, 4u}, {kMemdbPointerAddress, 4u},
+                                             {kMemdbUsedAddress, 4u}, {kDepthMode, 4u}};
     constexpr SavedRegion kDlExtra[] = {{kDlListAddress, 4u}, {kMemdbPointerAddress, 4u}, {kMemdbUsedAddress, 4u}};
     constexpr SavedRegion kBlendExtra[] = {{kDlListAddress, 4u}, {kMemdbPointerAddress, 4u}, {kMemdbUsedAddress, 4u},
                                            {kBlendModeAddress, 4u}};
@@ -2815,6 +3001,20 @@ namespace
         writeTestWord(rdram, kDlListAddress, kScratch + kDlList + (rng.next() % 4u) * 16u);
         writeTestWord(rdram, kMemdbPointerAddress, kScratch + kDlBlock + (rng.next() % 4u) * 16u);
         writeTestWord(rdram, kMemdbUsedAddress, rng.next());
+    }
+
+    void setupSprite(TestRng &rng, R5900Context &c, uint8_t *rdram)
+    {
+        setupDisplayList(rng, rdram);
+        writeTestWord(rdram, kDepthMode, rng.next() % 5 - 1);
+        writeTestWord(rdram, kTextureTable, kScratch + 0x900);
+        writeTestWord(rdram, kScratch + 0x904, kScratch + 0xa00);
+        setSmall(rng, c, 4, -2, 15);
+        R5900Context *ctx = &c;
+        SET_GPR_U32(ctx, 29, kScratch + kScratchBytes - 16);
+        setFloat(c, 15, randomFloatBits(rng));
+        setFloat(c, 23, randomFloatBits(rng));
+        writeTestWord(rdram, kScratch + kScratchBytes - 16, rng.next());
     }
 
     // dlSetClip(x0, y0, x1, y1)
@@ -3047,7 +3247,15 @@ namespace
         setFloat(c, 12, randomFloatBits(rng));
     }
 
+    constexpr uint32_t kHudFunctions = 4;
     const NativeEntry kNativeGame[] = {
+        {"dlSetZB", 0x2b7cd0u, &dlSetZB_0x2b7cd0, &nativeDlSetZB, &setupSprite, false, kSpriteExtra, 4u},
+        {"dlSelectTextureKick", 0x2b7ad0u, &dlSelectTextureKick_0x2b7ad0, &nativeDlSelectTextureKick,
+         &setupSprite, false, kSpriteExtra, 4u},
+        {"dlTextureRectangle", 0x2b8c08u, &dlTextureRectangle_0x2b8c08, &nativeTextureRectangle<false>,
+         &setupSprite, false, kSpriteExtra, 4u},
+        {"dlTextureRectangleFloat", 0x2b8df8u, &dlTextureRectangleFloat_0x2b8df8, &nativeTextureRectangle<true>,
+         &setupSprite, false, kSpriteExtra, 4u},
         {"matrixScaleSet", 0x2B4F20u, &matrixScaleSet_0x2b4f20, &nativeMatrixScaleSet, &setupMatrixScale, true, nullptr, 0u},
 #if TS_NATIVE_TRANSCRIBED_ANIM
         {"extractAnimData", 0x215280u, &extractAnimData_0x215280, &nativeExtractAnimData, &setupExtractAnim, true, nullptr, 0u},
@@ -3072,8 +3280,9 @@ namespace
     };
     constexpr uint32_t kNativeGameCount = sizeof(kNativeGame) / sizeof(kNativeGame[0]);
 
-#if TS_NATIVE_MATH_SELFTEST
-    // Tests every function against its original before any replacement
+#if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
+    // The normal QA build checks just the four new HUD routines.
+    // The extended self-test checks every function against its original before any replacement
     // (the originals call one another through the function table).
     // Returns the set of functions that passed.
     uint32_t selfTest(PS2Runtime &runtime)
@@ -3088,13 +3297,16 @@ namespace
             std::memcpy(savedGlobals + savedOffset, rdram + region.address, region.bytes);
             savedOffset += region.bytes;
         }
-        uint32_t passed = 0, failed = 0, mismatches = 0, nanOnly = 0;
+        constexpr uint32_t checked = TS_NATIVE_MATH_SELFTEST ? kNativeGameCount : kHudFunctions;
+        constexpr int cases = TS_NATIVE_MATH_SELFTEST ? kTestCases : 64;
+        uint32_t passed = ((1u << kNativeGameCount) - 1u) & ~((1u << checked) - 1u);
+        uint32_t failed = 0, mismatches = 0, nanOnly = 0;
         {
             ClockHold hold(runtime);
-            for (uint32_t i = 0; i < kNativeGameCount; ++i)
+            for (uint32_t i = 0; i < checked; ++i)
             {
                 const NativeEntry &fn = kNativeGame[i];
-                const TestOutcome outcome = testFunction(runtime, rdram, fn, "game");
+                const TestOutcome outcome = testFunction(runtime, rdram, fn, "game", 0u, nullptr, cases);
                 mismatches += outcome.mismatches;
                 nanOnly += outcome.nanOnly;
                 if (outcome.mismatches == 0u)
@@ -3108,7 +3320,7 @@ namespace
                         g_tsNativeMath.firstFailed = fn.name;
                 }
                 std::fprintf(stderr, "[TS:game] %-20s %s: %d cases, %u differ, %u only in NaN payloads\n", fn.name,
-                             outcome.mismatches != 0u ? "ORIGINAL" : "native", kTestCases, outcome.mismatches,
+                             outcome.mismatches != 0u ? "ORIGINAL" : "native", cases, outcome.mismatches,
                              outcome.nanOnly);
             }
         }
@@ -3124,7 +3336,7 @@ namespace
         g_tsNativeMath.failed += failed;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
         std::fprintf(stderr, "[TS:game] self-test: %u of %u native, %u cases differ, %u NaN-only, %u ms\n",
-                     kNativeGameCount - failed, kNativeGameCount, mismatches, nanOnly, static_cast<uint32_t>(ms.count()));
+                     checked - failed, checked, mismatches, nanOnly, static_cast<uint32_t>(ms.count()));
         return passed;
     }
 #endif
@@ -3133,7 +3345,7 @@ namespace
 void registerTsNativeGame(PS2Runtime &runtime)
 {
     uint32_t enabled = (1u << kNativeGameCount) - 1u;
-#if TS_NATIVE_MATH_SELFTEST
+#if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
     enabled = selfTest(runtime);
 #endif
     uint32_t native = 0;

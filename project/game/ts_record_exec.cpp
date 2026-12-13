@@ -10,6 +10,8 @@
 // batch b+1's data are on their way.
 #if defined(PLATFORM_XBOX)
 #include "ts_record_desc.h"
+#include "ts_geometry.h"
+#include "runtime/ps2_render_counters.h"
 
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_vif1_reader.h"
@@ -149,7 +151,7 @@ namespace
         }
     }
 
-    template <bool linear = false>
+    template <bool linear = false, bool account = true>
     __attribute__((always_inline)) inline bool uploadRows(
         PS2Memory &memory, uint32_t cmd, const uint8_t *src, PS2Memory::Vif1UnpackCounts &counts, uint32_t top = 0)
     {
@@ -218,11 +220,14 @@ namespace
             if (cmd & 0x4000u) expandBytes<true>(dst, src, n);
             else expandBytes<false>(dst, src, n);
         }
-        counts.fast += n;
+        if constexpr (account)
+        {
+            counts.fast += n;
 #if TS_XBOX60_QA
-        if (format == 8u) s_uploads.xyz += n;
-        else s_uploads.rows[vl] += n;
+            if (format == 8u) s_uploads.xyz += n;
+            else s_uploads.rows[vl] += n;
 #endif
+        }
         return true;
 #endif
     }
@@ -234,7 +239,7 @@ namespace
     }
 
     template <bool linear = false>
-    inline void prefetchBatch(const ts_record::RecOp *op, const ts_record::RecOp *end)
+    inline const ts_record::RecOp *prefetchBatch(const ts_record::RecOp *op, const ts_record::RecOp *end)
     {
         for (; op < end; ++op)
         {
@@ -252,15 +257,299 @@ namespace
                     _mm_prefetch(p + offset, _MM_HINT_T0);
             }
         }
+        return op;
     }
 
 #if !TS_VU1_DEBT_SITES
+    // Two independent TOP windows can alternate inside a chain. Attribute
+    // uploads replace a prefix. Keep its longest live tail so restoring
+    // after a shorter upload still reproduces the complete VU data image.
+    // These buffers are private to the synchronous renderer, like its
+    // vertex scratch. The worker and dry replay never enter here.
+    using ts_geometry::Bank;
+    using ts_geometry::Plane;
+    Bank s_banks[2];
+    bool s_busy = false;
+
+#if TS_XBOX60_QA
+    alignas(16) uint8_t s_expected[16384];
+    bool s_compare;
+    void mirror(const uint8_t *src, uint32_t cmd, uint32_t top)
+    {
+        uint8_t *out = s_expected + (top + (cmd & 1023u)) * 16;
+        const unsigned n = ((cmd >> 16) & 255u) ? ((cmd >> 16) & 255u) : 256u;
+        for (unsigned i = 0; i < n; ++i, out += 16)
+        {
+            if (((cmd >> 24) & 127u) == 0x6eu)
+            {
+                for (unsigned k = 0; k < 4; ++k)
+                {
+                    int32_t lane = (cmd & 0x4000u) ? int32_t(*src) : int32_t(int8_t(*src));
+                    std::memcpy(out + k * 4u, &lane, 4);
+                    ++src;
+                }
+            }
+            else
+            {
+                const unsigned bytes = ((cmd >> 24) & 127u) == 0x68u ? 12u : 16u;
+                std::memcpy(out, src, bytes);
+                src += bytes;
+            }
+        }
+    }
+    struct GeometryStats
+    {
+        uint32_t groups, packed, rows, replaced, settled, declined, samples, diffs;
+        uint64_t restore;
+    } s_geometry{};
+    void geometryReport(XboxReportLine &line)
+    {
+        static GeometryStats prev{};
+        static uint32_t frame;
+        const auto &g = s_geometry;
+        line.add(" f=%u groups=%u packed=%u rows=%u replaced=%u settled=%u decline=%u restoreK=%u diff=%u/%u",
+                 g_nv2aTextureStats.gameFrames - frame, g.groups - prev.groups, g.packed - prev.packed,
+                 g.rows - prev.rows, g.replaced - prev.replaced, g.settled - prev.settled,
+                 g.declined - prev.declined, unsigned((g.restore - prev.restore) / 1000), g.diffs, g.samples);
+        static Vif1Timing previous{};
+        line.add(" dynamic=%u dynRows=%u dynCalls=%u",
+                 g_vif1Timing.inlinePackets - previous.inlinePackets,
+                 g_vif1Timing.inlineRows - previous.inlineRows,
+                 g_vif1Timing.inlineCalls - previous.inlineCalls);
+        previous = g_vif1Timing;
+        prev = g;
+        frame = g_nv2aTextureStats.gameFrames;
+    }
+    [[maybe_unused]] const bool s_reportGeometry = xboxRegisterReportLine("[TS:geometry]", &geometryReport);
+#endif
+
+    void restoreGeometry(PS2Memory &memory)
+    {
+#if TS_XBOX60_QA
+        const uint64_t begin = __builtin_ia32_rdtsc();
+#endif
+        PS2Memory::Vif1UnpackCounts unused;
+        for (auto &bank : s_banks)
+        {
+            if (!bank.layout) continue;
+            auto expand = [&](Plane &plane, const uint8_t *src) {
+                if (!plane.cmd) return;
+                uploadRows<true, false>(memory, plane.cmd, src, unused, bank.top);
+#if TS_XBOX60_QA
+                s_geometry.settled += plane.count();
+#endif
+                plane.cmd = 0;
+            };
+            expand(bank.position, bank.xyz);
+            expand(bank.normal, bank.normals);
+            expand(bank.color, bank.rgba);
+            // Do not clear payload or top. A sampled ring comparison
+            // still needs the snapshot until the current draw returns.
+            bank.layout = nullptr;
+        }
+#if TS_XBOX60_QA
+        s_geometry.restore += __builtin_ia32_rdtsc() - begin;
+        if (s_compare)
+        {
+            ++s_geometry.samples;
+            if (std::memcmp(s_expected, memory.getVU1Data(), sizeof(s_expected)))
+            {
+                ++s_geometry.diffs;
+                std::memcpy(memory.getVU1Data(), s_expected, sizeof(s_expected));
+            }
+            s_compare = false;
+        }
+#endif
+    }
+
+    Bank *windowFor(uint32_t top, const ts_native_xf::Layout *layout)
+    {
+        Bank *free = nullptr;
+        for (auto &bank : s_banks)
+        {
+            if (!bank.layout) free = &bank;
+            else if (bank.top == top && bank.layout == layout) return &bank;
+            // Only pending attributes must be disjoint from the other's
+            // full window. Header/state overlap alone is harmless because
+            // both are always immediate. Attributes span at most [24,216).
+            else if (top < bank.top + 224u && bank.top < top + 224u) return nullptr;
+        }
+        if (free)
+        {
+            free->top = top;
+            free->layout = layout;
+        }
+        return free;
+    }
+
+    inline bool capture(Bank &bank, uint32_t cmd, const uint8_t *src,
+                        PS2Memory::Vif1UnpackCounts &counts)
+    {
+        const uint32_t start = cmd & 1023u;
+        const uint32_t n = (((cmd >> 16) - 1u) & 255u) + 1u;
+        const uint32_t format = (cmd >> 24) & 31u;
+        const auto &L = *bank.layout;
+        const unsigned base = L.vertexBase, capacity = L.rgba;
+        auto store = [&](Plane &plane, uint8_t *dst, uint32_t bytes) {
+            const unsigned old = plane.count();
+            // Signed and unsigned byte expansion cannot share one tail.
+            if (old > n && format == 14u && ((plane.cmd ^ cmd) & 0x4000u))
+                return false;
+            // SSE is available on the synchronous render thread. Stores
+            // go to aligned scratch. A tail can end on any source word.
+            unsigned left = n * bytes;
+            const uint8_t *in = src;
+#pragma clang loop unroll_count(4)
+            for (; left >= 16; left -= 16, in += 16, dst += 16)
+                _mm_store_ps(reinterpret_cast<float *>(dst), _mm_loadu_ps(reinterpret_cast<const float *>(in)));
+            for (; left; left -= 4, in += 4, dst += 4)
+                std::memcpy(dst, in, 4);
+            if (old <= n) plane.cmd = cmd;
+            counts.fast += n;
+#if TS_XBOX60_QA
+            s_geometry.rows += n;
+            s_geometry.replaced += std::min(n, old);
+            if (format == 8u) s_uploads.xyz += n;
+            else s_uploads.rows[2] += n;
+#endif
+            return true;
+        };
+        if (n <= capacity)
+        {
+            if (format == 8u && start == base)
+                return store(bank.position, bank.xyz, 12);
+            if (format == 8u && (L.lit || L.envMap) && start == base + L.normal)
+                return store(bank.normal, bank.normals, 12);
+            if (format == 14u && start == base + L.rgba)
+                return store(bank.color, bank.rgba, 4);
+        }
+        return false;
+    }
+
+    // Eager uploads may cover the headers, ST, bone indices, unused gap
+    // and state block. Reject any crossing into a packed plane.
+    inline bool independent(const ts_native_xf::Layout &L, uint32_t cmd)
+    {
+        const unsigned start = cmd & 1023u;
+        const unsigned end = start + (((cmd >> 16) - 1u) & 255u) + 1u;
+        const unsigned base = L.vertexBase;
+        if (end <= base || start >= 216u) return true;
+        if (start < base + 2 * L.rgba) return false;
+        return !(L.lit || L.envMap) || end <= base + L.normal || start >= base + L.normal + L.rgba;
+    }
+
+    inline void drawPacked(PS2Memory &memory, uint32_t cmd, Bank &bank)
+    {
+        const uint32_t pc = (cmd & 65535u) * 8u;
+        const auto native = memory.vif1NativeEnter(pc);
+        if (!native)
+        {
+            restoreGeometry(memory);
+            memory.vif1Mscal(cmd);
+            return;
+        }
+        uint32_t top, itop;
+        memory.vif1MscalState(top, itop);
+        renderCountMscal(pc);
+        bool handled;
+        if (native == ts_geometry::program() && top == bank.top)
+        {
+            ts_geometry::Draw draw{&bank, &restoreGeometry};
+            handled = ts_geometry::submit(pc, top, memory, draw);
+#if TS_XBOX60_QA
+            ++s_geometry.groups;
+            s_geometry.packed += draw.emitted;
+#endif
+        }
+        else
+        {
+            restoreGeometry(memory);
+            handled = native(pc, memory.getVU1Data(), 16384u, top, &memory, *memory.vif1NativeGs());
+        }
+        if (handled)
+            memory.vif1NativeExit(top, itop);
+        else
+        {
+            restoreGeometry(memory);
+            memory.vif1Interpret(pc, top, itop);
+        }
+    }
+
+    // Reuse the prefetch scan to identify the next draw. The first
+    // irregular command is left untouched for ordinary replay.
+    void runPacked(PS2Memory &memory, uint32_t extent, const ts_record::RecOp *&op,
+                   const ts_record::RecOp *end, PS2Memory::Vif1UnpackCounts &counts)
+    {
+        s_busy = true;
+#if TS_XBOX60_QA
+        static uint32_t sequence;
+        s_compare = (++sequence & 255u) == 1u;
+        if (s_compare) std::memcpy(s_expected, memory.getVU1Data(), sizeof(s_expected));
+#endif
+        auto &regs = memory.vif1_regs;
+        const auto *stop = prefetchBatch<true>(op, end);
+        while (stop != end)
+        {
+            const uint32_t top = regs.tops;
+            if (top < g_vu1WatchedRows.pastLast || top > 1024u - std::max(217u, extent) ||
+                (regs.mode & 3u) || ((regs.cycle ^ (regs.cycle >> 8)) & 255u))
+                break;
+            const auto *layout = vu1NativeDrawLayout((stop->cmd & 65535u) * 8u);
+            if (!layout) break;
+            Bank *bank = windowFor(top, layout);
+            if (!bank)
+            {
+                restoreGeometry(memory);
+                bank = windowFor(top, layout);
+            }
+            for (; op < stop; ++op)
+            {
+                const uint32_t cmd = op->cmd;
+                if (!op->data)
+                {
+                    regs.cycle = cmd & 65535u;
+                    continue;
+                }
+                if (!capture(*bank, cmd, op->data, counts))
+                {
+                    if (!independent(*layout, cmd)) goto finish;
+                    uploadRows<true>(memory, cmd, op->data, counts, top);
+                }
+#if TS_XBOX60_QA
+                if (s_compare) mirror(op->data, cmd, top);
+                ++s_uploads.packets;
+                ++s_uploads.linear;
+#endif
+            }
+            const uint32_t cmd = op++->cmd;
+            stop = prefetchBatch<true>(op, end);
+            drawPacked(memory, cmd, *bank);
+        }
+    finish:
+#if TS_XBOX60_QA
+        s_geometry.declined += op != end;
+#endif
+        restoreGeometry(memory);
+        s_busy = false;
+    }
+
     // Only MSCAL can change the live destination. A failed guard resumes
     // general replay at the first unexecuted op, including after a draw.
     inline void runLinear(PS2Memory &memory, uint32_t extent, const ts_record::RecOp *&op,
                           const ts_record::RecOp *end, PS2Memory::Vif1UnpackCounts &counts)
     {
         auto &regs = memory.vif1_regs;
+#if TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
+        if (extent <= 248u && !PS2Memory::onVif1Worker() && !s_busy && memory.getVU1Data() &&
+#if TS_XBOX60_QA
+            !s_geometry.diffs && !g_nv2aTextureStats.ringDiffs &&
+#endif
+            memory.vif1NativeActive())
+        {
+            runPacked(memory, extent, op, end, counts);
+            if (op == end) return;
+        }
+#endif
         prefetchBatch<true>(op, end);
         while (op != end)
         {

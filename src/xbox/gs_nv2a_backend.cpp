@@ -569,7 +569,7 @@ namespace
     struct XfCosts
     {
         uint64_t texture, constants, submit;
-        uint32_t deferred, resumed, compared, checks, diffs, draws;
+        uint32_t deferred, resumed, compared, checks, diffs, draws, empty;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -586,6 +586,7 @@ namespace
                  s_lookupStats.constRows - changed, cur.checks - prev.checks, cur.diffs - prev.diffs);
         line.add(" prim=%u same=%u direct=%u", ts60SamePrim - prim, ts60SameTexture - same, ts60DirectTexture - direct);
         frames = frame;
+        line.add(" empty=%u", cur.empty - prev.empty);
         changed = s_lookupStats.constRows;
         prim = ts60SamePrim;
         same = ts60SameTexture;
@@ -1611,6 +1612,28 @@ void GSNv2aBackend::Submit(const GSPrimitiveBatch &batch)
 bool GSNv2aBackend::BeginXfRun(const GSDrawState &state, const GSXfConstants &constants, GSXfCursor &cursor)
 {
     return m->beginXfRun(state, constants, cursor);
+}
+
+bool GSNv2aBackend::SubmitEmptyXf(const GSDrawState &state, const GSXfConstants &constants, GSXfCursor &cursor)
+{
+#if !TS_DIAG && !TS_DET
+    // All GS writes (including texture loads and PRE) have happened.
+    // An empty, untextured strip on the current target reads no vertices
+    // and needs no shader constants, ring space or batch split. Mirror
+    // the normal end-of-run framebuffer bookkeeping. Any frame transition,
+    // VRAM reload or effective texture enable takes the full path.
+    if (!constants.check && constants.variant == GSXfConstants::Plain && !state.prim.tme &&
+        state.prim.type == GS_PRIM_TRISTRIP && !state.prim.fst && m->frameOpen &&
+        state.context.frame.fbp == m->frameFbp && !m->screenVramNewer && m->isScreenTarget(state))
+    {
+        m->markXfTarget();
+#if TS_XBOX60_QA
+        ++s_xfCosts.empty;
+#endif
+        return true;
+    }
+#endif
+    return GSRasterBackend::SubmitEmptyXf(state, constants, cursor);
 }
 
 void GSNv2aBackend::GrowXfCursor(GSXfCursor &cursor, uint32_t count) { m->growXfCursor(cursor, count); }

@@ -758,6 +758,11 @@
     {
         if (cursor.direct)
             takeXfCursor(cursor);
+        markXfTarget();
+    }
+
+    void markXfTarget()
+    {
         gpuRows = std::min<uint32_t>(frameHeight, kDisplayRows); // where it lands is not known here
         screenGpuNewer = true;
     }

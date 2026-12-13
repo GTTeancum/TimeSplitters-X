@@ -21,7 +21,7 @@ endif
 # The kernel snapshot only when read (ee_scheduler.h TS_SNAPSHOT_ON_DEMAND,
 # 1 by default). Frame pacing (project/game/ts_pacing.cpp TS_PACING, 1:
 # timeTickStart wrapped, [TS:pace]; the carry itself is the knob
-# pacing.carry, 0 by default).
+# pacing.carry, 1 by default).
 # Both the game's vblank handler and the Xbox semaphore handoff use the
 # same slot age. One refresh for 60 Hz, two for the original baseline.
 PS2X_EE_COUNTDOWN ?= 1

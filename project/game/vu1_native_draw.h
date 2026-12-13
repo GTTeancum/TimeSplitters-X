@@ -46,6 +46,7 @@
 #include "runtime/gs/ps2_gif_arbiter.h"
 #include "vu1_native_material.h"
 #include "vu1_native_xf.h"
+#include "ts_geometry.h"
 
 #if defined(PLATFORM_XBOX)
 // TS_NATIVE_DRAW_SELFCHECK (vu1_native_material.h): the runs checked.
@@ -352,6 +353,7 @@ namespace ts_native_draw
     struct VuSource
     {
         uint8_t *data; // VU1 data memory (kDataQwords rows)
+        ts_geometry::Draw *packed = nullptr;
 
         const uint8_t *vuData() const { return data; }
         void row(uint32_t q, void *out) const { std::memcpy(out, data + (q & (kDataQwords - 1u)) * 16u, 16); }
@@ -377,15 +379,75 @@ namespace ts_native_draw
     };
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
+    // One pass over owned XYZ/RGBA and live ST/bone rows, in store order
+    // for the write-combined ring. Keep the same field offsets, odd-strip
+    // prefixes, low-byte colours and signed-zero Q handling as the VU path.
+    template <uint32_t kind>
+    inline void emitPacked(GSXfCursor &c, const ts_geometry::Bank &bank, const uint8_t *data,
+                           uint32_t vi, uint32_t n)
+    {
+        using namespace ts_native_xf;
+        constexpr Layout L = kLayouts[kind];
+        constexpr uint32_t stride = L.lit ? sizeof(GSXfVertex) : sizeof(CompactVertex);
+        uint8_t *out = L.lit ? reinterpret_cast<uint8_t *>(c.next) : c.compactNext;
+        const unsigned base = vi - (bank.top + L.vertexBase);
+        const uint8_t *row = data + vi * 16;
+        for (uint32_t i = base; i < base + n; ++i, row += 16, out += stride)
+        {
+            auto copy = [&](unsigned offset, const uint8_t *in) {
+                _mm_storeu_ps(reinterpret_cast<float *>(out + offset), _mm_loadu_ps(reinterpret_cast<const float *>(in)));
+            };
+            copy(0, bank.xyz + 12 * i);
+            if constexpr (L.lit || L.envMap)
+                copy(12, bank.normals + 12 * i);
+            auto writeColor = [&]() {
+                uint32_t rgba;
+                std::memcpy(&rgba, bank.rgba + 4 * i, 4);
+                const uint32_t argb = (rgba & 0xff00ff00u) | ((rgba & 255u) << 16) | ((rgba >> 16) & 255u);
+                std::memcpy(out + 24, &argb, 4);
+            };
+            if constexpr (L.lit) writeColor();
+            if constexpr (!L.envMap)
+            {
+                constexpr unsigned offset = L.lit ? 28 : 12;
+                const uint8_t *st = row + L.st * 16;
+                copy(offset, st);
+                uint32_t q;
+                std::memcpy(&q, st + 8, 4);
+                if (!(q & 0x7fffffffu))
+                {
+                    constexpr uint32_t one = 0x3f800000u;
+                    std::memcpy(out + offset + 8, &one, 4);
+                }
+            }
+            if constexpr (!L.lit) writeColor();
+            if constexpr (L.lit)
+            {
+                uint32_t bone = 0;
+                if constexpr (L.skinned)
+                {
+                    uint16_t index;
+                    std::memcpy(&index, row + L.boneIndex * 16, 2);
+                    bone = index == 0 ? 0 : index == 1 ? 0x40800000u : 0x41000000u;
+                }
+                std::memcpy(out + 40, &bone, 4);
+            }
+        }
+        if constexpr (L.lit) c.next += n;
+        else c.compactNext = out;
+    }
+
     // Each strip takes its own range code, but adjacent vertex arrays
     // need only split at an odd join. Include the next first vertex
     // in the preceding span as the required duplicate, then restart on it.
     template <uint32_t kind>
     inline void writeRanges(GSXfCursor &c, const uint8_t *data, const Strip *first, const Strip *end,
-                            const StripPlan *plan, uint32_t base)
+                            const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
     {
         uint32_t start = base;
         auto emit = [&](uint32_t limit) {
+            if (packed)
+                return emitPacked<kind>(c, *packed, data, start, limit - start);
             if constexpr (kind == ts_native_xf::Plain || kind == ts_native_xf::EnvMap)
                 c.compactNext = ts_native_xf::decodeCompactSpan<kind == ts_native_xf::EnvMap>(
                     c.compactNext, data, start, limit - start);
@@ -418,15 +480,15 @@ namespace ts_native_draw
     }
 
     inline void writeGroup(uint32_t kind, GSXfCursor &c, const uint8_t *data, const Strip *first, const Strip *end,
-                           const StripPlan *plan, uint32_t base)
+                           const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
     {
         using namespace ts_native_xf;
         switch (kind)
         {
-        case Plain: return writeRanges<Plain>(c, data, first, end, plan, base);
-        case EnvMap: return writeRanges<EnvMap>(c, data, first, end, plan, base);
-        case Lit: return writeRanges<Lit>(c, data, first, end, plan, base);
-        default: return writeRanges<Skinned>(c, data, first, end, plan, base);
+        case Plain: return writeRanges<Plain>(c, data, first, end, plan, base, packed);
+        case EnvMap: return writeRanges<EnvMap>(c, data, first, end, plan, base, packed);
+        case Lit: return writeRanges<Lit>(c, data, first, end, plan, base, packed);
+        default: return writeRanges<Skinned>(c, data, first, end, plan, base, packed);
         }
     }
 #endif
@@ -762,6 +824,20 @@ namespace ts_native_draw
             }
             return stripCount;
         };
+        // Headers, state, constants, ST and bone indices are always current.
+        // Only a complete uniform group may bypass the VU attribute rows.
+        ts_geometry::Draw *packed = nullptr;
+        if constexpr (std::is_same_v<Source, VuSource>)
+            packed = src.packed;
+        auto restore = [&]() {
+            if (packed)
+            {
+                packed->restore(*memory);
+                packed = nullptr;
+            }
+        };
+        if (packed && (!plan || !packed->bank->covers(plan->vertices)))
+            restore();
         uint32_t stripCount = plan ? plan->count : readHeaders();
 #if TS_NATIVE_RING_SELFCHECK
         static uint32_t s_ringRuns = 0;
@@ -788,6 +864,8 @@ namespace ts_native_draw
             stripCount = readHeaders();
         }
 #endif
+        if (!plan)
+            restore();
         if (stripCount == 0u)
             return false; // nothing at all: not even the state block
 #if TS_NATIVE_TEXKICK_SHORTCUT
@@ -798,8 +876,8 @@ namespace ts_native_draw
         // colours are 0xFFFF V4-16 at the Plain layout's RGBA array; the ST
         // rows are whatever VU1 memory holds). Three vertices at one point
         // make a zero-area triangle, which neither the GS nor the NV2A
-        // rasterises: on the renderer's path the run is opened and closed
-        // empty. A run the renderer declines falls through to the path
+        // rasterises. Submit the empty run with its full state effects.
+        // A run the renderer declines falls through to the path
         // below (which declines it again and takes the CPU path).
         if (!plan && gpuTransform && stripCount == 1u && strips[0].n == 3u && !L.lit && !L.envMap && !L.skinned &&
             strips[0].tag[0] == 0x00008003u && strips[0].tag[1] == 0x30264000u && strips[0].tag[2] == 0x00000412u)
@@ -812,21 +890,27 @@ namespace ts_native_draw
                 zero = (pos[v][0] | pos[v][1] | pos[v][2]) == 0u;
             }
             const uint32_t prim = (strips[0].tag[1] >> 15) & 0x7FFu;
-            GSXfCursor kick;
             if (zero)
             {
                 sendState();
                 packet.submit(); // the state block as a packet, when it had to be one
                 sink.drainOthers(memory);
             }
-            if (zero && sink.beginXfRun(gs, prim, *xc, kick))
+            auto submitKick = [&]() {
+                if constexpr (std::is_same_v<Sink, ProductionSink>)
+                    return gs.submitEmptyXf(prim, *xc);
+                GSXfCursor kick;
+                if (!sink.beginXfRun(gs, prim, *xc, kick)) return false;
+                sink.endXfRun(gs, kick);
+                return true;
+            };
+            if (zero && submitKick())
             {
                 TS_RENDER_COUNT(++g_renderCounters.draws);
                 TS_RENDER_COUNT(++g_renderCounters.drawStrips);
                 TS_RENDER_COUNT(g_renderCounters.drawVertices += 3u);
                 TS_RENDER_COUNT(++g_renderCounters.gpuRuns);
                 TS_NATIVE_STAT(++g_nv2aTextureStats.texKicks);
-                sink.endXfRun(gs, kick); // no vertex
                 sink.primNoDraw(gs, prim);
                 return true;
             }
@@ -1074,7 +1158,11 @@ namespace ts_native_draw
                             tmp.compact = cursor.compact;
                             if (tmp.compact) tmp.compactNext = base;
                             else tmp.next = shadow;
-                            writeGroup(kind, tmp, src.data, strips + i, strips + j, plan, firstVi);
+                            writeGroup(kind, tmp, src.data, strips + i, strips + j, plan, firstVi,
+                                       packed ? packed->bank : nullptr);
+                            // Expand before the independent reference reads.
+                            // The snapshot's payload is immutable until return.
+                            if (packed) packed->restore(*memory);
                             bool odd = cursor.odd;
                             uint32_t offset = 0;
                             const uint32_t stride = tmp.compact ? sizeof(CompactVertex) : sizeof(GSXfVertex);
@@ -1113,7 +1201,9 @@ namespace ts_native_draw
 #if TS_NATIVE_RING_SELFCHECK
                             const auto *begin = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
 #endif
-                            writeGroup(kind, cursor, src.data, strips + i, strips + j, plan, firstVi);
+                            writeGroup(kind, cursor, src.data, strips + i, strips + j, plan, firstVi,
+                                       packed ? packed->bank : nullptr);
+                            if (packed) packed->emitted = true;
 #if TS_NATIVE_RING_SELFCHECK
                             const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
                             g_stripTotals.bytes += uint32_t(end - begin);
@@ -1125,6 +1215,7 @@ namespace ts_native_draw
 #endif
                 if (!batched)
                 {
+                    restore();
                     if (plan)
                         readHeaders();
 #if TS_NATIVE_RING_SELFCHECK
@@ -1140,6 +1231,7 @@ namespace ts_native_draw
             }
             else
             {
+                restore();
                 if (plan)
                     readHeaders();
                 TS_RENDER_COUNT(g_renderCounters.declinedRuns += ok ? 1u : 0u);
