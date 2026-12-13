@@ -121,6 +121,43 @@ public:
             m_cur = m_end; // consumed
         return entry;
     }
+    // After a literal NOP the three-REF constant sequence contains
+    // NOP, STCYCL 4/4, a four-row V4-32, the rows, and MSCAL. Inspect
+    // only physically present pieces. A split, expansion or token is
+    // left at the original cursor. Nothing is retained across calls.
+    const uint8_t *takeMatrix(uint32_t &unpack, uint32_t &call)
+    {
+        if (m_end - m_cur != 12 || m_last - m_next < 2 || m_savedNext ||
+            m_next[0].second != 64 || m_next[1].second != 16)
+            return nullptr;
+        uint32_t header[3];
+        std::memcpy(header, m_cur, 12);
+        if (header[0] || header[1] != 0x01000404u || (header[2] & 0xfffffc00u) != 0x6c048000u)
+            return nullptr;
+        const auto *rows = m_next[0].first;
+        const auto *tail = m_next[1].first;
+        if (g_vif1Tokens.entryOf(rows) || g_vif1Tokens.entryOf(tail)) return nullptr;
+        std::memcpy(&call, tail, 4);
+        if ((call & 0xffff0000u) != 0x14000000u) return nullptr;
+        unpack = header[2];
+        m_next += 2;
+        m_tail -= 80;
+        m_end = tail + 16;
+        m_cur = tail + 4;
+        loadNext(); // fills the lookahead for the next group's payload
+        return rows;
+    }
+
+    // Recheck the trailing VIFcodes after MSCAL, which may have written
+    // memory. Leave any other sequence for the regular command loop.
+    bool finishMatrix()
+    {
+        uint32_t end[3];
+        std::memcpy(end, m_cur, 12);
+        if (end[0] || end[1] || end[2] != 0x11000000u) return false;
+        m_cur = m_end;
+        return true;
+    }
     // A consumed token the decoder does not run (a dry decode, or an
     // executor that asked for its expansion): its pieces (the registry keeps
     // them) take the token piece's place in the stream, which then reads

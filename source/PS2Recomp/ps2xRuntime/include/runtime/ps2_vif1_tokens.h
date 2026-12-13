@@ -49,6 +49,7 @@ struct Vif1Timing
 {
     uint64_t walk = 0, decode = 0;
     uint32_t inlinePackets = 0, inlineRows = 0, inlineCalls = 0;
+    uint32_t matrices = 0, directRefs = 0;
 };
 inline Vif1Timing g_vif1Timing;
 #endif

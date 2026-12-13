@@ -324,7 +324,7 @@ XFORM_CHECK_FLAGS := -DTS_NATIVE_DRAW_SELFCHECK=1 -DTS_NATIVE_DRAW_SELFCHECK_EVE
 $(OBJ)/project/game/vu1_native_ts.obj $(OBJ)/project/game/ts_record_direct.obj: RUNTIME_FLAGS += $(XFORM_CHECK_FLAGS)
 endif
 $(OBJ)/project/game/ts_record_direct.obj: $(MEASURE_STAMP)
-MEASURE_OBJS := $(OBJ)/project/game/ts_native_game.obj $(OBJ)/project/game/ts_native_math.obj $(OBJ)/src/xbox/xbox_measure.obj $(OBJ)/src/xbox/xbox_perf.obj $(OBJ)/src/xbox/xbox_main.obj \
+MEASURE_OBJS := $(OBJ)/project/game/ts_native_game2.obj $(OBJ)/project/game/ts_native_game.obj $(OBJ)/project/game/ts_native_math.obj $(OBJ)/src/xbox/xbox_measure.obj $(OBJ)/src/xbox/xbox_perf.obj $(OBJ)/src/xbox/xbox_main.obj \
     $(OBJ)/src/xbox/xbox_shims.obj $(OBJ)/src/xbox/xbox_string.obj $(OBJ)/src/xbox/gs_nv2a_backend.obj \
     $(OBJ)/src/xbox/xbox_saves.obj $(OBJ)/src/xbox/xbox_filesystem.obj \
     $(OBJ)/project/game/ts_overrides.obj $(OBJ)/project/game/ts_pacing.obj $(OBJ)/project/game/vu1_native_ts.obj \

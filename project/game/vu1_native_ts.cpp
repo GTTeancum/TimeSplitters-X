@@ -88,8 +88,8 @@ namespace
         const auto &now = ts_native_draw::g_stripTotals;
         line.add(" groups=%u fallback=%u checked=%u ringBytes=%u", now.batches - old.batches,
                  now.fallback - old.fallback, now.checked - old.checked, now.bytes - old.bytes);
-        line.add(" planHit=%u planNew=%u planCheck=%u fused=%u fusedRep=%u setupK=%u beginK=%u",
-                 now.planHit - old.planHit, now.planNew - old.planNew, now.planChecks - old.planChecks,
+        line.add(" uniform=%u streamed=%u planCheck=%u fused=%u fusedRep=%u setupK=%u beginK=%u",
+                 now.uniform - old.uniform, now.streamed - old.streamed, now.planChecks - old.planChecks,
                  now.fused - old.fused, now.fusedRepeat - old.fusedRepeat,
                  unsigned((now.setup - old.setup) / 1000), unsigned((now.begin - old.begin) / 1000));
         old = now;

@@ -280,10 +280,33 @@ namespace ts_native_draw
             const uint64_t mask = ((dirty >> 4) & 0xfffu) | (((dirty >> 22) & 0xfffu) << 12) |
                                   (((dirty >> 18) & 15u) << 24) | (((dirty >> 16) & 3u) << 28) |
                                   ((dirty & 7u) << 30);
-            for (uint64_t bits = mask; bits; bits &= bits - 1u)
+            // Rows 0..27 are seven aligned matrices. All four rows of
+            // each are consecutive in both images. A full matrix needs
+            // one address calculation. Keep partial writes exact.
+            auto *out = reinterpret_cast<uint8_t *>(&xc);
+            uint32_t bits = uint32_t(mask) & 0x0fffffffu;
+            while (bits)
             {
                 const unsigned r = std::countr_zero(bits);
-                std::memcpy(reinterpret_cast<uint8_t *>(&xc) + r * 16u, data + kXfSourceRow[r] * 16u, 16);
+                const uint8_t *in = data + kXfSourceRow[r] * 16u;
+                if (!(r & 3u) && ((bits >> r) & 15u) == 15u)
+                {
+                    std::memcpy(out + r * 16u, in, 16);
+                    std::memcpy(out + r * 16u + 16, in + 16, 16);
+                    std::memcpy(out + r * 16u + 32, in + 32, 16);
+                    std::memcpy(out + r * 16u + 48, in + 48, 16);
+                    bits &= ~(15u << r);
+                }
+                else
+                {
+                    std::memcpy(out + r * 16u, in, 16);
+                    bits &= bits - 1;
+                }
+            }
+            for (bits = uint32_t(mask >> 28); bits; bits &= bits - 1u)
+            {
+                const unsigned r = 28 + std::countr_zero(bits);
+                std::memcpy(out + r * 16u, data + kXfSourceRow[r] * 16u, 16);
             }
             return mask;
         }

@@ -2237,6 +2237,38 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                         if (asp > 2u)
                             PS2X_THROW(std::runtime_error("invalid DMA return-stack depth"));
 #if defined(PLATFORM_XBOX)
+#if TS_NATIVE_RECORDS && TS_RENDER_COUNTERS < 2 && !TS_MEASURE_PUSHBC
+                        // A sequence of ordinary main-RAM REF tags needs
+                        // no address translation, TTE transfer or return
+                        // stack work. Keep addSegment's merge, byte budget
+                        // and drain points. Read each next tag only after
+                        // any nested decoding of the previous one.
+                        if (recordSegments && !transferTagData)
+                        {
+                            const uint32_t begin = tagAddr;
+                            while (tagAddr <= PS2_RAM_SIZE - 16u)
+                            {
+                                const uint8_t *p = m_rdram + tagAddr;
+                                uint32_t descriptor, address;
+                                std::memcpy(&descriptor, p, 4);
+                                if ((descriptor >> 24) != 0x30u) break;
+                                const uint32_t bytes = (descriptor & 65535u) * 16u;
+                                std::memcpy(&address, p + 4, 4);
+                                if (!bytes || address > PS2_RAM_SIZE - bytes) break;
+                                if (++chainTags > kMaxDmaControlStates)
+                                    PS2X_THROW(std::runtime_error("DMA chain exceeds host control-state budget"));
+                                if (tagAddr < PS2_RAM_SIZE - 96u)
+                                    _mm_prefetch(reinterpret_cast<const char *>(p + 96), _MM_HINT_T0);
+                                lastTagUpper = descriptor >> 16;
+                                tagAddr += 16;
+                                addSegment(m_rdram + address, bytes);
+                            }
+                            tagsProcessed += (tagAddr - begin) / 16;
+#if TS_XBOX60_QA
+                            g_vif1Timing.directRefs += (tagAddr - begin) / 16;
+#endif
+                        }
+#endif
                         // A tag count bounds a cyclic chain; the exact cycle check
                         // cleared a 17 KB table per chain and hashed each tag with
                         // 64-bit multiplies (library calls on the Pentium III).

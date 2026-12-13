@@ -569,7 +569,7 @@ namespace
     struct XfCosts
     {
         uint64_t texture, constants, submit;
-        uint32_t deferred, resumed, compared, checks, diffs, draws, empty;
+        uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -586,7 +586,8 @@ namespace
                  s_lookupStats.constRows - changed, cur.checks - prev.checks, cur.diffs - prev.diffs);
         line.add(" prim=%u same=%u direct=%u", ts60SamePrim - prim, ts60SameTexture - same, ts60DirectTexture - direct);
         frames = frame;
-        line.add(" empty=%u", cur.empty - prev.empty);
+        line.add(" empty=%u rawRows=%u", cur.empty - prev.empty,
+                 (cur.compared - prev.compared) - (cur.specialRows - prev.specialRows));
         changed = s_lookupStats.constRows;
         prim = ts60SamePrim;
         same = ts60SameTexture;

@@ -40,6 +40,10 @@
 // on the same random inputs (ts_native_selftest.h), laid out as the game
 // lays out its structures; one that differs is put back to the original.
 #include "ts_native_game2.h"
+#if defined(PLATFORM_XBOX) && TS_XBOX60_QA
+#include "../../src/xbox/xbox_perf.h"
+#include "../../src/xbox/gs_nv2a_backend.h"
+#endif
 
 #if defined(PLATFORM_XBOX)
 #include "ps2_runtime.h"
@@ -6999,6 +7003,174 @@ namespace
         uint64_t lo, hi;
     };
 
+    // Precalculated parts have no calls or scheduler checkpoints between
+    // their first matrix REF and the CALL tag. Publish the same editable
+    // list once. No pointer or material is cached across instances.
+    enum class PartSource { Temporary, Rigid, Skin };
+#if TS_XBOX60_QA
+    struct PartTotals
+    {
+        uint32_t groups[3], triples, checks, diffs;
+    } partTotals{};
+    struct PartCheck
+    {
+        PartGfxRegs regs;
+        uint32_t list, bytes;
+        uint8_t tags[7 * 48 + 16];
+    } partCheck{};
+    void reportParts(XboxReportLine &line)
+    {
+        static PartTotals last{};
+        static uint32_t frames;
+        const auto &p = partTotals;
+        line.add(" f=%u temp=%u rigid=%u skin=%u triples=%u diff=%u/%u",
+                 g_nv2aTextureStats.gameFrames - frames, p.groups[0] - last.groups[0],
+                 p.groups[1] - last.groups[1], p.groups[2] - last.groups[2],
+                 p.triples - last.triples, p.diffs, p.checks);
+        last = p;
+        frames = g_nv2aTextureStats.gameFrames;
+    }
+    [[maybe_unused]] const bool reportPartsRegistered = xboxRegisterReportLine("[TS:parts]", &reportParts);
+
+    // Only sampled, checkpoint-free emission enters with a pending check.
+    void comparePart(G_ARGS, const PartGfxRegs &r)
+    {
+        const auto &p = partCheck;
+        const auto &e = p.regs;
+        const bool diff = READ32(lo32(r.gp) - 0x6c60) != p.list + p.bytes ||
+                          std::memcmp(p.tags, rdram + p.list, p.bytes) ||
+                          r.v0 != e.v0 || r.v1 != e.v1 || r.a0 != e.a0 || r.a1 != e.a1 ||
+                          r.a2 != e.a2 || r.a3 != e.a3 || r.t0 != e.t0 || r.t1 != e.t1 ||
+                          r.t2 != e.t2 || r.t3 != e.t3 || r.t4 != e.t4 || r.t5 != e.t5 ||
+                          r.hi != e.hi || r.lo != e.lo;
+        partCheck.bytes = 0;
+        ++partTotals.checks;
+        partTotals.diffs += diff;
+    }
+#endif
+
+    bool emitPrecalcPart(G_ARGS, PartGfxRegs &input, PartSource source)
+    {
+#if PS2X_WRITE_JOURNAL || TS_NATIVE_INPLACE || TS_DET
+        return false;
+#else
+        const uint32_t sp = lo32(input.sp), slot = lo32(input.gp) - 0x6c60;
+        if (!Ps2XboxInRam<uint8_t[0x3b0]>(sp) || !Ps2XboxInRam<uint32_t>(slot) ||
+            READ32(sp + 0x2d4)) return false;
+        const uint32_t chain = READ32(sp + 0x2d0);
+        if (!chain) return false;
+        const uint32_t list = READ32(slot), inst = READ32(sp + 0x2b8), part = READ32(sp + 0x2c4);
+        if (!Ps2XboxInRam<uint8_t[352]>(list) || !Ps2XboxInRam<uint8_t[32]>(inst) ||
+            !Ps2XboxInRam<uint8_t[4]>(part)) return false;
+        const uint32_t object = READ32(inst);
+        if (!Ps2XboxInRam<uint8_t[12]>(object)) return false;
+        const bool skin = source == PartSource::Skin, temp = source == PartSource::Temporary;
+        if ((temp && (lo32(input.v0) != list || input.t1 != 48)) || (!temp && input.t4 != 4)) return false;
+        const uint32_t lights = READ32(inst + 24), colors = READ32(inst + 28);
+        const bool lit = READ32(object + 8) && (skin || (lights && colors));
+        const int third = int8_t(rdram[part + 1]);
+        const unsigned matrices = skin ? 2u + unsigned(third >= 0) : 1u;
+        const unsigned triples = matrices + (lit ? matrices + 1 : 0);
+        const unsigned bytes = triples * 48 + 16;
+        // Do not reorder through any of the inputs. Fallback can handle
+        // special addresses, aliases, unusual lists and per-frame overrides.
+        auto overlaps = [&](uint32_t address, uint32_t length) {
+            return list < address + length && address < list + bytes;
+        };
+        if (overlaps(slot, 4) || overlaps(sp, 0x3b0) || overlaps(inst, 32) ||
+            overlaps(object, 12) || overlaps(part, 4)) return false;
+        uint32_t offsets[3]{};
+        int32_t child = 0;
+        if (skin)
+        {
+            for (unsigned k = 0; k < 2; ++k)
+            {
+                child = int8_t(rdram[part + 2 + k]);
+                const uint32_t index = lo32(input.t6) + uint32_t(child * 80) + 1;
+                if (!Ps2XboxInRam<uint8_t>(index) || overlaps(index, 1)) return false;
+                offsets[k] = uint32_t(int8_t(rdram[index]) * 64);
+            }
+            offsets[2] = uint32_t(third * 64);
+        }
+        else if (!temp)
+            offsets[0] = uint32_t(third * 64);
+
+        uint8_t *dst = rdram + list;
+#if TS_XBOX60_QA
+        if (partTotals.diffs) return false;
+        const bool check = (++partTotals.groups[unsigned(source)] & 255u) == 1;
+        partTotals.triples += triples;
+        if (check)
+        {
+            std::memcpy(partCheck.tags, dst, bytes);
+            std::memcpy(&partCheck.regs, &input, sizeof(input));
+            partCheck.list = list;
+            partCheck.bytes = bytes;
+            dst = partCheck.tags;
+        }
+        PartGfxRegs &r = check ? partCheck.regs : input;
+#else
+        PartGfxRegs &r = input;
+#endif
+        auto ref = [&](uint16_t qwc, uint32_t address) {
+            // Preserve the unused tag byte and upper half.
+            std::memcpy(dst, &qwc, 2);
+            dst[3] = 0x30;
+            std::memcpy(dst + 4, &address, 4);
+            dst += 16;
+        };
+        auto constant = [&](uint32_t header, uint32_t address, uint32_t program) {
+            ref(1, header);
+            ref(4, address);
+            ref(1, program);
+        };
+        const uint32_t base = lo32(temp ? r.s2 : r.t3);
+        constant(0x358fc0, base + offsets[0], 0x358ff0);
+        if (skin)
+        {
+            constant(0x358fd0, base + offsets[1], 0x359000);
+            if (matrices == 3) constant(0x358fe0, base + offsets[2], 0x359010);
+            r.t5 = 80;
+            mult(sext32(uint32_t(child)), 80, r.lo, r.hi);
+            r.a2 = 0x358fd0;
+            r.a3 = 0x359000;
+        }
+        else
+            r.a2 = sext32(list + 48);
+        if (lit)
+        {
+            constant(0x358f40, lights + offsets[0], 0x358f90);
+            if (skin)
+            {
+                constant(0x358f50, lights + offsets[1], 0x358fa0);
+                if (matrices == 3) constant(0x358f60, lights + offsets[2], 0x358fb0);
+            }
+            constant(0x358f70, colors, 0x358f80);
+            r.a2 = skin ? sext32(colors) : 0x358f70;
+            r.a3 = skin ? 0x358fa0 : 0x358f80;
+            r.t0 = sext32(lights);
+        }
+        const uint16_t zero = 0;
+        std::memcpy(dst, &zero, 2);
+        dst[3] = 0x50;
+        std::memcpy(dst + 4, &chain, 4);
+        r.v0 = sext32(list + bytes);
+        r.v1 = sext32(list + bytes - 16);
+        r.a0 = skin ? r.v1 : sext32(chain);
+        r.a1 = skin ? 0 : sext32(inst);
+        r.t1 = 48;
+        r.t2 = 1;
+        if (temp) r.t3 = 4;
+        r.t4 = skin ? sext32(chain) : temp ? sext32(inst) : 0;
+#if TS_XBOX60_QA
+        if (check) return false; // original emits the live list for comparison
+#endif
+        WRITE32(slot, list + bytes);
+        TS_RENDER_COUNT(++g_renderCounters.partPrecalc);
+        return true;
+#endif
+    }
+
     // A level of partGfx_0x260ae0: true when it returned to its caller, false when it
     // stopped (a yield, or the original took over below it).
     bool nativePartGfxLevel(G_ARGS, uint32_t depth)
@@ -7530,6 +7702,7 @@ namespace
     L_261044:
         r.t1 = addiu(0u, 48);                                    // 261044 addiu $t1, $zero, 0x30
     L_261048:
+        if (emitPrecalcPart(G_PASS, r, PartSource::Temporary)) goto L_261f4c;
         r.v1 = sext32(0x360000u);                                // 261048 lui $v1, 0x36
         r.t2 = addiu(0u, 1);                                     // 26104c addiu $t2, $zero, 0x1
         WRITE8(lo32(r.v0) + 0x3u, static_cast<uint8_t>(r.t1));   // 261050 sb $t1, 0x3($v0)
@@ -7822,6 +7995,7 @@ namespace
         t = r.v0 != 0u;                                          // 261460 bnez $v0, . + 4 + (0x112 << 2)
         r.v1 = LBU(lo32(r.v1));                                  // 261464 lbu $v1, 0x0($v1)
         if (t) goto L_2618ac;
+        if (emitPrecalcPart(G_PASS, r, PartSource::Rigid)) goto L_261f4c;
         r.v1 = LW(lo32(r.gp) - 0x6c60u);                         // 261468 lw $v1, -0x6C60($gp)
         r.t1 = addiu(0u, 48);                                    // 26146c addiu $t1, $zero, 0x30
         r.v0 = sext32(0x360000u);                                // 261470 lui $v0, 0x36
@@ -8130,6 +8304,7 @@ namespace
         t = r.v0 == 0u;                                          // 2618b8 beqz $v0, . + 4 + (0x1A4 << 2)
         r.v0 = LW(lo32(r.gp) - 0x6c60u);                         // 2618bc lw $v0, -0x6C60($gp)
         if (t) goto L_261f4c;
+        if (emitPrecalcPart(G_PASS, r, PartSource::Skin)) goto L_261f4c;
         r.t1 = addiu(0u, 48);                                    // 2618c0 addiu $t1, $zero, 0x30
         r.t2 = addiu(0u, 1);                                     // 2618c4 addiu $t2, $zero, 0x1
         r.v1 = sext32(0x360000u);                                // 2618c8 lui $v1, 0x36
@@ -8365,6 +8540,9 @@ namespace
         WRITE32(lo32(r.gp) - 0x6c60u, lo32(r.v0));               // 261c38 sw $v0, -0x6C60($gp)
         // 261c3c b . + 4 + (0xC3 << 2)
         WRITE16(lo32(r.v1), static_cast<uint16_t>(0u));          // 261c40 sh $zero, 0x0($v1)
+#if TS_XBOX60_QA
+        if (partCheck.bytes) comparePart(G_PASS, r);
+#endif
         goto L_261f4c;
     L_261c44:
         r.v0 = LW(lo32(r.v1) + 0x11cu);                          // 261c44 lw $v0, 0x11C($v1)

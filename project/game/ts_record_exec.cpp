@@ -316,6 +316,8 @@ namespace
                  g_vif1Timing.inlinePackets - previous.inlinePackets,
                  g_vif1Timing.inlineRows - previous.inlineRows,
                  g_vif1Timing.inlineCalls - previous.inlineCalls);
+        line.add(" matrices=%u directRefs=%u", g_vif1Timing.matrices - previous.matrices,
+                 g_vif1Timing.directRefs - previous.directRefs);
         previous = g_vif1Timing;
         prev = g;
         frame = g_nv2aTextureStats.gameFrames;

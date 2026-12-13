@@ -125,7 +125,7 @@ namespace ts_native_draw
     struct StripTotals
     {
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
-        uint32_t planHit = 0, planNew = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
+        uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
     };
     inline StripTotals g_stripTotals;
@@ -263,9 +263,7 @@ namespace ts_native_draw
         uint32_t n, vi;
     };
 
-    // Geometry shared across views often has identical strip topology
-    // but different attributes. Cache only the part used to schedule a
-    // uniform PRE group. No pointers, vertices or material state survive.
+    // One live group, built during the only walk of its headers.
     struct StripPlan
     {
         uint32_t tag;
@@ -276,7 +274,7 @@ namespace ts_native_draw
     static_assert(sizeof(StripPlan) == 32);
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-    inline const StripPlan *planFor(const uint8_t *data, uint32_t top, const Layout &L)
+    inline const StripPlan *planFor(StripPlan &p, const uint8_t *data, uint32_t top, const Layout &L)
     {
         // top + 216 is already known to be inside VU memory. Only those
         // bits that affect the GPU group are significant. The CPU and
@@ -292,30 +290,7 @@ namespace ts_native_draw
         if ((tag & 0xf0004000u) != 0x30004000u ||
             (!L.lit && !L.envMap && (word(0) & 65535u) == 0x8003u))
             return nullptr;
-        // The index is only a hint. Verify every length, EOP and PRIM.
-        uint32_t key = tag ^ (word(0) & 65535u);
-        key ^= (word(16) & 65535u) << 7;
-        key ^= (word(32) & 65535u) << 14;
-        static StripPlan plans[1024]{};
-        StripPlan &p = plans[(key * 2654435761u) >> 22];
         const uint32_t available = kDataQwords - top - L.vertexBase - (L.lit ? 144u : 128u);
-        if (p.tag == tag && p.count && p.vertices <= available)
-        {
-            unsigned diff = 0;
-            for (uint32_t i = 0; i < p.count; ++i)
-            {
-                const uint32_t expected = uint32_t(p.sizes[i]) | (uint32_t(i + 1 == p.count) << 15);
-                diff |= ((word(i * 16u) ^ expected) & 0xffffu) | ((word(i * 16u + 4) & mask) ^ tag);
-            }
-            if (!diff)
-            {
-#if TS_NATIVE_RING_SELFCHECK
-                ++g_stripTotals.planHit;
-#endif
-                return &p;
-            }
-        }
-        p.count = 0;
         unsigned total = 0;
         for (unsigned i = 0; i < sizeof(p.sizes); ++i)
         {
@@ -331,7 +306,7 @@ namespace ts_native_draw
                 p.vertices = uint16_t(total);
                 p.count = uint8_t(i + 1);
 #if TS_NATIVE_RING_SELFCHECK
-                ++g_stripTotals.planNew;
+                ++g_stripTotals.uniform;
 #endif
                 return &p;
             }
@@ -441,7 +416,7 @@ namespace ts_native_draw
     // need only split at an odd join. Include the next first vertex
     // in the preceding span as the required duplicate, then restart on it.
     template <uint32_t kind>
-    inline void writeRanges(GSXfCursor &c, const uint8_t *data, const Strip *first, const Strip *end,
+    inline void writeRanges(GSXfCursor &c, const uint8_t *data, const Strip *first, uint32_t count,
                             const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
     {
         uint32_t start = base;
@@ -460,7 +435,7 @@ namespace ts_native_draw
         bool odd = c.odd;
         uint8_t *codes = c.ranges + c.strips;
         uint32_t limit = base;
-        for (uint32_t k = 0; k < uint32_t(end - first); ++k)
+        for (uint32_t k = 0; k < count; ++k)
         {
             const uint32_t n = plan ? plan->sizes[k] : first[k].n;
             *codes++ = uint8_t(n | (unsigned(odd) << 7));
@@ -475,20 +450,20 @@ namespace ts_native_draw
         emit(limit);
         c.join = true;
         c.odd = odd;
-        c.strips += uint32_t(end - first);
+        c.strips += count;
         c.vertices += limit - base;
     }
 
-    inline void writeGroup(uint32_t kind, GSXfCursor &c, const uint8_t *data, const Strip *first, const Strip *end,
+    inline void writeGroup(uint32_t kind, GSXfCursor &c, const uint8_t *data, const Strip *first, uint32_t count,
                            const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
     {
         using namespace ts_native_xf;
         switch (kind)
         {
-        case Plain: return writeRanges<Plain>(c, data, first, end, plan, base, packed);
-        case EnvMap: return writeRanges<EnvMap>(c, data, first, end, plan, base, packed);
-        case Lit: return writeRanges<Lit>(c, data, first, end, plan, base, packed);
-        default: return writeRanges<Skinned>(c, data, first, end, plan, base, packed);
+        case Plain: return writeRanges<Plain>(c, data, first, count, plan, base, packed);
+        case EnvMap: return writeRanges<EnvMap>(c, data, first, count, plan, base, packed);
+        case Lit: return writeRanges<Lit>(c, data, first, count, plan, base, packed);
+        default: return writeRanges<Skinned>(c, data, first, count, plan, base, packed);
         }
     }
 #endif
@@ -541,50 +516,77 @@ namespace ts_native_draw
         }
     };
 
-    // A draw entry's batch at `top`: strip headers (GIF tags; NLOOP = vertex
-    // count, EOP on the last) from top+0, vertex arrays from top+vertexBase,
-    // the render-state block (one A+D GIF packet) at top+216. The vertices
-    // are transformed, lit and clipped, and the GS gets the same packets the
-    // microprogram would have kicked (strips in GS screen space, three
-    // registers a vertex) - on the renderer's path, as raw vertices for its
-    // transform programs. False: not a batch this code takes (the exact
-    // translator runs the entry).
-    template <class Source, class Sink>
-    bool runDrawT(const Layout &L, Source &src, uint32_t top, PS2Memory *memory, GS &gs, Sink &sink)
+#if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
+    inline bool groupFits(const GSXfCursor &cursor, uint32_t first, uint32_t limit, uint32_t count)
+    {
+        // One possible prefix per strip plus the old writer's
+        // one extra slot. Never change when a segment grows.
+        const uint32_t need = limit - first + count + 1;
+        return cursor.compact
+            ? limit + 128u <= kDataQwords &&
+              uint32_t(cursor.compactEnd - cursor.compactNext) >= need * sizeof(ts_native_xf::CompactVertex)
+            : uint32_t(cursor.end - cursor.next) >= need;
+    }
+
+    inline void emitGroup(uint32_t kind, GSXfCursor &cursor, const uint8_t *data, const Strip *first,
+                          uint32_t count, const StripPlan *plan, uint32_t firstVi, ts_geometry::Draw *packed)
     {
 #if TS_NATIVE_RING_SELFCHECK
-        const uint64_t setupStart = __builtin_ia32_rdtsc();
+        const auto *begin = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
 #endif
+        writeGroup(kind, cursor, data, first, count, plan, firstVi,
+                   packed ? packed->bank : nullptr);
+        if (packed) packed->emitted = true;
+#if TS_NATIVE_RING_SELFCHECK
+        const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
+        g_stripTotals.bytes += uint32_t(end - begin);
+        ++g_stripTotals.batches;
+#endif
+    }
+#endif
+
+    struct DrawSetup
+    {
+        const uint8_t *stateBlock;
+        uint32_t stateBytes;
+        const GS::StateBlock *material;
+        GSXfConstants *constants;
+        const StripPlan *plan;
+        ts_geometry::Draw *packed;
+        bool gpuTransform, materialFound, check;
+#if TS_NATIVE_RING_SELFCHECK
+        bool ringCheck;
+        uint64_t setupStart;
+#endif
+        bool consumed = false, opened = false;
+        GSXfCursor cursor{};
+    };
+
+    template <class Source, class Sink>
+#if defined(PLATFORM_XBOX)
+    __attribute__((noinline))
+#endif
+    bool runDrawGeneral(const Layout &L, Source &src, uint32_t top, PS2Memory *memory, GS &gs, Sink &sink,
+                        DrawSetup &prepared)
+    {
         DrawScratch &scratch = g_drawScratch;
         Packet<Sink> packet{scratch.packetBuffer, sizeof(scratch.packetBuffer), 0, 0, memory, &gs, &sink};
-        const uint8_t *const data = src.vuData(); // the constant rows
-
-        // Render-state block: one packed A+D packet.
-        uint32_t stateTag[4];
-        src.row(top + 216u, stateTag);
-        const uint32_t nloop = stateTag[0] & 0x7FFFu, nreg = (stateTag[1] >> 28) ? (stateTag[1] >> 28) : 16u;
-        const uint32_t stateQwords = 1u + nloop * nreg;
-        if (stateQwords > 32u || ((top + 216u + stateQwords) > kDataQwords))
-            return false;
-        const uint8_t *const stateBlock = src.rows(top + 216u);
-        const uint32_t stateBytes = stateQwords * 16u;
-
-        const bool gpuTransform = sink.gpuTransform();
-#if TS_NATIVE_DRAW_SELFCHECK
-        static uint32_t s_runs = 0;
-        const bool check = gpuTransform && g_nv2aTextureStats.drawChecked < TS_NATIVE_DRAW_SELFCHECK_RUNS &&
-                           (s_runs++ % TS_NATIVE_DRAW_SELFCHECK_EVERY) == 0u;
-#else
-        const bool check = false;
+        const uint8_t *const data = src.vuData();
+        const uint8_t *const stateBlock = prepared.stateBlock;
+        const uint32_t stateBytes = prepared.stateBytes;
+        const auto *material = prepared.material;
+        [[maybe_unused]] const bool materialFound = prepared.materialFound;
+        const bool gpuTransform = prepared.gpuTransform;
+        [[maybe_unused]] const bool check = prepared.check;
+        GSXfConstants *const xc = prepared.constants;
+        const StripPlan *plan = prepared.plan;
+        ts_geometry::Draw *packed = prepared.packed;
+#if TS_NATIVE_RING_SELFCHECK
+        const bool ringCheck = prepared.ringCheck;
 #endif
-        // On the renderer's path the block is decoded once (materialFor) and
-        // applied to the GS front end directly: no GIF packet, and a repeat
-        // of the block before it applies nothing.
-        bool materialFound = false;
-        const GS::StateBlock *material = gpuTransform ? materialFor(stateBlock, stateBytes, materialFound) : nullptr;
         // The block goes ahead of the run's first strip, as the microprogram
         // kicks it: applied directly, else as the start of the run's packet.
-        bool stateSent = false;
+        bool stateSent = prepared.consumed;
         auto sendState = [&]() {
             if (stateSent)
                 return;
@@ -639,18 +641,6 @@ namespace ts_native_draw
             scale = loadV(data, 20);
             offset = loadV(data, 21);
         };
-
-        // The GPU transform's constants (raw VU1 rows) for this batch.
-        GSXfConstants *xc = nullptr;
-        if (gpuTransform)
-        {
-            xc = &transformConstants(data, check);
-            xc->variant = L.envMap ? GSXfConstants::EnvMap
-                          : L.skinned ? GSXfConstants::Skinned
-                          : L.lit     ? GSXfConstants::Lit
-                                      : GSXfConstants::Plain;
-            xc->check = check ? 1u : 0u;
-        }
 
 #if !TS_NATIVE_RUN_LEAN
         ClipVertex verts[64];
@@ -794,12 +784,6 @@ namespace ts_native_draw
         // strip has three vertices or more) must be known before the
         // group's first vertex is written into its memory.
         Strip *const strips = scratch.strips; // (the draw path is not re-entered)
-        const StripPlan *plan = nullptr;
-#if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-        if constexpr (std::is_same_v<Source, VuSource> && std::is_same_v<Sink, ProductionSink>)
-            if (gpuTransform && material && !sink.othersQueued(memory))
-                plan = planFor(data, top, L);
-#endif
         // Only build the full strip records on a miss, a segment change,
         // an independent check or a renderer decline.
         auto readHeaders = [&]() {
@@ -826,9 +810,6 @@ namespace ts_native_draw
         };
         // Headers, state, constants, ST and bone indices are always current.
         // Only a complete uniform group may bypass the VU attribute rows.
-        ts_geometry::Draw *packed = nullptr;
-        if constexpr (std::is_same_v<Source, VuSource>)
-            packed = src.packed;
         auto restore = [&]() {
             if (packed)
             {
@@ -836,12 +817,8 @@ namespace ts_native_draw
                 packed = nullptr;
             }
         };
-        if (packed && (!plan || !packed->bank->covers(plan->vertices)))
-            restore();
         uint32_t stripCount = plan ? plan->count : readHeaders();
 #if TS_NATIVE_RING_SELFCHECK
-        static uint32_t s_ringRuns = 0;
-        const bool ringCheck = gpuTransform && (s_ringRuns++ % TS_NATIVE_RING_SELFCHECK_EVERY) == 0u;
         bool ringChecked = false, ringDiffered = false;
         if (plan && ringCheck)
         {
@@ -916,8 +893,7 @@ namespace ts_native_draw
             }
         }
 #endif
-        if (!plan || check)
-            sendState();
+        sendState();
         // (The strips' arrays lie back to back from top + vertexBase.)
         TS_RENDER_COUNT(++g_renderCounters.draws);
         TS_RENDER_COUNT(g_renderCounters.drawStrips += stripCount);
@@ -925,7 +901,7 @@ namespace ts_native_draw
                         (plan ? plan->vertices : strips[stripCount - 1u].vi + strips[stripCount - 1u].n - (top + L.vertexBase)));
 
 #if TS_NATIVE_RING_SELFCHECK
-        g_stripTotals.setup += __builtin_ia32_rdtsc() - setupStart;
+        g_stripTotals.setup += __builtin_ia32_rdtsc() - prepared.setupStart;
         // The strip the pipeline's first decode gives, and a cached shadow
         // of the records written into the ring.
         static GSXfVertex s_ringRef[64], s_ringShadow[64];
@@ -960,7 +936,7 @@ namespace ts_native_draw
         // list, flat shading). The strip header loop above keeps every
         // array inside VU1 memory, so the decode needs no wrap per vertex.
         const uint32_t kind = static_cast<uint32_t>(&L - ts_native_xf::kLayouts);
-        GSXfCursor cursor;
+        GSXfCursor &cursor = prepared.cursor;
         auto gpuStrip = [&](const Strip &strip) {
             const uint32_t n = strip.n, vi = strip.vi;
             // M8: a source that knows where the strip's arrays lie in guest
@@ -1089,27 +1065,11 @@ namespace ts_native_draw
 #if TS_NATIVE_RING_SELFCHECK
             const uint64_t beginStart = __builtin_ia32_rdtsc();
 #endif
-            bool opened = false, consumed = false;
-#if defined(PLATFORM_XBOX)
-            if (plan && !stateSent)
-            {
-                const auto result = gs.beginMaterialRun(*material, prim, *xc, cursor, opened);
-                consumed = result != GS::StateBlockResult::NotApplied;
-                if (consumed)
-                {
-                    stateSent = true;
-                    TS_NATIVE_STAT(result == GS::StateBlockResult::Repeated ? ++g_nv2aTextureStats.materialRepeats
-                                   : materialFound ? ++g_nv2aTextureStats.materialHits : ++g_nv2aTextureStats.materialMisses);
-#if TS_NATIVE_RING_SELFCHECK
-                    ++g_stripTotals.fused;
-                    g_stripTotals.fusedRepeat += result == GS::StateBlockResult::Repeated;
-#endif
-                }
-                else
-                    sendState();
-            }
-#endif
-            if (!consumed)
+            // A uniform group can arrive with its state already applied.
+            // In that case the cursor belongs to this group, including
+            // when the renderer declined and already released its lock.
+            bool opened = prepared.opened;
+            if (!prepared.consumed)
             {
                 packet.submit();
                 sink.drainOthers(memory);
@@ -1135,15 +1095,9 @@ namespace ts_native_draw
                         using namespace ts_native_xf;
                         const uint32_t firstVi = plan ? top + L.vertexBase : strips[i].vi;
                         const uint32_t limit = plan ? firstVi + plan->vertices : strips[j-1].vi + strips[j-1].n;
-                        const uint32_t n = limit - firstVi;
-                        // One possible prefix per strip plus the old writer's
-                        // one extra slot. Never change when a segment grows.
-                        const uint32_t need = n + (j - i) + 1;
-                        batched = cursor.compact
-                            ? limit + 128u <= kDataQwords &&
-                              uint32_t(cursor.compactEnd - cursor.compactNext) >= need * sizeof(CompactVertex)
-                            : uint32_t(cursor.end - cursor.next) >= need;
+                        batched = groupFits(cursor, firstVi, limit, j - i);
 #if TS_NATIVE_RING_SELFCHECK
+                        const uint32_t n = limit - firstVi;
                         batched &= !ringDiffered && !g_nv2aTextureStats.ringDiffs;
                         if (batched && ringCheck)
                         {
@@ -1158,7 +1112,7 @@ namespace ts_native_draw
                             tmp.compact = cursor.compact;
                             if (tmp.compact) tmp.compactNext = base;
                             else tmp.next = shadow;
-                            writeGroup(kind, tmp, src.data, strips + i, strips + j, plan, firstVi,
+                            writeGroup(kind, tmp, src.data, strips + i, j - i, plan, firstVi,
                                        packed ? packed->bank : nullptr);
                             // Expand before the independent reference reads.
                             // The snapshot's payload is immutable until return.
@@ -1197,19 +1151,7 @@ namespace ts_native_draw
                         }
 #endif
                         if (batched)
-                        {
-#if TS_NATIVE_RING_SELFCHECK
-                            const auto *begin = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
-#endif
-                            writeGroup(kind, cursor, src.data, strips + i, strips + j, plan, firstVi,
-                                       packed ? packed->bank : nullptr);
-                            if (packed) packed->emitted = true;
-#if TS_NATIVE_RING_SELFCHECK
-                            const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
-                            g_stripTotals.bytes += uint32_t(end - begin);
-                            ++g_stripTotals.batches;
-#endif
-                        }
+                            emitGroup(kind, cursor, src.data, strips + i, j - i, plan, firstVi, packed);
                     }
                 }
 #endif
@@ -1250,6 +1192,135 @@ namespace ts_native_draw
 #endif
         packet.submit(); // the state block and the strips
         return true;
+    }
+
+    // A draw entry's batch at `top`: strip headers (GIF tags; NLOOP = vertex
+    // count, EOP on the last) from top+0, vertex arrays from top+vertexBase,
+    // the render-state block (one A+D GIF packet) at top+216. The vertices
+    // are transformed, lit and clipped, and the GS gets the same packets the
+    // microprogram would have kicked (strips in GS screen space, three
+    // registers a vertex) - on the renderer's path, as raw vertices for its
+    // transform programs. False: not a batch this code takes (the exact
+    // translator runs the entry).
+    template <class Source, class Sink>
+    bool runDrawT(const Layout &L, Source &src, uint32_t top, PS2Memory *memory, GS &gs, Sink &sink)
+    {
+#if TS_NATIVE_RING_SELFCHECK
+        const uint64_t setupStart = __builtin_ia32_rdtsc();
+#endif
+        const uint8_t *const data = src.vuData(); // the constant rows
+
+        // Render-state block: one packed A+D packet.
+        uint32_t stateTag[4];
+        src.row(top + 216u, stateTag);
+        const uint32_t nloop = stateTag[0] & 0x7FFFu, nreg = (stateTag[1] >> 28) ? (stateTag[1] >> 28) : 16u;
+        const uint32_t stateQwords = 1u + nloop * nreg;
+        if (stateQwords > 32u || ((top + 216u + stateQwords) > kDataQwords))
+            return false;
+        const uint8_t *const stateBlock = src.rows(top + 216u);
+        const uint32_t stateBytes = stateQwords * 16u;
+
+        const bool gpuTransform = sink.gpuTransform();
+#if TS_NATIVE_DRAW_SELFCHECK
+        static uint32_t s_runs = 0;
+        const bool check = gpuTransform && g_nv2aTextureStats.drawChecked < TS_NATIVE_DRAW_SELFCHECK_RUNS &&
+                           (s_runs++ % TS_NATIVE_DRAW_SELFCHECK_EVERY) == 0u;
+#else
+        const bool check = false;
+#endif
+        // On the renderer's path the block is decoded once (materialFor) and
+        // applied to the GS front end directly: no GIF packet, and a repeat
+        // of the block before it applies nothing.
+        bool materialFound = false;
+        const GS::StateBlock *material = gpuTransform ? materialFor(stateBlock, stateBytes, materialFound) : nullptr;
+        // The GPU transform's constants (raw VU1 rows) for this batch.
+        GSXfConstants *xc = nullptr;
+        if (gpuTransform)
+        {
+            xc = &transformConstants(data, check);
+            xc->variant = L.envMap ? GSXfConstants::EnvMap
+                          : L.skinned ? GSXfConstants::Skinned
+                          : L.lit     ? GSXfConstants::Lit
+                                      : GSXfConstants::Plain;
+            xc->check = check ? 1u : 0u;
+        }
+
+        const StripPlan *plan = nullptr;
+#if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
+        StripPlan localPlan;
+        if constexpr (std::is_same_v<Source, VuSource> && std::is_same_v<Sink, ProductionSink>)
+            if (gpuTransform && material && !sink.othersQueued(memory))
+                plan = planFor(localPlan, data, top, L);
+#endif
+        ts_geometry::Draw *packed = nullptr;
+        if constexpr (std::is_same_v<Source, VuSource>)
+            packed = src.packed;
+        if (packed && (!plan || !packed->bank->covers(plan->vertices)))
+        {
+            packed->restore(*memory);
+            packed = nullptr;
+        }
+#if TS_NATIVE_RING_SELFCHECK
+        static uint32_t s_ringRuns = 0;
+        const bool ringCheck = gpuTransform && (s_ringRuns++ % TS_NATIVE_RING_SELFCHECK_EVERY) == 0u;
+        const bool inspect = check || ringCheck || g_nv2aTextureStats.ringDiffs;
+#else
+        [[maybe_unused]] const bool inspect = check;
+#endif
+        DrawSetup prepared{stateBlock, stateBytes, material, xc, plan, packed, gpuTransform, materialFound, check,
+#if TS_NATIVE_RING_SELFCHECK
+                           ringCheck, setupStart,
+#endif
+        };
+#if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
+        // Common case: one validated PRE group, one material, one ring
+        // reservation. No packet, CPU matrices, clip vertices or per-strip
+        // records on this call frame. Never retry an applied material.
+        if constexpr (std::is_same_v<Source, VuSource> && std::is_same_v<Sink, ProductionSink>)
+        {
+            if (plan && !inspect)
+            {
+                const uint32_t prim = (plan->tag >> 15) & 0x7ffu;
+                GSXfCursor &cursor = prepared.cursor;
+#if TS_NATIVE_RING_SELFCHECK
+                const uint64_t begin = __builtin_ia32_rdtsc();
+                g_stripTotals.setup += begin - setupStart;
+#endif
+                const auto result = gs.beginMaterialRun(*material, prim, *xc, cursor, prepared.opened);
+                prepared.consumed = result != GS::StateBlockResult::NotApplied;
+#if TS_NATIVE_RING_SELFCHECK
+                prepared.setupStart = __builtin_ia32_rdtsc();
+                g_stripTotals.begin += prepared.setupStart - begin;
+                g_stripTotals.fused += prepared.consumed;
+                g_stripTotals.fusedRepeat += result == GS::StateBlockResult::Repeated;
+#endif
+                if (prepared.consumed)
+                {
+                    TS_NATIVE_STAT(result == GS::StateBlockResult::Repeated ? ++g_nv2aTextureStats.materialRepeats
+                                   : materialFound ? ++g_nv2aTextureStats.materialHits : ++g_nv2aTextureStats.materialMisses);
+                    const uint32_t first = top + L.vertexBase;
+                    if (prepared.opened && cursor.direct && cursor.ranges && cursor.compact == (!L.lit && !L.skinned) &&
+                        groupFits(cursor, first, first + plan->vertices, plan->count))
+                    {
+                        TS_RENDER_COUNT(++g_renderCounters.draws);
+                        TS_RENDER_COUNT(g_renderCounters.drawStrips += plan->count);
+                        TS_RENDER_COUNT(g_renderCounters.drawVertices += plan->vertices);
+                        TS_RENDER_COUNT(++g_renderCounters.gpuRuns);
+                        TS_RENDER_COUNT(g_renderCounters.mergedRuns += cursor.join ? 1u : 0u);
+                        const auto kind = uint32_t(&L - ts_native_xf::kLayouts);
+                        emitGroup(kind, cursor, data, nullptr, plan->count, plan, first, packed);
+#if TS_NATIVE_RING_SELFCHECK
+                        ++g_stripTotals.streamed;
+                        g_stripCycles += __builtin_ia32_rdtsc() - prepared.setupStart;
+#endif
+                        sink.endXfRun(gs, cursor);
+                        return true;
+                    }
+                }
+            }
+        }
+#endif
+        return runDrawGeneral(L, src, top, memory, gs, sink, prepared);
     }
 }
 

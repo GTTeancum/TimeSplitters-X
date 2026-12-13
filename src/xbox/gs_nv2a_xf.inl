@@ -568,23 +568,48 @@
             if (!mapped)
                 xfMapping = mapping();
 #if TS_XF_DIRTY_ROWS
-            bool changed = false;
-            for (; rows; rows &= rows - 1u)
+            // The first 28 rows have identical byte layout in c and xfK.
+            // Compare in place, using a native-width mask. Only viewport
+            // and literal rows require construction. Never float-compare
+            // a row: the sign of zero and NaN payloads are significant.
+            const auto *source = reinterpret_cast<const uint8_t *>(&c);
+            uint32_t rawChanges = 0;
+            for (uint32_t bits = uint32_t(rows) & 0x0fffffffu; bits; bits &= bits - 1u)
             {
-                const uint32_t r = std::countr_zero(rows);
+                const unsigned r = std::countr_zero(bits);
+                const auto *src = source + r * 16u;
+                if (__builtin_memcmp(src, xfK[r], 16) == 0)
+                    continue;
+                if (!rawChanges && batchCount)
+                    flushBatch(); // the batch so far uses the old constants
+                __builtin_memcpy(xfK[r], src, 16);
+                rawChanges |= 1u << r;
+                ++s_lookupStats.constRows;
+            }
+            uint32_t highChanges = 0;
+            uint32_t high = uint32_t(rows >> 28);
+#if TS_XBOX60_QA
+            s_xfCosts.specialRows += std::popcount(high);
+#endif
+            for (; high; high &= high - 1u)
+            {
+                const unsigned bit = std::countr_zero(high);
+                const unsigned r = bit + 28;
                 float row[4];
                 xfRow(c, xfMapping, r, row);
                 if (std::memcmp(row, xfK[r], 16) == 0)
                     continue;
-                if (!changed && batchCount)
-                    flushBatch(); // the batch so far uses the old constants
-                changed = true;
+                if (!rawChanges && !highChanges && batchCount)
+                    flushBatch();
                 std::memcpy(xfK[r], row, 16);
-                gpuDirty |= 1ull << r;
+                highChanges |= 1u << bit;
                 ++s_lookupStats.constRows;
             }
-            if (changed)
+            if (rawChanges | highChanges)
+            {
+                gpuDirty |= rawChanges | (uint64_t(highChanges) << 28);
                 ++xfSerial;
+            }
             if (c.check)
 #endif
             {

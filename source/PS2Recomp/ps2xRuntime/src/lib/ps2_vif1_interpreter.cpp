@@ -2206,6 +2206,32 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
             // never a nonzero immediate or an interrupt-bearing command.
             if (!cmd)
             {
+#if TS_NATIVE_RECORDS && !TS_VU1_DEBT_SITES && TS_RENDER_COUNTERS < 2 && !TS_MEASURE_PUSHBC
+                uint32_t upload, call;
+                if (m_vu1Data && !(vif1_regs.mode & 3u) && !g_vif1DryDecode)
+                {
+                    if (const uint8_t *src = in.takeMatrix(upload, call))
+                    {
+                        const uint32_t row = (upload + vif1_regs.tops) & 1023u;
+                        vif1_regs.cycle = 0x0404;
+                        g_vu1WatchedRows.note(row, 4);
+                        copyVuRows(m_vu1Data, row, src, 4);
+                        counts.fast += 4;
+                        vif1_regs.code = call;
+                        vif1_regs.num = 0;
+                        vif1Mscal(call);
+                        if (in.finishMatrix())
+                        {
+                            vif1_regs.code = 0x11000000u;
+                            vif1_regs.num = 0;
+                        }
+#if TS_XBOX60_QA
+                        ++g_vif1Timing.matrices;
+#endif
+                        continue;
+                    }
+                }
+#endif
                 [[maybe_unused]] const uint32_t skipped = in.skipZeroCodes();
                 TS_RENDER_COUNT2(commands += skipped);
             }
