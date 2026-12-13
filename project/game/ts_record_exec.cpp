@@ -301,6 +301,7 @@ namespace
     {
         uint32_t groups, packed, rows, replaced, settled, declined, samples, diffs;
         uint32_t continued, matrices, patched, bones;
+        uint32_t folded, blocks, blockBytes, single;
         uint64_t restore;
     } s_geometry{};
     void geometryReport(XboxReportLine &line)
@@ -323,6 +324,8 @@ namespace
                  g.continued - prev.continued, g.matrices - prev.matrices,
                  g.patched - prev.patched, g.bones - prev.bones);
         line.add(" splitSix=%u", g_vif1Timing.splitSix - previous.splitSix);
+        line.add(" folded=%u blocks=%u bytes=%u single=%u", g.folded - prev.folded,
+                 g.blocks - prev.blocks, g.blockBytes - prev.blockBytes, g.single - prev.single);
         previous = g_vif1Timing;
         prev = g;
         frame = g_nv2aTextureStats.gameFrames;
@@ -330,31 +333,38 @@ namespace
     [[maybe_unused]] const bool s_reportGeometry = xboxRegisterReportLine("[TS:geometry]", &geometryReport);
 #endif
 
+    // A layout switch at one TOP cannot invalidate the disjoint TOP.
+    // Keep a plane only when its first row and capacity in the incoming
+    // layout can represent the entire live prefix. Its untouched tail
+    // must remain recoverable after a shorter replacement.
+    void settleBank(PS2Memory &memory, Bank &bank, const ts_native_xf::Layout *next = nullptr)
+    {
+        const auto &old = *bank.layout;
+        PS2Memory::Vif1UnpackCounts unused;
+        auto expand = [&](Plane &plane, const uint8_t *src, bool keep) {
+            if (!plane.cmd || (keep && next && plane.count() <= next->rgba)) return;
+            uploadRows<true, false>(memory, plane.cmd, src, unused, bank.top);
+#if TS_XBOX60_QA
+            s_geometry.settled += plane.count();
+#endif
+            plane.cmd = 0;
+        };
+        const bool sameBase = next && next->vertexBase == old.vertexBase;
+        expand(bank.position, bank.xyz, sameBase);
+        expand(bank.color, bank.rgba, sameBase && next->rgba == old.rgba);
+        expand(bank.normal, bank.normals, false);
+        expand(bank.bone, bank.indices, false);
+        // Keep the bytes and top intact for an in-progress ring check.
+        bank.layout = next;
+    }
+
     void restoreGeometry(PS2Memory &memory)
     {
 #if TS_XBOX60_QA
         const uint64_t begin = __builtin_ia32_rdtsc();
 #endif
-        PS2Memory::Vif1UnpackCounts unused;
         for (auto &bank : s_banks)
-        {
-            if (!bank.layout) continue;
-            auto expand = [&](Plane &plane, const uint8_t *src) {
-                if (!plane.cmd) return;
-                uploadRows<true, false>(memory, plane.cmd, src, unused, bank.top);
-#if TS_XBOX60_QA
-                s_geometry.settled += plane.count();
-#endif
-                plane.cmd = 0;
-            };
-            expand(bank.position, bank.xyz);
-            expand(bank.normal, bank.normals);
-            expand(bank.color, bank.rgba);
-            expand(bank.bone, bank.indices);
-            // Do not clear payload or top. A sampled ring comparison
-            // still needs the snapshot until the current draw returns.
-            bank.layout = nullptr;
-        }
+            if (bank.layout) settleBank(memory, bank);
 #if TS_XBOX60_QA
         s_geometry.restore += __builtin_ia32_rdtsc() - begin;
         if (s_compare)
@@ -436,13 +446,27 @@ namespace
         return true;
     }
 
-    Bank *windowFor(uint32_t top, const ts_native_xf::Layout *layout)
+    Bank *windowFor(PS2Memory &memory, uint32_t top, const ts_native_xf::Layout *layout)
     {
         Bank *free = nullptr;
         for (auto &bank : s_banks)
         {
             if (!bank.layout) free = &bank;
-            else if (bank.top == top && bank.layout == layout) return &bank;
+            else if (bank.top == top)
+            {
+                if (bank.layout != layout)
+                {
+#if TS_XBOX60_QA
+                    const uint64_t start = __builtin_ia32_rdtsc();
+                    ++s_geometry.single;
+#endif
+                    settleBank(memory, bank, layout);
+#if TS_XBOX60_QA
+                    s_geometry.restore += __builtin_ia32_rdtsc() - start;
+#endif
+                }
+                return &bank;
+            }
             // Only pending attributes must be disjoint from the other's
             // full window. Header/state overlap alone is harmless because
             // both are always immediate. Attributes span at most [24,216).
@@ -500,6 +524,94 @@ namespace
             return true;
         default: return false;
         }
+    }
+
+    // Common precalculated draws have whole 16-byte payloads. Test
+    // alignment per array, including the live VU base. Plane tails keep the old
+    // count and signedness until replaced or expanded by a barrier.
+    inline bool copyBlocks(Bank &bank, uint8_t *topData, VIFRegisters &regs,
+                           const ts_record::RecOp *&op, const ts_record::RecOp *stop,
+                           uint32_t routes, PS2Memory::Vif1UnpackCounts &counts)
+    {
+        struct Target
+        {
+            uint16_t plane, data;
+            uint32_t stride;
+        };
+        static constexpr Target targets[] = {
+            {0, 0, 16},
+            {offsetof(Bank, position), offsetof(Bank, xyz), 12},
+            {offsetof(Bank, normal), offsetof(Bank, normals), 12},
+            {offsetof(Bank, color), offsetof(Bank, rgba), 4},
+            {offsetof(Bank, bone), offsetof(Bank, indices), 4},
+        };
+        static_assert(alignof(Bank) >= 16 && offsetof(Bank, xyz) % 16 == 0 &&
+                      offsetof(Bank, normals) % 16 == 0 && offsetof(Bank, rgba) % 16 == 0 &&
+                      offsetof(Bank, indices) % 16 == 0);
+        auto *base = reinterpret_cast<uint8_t *>(&bank);
+        for (; op < stop; ++op)
+        {
+            const uint32_t cmd = op->cmd;
+            if (!op->data)
+            {
+                regs.cycle = cmd & 65535u;
+                continue;
+            }
+            const unsigned route = routes & 7u;
+            routes >>= 3;
+            const Target &target = targets[route];
+            const unsigned n = (((cmd >> 16) - 1u) & 255u) + 1u;
+            uint8_t *dst;
+            if (route)
+            {
+                auto &plane = *reinterpret_cast<Plane *>(base + target.plane);
+                const unsigned old = plane.count();
+                if (old <= n)
+                    plane.cmd = cmd;
+                else if (target.stride == 4 && ((plane.cmd ^ cmd) & 0x4000u))
+                    return false; // resume at this unexecuted upload
+                dst = base + target.data;
+#if TS_XBOX60_QA
+                s_geometry.rows += n;
+                s_geometry.replaced += std::min(n, old);
+                if (route == kBone) s_geometry.bones += n;
+                if (target.stride == 12) s_uploads.xyz += n;
+                else s_uploads.rows[2] += n;
+#endif
+            }
+            else
+            {
+                dst = topData + (cmd & 1023u) * 16;
+#if TS_XBOX60_QA
+                s_uploads.rows[0] += n;
+#endif
+            }
+            const auto *in = reinterpret_cast<const float *>(op->data);
+            auto *out = reinterpret_cast<float *>(dst);
+            const unsigned bytes = n * target.stride;
+            const unsigned words = bytes / 4;
+            if (!((uintptr_t(in) | uintptr_t(out)) & 15u))
+            {
+#pragma clang loop unroll_count(4)
+                for (unsigned j = 0; j < words; j += 4)
+                    _mm_store_ps(out + j, _mm_load_ps(in + j));
+            }
+            else
+            {
+#pragma clang loop unroll_count(4)
+                for (unsigned j = 0; j < words; j += 4)
+                    _mm_storeu_ps(out + j, _mm_loadu_ps(in + j));
+            }
+            counts.fast += n;
+#if TS_XBOX60_QA
+            if (s_compare) mirror(op->data, cmd, bank.top);
+            ++s_uploads.packets;
+            ++s_uploads.linear;
+            ++s_geometry.blocks;
+            s_geometry.blockBytes += bytes;
+#endif
+        }
+        return true;
     }
 
     // Eager uploads may cover the headers, ST, unused gap
@@ -580,14 +692,22 @@ namespace
                 break;
             uint32_t routes = stop->routes;
             if (!routes) break;
-            const auto *layout = &ts_native_xf::kLayouts[(routes >> 24) - 1];
-            Bank *bank = windowFor(top, layout);
+            const auto *layout = &ts_native_xf::kLayouts[((routes & ts_record::kLayoutMask) >> 24) - 1];
+            Bank *bank = windowFor(memory, top, layout);
             if (!bank)
             {
                 restoreGeometry(memory);
-                bank = windowFor(top, layout);
+                bank = windowFor(memory, top, layout);
             }
-            for (; op < stop; ++op)
+#if TS_XBOX60_QA
+            s_geometry.folded += (routes >> ts_record::kFoldedShift) & 15u;
+#endif
+            uint8_t *const topData = memory.getVU1Data() + top * 16u;
+            if (routes & ts_record::kWholeBlocks)
+            {
+                if (!copyBlocks(*bank, topData, regs, op, stop, routes, counts)) goto finish;
+            }
+            else for (; op < stop; ++op)
             {
                 const uint32_t cmd = op->cmd;
                 if (!op->data)
@@ -685,8 +805,8 @@ namespace
 namespace ts_record
 {
     // A linear chain has only data uploads, equal-cycle STCYCL and calls.
-    // The low 24 bits hold three bits per upload. The high byte identifies
-    // the program's layout. No row contents or per-draw TOP are cached.
+    // The low 24 bits hold three bits per upload. Check payload sizes and
+    // formats once per descriptor.
     uint32_t compileDraw(const RecOp *first, const RecOp *call)
     {
 #if TS_VU1_DEBT_SITES
@@ -700,6 +820,7 @@ namespace ts_record
         const unsigned base = L.vertexBase;
         uint32_t plan = uint32_t(layout - ts_native_xf::kLayouts + 1) << 24;
         unsigned shift = 0;
+        bool whole = true;
         for (; first != call; ++first)
         {
             if (!first->data) continue;
@@ -721,10 +842,13 @@ namespace ts_record
                     route = kBone;
             }
             if (route == kImmediate && !independent(L, cmd)) return 0;
+            // V3 and byte streams have a multiple of four vertices
+            // including padding. Only normal V4-32 can go to VU rows.
+            whole &= route == kImmediate ? format == 12u : !(n & 3u);
             plan |= route << shift;
             shift += 3;
         }
-        return plan;
+        return whole && shift ? plan | kWholeBlocks : plan;
 #endif
     }
 

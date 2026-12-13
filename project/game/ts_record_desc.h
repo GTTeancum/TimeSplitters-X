@@ -95,6 +95,12 @@ namespace ts_record
         };
     };
 
+    // MSCAL's spare word holds up to eight 3-bit destinations, the
+    // layout plus one, a count of redundant cycle writes and the flag
+    // for a sequence of whole 16-byte blocks. No payload data is cached.
+    constexpr uint32_t kLayoutMask = 7u << 24;
+    constexpr uint32_t kWholeBlocks = 1u << 31;
+    constexpr unsigned kFoldedShift = 27;
     uint32_t compileDraw(const RecOp *first, const RecOp *call);
 
     // A chain's descriptor in the arena, followed by its pieces (the walk's,

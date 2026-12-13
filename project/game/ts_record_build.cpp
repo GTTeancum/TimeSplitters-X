@@ -306,21 +306,15 @@ namespace ts_record
                                           (intSeen ? kIntSeen : 0u) | (assumesGe ? kAssumesCycleGe : 0u));
         desc.origin = origin;
         desc.bytes = static_cast<uint32_t>(sizeof(RecDesc) + pieceCount * sizeof(Vif1Piece) + opCount * sizeof(RecOp));
-        // Compile the regular precalc groups into the existing op array.
-        // Keep each original command for the general path. Even a single
-        // state change other than an equal cycle invalidates this shortcut.
+        // Admit an entire linear stream before changing the op list.
+        // All original pieces remain available to expansion and dry replay.
         uint32_t extent = 0;
-        RecOp *first = ops;
         for (uint32_t i = 0; i < opCount; ++i)
         {
             const uint32_t cmd = ops[i].cmd;
             const uint32_t code = (cmd >> 24) & 127u;
             if (code == kMscal || code == kMscalf)
-            {
-                ops[i].routes = origin == kPrecalc ? compileDraw(first, ops + i) : 0;
-                first = ops + i + 1;
                 continue;
-            }
             if (code == kStcycl && ((cmd ^ (cmd >> 8)) & 255u) == 0u)
                 continue;
             if ((code != 0x68u && code != 0x6cu && code != 0x6eu) || !(cmd & 0x8000u))
@@ -333,6 +327,41 @@ namespace ts_record
                 extent = past;
         }
         desc.linearRows = origin == kPrecalc ? extent : 0;
+        if (desc.linearRows)
+        {
+            // partPrecalcVifData usually prefixes *each* array with
+            // STCYCL 4,4. Linear UNPACK cannot change CYCLE. Preserve
+            // the first write, every change, and the first after a call.
+            // The unmodified parse above owns INT, CODE, NUM and the hash.
+            RecOp *dst = ops, *first = ops;
+            uint32_t prior = ~0u, folded = 0;
+            for (unsigned i = 0; i < opCount; ++i)
+            {
+                const uint32_t cmd = ops[i].cmd;
+                const unsigned code = (cmd >> 24) & 127u;
+                if (code == kStcycl)
+                {
+                    if (prior == (cmd & 65535u))
+                    {
+                        if (folded < 15) ++folded;
+                        continue;
+                    }
+                    prior = cmd & 65535u;
+                }
+                *dst = ops[i];
+                if (code == kMscal || code == kMscalf)
+                {
+                    const uint32_t plan = compileDraw(first, dst);
+                    dst->routes = plan ? plan | (folded << kFoldedShift) : 0;
+                    first = dst + 1;
+                    prior = ~0u;
+                    folded = 0;
+                }
+                ++dst;
+            }
+            desc.opCount = uint16_t(dst - ops);
+            desc.bytes -= uint32_t((opCount - desc.opCount) * sizeof(RecOp));
+        }
         return desc.bytes;
     }
 }
