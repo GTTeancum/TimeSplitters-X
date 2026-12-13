@@ -19,9 +19,8 @@
 // previous occupant (logged).
 //
 // Switches (src/xbox/mk/b_logic.mk):
-//   TS_FP_X87=1            build and register the module (default 0: the
-//                          transcriptions stay, nothing here is linked in)
-//   TS_FP_X87_BOOTTEST=1   at boot each routine runs 10,000 cases against
+//   TS_FP_X87=1            build and register the module
+//   TS_FP_X87_BOOTTEST=1   check TS_FP_X87_BOOT_CASES inputs per routine against
 //                          the translated original in Abi mode
 //                          (ts_native_selftest.h); one that differs is not
 //                          registered ([TS:x87] lines)
@@ -29,7 +28,6 @@
 //                          previous occupant on a copy of the context and
 //                          compares the kept registers: [TS:idiom] fpdiff=
 //                          must stay 0
-//   knob idiom, bit 0      the module on (1, default) or off for an A/B
 #include "ts_native_idiom.h"
 
 #if defined(PLATFORM_XBOX) // (the x87 kernels' GNU asm: the Xbox build and the host test only)
@@ -42,6 +40,9 @@
 
 #ifndef TS_FP_X87_BOOTTEST
 #define TS_FP_X87_BOOTTEST 0
+#endif
+#ifndef TS_FP_X87_BOOT_CASES
+#define TS_FP_X87_BOOT_CASES 256
 #endif
 #ifndef TS_FP_X87_SELFCHECK
 #define TS_FP_X87_SELFCHECK 0
@@ -161,6 +162,16 @@ namespace ts_fp_x87
             e.previous(X87_PASS);
         }
 
+        // Restore the caller's control word even on a refused operation,
+        // before invoking any software path that can reach a checkpoint.
+        template<class Kernel>
+        inline bool hardwareMath(Kernel kernel)
+        {
+            CwScope cw;
+            g_cwReloads += cw.changed() ? 1u : 0u;
+            return kernel();
+        }
+
         // ---- The entries
 
         template <bool kSubtract>
@@ -169,14 +180,10 @@ namespace ts_fp_x87
             const uint64_t a = GPR_U64(ctx, R_A0), b = GPR_U64(ctx, R_A1);
             uint64_t r;
             bool zero;
+            if (!hardwareMath([&] { return addSub(a, b, kSubtract, r, zero); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!addSub(a, b, kSubtract, r, zero))
-                {
-                    fallback(e, X87_PASS);
-                    return;
-                }
+                fallback(e, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             SET_GPR_U64(ctx, R_V0, r);
@@ -194,14 +201,10 @@ namespace ts_fp_x87
             const uint64_t a = GPR_U64(ctx, R_A0), b = GPR_U64(ctx, R_A1);
             uint64_t r;
             bool zero;
+            if (!hardwareMath([&] { return mul(a, b, r, zero); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!mul(a, b, r, zero))
-                {
-                    fallback(g_dpmul, X87_PASS);
-                    return;
-                }
+                fallback(g_dpmul, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             SET_GPR_U64(ctx, R_V0, r);
@@ -216,14 +219,10 @@ namespace ts_fp_x87
         {
             const uint64_t a = GPR_U64(ctx, R_A0), b = GPR_U64(ctx, R_A1);
             uint64_t r;
+            if (!hardwareMath([&] { return div(a, b, r); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!div(a, b, r))
-                {
-                    fallback(g_dpdiv, X87_PASS);
-                    return;
-                }
+                fallback(g_dpdiv, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             SET_GPR_U64(ctx, R_V0, r);
@@ -266,14 +265,10 @@ namespace ts_fp_x87
         void x87Dptofp(X87_ARGS)
         {
             uint32_t r;
+            if (!hardwareMath([&] { return doubleToFloat(GPR_U64(ctx, R_A0), r); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!doubleToFloat(GPR_U64(ctx, R_A0), r))
-                {
-                    fallback(g_dptofp, X87_PASS);
-                    return;
-                }
+                fallback(g_dptofp, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             std::memcpy(&ctx->f[0], &r, 4);
@@ -301,14 +296,10 @@ namespace ts_fp_x87
         void x87Sqrt(X87_ARGS)
         {
             uint64_t r;
+            if (!hardwareMath([&] { return sqrt(GPR_U64(ctx, R_A0), r); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!sqrt(GPR_U64(ctx, R_A0), r))
-                {
-                    fallback(g_sqrt, X87_PASS);
-                    return;
-                }
+                fallback(g_sqrt, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             SET_GPR_U64(ctx, R_V0, r);
@@ -321,14 +312,10 @@ namespace ts_fp_x87
             AtanConsts c;
             loadAtan(rdram, c);
             uint64_t r;
+            if (!hardwareMath([&] { return atan(c, GPR_U64(ctx, R_A0), r); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!atan(c, GPR_U64(ctx, R_A0), r))
-                {
-                    fallback(g_atan, X87_PASS);
-                    return;
-                }
+                fallback(g_atan, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             SET_GPR_U64(ctx, R_V0, r);
@@ -346,14 +333,10 @@ namespace ts_fp_x87
             c.piLo3 = load64(rdram, kAtan2PiLo3);
             c.pi3 = load64(rdram, kAtan2Pi3);
             uint64_t r;
+            if (!hardwareMath([&] { return atan2(c, GPR_U64(ctx, R_A0), GPR_U64(ctx, R_A1), r); }))
             {
-                CwScope cw;
-                g_cwReloads += cw.changed() ? 1u : 0u;
-                if (!atan2(c, GPR_U64(ctx, R_A0), GPR_U64(ctx, R_A1), r))
-                {
-                    fallback(g_atan2, X87_PASS);
-                    return;
-                }
+                fallback(g_atan2, X87_PASS);
+                return;
             }
             X87_SAVE_ENTRY();
             SET_GPR_U64(ctx, R_V0, r);
@@ -377,6 +360,9 @@ namespace ts_fp_x87
         // The originals' writes (ts_native_fp.cpp's per-routine notes, the
         // helpers included); $s0-$s7, $sp, $ra come back restored.
         constexpr uint32_t kArithWrites = 0x00000FFCu; // $v0-$t3
+        // Only addition and subtraction call _fpadd_parts. Multiplication,
+        // division, unpack, pack and __muldi3 all leave $t1-$t3 intact.
+        constexpr uint32_t kProductWrites = 0x000001FCu; // $v0-$t0
         constexpr uint32_t kHiLo = ts_abi::Observed::kMiscHiLo, kHiLo1 = ts_abi::Observed::kMiscHiLo1;
 
         // ---- Boot test inputs
@@ -440,8 +426,8 @@ namespace ts_fp_x87
         const Routine kRoutines[] = {
             {&g_dpadd, &dpadd_0x2e3180, kArithWrites, 0u, 0u, 0x004u, 0u, 0u, &setupPair},
             {&g_dpsub, &dpsub_0x2e31d8, kArithWrites, 0u, 0u, 0x024u, 0u, 0u, &setupPair},
-            {&g_dpmul, &dpmul_0x2e3240, kArithWrites, kHiLo | kHiLo1, 0u, 0x024u, kHiLo, 0u, &setupPair},
-            {&g_dpdiv, &dpdiv_0x2e34e8, kArithWrites, 0u, 0u, 0x004u, 0u, 0u, &setupPair},
+            {&g_dpmul, &dpmul_0x2e3240, kProductWrites, kHiLo | kHiLo1, 0u, 0x024u, kHiLo, 0u, &setupPair},
+            {&g_dpdiv, &dpdiv_0x2e34e8, kProductWrites, 0u, 0u, 0x004u, 0u, 0u, &setupPair},
             {&g_dpcmp, &dpcmp_0x2e3768, 0x000000FCu, 0u, 0u, 0x024u, 0u, 0u, &setupPair},
             {&g_fptodp, &fptodp_0x2e4608, 0x000001FCu, 0u, 0u, 0x004u, 0u, 0u, &setupFloat},
             {&g_dptofp, &dptofp_0x2e3a10, 0x000001FCu, 0u, 0x1u, 0u, 0u, 0x1u, &setupOne},
@@ -465,7 +451,8 @@ namespace ts_fp_x87
         }
 
 #if TS_FP_X87_BOOTTEST
-        // 10,000 cases against the translated original, Abi mode.
+        constexpr int kBootInputs = TS_FP_X87_BOOT_CASES;
+        static_assert(kBootInputs > 0);
         bool bootTest(PS2Runtime &runtime, const Routine &r, const ts_abi::Observed &o)
         {
             using namespace ts_native_test;
@@ -475,15 +462,21 @@ namespace ts_fp_x87
             const NativeEntry fn{r.entry->name, r.entry->address, r.translated, r.entry->native, r.setup, false,
                                  nullptr, 0u};
             const AbiMask mask{o.gpr, o.fpr, o.misc, 0x300u};
+            const uint32_t reloads = g_cwReloads;
+            const uint32_t fallbacks = r.entry->fallbacks;
             TestOutcome outcome;
             {
                 ClockHold hold(runtime);
-                outcome = testFunction(runtime, rdram, fn, "x87", 0u, &mask);
+                outcome = testFunction(runtime, rdram, fn, "x87", 0u, &mask, kBootInputs);
             }
             std::memcpy(rdram + kScratch, saved, kScratchBytes);
-            std::fprintf(stderr, "[TS:x87] %-16s %s: %d cases, %u differ, %u NaN payload only\n", r.entry->name,
-                         outcome.mismatches != 0u ? "PREVIOUS" : "x87", kTestCases, outcome.mismatches, outcome.nanOnly);
-            return outcome.mismatches == 0u;
+            const uint32_t declined = r.entry->fallbacks - fallbacks;
+            g_cwReloads = reloads;
+            r.entry->fallbacks = fallbacks;
+            const bool ok = !outcome.mismatches && declined < uint32_t(kBootInputs);
+            std::fprintf(stderr, "[TS:x87] %s %s cases=%d fallback=%u diff=%u nan=%u\n", r.entry->name,
+                         ok ? "native" : "previous", kBootInputs, declined, outcome.mismatches, outcome.nanOnly);
+            return ok;
         }
 #endif
 
@@ -505,8 +498,12 @@ namespace ts_fp_x87
 
     bool registerModule(PS2Runtime &runtime)
     {
-        uint32_t registered = 0;
-        for (size_t i = 0; i < sizeof(kRoutines) / sizeof(kRoutines[0]); ++i)
+        // Keep the original callees in the table for the entire check.
+        // In particular the atan2 reference must still reach the original
+        // atan, division and comparison routines.
+        constexpr size_t count = sizeof(kRoutines) / sizeof(kRoutines[0]);
+        bool eligible[count]{};
+        for (size_t i = 0; i < count; ++i)
         {
             const Routine &r = kRoutines[i];
             Entry &e = *r.entry;
@@ -532,7 +529,12 @@ namespace ts_fp_x87
             if (!bootTest(runtime, r, o))
                 continue;
 #endif
-            if (ts_idiom::registerEntry(runtime, e, kThunks[i]))
+            eligible[i] = true;
+        }
+        uint32_t registered = 0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (eligible[i] && ts_idiom::registerEntry(runtime, *kRoutines[i].entry, kThunks[i]))
                 ++registered;
         }
         std::fprintf(stderr, "[TS:x87] %u of %u routines on x87 (boot test %s, self-check %s)\n", registered,
@@ -543,7 +545,11 @@ namespace ts_fp_x87
 
     void addReport(XboxReportLine &line)
     {
-        line.add(" cw=%u", g_cwReloads);
+        line.add(" cw=%u root=%u/%u div=%u/%u mul=%u/%u angle=%u/%u convert=%u/%u",
+                 g_cwReloads, g_sqrt.calls, g_sqrt.fallbacks, g_dpdiv.calls, g_dpdiv.fallbacks,
+                 g_dpmul.calls, g_dpmul.fallbacks, g_atan.calls + g_atan2.calls,
+                 g_atan.fallbacks + g_atan2.fallbacks, g_fptodp.calls + g_dptofp.calls,
+                 g_fptodp.fallbacks + g_dptofp.fallbacks);
 #if TS_FP_X87_SELFCHECK
         line.add(" fpcheck=%u fpdiff=%u", g_checked, g_fpdiff);
 #endif

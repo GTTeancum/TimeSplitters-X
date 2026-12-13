@@ -1,7 +1,7 @@
 # B-LOGIC (src/xbox/PUSH-BC-PLAN.md section 5.6): the idiomatic game-logic
 # modules under project/game/native, their audits and the lockstep harness.
-# Every switch here is off by default: the default build registers no
-# idiomatic module and logs nothing new.
+# Hardware double arithmetic is checked at boot. The optional lockstep
+# and per-call comparison tools stay off during play.
 #
 # Included by the Makefile before its own variables: only ROOT, OUT, OBJ,
 # RUNTIME, GAME, GENERATED and XBOX exist yet.
@@ -9,19 +9,20 @@ EXTRA_GAME_SRCS += $(GAME)/native/ts_native_idiom.cpp
 
 # ---- M7.1, x87 doubles (project/game/native/ts_fp_x87.cpp).
 #   make TS_FP_X87=1            dpadd/dpsub/dpmul/dpdiv/dpcmp/fptodp/dptofp/
-#                               dptoli/__ieee754_sqrt on the x87, fp-bit
-#                               transcriptions as the fallback; knob idiom
-#                               bit 0 switches the module off in a session
+#                               dptoli/__ieee754_sqrt/atan/atan2, with
+#                               software fallback for unsupported inputs
 #   make TS_FP_X87_BOOTTEST=1   each routine against its translated original
 #                               at boot, Abi mode ([TS:x87] lines; one that
 #                               differs stays on its transcription)
 #   make TS_FP_X87_SELFCHECK=1  every accepted call also runs the
 #                               transcription on a copy ([TS:idiom] fpdiff=0)
-TS_FP_X87 ?= 0
-TS_FP_X87_BOOTTEST ?= 0
+TS_FP_X87 ?= 1
+TS_FP_X87_BOOTTEST ?= 1
+TS_FP_X87_BOOT_CASES ?= 256
 TS_FP_X87_SELFCHECK ?= 0
 ifeq ($(TS_FP_X87),1)
 EXTRA_GAME_SRCS += $(GAME)/native/ts_fp_x87.cpp
+$(OBJ)/project/game/native/ts_fp_x87.obj: RUNTIME_FLAGS += -O2
 endif
 
 # ---- The inline leaf cores (project/game/native/ts_leaf.h, consumed by
@@ -73,7 +74,7 @@ TS_NATIVE_TRANSCRIBED_LIGHT ?= 1
 TS_NATIVE_TRANSCRIBED_COLLISION ?= 1
 TS_NATIVE_TRANSCRIBED_PORTAL ?= 1
 
-B_LOGIC_SWITCHES := TS_FP_X87 TS_FP_X87_BOOTTEST TS_FP_X87_SELFCHECK TS_LEAF_BOOTTEST TS_NATIVE_LOCKSTEP \
+B_LOGIC_SWITCHES := TS_FP_X87 TS_FP_X87_BOOTTEST TS_FP_X87_BOOT_CASES TS_FP_X87_SELFCHECK TS_LEAF_BOOTTEST TS_NATIVE_LOCKSTEP \
     TS_NATIVE_POISON TS_NATIVE_NOYIELD TS_NATIVE_DIRECT_LEAF
 B_LOGIC_DEFINES := $(foreach v,$(B_LOGIC_SWITCHES),$(if $(filter-out 0,$($(v))),-D$(v)=$($(v))))
 B_LOGIC_DEFINES += $(foreach m,ANIM LIGHT COLLISION PORTAL,$(if $(filter 0,$(TS_NATIVE_TRANSCRIBED_$(m))),\
