@@ -322,6 +322,7 @@ namespace
         line.add(" continued=%u bridged=%u patched=%u bones=%u",
                  g.continued - prev.continued, g.matrices - prev.matrices,
                  g.patched - prev.patched, g.bones - prev.bones);
+        line.add(" splitSix=%u", g_vif1Timing.splitSix - previous.splitSix);
         previous = g_vif1Timing;
         prev = g;
         frame = g_nv2aTextureStats.gameFrames;

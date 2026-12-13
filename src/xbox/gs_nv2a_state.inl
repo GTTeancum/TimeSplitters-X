@@ -368,6 +368,8 @@
     // GPU has finished the frame (finishFrame), so no stall here.
     void retireTexture(std::list<Texture>::iterator it)
     {
+        if (binding.texture == &*it)
+            binding.texture = nullptr;
         if (lastTexture == &*it)
             lastTexture = nullptr;
         if (batchCount && batchKey.texture == &*it)
@@ -401,6 +403,7 @@
 
     void freeRetired()
     {
+        binding.texture = nullptr;
         lastTexture = nullptr; // may be a one-frame texture
         if (batchCount)
             flushBatch(); // a one-frame texture may be the batch's
@@ -511,11 +514,71 @@
 #if TS_MEASURE_PUSHBC
         MeasureTimer measureTexture(g_measure.textureCycles, g_measure.textures);
 #endif
+        ++s_lookupStats.textures;
+#if !TS_DIAG
+        // A single GS serial identifies the texture registers, dimensions
+        // and TEXA. Palette contents and VRAM writes have separate clocks.
+        // Never use this shortcut to skip a screen readback or a pack retry.
+        Texture *const t = binding.texture;
+        const bool hit = t && binding.serial == state.serial && binding.epoch == pageEpoch &&
+                         binding.palette == clutHash && t->lastFrame == frameNumber &&
+                         !packDue(*t) && !(screenGpuNewer && overlaps(t->range, gpuRange()));
+#if TS_XBOX60_QA
+        const bool audit = hit && (!(s_bindStats.hits++ & 255u) || checkRun);
+        if (hit && !audit && !s_bindStats.diffs)
+#else
+        if (hit && !checkRun)
+#endif
+        {
+            // noteUse has already touched the pool and counted the bytes
+            // this frame. Keep the same eviction order as an ordinary hit.
+            t->lastUse = ++textureTick;
+            ++g_nv2aTextureStats.textureFast;
+            return t;
+        }
+#if TS_XBOX60_QA
+        const bool previousCheck = checkRun;
+        const uintptr_t expected = uintptr_t(t);
+        if (audit) checkRun = true;
+#endif
+#endif
+        Texture *found = resolveTexture(state);
+#if !TS_DIAG
+#if TS_XBOX60_QA
+        checkRun = previousCheck;
+        if (audit)
+        {
+            ++s_bindStats.checks;
+            if (uintptr_t(found) != expected)
+            {
+                ++s_bindStats.diffs;
+                noteDrawDiff("texture binding", expected, uintptr_t(found));
+            }
+        }
+#endif
+        binding = {state.serial ? found : nullptr, state.serial, pageEpoch, clutHash};
+#endif
+        return found;
+    }
+
+    struct TextureBinding
+    {
+        Texture *texture = nullptr;
+        uint32_t serial = 0, epoch = 0;
+        uint64_t palette = 0;
+    } binding;
+
+    bool packDue(const Texture &t) const
+    {
+        return t.packEntry >= 0 && !t.pooled && frameNumber >= t.packRetryFrame;
+    }
+
+    __attribute__((noinline)) Texture *resolveTexture(const GSDrawState &state)
+    {
         const GSTex0Reg &tex = state.context.tex0;
         const uint32_t w = std::max<uint32_t>(state.textureWidth, 1u), h = std::max<uint32_t>(state.textureHeight, 1u);
         if (w > 1024u || h > 1024u)
             return nullptr;
-        ++s_lookupStats.textures;
         const uint32_t texa = uint32_t(state.texa.ta0) | (uint32_t(state.texa.ta1) << 8) | (state.texa.aem ? 0x10000u : 0u);
         const uint64_t hash = isIndexed(tex.psm) ? clutHash : 0u;
         const uint64_t tex0Bits = uint64_t(tex.tbp0) | (uint64_t(tex.tbw) << 32) | (uint64_t(tex.psm) << 40) |
@@ -542,8 +605,7 @@
             // A runtime-path texture whose pack entry may be in the pool by now
             // takes the full lookup, which swaps the pack's copy in (the
             // self-check found the fast path keeping the fallback).
-            const bool packDue = t.packEntry >= 0 && !t.pooled && frameNumber >= t.packRetryFrame;
-            if (!packDue && (set[way].epoch == pageEpoch || versionSum(t.range) == t.versions))
+            if (!packDue(t) && (set[way].epoch == pageEpoch || versionSum(t.range) == t.versions))
             {
                 RecentTexture &recent = way ? rememberRecent(set, way, set[way]) : set[0];
                 recent.epoch = pageEpoch;
@@ -601,7 +663,7 @@
         const uint64_t tex0Bits = uint64_t(tex.tbp0) | (uint64_t(tex.tbw) << 32) | (uint64_t(tex.psm) << 40) |
                                   (uint64_t(tex.cpsm) << 48) | (uint64_t(tex.csm) << 54) | (uint64_t(tex.csa & 0x1Fu) << 56);
         if (lastTexture && lastTex0 == tex0Bits && lastTexa == texa && lastClut == hash && lastVersions == versions &&
-            lastTexture->width == w && lastTexture->height == h)
+            lastTexture->width == w && lastTexture->height == h && !packDue(*lastTexture))
         {
             lastTexture->lastUse = ++textureTick;
             noteUse(*lastTexture);
@@ -1949,6 +2011,8 @@
             keyMemo.height = frameHeight;
             keyMemo.key = k;
         }
+        else
+            keyMemo.serial = 0;
         return k;
 #else
         return buildKey(state, tex);

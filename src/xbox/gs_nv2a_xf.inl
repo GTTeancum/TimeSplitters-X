@@ -340,17 +340,13 @@
         }
     }
 
-    // Room for count more transformed vertices in the batch of `key`, which
-    // the caller has already compared with batchKey (beginXfRun: once a run).
-    uint8_t *reserveXf(const DrawKey &key, uint32_t count)
+    // The active transform batch owns its key across segment switches.
+    uint8_t *reserveXf(uint32_t count)
     {
         if (xfUsed + count > xfEndIndex())
             nextXfSegment();
         if (batchCount == 0)
-        {
-            batchKey = key;
             batchFirst = xfUsed;
-        }
 #if TS_XF_COMPACT_INPUT
         noteXfWrite(count);
         uint8_t *out = reinterpret_cast<uint8_t *>(xfVertices) + xfUsed * xfStride();
@@ -358,7 +354,7 @@
         uint8_t *out = reinterpret_cast<uint8_t *>(xfVertices + xfUsed);
 #endif
 #if TS_XF_COMPACT_TRACE
-        g_tsXfInputStats.records[key.vertexMode - 1u] += count;
+        g_tsXfInputStats.records[batchKey.vertexMode - 1u] += count;
 #endif
         xfUsed += count;
         batchCount += count;
@@ -421,103 +417,10 @@
     }
 #endif
 
-    // A run of strips of raw vertices for the transform programs: the frame
-    // and texture handling of submitScreenVerts, then the constants (with
-    // this frame's 640x480 mapping and depth format folded in). The strips
-    // follow (the run's cursor / emitXfStrip), written into the transform ring
-    // by the caller or laid out from its array: one joined strip (gouraud),
-    // or a triangle list with each triangle's last vertex first (the GS
-    // flat-shades with the last vertex, the NV2A with the first). The caller
-    // sends no strip of fewer than three vertices.
-    bool beginXfRun(const GSDrawState &state, const GSXfConstants &c, GSXfCursor &cursor)
+    // Keep the full rebuild, viewport conversion and QA scratch out of
+    // the common begin path. A flush here never changes batchKey itself.
+    __attribute__((noinline)) void syncXfConstants(const GSDrawState &state, const GSXfConstants &c)
     {
-#if TS_MEASURE_PUSHBC
-        MeasureTimer measureXf(g_measure.implBeginXfCycles, g_measure.implBeginXf); // texture() and keyFor included
-#endif
-        if (state.prim.type != GS_PRIM_TRISTRIP || state.prim.fst || c.variant > 3u || !isScreenTarget(state))
-            return false;
-#if TS_DIAG
-        if (frameOpen && state.context.frame.fbp != frameFbp && diagFrameSwitch(state))
-#else
-        if (frameOpen && state.context.frame.fbp != frameFbp)
-#endif
-            finishFrame();
-        if (!frameOpen)
-            beginFrame(state);
-        else if (screenVramNewer)
-            loadScreenFromVram();
-#if TS_DIAG
-        diagScreenDraw(state);
-#endif
-
-#if TS_XBOX60_QA
-        const uint64_t texStart = __builtin_ia32_rdtsc();
-#endif
-        checkRun = c.check != 0u;
-        const Texture *tex = state.prim.tme ? texture(state) : nullptr;
-        checkRun = false;
-#if TS_XBOX60_QA
-        s_xfCosts.texture += __builtin_ia32_rdtsc() - texStart;
-#endif
-#if TS_NV2A_KEY_CACHE && !TS_NV2A_KEY_SELFCHECK && !TS_DIAG
-        // Texture lookup above still checks screen overlap, page changes,
-        // palette identity and pack replacement. The state serial includes
-        // the mapping registers. A matching key and transform serial need
-        // no copies or state comparisons against the same open batch.
-        if (xfHasLiveKey && batchCount && state.prim.iip && batchKey.vertexMode == 1u + c.variant &&
-            c.serial && c.serial == xfBuiltSerial && batchKey.constSerial == xfSerial && keyMatches(state, tex))
-        {
-            if (!c.check)
-            {
-                ++s_lookupStats.keyHits;
-#if TS_XBOX60_QA
-                ++s_continued;
-#endif
-                cursor.direct = true;
-                cursor.strips = cursor.vertices = 0;
-#if TS_XF_COMPACT_INPUT
-                cursor.compact = xfCompact;
-#endif
-                openXfCursor(cursor);
-                return true;
-            }
-#if TS_XBOX60_QA
-            // Check runs continue through the ordinary constant, scissor
-            // and texture validations even if the key agreed.
-            ++s_continueChecks;
-            DrawKey fresh = buildKey(state, tex);
-            fresh.vertexMode = 1u + c.variant;
-            fresh.topology = 1;
-            fresh.constSerial = xfSerial;
-            if (!(fresh == batchKey && fresh == runKey))
-            {
-                ++s_continueDiffs;
-                keyMemo.serial = 0;
-                noteDrawDiff("continued key", state.serial, xfBuiltSerial);
-            }
-#endif
-        }
-#endif
-        DrawKey key = keyFor(state, tex);
-        key.vertexMode = 1u + c.variant;
-        key.topology = state.prim.iip ? 1u : 0u; // flat shading needs the list's vertex order
-#if TS_NV2A_SCISSOR
-        if (c.check)
-        {
-            // Self-check run: the kept window clip against the run's scissor
-            // mapped afresh.
-            uint32_t x, y;
-            const GSScissorReg &s = state.context.scissor;
-            gs_nv2a_clip::windowClip(s.x0, s.x1, s.y0, s.y1, frameFbw * 64u, frameHeight, x, y);
-            if (x != key.clipX || y != key.clipY)
-            {
-                noteDrawDiff("window clip", (uint64_t(key.clipY) << 32) | key.clipX, (uint64_t(y) << 32) | x);
-                key.clipX = x;
-                key.clipY = y;
-            }
-        }
-#endif
-
         const auto &ctx = state.context;
 #if TS_XBOX60_QA
         const uint64_t constStart = __builtin_ia32_rdtsc();
@@ -651,13 +554,137 @@
         // Includes a flush of the preceding batch if its constants changed.
         s_xfCosts.constants += __builtin_ia32_rdtsc() - constStart;
 #endif
+    }
+
+    // A run of strips of raw vertices for the transform programs: the frame
+    // and texture handling of submitScreenVerts, then the constants (with
+    // this frame's 640x480 mapping and depth format folded in). The strips
+    // follow (the run's cursor / emitXfStrip), written into the transform ring
+    // by the caller or laid out from its array: one joined strip (gouraud),
+    // or a triangle list with each triangle's last vertex first (the GS
+    // flat-shades with the last vertex, the NV2A with the first). The caller
+    // sends no strip of fewer than three vertices.
+    bool beginXfRun(const GSDrawState &state, const GSXfConstants &c, GSXfCursor &cursor)
+    {
+#if TS_MEASURE_PUSHBC
+        MeasureTimer measureXf(g_measure.implBeginXfCycles, g_measure.implBeginXf); // texture() and keyFor included
+#endif
+        if (state.prim.type != GS_PRIM_TRISTRIP || state.prim.fst || c.variant > 3u || !isScreenTarget(state))
+            return false;
+#if TS_DIAG
+        if (frameOpen && state.context.frame.fbp != frameFbp && diagFrameSwitch(state))
+#else
+        if (frameOpen && state.context.frame.fbp != frameFbp)
+#endif
+            finishFrame();
+        if (!frameOpen)
+            beginFrame(state);
+        else if (screenVramNewer)
+            loadScreenFromVram();
+#if TS_DIAG
+        diagScreenDraw(state);
+#endif
+
+#if TS_XBOX60_QA
+        const uint64_t texStart = __builtin_ia32_rdtsc();
+#endif
+        checkRun = c.check != 0u;
+        const Texture *tex = state.prim.tme ? texture(state) : nullptr;
+        checkRun = false;
+#if TS_XBOX60_QA
+        s_xfCosts.texture += __builtin_ia32_rdtsc() - texStart;
+#endif
+#if TS_NV2A_KEY_CACHE && !TS_NV2A_KEY_SELFCHECK && !TS_DIAG
+        // The GS state, frame mapping, program and resolved texture are
+        // unchanged. Moving to a different model only needs a constants
+        // update. A changed shader row submits the old batch *before* its
+        // value is replaced, leaving its other settings on the GPU.
+        if (xfHasLiveKey && batchCount && state.prim.iip && batchKey.vertexMode == 1u + c.variant &&
+            batchKey.constSerial == xfSerial && batchKey.texture == tex && keyMatches(state, tex))
+        {
+            const bool model = !c.serial || c.serial != xfBuiltSerial;
+#if TS_XBOX60_QA
+            if (model) ++s_bindStats.models;
+            if (c.check || (model && !(s_bindStats.models & 255u)))
+            {
+                DrawKey fresh = buildKey(state, tex);
+                fresh.vertexMode = 1u + c.variant;
+                fresh.topology = 1;
+                fresh.constSerial = xfSerial;
+                if (model) ++s_bindStats.modelChecks;
+                else ++s_continueChecks;
+                if (!(fresh == batchKey))
+                {
+                    if (model) ++s_bindStats.modelDiffs;
+                    else ++s_continueDiffs;
+                    keyMemo.serial = 0;
+                    noteDrawDiff("continued key", state.serial, xfBuiltSerial);
+                }
+            }
+            if (!c.check && !s_bindStats.modelDiffs && !s_continueDiffs)
+#else
+            if (!c.check)
+#endif
+            {
+                ++s_lookupStats.keyHits;
+                if (model)
+                {
+                    syncXfConstants(state, c);
+                    if (!batchCount)
+                    {
+                        // flushBatch left all other fields in place.
+                        batchKey.constSerial = xfSerial;
+                        xfConstantsOnly = true;
+                        xfHasLiveKey = true;
+                    }
+                }
+#if TS_XBOX60_QA
+                else ++s_continued;
+#endif
+                cursor.direct = true;
+                cursor.strips = cursor.vertices = 0;
+#if TS_XF_COMPACT_INPUT
+                cursor.compact = xfCompact;
+#endif
+                openXfCursor(cursor);
+                return true;
+            }
+        }
+#endif
+        DrawKey key = keyFor(state, tex);
+        key.vertexMode = 1u + c.variant;
+        key.topology = state.prim.iip ? 1u : 0u; // flat shading needs the list's vertex order
+#if TS_NV2A_SCISSOR
+        if (c.check)
+        {
+            // Self-check run: the kept window clip against the run's scissor
+            // mapped afresh.
+            uint32_t x, y;
+            const GSScissorReg &s = state.context.scissor;
+            gs_nv2a_clip::windowClip(s.x0, s.x1, s.y0, s.y1, frameFbw * 64u, frameHeight, x, y);
+            if (x != key.clipX || y != key.clipY)
+            {
+                noteDrawDiff("window clip", (uint64_t(key.clipY) << 32) | key.clipX, (uint64_t(y) << 32) | x);
+                key.clipX = x;
+                key.clipY = y;
+            }
+        }
+#endif
+
+        syncXfConstants(state, c);
         key.constSerial = xfSerial;
         // The run's strips share the key: one comparison for all of them
         // (a batch open after it has this key; a segment change starts a
         // new batch of it).
         if (!sameRun(key))
             flushBatch();
-        runKey = key;
+        // The cursor owns this batch until endXfRun. Segment changes
+        // submit and clear counts but leave the key intact.
+        if (!batchCount)
+        {
+            batchKey = key;
+            xfConstantsOnly = false;
+        }
 #if TS_XF_COMPACT_INPUT
         setXfPacking(compactMode(key.vertexMode));
         cursor.compact = xfCompact;
@@ -682,10 +709,7 @@
     void openXfCursor(GSXfCursor &cursor)
     {
         if (batchCount == 0)
-        {
-            batchKey = runKey;
             batchFirst = xfUsed;
-        }
 #if TS_XF_RANGE_JOINS
         cursor.ranges = xfRanges + xfRangeCount;
         cursor.odd = xfRangeCount != 0u && xfOdd;
@@ -720,7 +744,7 @@
         const uint32_t written = uint32_t(cursor.next - (xfVertices + xfUsed));
 #endif
 #if TS_XF_COMPACT_TRACE
-        g_tsXfInputStats.records[runKey.vertexMode - 1u] += written;
+        g_tsXfInputStats.records[batchKey.vertexMode - 1u] += written;
 #endif
         xfUsed += written;
         batchCount += written;
@@ -749,7 +773,7 @@
 
     uint32_t xfBuiltSerial = 0, xfBuiltFbw = 0, xfBuiltHeight = 0, xfBuiltOfx = 0, xfBuiltOfy = 0, xfBuiltZpsm = 0;
 
-    DrawKey runKey{};       // the open run's (beginXfRun)
+    bool xfConstantsOnly = false; // only the shader rows changed since submission
 #if !TS_XF_RANGE_JOINS || TS_DET
     GSXfVertex stripLast{}; // legacy joins or deterministic stream reconstruction
 #endif
@@ -761,11 +785,11 @@
         g_nv2aTextureStats.xfVertices += n;
         // Each triangle's last vertex first: the GS flat-shades with the
         // last vertex, the NV2A with the first.
-        uint8_t *bytes = reserveXf(runKey, 3u * (n - 2u));
+        uint8_t *bytes = reserveXf(3u * (n - 2u));
 #if TS_XF_COMPACT_INPUT
         if (xfCompact)
         {
-            const bool env = runKey.vertexMode == 1u + GSXfConstants::EnvMap;
+            const bool env = batchKey.vertexMode == 1u + GSXfConstants::EnvMap;
             gs_xf_compact::emitFlat(bytes, v, n, env);
             return;
         }
@@ -839,13 +863,14 @@
     {
         xc.inPlaceTaken = 0u;
         // (Compiled whatever the switch says; off, the caller never gets here.)
-        if (!TS_NATIVE_INPLACE || count == 0u || !xc.direct || runKey.vertexMode == 0u || runKey.vertexMode > 4u)
+        if (!TS_NATIVE_INPLACE || count == 0u || !xc.direct || batchKey.vertexMode == 0u || batchKey.vertexMode > 4u)
             return;
-        const uint32_t mode = runKey.vertexMode + 4u;
+        const uint32_t mode = batchKey.vertexMode + 4u;
         // The run's ring records so far, as their own batch, first.
         takeXfCursor(xc);
         flushBatch();
-        DrawKey key = runKey;
+        xfConstantsOnly = false;
+        DrawKey key = batchKey;
         key.vertexMode = mode;
         uint32_t *p = openCursor();
         if (!(stateValid && applied == key))

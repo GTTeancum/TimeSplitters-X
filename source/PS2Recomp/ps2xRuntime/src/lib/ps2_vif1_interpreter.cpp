@@ -2222,26 +2222,42 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
                 uint32_t upload, call;
                 if (m_vu1Data && !(vif1_regs.mode & 3u) && !g_vif1DryDecode)
                 {
-                    if (const uint8_t *src = in.takeMatrix(upload, call))
+                    const uint8_t *head;
+                    if (const uint8_t *src = in.takeUploadCall(vif1_regs.cycle, head, upload, call))
                     {
-                        if (window.settle && !window.acceptMatrix(*this, upload, call, src))
-                            window.finish(*this);
                         const uint32_t row = (upload + vif1_regs.tops) & 1023u;
-                        vif1_regs.cycle = 0x0404;
-                        g_vu1WatchedRows.note(row, 4);
-                        copyVuRows(m_vu1Data, row, src, 4);
-                        counts.fast += 4;
+                        if (head)
+                        {
+                            window.finish(*this);
+                            g_vu1WatchedRows.note(row, 6);
+                            copyQword(m_vu1Data + 16u * row, head);
+                            copyVuRows(m_vu1Data, (row + 1u) & 1023u, src, 5);
+                            counts.fast += 6;
+#if TS_XBOX60_QA
+                            ++g_vif1Timing.splitSix;
+#endif
+                        }
+                        else
+                        {
+                            if (window.settle && !window.acceptMatrix(*this, upload, call, src))
+                                window.finish(*this);
+                            vif1_regs.cycle = 0x0404;
+                            g_vu1WatchedRows.note(row, 4);
+                            copyVuRows(m_vu1Data, row, src, 4);
+                            counts.fast += 4;
+#if TS_XBOX60_QA
+                            ++g_vif1Timing.matrices;
+#endif
+                        }
                         vif1_regs.code = call;
                         vif1_regs.num = 0;
                         vif1Mscal(call);
-                        if (in.finishMatrix())
+                        uint32_t finalCode;
+                        if (in.finishUploadCall(head != nullptr, finalCode))
                         {
-                            vif1_regs.code = 0x11000000u;
+                            vif1_regs.code = finalCode;
                             vif1_regs.num = 0;
                         }
-#if TS_XBOX60_QA
-                        ++g_vif1Timing.matrices;
-#endif
                         continue;
                     }
                 }

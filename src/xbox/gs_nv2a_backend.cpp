@@ -567,6 +567,20 @@ namespace
 {
     GSNv2aLookupStats s_lookupStats{};
 #if TS_XBOX60_QA
+    struct BindingStats
+    {
+        uint32_t hits, checks, diffs, models, modelChecks, modelDiffs, submits, submitChecks, submitDiffs;
+    } s_bindStats{};
+    void reportBindings(XboxReportLine &line)
+    {
+        static BindingStats prev{};
+        const auto &s = s_bindStats;
+        line.add(" tex=%u texDiff=%u/%u models=%u keyDiff=%u/%u constOnly=%u stateDiff=%u/%u",
+                 s.hits - prev.hits, s.diffs, s.checks, s.models - prev.models,
+                 s.modelDiffs, s.modelChecks, s.submits - prev.submits, s.submitDiffs, s.submitChecks);
+        prev = s;
+    }
+    [[maybe_unused]] const bool s_bindingReport = xboxRegisterReportLine("[TS:bindings]", &reportBindings);
     struct XfCosts
     {
         uint64_t texture, constants, submit;
@@ -1044,6 +1058,8 @@ struct GSNv2aBackend::Impl
         framePushDwords = 0;
         stateValid = false;
         currentProgram = -1;
+        xfConstantsOnly = false;
+        xfHasLiveKey = false;
         verticesUsed = 0;
         resetScreenSegments();
         // The GPU is idle at a frame's start (settleFrame): every fence passed.
@@ -1228,8 +1244,32 @@ struct GSNv2aBackend::Impl
             closeBlock();
 #endif
         uint32_t *p = openCursor();
-        if (!stateMatches())
+        bool constantsOnly = xfConstantsOnly && stateValid;
+#if TS_XBOX60_QA
+        if (constantsOnly)
+        {
+            if (!(s_bindStats.submits++ & 255u))
+            {
+                ++s_bindStats.submitChecks;
+                DrawKey expected = applied;
+                expected.constSerial = batchKey.constSerial;
+                if (!(expected == batchKey))
+                {
+                    ++s_bindStats.submitDiffs;
+                    noteDrawDiff("constant-only batch", applied.constSerial, batchKey.constSerial);
+                }
+            }
+            if (s_bindStats.submitDiffs) constantsOnly = false;
+        }
+#endif
+        if (constantsOnly)
+        {
+            p = uploadConstants(p);
+            applied.constSerial = batchKey.constSerial;
+        }
+        else if (!stateMatches())
             p = applyState(p, batchKey);
+        xfConstantsOnly = false;
         if (batchKey.topology == 2u)
         {
             // Quads (the Tier 0 bulk path's sprites, TS_NV2A_SPRITE_QUADS):

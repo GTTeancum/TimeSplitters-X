@@ -67,15 +67,27 @@ static bool validateMaterialTexture(const GSTex0Reg &t, uint64_t raw)
 // TS_GS_BULK_SELFCHECK 1: one bulk packet in TS_GS_BULK_SELFCHECK_EVERY
 // (the first TS_GS_BULK_SELFCHECK_PACKETS) also runs through the
 // per-register stream from the same saved state into a recording backend,
-// and the bulk path into another (which takes SubmitPrimitives, expanding
+// and then the bulk path (the recorder takes SubmitPrimitives, expanding
 // them), and the two recordings (every backend call, every draw's state
 // and vertices) and end states are compared: bulkDiffs, the first few
 // logged. Then the state is restored and the packet goes for real.
 #ifndef TS_GS_BULK_SELFCHECK
+#if TS_XBOX60_QA
+#define TS_GS_BULK_SELFCHECK 1
+#define TS_GS_SHORT_TAG_CHECK 1
+#else
 #define TS_GS_BULK_SELFCHECK 0
 #endif
+#endif
+#ifndef TS_GS_SHORT_TAG_CHECK
+#define TS_GS_SHORT_TAG_CHECK 0
+#endif
 #ifndef TS_GS_BULK_SELFCHECK_EVERY
+#if TS_GS_SHORT_TAG_CHECK
+#define TS_GS_BULK_SELFCHECK_EVERY 256
+#else
 #define TS_GS_BULK_SELFCHECK_EVERY 4
+#endif
 #endif
 #ifndef TS_GS_BULK_SELFCHECK_PACKETS
 #define TS_GS_BULK_SELFCHECK_PACKETS 2000000
@@ -92,7 +104,7 @@ namespace
 
     // The registers whose value is part of the drawing state a draw takes
     // (buildDrawState): a write with a new value moves the state serial.
-    enum : uint8_t { kPrimChange = 1, kTextureChange = 2, kWindowChange = 4, kFullChange = 0x80 };
+    enum : uint8_t { kPrimChange = 1, kTextureChange = 2, kWindowChange = 4, kRasterChange = 8, kFullChange = 0x80 };
     constexpr uint8_t drawStateRegister(uint8_t reg)
     {
         switch (reg)
@@ -105,11 +117,11 @@ namespace
             return kTextureChange;
         case GS_REG_SCISSOR_1: case GS_REG_SCISSOR_2: case GS_REG_ALPHA_1: case GS_REG_ALPHA_2:
             return kWindowChange;
-        case GS_REG_XYOFFSET_1: case GS_REG_XYOFFSET_2: case GS_REG_TEXCLUT: case GS_REG_SCANMSK:
-        case GS_REG_TEXA: case GS_REG_FOGCOL:
         case GS_REG_DIMX: case GS_REG_DTHE: case GS_REG_COLCLAMP: case GS_REG_TEST_1: case GS_REG_TEST_2:
-        case GS_REG_PABE: case GS_REG_FBA_1: case GS_REG_FBA_2: case GS_REG_FRAME_1: case GS_REG_FRAME_2:
-        case GS_REG_ZBUF_1: case GS_REG_ZBUF_2:
+        case GS_REG_PABE: case GS_REG_FBA_1: case GS_REG_FBA_2: case GS_REG_ZBUF_1: case GS_REG_ZBUF_2:
+            return kRasterChange;
+        case GS_REG_XYOFFSET_1: case GS_REG_XYOFFSET_2: case GS_REG_TEXCLUT: case GS_REG_SCANMSK:
+        case GS_REG_TEXA: case GS_REG_FOGCOL: case GS_REG_FRAME_1: case GS_REG_FRAME_2:
             return kFullChange;
         default:
             return 0;
@@ -2323,6 +2335,16 @@ const GSDrawState &GS::drawStateUnlocked() const
             out.context.scissor = src.scissor;
             out.context.alpha = src.alpha;
         }
+        if (changed & kRasterChange)
+        {
+            out.context.zbuf = src.zbuf;
+            out.context.test = src.test;
+            out.context.fba = src.fba;
+            out.pabe = m_pabe;
+            out.dimx = m_dimx;
+            out.dthe = m_dthe;
+            out.colclamp = m_colclamp;
+        }
         if (changed & kTextureChange)
         {
             out.context.tex0 = src.tex0;
@@ -2478,6 +2500,21 @@ struct GS::PrimitiveRun
     }
 };
 
+inline void GS::acceptedPrimitives(const GSDrawState &state, uint32_t count, uint32_t prims)
+{
+    ++s_gsStats.submitPrimitivesTaken;
+    s_gsStats.bulkVertices += count;
+    // What the kicks' draws would have left: the draw counter (the
+    // widescreen gameplay test) and the display-source heuristic's reset.
+    // (Overlay states and display copies never come here: takeRun.)
+    const uint32_t ztst = static_cast<uint32_t>((state.context.test >> 17) & 3u);
+    m_drawCounter += prims;
+    if (state.prim.tme && !state.prim.fst && ztst >= 2u)
+        m_lastPerspectiveDraw = m_drawCounter;
+    if (m_hasPreferredDisplaySource && state.context.frame.fbp == m_preferredDisplayDestFbp)
+        m_hasPreferredDisplaySource = false;
+}
+
 void GS::flushPrimitiveRun(PrimitiveRun &run)
 {
     const uint32_t prims = run.primitives();
@@ -2490,17 +2527,7 @@ void GS::flushPrimitiveRun(PrimitiveRun &run)
     const int needed = run.needed;
     if (m_backend->SubmitPrimitives(state, run.prim, run.vertices, run.count))
     {
-        ++s_gsStats.submitPrimitivesTaken;
-        s_gsStats.bulkVertices += run.count;
-        // What the kicks' draws would have left: the draw counter (the
-        // widescreen gameplay test) and the display-source heuristic's reset.
-        // (Overlay states and display copies never come here: takeRun.)
-        const uint32_t ztst = static_cast<uint32_t>((state.context.test >> 17) & 3u);
-        m_drawCounter += prims;
-        if (state.prim.tme && !state.prim.fst && ztst >= 2u)
-            m_lastPerspectiveDraw = m_drawCounter;
-        if (m_hasPreferredDisplaySource && state.context.frame.fbp == m_preferredDisplayDestFbp)
-            m_hasPreferredDisplaySource = false;
+        acceptedPrimitives(state, run.count, prims);
     }
     else
     {
@@ -2763,6 +2790,60 @@ bool GS::bulkVertexTag(uint64_t lo, uint64_t hi, const uint8_t *payload, uint32_
         return true;
     }
     m_curQ = 1.0f;
+    if (nloop == 1 && nreg == 5 && (hi & 0xfffffu) == 0x53531u &&
+        m_prim.type == GS_PRIM_SPRITE && !((payload[45] | payload[77]) & 0x80u) &&
+        !s_gsStats.bulkDiffs)
+    {
+        if (!m_bulkChecking) ++s_gsStats.rectangleTags;
+        bulkRectangle(primRegister, payload);
+    }
+    else
+        bulkVertexStream(primRegister, hi, payload, writes, nreg);
+    endBulkTag(hi, nreg, true);
+    return true;
+}
+
+// The rectangle list template carries one colour and two UV/XYZ2 pairs.
+// PRE has already reset the queue. Its two slots are exactly the data a
+// sprite run would gather, including inherited ST, fog and tag-local Q.
+void GS::bulkRectangle(uint32_t prim, const uint8_t *payload)
+{
+    m_curR = payload[0];
+    m_curG = payload[4];
+    m_curB = payload[8];
+    m_curA = payload[12];
+    auto corner = [&](unsigned index, const uint8_t *uv) {
+        const uint64_t tex = loadLE64(uv);
+        m_curU = uint16_t(tex & 0x3fffu);
+        m_curV = uint16_t((tex >> 32) & 0x3fffu);
+        decodePackedVertex(5, loadLE64(uv + 16), loadLE64(uv + 24), m_vtxQueue[index]);
+    };
+    corner(0, payload + 16);
+    corner(1, payload + 48);
+    if (takeRun())
+    {
+        ++s_gsStats.bulkSubmits;
+        TS_MEASURE(++g_measure.prims);
+        TS_MEASURE(g_measure.primsTextured += m_prim.tme ? 1u : 0u);
+        const GSDrawState &state = drawStateUnlocked();
+        m_vtxIndex = 2;
+        if (m_backend->SubmitPrimitives(state, prim, m_vtxQueue, 2))
+        {
+            acceptedPrimitives(state, 2, 1);
+            return;
+        }
+        ++s_gsStats.bulkDeclined;
+    }
+    // The second kick still owns display copies, debug history, narrowed
+    // HUD elements and draws that the backend cannot accept together.
+    m_vtxCount = m_vtxIndex = 1;
+    vertexKick(true);
+}
+
+// Isolate the general run's 66 default-initialised vertices from glyphs.
+__attribute__((noinline)) void GS::bulkVertexStream(uint32_t primRegister, uint64_t hi,
+                                                    const uint8_t *payload, uint32_t writes, uint32_t nreg)
+{
     PrimitiveRun run;
     beginPrimitiveRun(run, primRegister);
     for (uint32_t i = 0, r = 0; i < writes; ++i)
@@ -2785,7 +2866,45 @@ bool GS::bulkVertexTag(uint64_t lo, uint64_t hi, const uint8_t *payload, uint32_
         ++s_gsStats.bulkSubmits;
         flushPrimitiveRun(run);
     }
-    endBulkTag(hi, nreg, true);
+}
+
+// The depth, blend, clip and dither templates are short environment
+// writes. Validate the entire tag before its first effect. None of these
+// registers loads a palette, aliases another register or emits a vertex.
+static bool environmentRegisters(const uint8_t *payload, uint32_t count)
+{
+    if (count == 0 || count > 3u) return false;
+    for (uint32_t i = 0; i < count; ++i)
+        switch (payload[i * 16u + 8u])
+        {
+        case GS_REG_TEST_1: case GS_REG_TEST_2: case GS_REG_ZBUF_1: case GS_REG_ZBUF_2:
+        case GS_REG_SCISSOR_1: case GS_REG_SCISSOR_2: case GS_REG_ALPHA_1: case GS_REG_ALPHA_2:
+        case GS_REG_DIMX: case GS_REG_DTHE: case GS_REG_PABE: case GS_REG_FBA_1: case GS_REG_FBA_2:
+            break;
+        case GS_REG_TEXFLUSH:
+            if (!i) return false; // texture-only blocks go through the material table
+            break;
+        default: return false;
+        }
+    return true;
+}
+
+bool GS::shortEnvironment(const uint8_t *payload, uint32_t count)
+{
+    if (!m_debugHistoryPaused || s_gsStats.bulkDiffs || !environmentRegisters(payload, count)) return false;
+    m_curQ = 1.0f;
+    for (uint32_t i = 0; i < count; ++i, payload += 16)
+    {
+        const uint8_t reg = payload[8];
+        const uint64_t value = loadLE64(payload);
+        if (reg == GS_REG_TEXFLUSH)
+            m_backend->TextureFlush();
+        else if (!(m_rawValid[reg >> 6] & (1ull << (reg & 63u))) || m_rawReg[reg] != value)
+            writeRegisterUnlocked(reg, value);
+    }
+    m_lastStateBlock = 0;
+    m_lastStateBlockWrites = m_textureStateWrites;
+    if (!m_bulkChecking) ++s_gsStats.shortEnvironmentTags;
     return true;
 }
 
@@ -2892,7 +3011,10 @@ void GS::bulkPath1Unlocked(const uint8_t *data, uint32_t sizeBytes)
         if (adOnly && nloop * nreg <= GSStateBlock::kMaxWrites && nloop != 0u)
         {
             ++s_gsStats.bulkStateTags;
-            bulkStateTag(tag, 16u + payload);
+            if (nreg == 1u && shortEnvironment(tag + 16u, nloop))
+                endBulkTag(hi, nreg, true);
+            else
+                bulkStateTag(tag, 16u + payload);
         }
         else if (bulkVertexTag(lo, hi, tag + 16u, nloop, nreg))
             ++s_gsStats.bulkVertexTags;
@@ -2932,7 +3054,12 @@ namespace
     class RecordingBackend final : public GSRasterBackend
     {
     public:
-        explicit RecordingBackend(bool takesPrimitives) : m_takes(takesPrimitives) {}
+        void start(bool take)
+        {
+            m_takes = take;
+            hash = {};
+            calls = 0;
+        }
         Fnv hash;
         uint32_t calls = 0;
 
@@ -3016,7 +3143,7 @@ namespace
             ++calls;
             hash.word(kind);
         }
-        bool m_takes;
+        bool m_takes = false;
     };
 }
 
@@ -3045,6 +3172,24 @@ void GS::bulkSelfCheck(const uint8_t *data, uint32_t sizeBytes)
         s_gsStats.bulkChecks >= static_cast<uint32_t>(TS_GS_BULK_SELFCHECK_PACKETS) ||
         (s_seen++ % static_cast<uint32_t>(TS_GS_BULK_SELFCHECK_EVERY)) != 0u)
         return;
+#if TS_GS_SHORT_TAG_CHECK
+    // Restrict routine QA to a complete, isolated tag with no transfer,
+    // palette or image data. The recorders never reach the GPU.
+    const auto &stream = m_gifStreams[0];
+    if (!m_debugHistoryPaused || !data || sizeBytes < 32 || stream.remaining || stream.padding || stream.unitBytes ||
+        !stream.image.empty() || !m_gifStreams[1].image.empty() || !m_gifStreams[2].image.empty())
+        return;
+    const uint64_t tag = loadLE64(data), regs = loadLE64(data + 8);
+    const uint32_t loops = uint32_t(tag & 0x7fffu), nreg = uint32_t(tag >> 60);
+    if (((tag >> 58) & 3u) != GIF_FMT_PACKED || sizeBytes != 16u + 16u * loops * nreg) return;
+    if ((tag >> 46) & 1u)
+    {
+        if (nreg != 5 || loops != 1 || (regs & 0xfffffu) != 0x53531u ||
+            ((tag >> 47) & 7u) != GS_PRIM_SPRITE || ((data[61] | data[93]) & 0x80u)) return;
+    }
+    else if (nreg != 1 || (regs & 15u) != 14u || !environmentRegisters(data + 16, loops))
+        return;
+#endif
     m_bulkChecking = true;
     ++s_gsStats.bulkChecks;
     auto saveExtra = [this](BulkCheckExtra &e) {
@@ -3062,10 +3207,13 @@ void GS::bulkSelfCheck(const uint8_t *data, uint32_t sizeBytes)
     saveCheckState(s_start);
     saveExtra(start);
     std::unique_ptr<GSRasterBackend> real;
-    // The per-register stream into one recorder (it declines SubmitPrimitives).
+    // The per-register stream into the recorder (it declines SubmitPrimitives).
     {
-        auto recorder = std::make_unique<RecordingBackend>(false);
-        RecordingBackend *rec = recorder.get();
+        // One recorder for both halves and all samples. Do not allocate
+        // two backends for every HUD packet checked in a match.
+        static std::unique_ptr<GSRasterBackend> recorder = std::make_unique<RecordingBackend>();
+        auto *rec = static_cast<RecordingBackend *>(recorder.get());
+        rec->start(false);
         real = swapBackendForCheck(std::move(recorder));
         processGIFStreamUnlocked(data, sizeBytes, GifPathId::Path1, true);
         saveCheckState(s_stream);
@@ -3073,15 +3221,13 @@ void GS::bulkSelfCheck(const uint8_t *data, uint32_t sizeBytes)
         const uint32_t streamHash = rec->hash.h, streamCalls = rec->calls;
         restoreCheckState(s_start);
         restoreExtra(start);
-        // The bulk path into another (it takes SubmitPrimitives).
-        auto bulkRecorder = std::make_unique<RecordingBackend>(true);
-        RecordingBackend *brec = bulkRecorder.get();
-        std::unique_ptr<GSRasterBackend> first = swapBackendForCheck(std::move(bulkRecorder));
+        // Record the bulk path from the same state with SubmitPrimitives.
+        rec->start(true);
         bulkPath1Unlocked(data, sizeBytes);
         saveCheckState(s_bulk);
         saveExtra(bulkExtra);
-        const uint32_t bulkHash = brec->hash.h, bulkCalls = brec->calls;
-        (void)first;
+        const uint32_t bulkHash = rec->hash.h, bulkCalls = rec->calls;
+        recorder = swapBackendForCheck(std::move(real));
         const char *what = nullptr;
         if (streamHash != bulkHash || streamCalls != bulkCalls)
             what = "backend calls";
@@ -3095,7 +3241,6 @@ void GS::bulkSelfCheck(const uint8_t *data, uint32_t sizeBytes)
     }
     restoreCheckState(s_start);
     restoreExtra(start);
-    swapBackendForCheck(std::move(real));
     m_bulkChecking = false;
 }
 #endif

@@ -121,41 +121,51 @@ public:
             m_cur = m_end; // consumed
         return entry;
     }
-    // After a literal NOP the three-REF constant sequence contains
-    // NOP, STCYCL 4/4, a four-row V4-32, the rows, and MSCAL. Inspect
-    // only physically present pieces. A split, expansion or token is
-    // left at the original cursor. Nothing is retained across calls.
-    const uint8_t *takeMatrix(uint32_t &unpack, uint32_t &call)
+    // Known three-REF sequences following a literal NOP. A matrix has
+    // STCYCL 4/4 and four rows in the middle piece. A rectangle inherits
+    // the cycle and starts its six rows with one at the end of the first
+    // piece. Prove both remaining pieces and the call before consuming.
+    const uint8_t *takeUploadCall(uint32_t cycle, const uint8_t *&head, uint32_t &upload, uint32_t &call)
     {
-        if (m_end - m_cur != 12 || m_last - m_next < 2 || m_savedNext ||
-            m_next[0].second != 64 || m_next[1].second != 16)
+        const auto left = m_end - m_cur;
+        if ((left != 12 && left != 28) || m_last - m_next < 2 || m_savedNext || m_next[1].second != 16)
             return nullptr;
         uint32_t header[3];
-        std::memcpy(header, m_cur, 12);
-        if (header[0] || header[1] != 0x01000404u || (header[2] & 0xfffffc00u) != 0x6c048000u)
+        std::memcpy(header, m_cur, sizeof(header));
+        if (header[0]) return nullptr;
+        if (left == 12)
+        {
+            if (m_next[0].second != 64 || header[1] != 0x01000404u || (header[2] & 0xfffffc00u) != 0x6c048000u)
+                return nullptr;
+        }
+        else if (m_next[0].second != 80 || header[1] || header[2] != 0x6c068000u ||
+                 ((cycle ^ (cycle >> 8)) & 255u))
             return nullptr;
         const auto *rows = m_next[0].first;
         const auto *tail = m_next[1].first;
         if (g_vif1Tokens.entryOf(rows) || g_vif1Tokens.entryOf(tail)) return nullptr;
         std::memcpy(&call, tail, 4);
         if ((call & 0xffff0000u) != 0x14000000u) return nullptr;
-        unpack = header[2];
+        head = left == 12 ? nullptr : m_cur + 12;
+        upload = header[2];
+        m_tail -= m_next[0].second + 16;
         m_next += 2;
-        m_tail -= 80;
         m_end = tail + 16;
         m_cur = tail + 4;
-        loadNext(); // fills the lookahead for the next group's payload
+        loadNext();
         return rows;
     }
 
     // Recheck the trailing VIFcodes after MSCAL, which may have written
     // memory. Leave any other sequence for the regular command loop.
-    bool finishMatrix()
+    bool finishUploadCall(bool split, uint32_t &finalCode)
     {
         uint32_t end[3];
         std::memcpy(end, m_cur, 12);
-        if (end[0] || end[1] || end[2] != 0x11000000u) return false;
+        if (end[1] || end[0] != (split ? 0x11000000u : 0u) || end[2] != (split ? 0u : 0x11000000u))
+            return false;
         m_cur = m_end;
+        finalCode = end[2];
         return true;
     }
     // A consumed token the decoder does not run (a dry decode, or an

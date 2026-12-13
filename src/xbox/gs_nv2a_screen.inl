@@ -78,6 +78,7 @@
 #endif
         if (batchCount == 0)
         {
+            xfConstantsOnly = false;
             batchKey = key;
             batchFirst = verticesUsed;
         }

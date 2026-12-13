@@ -260,6 +260,7 @@ public:
         uint32_t materialChecks = 0, materialDiffs = 0; // TS_GS_STATE_SELFCHECK: sampled commits re-checked
         uint32_t bulkPackets = 0, bulkTags = 0, bulkStateTags = 0, bulkVertexTags = 0, bulkFallbackTags = 0;
         uint32_t bulkSubmits = 0, bulkDeclined = 0, bulkVertices = 0, bulkFallbackPackets = 0;
+        uint32_t rectangleTags = 0, shortEnvironmentTags = 0;
         uint32_t bulkChecks = 0, bulkDiffs = 0;   // TS_GS_BULK_SELFCHECK: bulk against per-register, by packet
         uint32_t primsNoDraw = 0;                 // notePrimNoDraw
         uint32_t submitPrimitives = 0, submitPrimitivesTaken = 0;
@@ -389,6 +390,10 @@ private:
     bool takeRun() const;
     void vertexKickRun(bool drawing, PrimitiveRun &run);
     void flushPrimitiveRun(PrimitiveRun &run);
+    void acceptedPrimitives(const GSDrawState &state, uint32_t count, uint32_t prims);
+    void bulkRectangle(uint32_t prim, const uint8_t *payload);
+    void bulkVertexStream(uint32_t prim, uint64_t hi, const uint8_t *payload, uint32_t writes, uint32_t nreg);
+    bool shortEnvironment(const uint8_t *payload, uint32_t count);
     // The GIF bulk path's body (processPath1Bulk, under the lock; the PATH1
     // stream is between tags).
     // One whole PACKED tag at data (the tag qword first; payloadBytes
