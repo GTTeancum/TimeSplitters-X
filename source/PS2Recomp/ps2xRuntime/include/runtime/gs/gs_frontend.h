@@ -377,6 +377,8 @@ private:
     static bool displayCopyState(const GSDrawState &state);
     // applyStateBlock / checkStateBlock under the lock.
     StateBlockResult applyStateBlockUnlocked(const StateBlock &block, bool recordTag);
+    void applyTextureSet(const StateBlock &block);
+    bool checkTextureSet(const StateBlock &block);
     bool checkStateBlockUnlocked(const uint8_t *data, uint32_t sizeBytes);
     // Primitives handed to the backend whole (submitPrimitives, the bulk
     // path's vertex tags): the kicks' draws gathered into a run of one PRIM

@@ -56,6 +56,7 @@ struct GSStateBlock
     bool flushes = false;    // writes TEXFLUSH
     uint8_t textureSlot = kMaxWrites;
     uint8_t regs[kMaxWrites] = {};
+    bool textureSet = false; // the six-register texture packet, prepared by the table
     uint64_t values[kMaxWrites] = {};
     GSTex0Reg texture{}; // decoded only on table insertion, never a palette snapshot
 };
@@ -115,6 +116,28 @@ namespace gs_material
         return v;
     }
 
+    // emLoadTexture builds one PACKED loop with six A+D registers.
+    // Match the exact observable tag fields and register order. The high
+    // padding bytes of each address, like EOP, do not enter sameWrites.
+    inline bool textureSetPacket(const uint8_t *data, uint32_t bytes)
+    {
+        if (bytes != 112u) return false;
+        const uint64_t lo = loadLE64(data);
+        return (lo & 0xfc00400000007fffull) == 0x6000000000000001ull &&
+               (loadLE64(data + 8) & 0xffffffu) == 0xeeeeeeu &&
+               data[24] == GS_REG_TEXFLUSH && data[40] == GS_REG_TEX1_1 &&
+               data[56] == GS_REG_TEX0_1 && data[72] == GS_REG_MIPTBP1_1 &&
+               data[88] == GS_REG_MIPTBP2_1 && data[104] == GS_REG_CLAMP_1;
+    }
+
+    inline bool textureSetBlock(const GSStateBlock &b)
+    {
+        return b.count == 6 && b.nloop == 1 && b.nreg == 6 &&
+               b.regs[0] == GS_REG_TEXFLUSH && b.regs[1] == GS_REG_TEX1_1 &&
+               b.regs[2] == GS_REG_TEX0_1 && b.regs[3] == GS_REG_MIPTBP1_1 &&
+               b.regs[4] == GS_REG_MIPTBP2_1 && b.regs[5] == GS_REG_CLAMP_1;
+    }
+
     // Decodes a state block (the packet shape in the header comment) into
     // its writes; false when the packet is not one. `textureOnly`: every
     // write is a texture register or TEXFLUSH.
@@ -137,6 +160,7 @@ namespace gs_material
         out.nloop = uint8_t(nloop);
         out.nreg = uint8_t(nreg);
         out.textureSlot = GSStateBlock::kMaxWrites;
+        out.textureSet = false;
         out.flushes = false;
         out.idempotent = true;
         uint32_t clutWrites = 0;
@@ -349,6 +373,7 @@ private:
     static void prepareTexture(GSStateBlock &block)
     {
         block.textureSlot = GSStateBlock::kMaxWrites;
+        block.textureSet = gs_material::textureSetBlock(block);
         for (uint32_t i = 0; i < block.count; ++i)
         {
             if (!gs_material::isClutRegister(block.regs[i])) continue;

@@ -124,8 +124,74 @@ namespace ts_native_draw
         uint32_t size = 0, id = 0, insertedAt = 0;
         alignas(16) uint8_t bytes[kMaxMaterialBytes];
     };
-    struct MaterialLookups { uint32_t repeat = 0, cached = 0, decoded = 0; };
+    struct MaterialLookups
+    {
+        uint32_t repeat = 0, cached = 0, decoded = 0;
+        uint32_t sets = 0, checks = 0, diffs = 0;
+    };
     inline MaterialLookups g_materialLookups;
+    // Each hint is just a table id. Neither the VU address nor the
+    // texture base identifies a material. Check even the TEXFLUSH value
+    // so that this agrees with the general material table's identity.
+    inline const GSStateBlock *lookupTextureSet(GSMaterialTable &table, const uint8_t *packet, bool &found)
+    {
+        static uint32_t last = 0, hints[512][2]{};
+        const uint64_t tex0 = gs_material::loadLE64(packet + 48);
+        auto match = [&](uint32_t id) -> const GSStateBlock * {
+            const auto *entry = table.entry(id);
+            if (!entry || !entry->block.textureSet) return nullptr;
+            const auto &b = entry->block;
+            const auto *v = b.values;
+            if (v[2] != tex0 || v[1] != gs_material::loadLE64(packet + 32) ||
+                v[5] != gs_material::loadLE64(packet + 96) || v[0] != gs_material::loadLE64(packet + 16) ||
+                v[3] != gs_material::loadLE64(packet + 64) || v[4] != gs_material::loadLE64(packet + 80))
+                return nullptr;
+            return &b;
+        };
+
+        found = true;
+        const auto *hit = match(last);
+        if (hit)
+            ++g_materialLookups.repeat;
+        else
+        {
+            const uint32_t hash = uint32_t(tex0) ^ std::rotl(uint32_t(tex0 >> 32), 13);
+            auto &ways = hints[(hash * 2654435761u) >> 23];
+            if (ways[0] != last) hit = match(ways[0]);
+            if (!hit && ways[1] != last) hit = match(ways[1]);
+            if (hit)
+                ++g_materialLookups.cached;
+            else
+            {
+                ++g_materialLookups.decoded;
+                const uint32_t inserts = table.inserts();
+                const auto *m = table.find(packet, 112);
+                if (!m) return nullptr;
+                hit = &m->block;
+                found = inserts == table.inserts();
+            }
+            last = hit->serial;
+            if (ways[0] != last)
+            {
+                ways[1] = ways[0];
+                ways[0] = last;
+            }
+        }
+#if TS_XBOX60_QA
+        if ((++g_materialLookups.sets & 255u) == 1u)
+        {
+            ++g_materialLookups.checks;
+            if (!table.check(hit->serial, packet, 112))
+            {
+                ++g_materialLookups.diffs;
+                const auto *m = table.find(packet, 112);
+                return m ? &m->block : nullptr;
+            }
+        }
+#endif
+        return hit;
+    }
+
     inline const GSMaterial *matchMaterial(GSMaterialTable &table, const RecentMaterial &item,
                                            const uint8_t *bytes, uint32_t size)
     {
@@ -151,13 +217,16 @@ namespace ts_native_draw
         // without decoding it (the id is checked still to be the entry's).
         // A material can alternate with another having the same texture
         // base or palette. Keep both candidates, evicting the older one.
-        static RecentMaterial recent[128][2];
-        static uint8_t older[128];
+        // Only uncommon layouts need the raw packet cache.
+        static RecentMaterial recent[32][2];
+        static uint8_t older[32];
         static RecentMaterial *last = nullptr;
         found = true;
         if (size > kMaxMaterialBytes || size < 32u)
             return nullptr;
         GSMaterialTable &table = gsMaterialTable();
+        if (!g_materialLookups.diffs && gs_material::textureSetPacket(block, size))
+            return lookupTextureSet(table, block, found);
         if (last)
             if (const GSMaterial *m = matchMaterial(table, *last, block, size))
             {
@@ -174,7 +243,7 @@ namespace ts_native_draw
             std::memcpy(words, block + i, sizeof(words));
             hash ^= words[0] ^ std::rotl(words[1], 13);
         }
-        const unsigned set = (hash * 2654435761u) >> 25;
+        const unsigned set = (hash * 2654435761u) >> 27;
         for (unsigned way = 0; way < 2; ++way)
         {
             RecentMaterial &candidate = recent[set][way];

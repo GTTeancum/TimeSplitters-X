@@ -547,6 +547,7 @@ extern "C" volatile uint32_t g_tsScanoutGuardWaitMs = 0;   // time those frames 
 extern "C" volatile uint32_t g_tsScanoutGuardTimeouts = 0; // waits given up (drew into the screen)
 GSNv2aTextureStats g_nv2aTextureStats{};
 #if TS_XBOX60_QA
+extern uint32_t ts60TextureSets, ts60SetChecks, ts60SetDiffs;
 extern uint32_t ts60SamePrim, ts60SameTexture, ts60DirectTexture, ts60DecodedTexture;
 extern uint32_t ts60TextureChecks, ts60TextureDiffs, ts60StateDeltas;
 #endif
@@ -578,6 +579,9 @@ namespace
         line.add(" tex=%u texDiff=%u/%u models=%u keyDiff=%u/%u constOnly=%u stateDiff=%u/%u",
                  s.hits - prev.hits, s.diffs, s.checks, s.models - prev.models,
                  s.modelDiffs, s.modelChecks, s.submits - prev.submits, s.submitDiffs, s.submitChecks);
+        static uint32_t sets;
+        line.add(" sets=%u setDiff=%u/%u", ts60TextureSets - sets, ts60SetDiffs, ts60SetChecks);
+        sets = ts60TextureSets;
         prev = s;
     }
     [[maybe_unused]] const bool s_bindingReport = xboxRegisterReportLine("[TS:bindings]", &reportBindings);

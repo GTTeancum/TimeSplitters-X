@@ -98,6 +98,7 @@ namespace
         static ts_native_draw::MaterialLookups prev;
         const auto &m = ts_native_draw::g_materialLookups;
         line.add(" repeat=%u cached=%u decoded=%u", m.repeat - prev.repeat, m.cached - prev.cached, m.decoded - prev.decoded);
+        line.add(" sets=%u setDiff=%u/%u", m.sets - prev.sets, m.diffs, m.checks);
         prev = m;
 #endif
     }

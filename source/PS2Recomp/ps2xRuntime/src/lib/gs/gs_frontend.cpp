@@ -38,6 +38,7 @@
 #define TS_GS_BULK_ALL_PATH1 0
 #endif
 #if defined(PLATFORM_XBOX) && TS_XBOX60_QA
+uint32_t ts60TextureSets = 0, ts60SetChecks = 0, ts60SetDiffs = 0;
 uint32_t ts60SamePrim = 0, ts60SameTexture = 0, ts60DirectTexture = 0, ts60DecodedTexture = 0;
 uint32_t ts60TextureChecks = 0, ts60TextureDiffs = 0, ts60StateDeltas = 0;
 
@@ -2967,7 +2968,11 @@ void GS::bulkStateTag(const uint8_t *data, uint32_t tagBytes)
     // serial a repeat is recognised by (the native draw path's ids too).
     if (textureOnly && !m_bulkChecking)
         if (const GSMaterial *m = gsMaterialTable().findBlock(block, true, true))
-            block.serial = m->id;
+        {
+            applyStateBlockUnlocked(m->block, false);
+            endBulkTag(hi, nreg, true);
+            return;
+        }
 #endif
     applyStateBlockUnlocked(block, false);
     endBulkTag(hi, nreg, true);
@@ -3368,6 +3373,95 @@ GS::StateBlockResult GS::applyStateBlock(const StateBlock &block)
     return applyStateBlockUnlocked(block, true);
 }
 
+// The game's emLoadTexture packet. Keep TEXFLUSH first and issue the
+// CLUT request at TEX0, even when every texture value is unchanged.
+// Other packets, including partial TEX2 updates, retain register dispatch.
+inline void GS::applyTextureSet(const StateBlock &block)
+{
+    const auto *v = block.values;
+    auto &ctx = m_ctx[0];
+    auto changed = [&](unsigned reg, uint64_t value) {
+        const uint64_t bit = 1ull << reg;
+        if ((m_rawValid[0] & bit) && m_rawReg[reg] == value) return false;
+        m_rawReg[reg] = value;
+        m_rawValid[0] |= bit;
+        bumpStateSerial(kTextureChange);
+        return true;
+    };
+
+    m_backend->TextureFlush();
+    if (changed(GS_REG_TEX1_1, v[1])) ctx.tex1 = v[1];
+    if (changed(GS_REG_TEX0_1, v[2]))
+    {
+        m_rawValid[0] &= ~(1ull << GS_REG_TEX2_1);
+        ctx.tex0 = block.texture;
+    }
+    m_textureStateWrites += 2;
+    m_backend->LoadClut(ctx.tex0, m_texclut);
+    if (changed(GS_REG_MIPTBP1_1, v[3])) ctx.miptbp1 = v[3];
+    if (changed(GS_REG_MIPTBP2_1, v[4])) ctx.miptbp2 = v[4];
+    if (changed(GS_REG_CLAMP_1, v[5])) ctx.clamp = v[5];
+    m_textureStateWrites += 3;
+}
+
+#if TS_XBOX60_QA && TS_GS_BULK_SELFCHECK
+// Each path uses a recorder, never the live palette. Restoring the
+// shadow as well as the values exercises warm and partially valid sets.
+__attribute__((noinline)) bool GS::checkTextureSet(const StateBlock &block)
+{
+    if (!gs_material::textureSetBlock(block) || !validateMaterialTexture(block.texture, block.values[2]))
+        return false;
+    struct Snapshot
+    {
+        GSContext ctx;
+        uint64_t raw[kShadowRegs], valid;
+        uint32_t serial, counter, writes, bumps;
+        uint8_t changes;
+    };
+    auto save = [&](Snapshot &s) {
+        s.ctx = m_ctx[0];
+        std::memcpy(s.raw, m_rawReg, sizeof(s.raw));
+        s.valid = m_rawValid[0];
+        s.serial = m_stateSerial;
+        s.counter = m_stateSerialCounter;
+        s.writes = m_textureStateWrites;
+        s.bumps = s_gsStats.serialBumps;
+        s.changes = m_drawStateChanges;
+    };
+    Snapshot before, want;
+    save(before);
+    auto restore = [&] {
+        m_ctx[0] = before.ctx;
+        std::memcpy(m_rawReg, before.raw, sizeof(before.raw));
+        m_rawValid[0] = before.valid;
+        m_stateSerial = before.serial;
+        m_stateSerialCounter = before.counter;
+        m_textureStateWrites = before.writes;
+        s_gsStats.serialBumps = before.bumps;
+        m_drawStateChanges = before.changes;
+    };
+    static std::unique_ptr<GSRasterBackend> recorder = std::make_unique<RecordingBackend>();
+    auto *rec = static_cast<RecordingBackend *>(recorder.get());
+    auto real = swapBackendForCheck(std::move(recorder));
+    rec->start(false);
+    for (unsigned i = 0; i < 6; ++i)
+        writeRegisterUnlocked(block.regs[i], block.values[i]);
+    save(want);
+    const uint32_t calls = rec->calls, hash = rec->hash.h;
+    restore();
+    rec->start(false);
+    applyTextureSet(block);
+    const bool ok = rec->calls == calls && rec->hash.h == hash && sameContext(m_ctx[0], want.ctx) &&
+        m_rawValid[0] == want.valid && !std::memcmp(m_rawReg, want.raw, sizeof(want.raw)) &&
+        m_textureStateWrites == want.writes && m_stateSerial == want.serial &&
+        m_stateSerialCounter == want.counter && s_gsStats.serialBumps == want.bumps &&
+        m_drawStateChanges == want.changes;
+    restore();
+    recorder = swapBackendForCheck(std::move(real));
+    return ok;
+}
+#endif
+
 // applyStateBlock's body (the PATH1 stream is between tags). recordTag: the
 // debugger's tag event is this block's (the bulk path records the packet's).
 GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool recordTag)
@@ -3400,7 +3494,21 @@ GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool r
         if (recordTag && !m_debugHistoryPaused)
             recordGifTagDebugEventUnlocked(16u + block.count * 16u, block.nloop, GIF_FMT_PACKED, block.nreg);
         const bool direct = m_debugHistoryPaused && !m_bulkChecking;
-        for (uint32_t i = 0; i < block.count; ++i)
+        bool useSet = direct && block.textureSet;
+#if TS_XBOX60_QA
+#if TS_GS_BULK_SELFCHECK
+        if (useSet && !m_outerCheck && !ts60SetDiffs && !(ts60TextureSets & 255u))
+        {
+            ++ts60SetChecks;
+            if (!checkTextureSet(block)) ++ts60SetDiffs;
+        }
+#endif
+        useSet = useSet && !ts60SetDiffs && !ts60TextureDiffs;
+        ts60TextureSets += useSet;
+#endif
+        if (useSet)
+            applyTextureSet(block);
+        else for (uint32_t i = 0; i < block.count; ++i)
         {
             const uint8_t reg = block.regs[i];
             const uint64_t value = block.values[i];
