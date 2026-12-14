@@ -1956,13 +1956,7 @@ namespace
                 r.f20 = LWC1(gp - 0x703Cu);
                 r.f12 = FPU_MUL_S(r.f12, r.f20);
                 storeSlerp(r, ctx);
-                if (!guestCall(G_PASS, 0x2D7398u, 0x2B42A8u, 0x2B42B0u))
-                    return;
-                loadSlerp(r, ctx);
-                r.f12 = FPU_MUL_S(r.f22, r.f20);
-                r.f20 = FPU_MOV_S(r.f0);
-                storeSlerp(r, ctx);
-                if (!guestCall(G_PASS, 0x2D7398u, 0x2B42B4u, 0x2B42BCu))
+                if (!tsSlerpSines(G_PASS, true))
                     return;
                 loadSlerp(r, ctx);
                 r.f12 = FPU_MOV_S(r.f0);
@@ -2005,25 +1999,9 @@ namespace
                     storeSlerp(r, ctx);
                     if (!guestCall(G_PASS, 0x2D7B68u, 0x2B41F0u, 0x2B41F8u))
                         return;
-                    loadSlerp(r, ctx);
-                    r.f20 = FPU_MOV_S(r.f0);
-                    r.f12 = FPU_MOV_S(r.f20);
-                    storeSlerp(r, ctx);
-                    if (!guestCall(G_PASS, 0x2D7398u, 0x2B41FCu, 0x2B4204u))
-                        return;
-                    loadSlerp(r, ctx);
-                    r.f12 = FPU_SUB_S(r.f21, r.f22);
-                    r.f21 = FPU_MOV_S(r.f0);
-                    r.f12 = FPU_MUL_S(r.f12, r.f20);
-                    r.f12 = divS(r.f12, r.f21, r.fcr31);
-                    storeSlerp(r, ctx);
-                    if (!guestCall(G_PASS, 0x2D7398u, 0x2B421Cu, 0x2B4224u))
-                        return;
-                    loadSlerp(r, ctx);
-                    r.f12 = FPU_MUL_S(r.f22, r.f20);
-                    r.f20 = FPU_MOV_S(r.f0);
-                    storeSlerp(r, ctx);
-                    if (!guestCall(G_PASS, 0x2D7398u, 0x2B4228u, 0x2B4230u))
+                    ctx->f[20] = FPU_MOV_S(ctx->f[0]);
+                    ctx->f[12] = FPU_MOV_S(ctx->f[20]);
+                    if (!tsSlerpSines(G_PASS, false))
                         return;
                     loadSlerp(r, ctx);
                     r.f12 = divS(r.f0, r.f21, r.fcr31);
@@ -3403,7 +3381,7 @@ namespace
         setFloat(c, 12, randomFloatBits(rng));
     }
 
-    constexpr uint32_t kShortChecks = TS_NATIVE_TRANSCRIBED_ANIM ? 6u : 4u;
+    constexpr uint32_t kShortChecks = TS_NATIVE_TRANSCRIBED_ANIM ? 7u : 5u;
     const NativeEntry kNativeGame[] = {
         {"dlSetZB", 0x2b7cd0u, &dlSetZB_0x2b7cd0, &nativeDlSetZB, &setupSprite, false, kSpriteExtra, 4u},
         {"dlSelectTextureKick", 0x2b7ad0u, &dlSelectTextureKick_0x2b7ad0, &nativeDlSelectTextureKick,
@@ -3416,6 +3394,7 @@ namespace
         {"extractAnimData", 0x215280u, &extractAnimData_0x215280, &nativeExtractAnimData, &setupExtractAnim, true, nullptr, 0u},
         {"getKeyFrames", 0x214c50u, &getKeyFrames_0x214c50, &nativeGetKeyFrames, &setupKeys, false, nullptr, 0u},
 #endif // TS_NATIVE_TRANSCRIBED_ANIM
+        {"quaternionSlerp", 0x2B4080u, &quaternionSlerp_0x2b4080, &nativeQuaternionSlerp, &setupSlerp, true, nullptr, 0u},
         {"matrixScaleSet", 0x2B4F20u, &matrixScaleSet_0x2b4f20, &nativeMatrixScaleSet, &setupMatrixScale, true, nullptr, 0u},
 #if TS_NATIVE_TRANSCRIBED_COLLISION
         {"hittestLinePoly", 0x209B08u, &hittestLinePoly_0x209b08, &nativeHittestLinePoly, &setupLinePoly, true, nullptr, 0u},
@@ -3429,7 +3408,6 @@ namespace
         {"moveFindFloorHeight", 0x27C578u, &moveFindFloorHeight_0x27c578, &nativeMoveFindFloorHeight, &setupFloorHeight, true, nullptr, 0u},
 #endif // TS_NATIVE_TRANSCRIBED_COLLISION
         {"__ieee754_acosf", 0x2D9818u, &ps2___ieee754_acosf_0x2d9818, &nativeIeee754Acosf, &setupAcosf, true, nullptr, 0u},
-        {"quaternionSlerp", 0x2B4080u, &quaternionSlerp_0x2b4080, &nativeQuaternionSlerp, &setupSlerp, true, nullptr, 0u},
 #if TS_NATIVE_TRANSCRIBED_PORTAL
         {"bgPortalCrossed", 0x258CF0u, &bgPortalCrossed_0x258cf0, &nativeBgPortalCrossed, &setupPortalCrossed, true, nullptr, 0u},
 #endif // TS_NATIVE_TRANSCRIBED_PORTAL
@@ -3438,7 +3416,7 @@ namespace
     constexpr uint32_t kNativeGameCount = sizeof(kNativeGame) / sizeof(kNativeGame[0]);
 
 #if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
-    // The normal QA build compares HUD builders and animation record access.
+    // The normal QA build compares HUD builders, animation records and interpolation.
     // The extended self-test checks every function against its original before any replacement
     // (the originals call one another through the function table).
     // Returns the set of functions that passed.

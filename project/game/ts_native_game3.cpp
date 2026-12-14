@@ -979,7 +979,23 @@ namespace
         t = lez64(r.v0);                                         // 212dc0 blez $v0, . + 4 + (0xD << 2)
         r.s0 = 0u;                                               // 212dc4 daddu $s0, $zero, $zero
         if (t) goto L_212df8;
-        r.v0 = LW(lo32(r.s1) + 0x4u);                            // 212dc8 lw $v0, 0x4($s1)
+        {
+            const uint32_t count = lo32(r.v0);
+            r.v0 = LW(lo32(r.s1) + 0x4u);                        // 212dc8 lw $v0, 0x4($s1)
+            if (count >= 2)
+            {
+                STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a1, 5); STORE_GPR(a2, 6);
+                STORE_GPR(a3, 7); STORE_GPR(s1, 17); STORE_GPR(sp, 29);
+                switch (tsResetBoneRun(G_PASS, count))
+                {
+                case TsBoneReset::Interrupted: return;
+                case TsBoneReset::Done:
+                    LOAD_GPR(v0, 2); LOAD_GPR(v1, 3); LOAD_GPR(a0, 4);
+                    goto L_212df4;
+                case TsBoneReset::Fallback: break;
+                }
+            }
+        }
     L_212dd0:
         r.a0 = sll32(r.s0, 6);                                   // 212dd0 sll $a0, $s0, 6
         r.s0 = addiu(r.s0, 1);                                   // 212dd4 addiu $s0, $s0, 0x1
@@ -6083,6 +6099,49 @@ namespace
     }
 
 
+#if TS_XBOX60_QA && TS_NATIVE_TRANSCRIBED_ANIM && !TS_NATIVE_MATH_SELFTEST
+    // Use only the shared scratch for this branch. The full animation
+    // test also exercises visible actors and requires a much larger heap.
+    void setupBoneReset(TestRng &rng, R5900Context &c, uint8_t *rdram)
+    {
+        constexpr uint32_t object = kScratch + 0x180, table = kScratch + 0x300,
+                           actor = kScratch + 0x380, view = kScratch + 0x400,
+                           matrices = kScratch + 0xb00;
+        const unsigned mode = rng.next() % 8;
+        // In the alias case row zero also overwrites the loop bound.
+        if (mode == 2) c.vu0_vf[0] = _mm_set_ps(1.0f, 0.f, 0.f, 0.f);
+        setPointer(rng, c, 4, object);
+        writeTestWord(rdram, kViewportIndexPointer, view);
+        writeTestWord(rdram, view + 0x6e4, 1);
+        writeTestWord(rdram, object, table);
+        writeTestWord(rdram, object + 4, mode == 2 ? table : matrices);
+        writeTestWord(rdram, object + 0x60, mode == 0 ? 1 : 0);
+        writeTestWord(rdram, object + 0xf4, actor);
+        writeTestWord(rdram, actor + 8, 0);
+        writeTestWord(rdram, table + 4, mode == 1 ? 1 : 2 + rng.next() % 47);
+    }
+
+    bool checkBoneResets(PS2Runtime &runtime)
+    {
+        ClockHold hold(runtime);
+        uint8_t *rdram = runtime.memory().getRDRAM();
+        static uint8_t saved[kScratchBytes];
+        const uint32_t viewport = readTestWord(rdram, kViewportIndexPointer);
+        std::memcpy(saved, rdram + kScratch, sizeof(saved));
+        const NativeEntry reset{"animReset", 0x212cf8u, &animUpdate_0x212cf8, &nativeAnimUpdate,
+                                &setupBoneReset, false, nullptr, 0u};
+        const auto outcome = testFunction(runtime, rdram, reset, "game3", 0u, nullptr, 64);
+        std::memcpy(rdram + kScratch, saved, sizeof(saved));
+        writeTestWord(rdram, kViewportIndexPointer, viewport);
+        std::fprintf(stderr, "[TS:game3] animReset 64 cases, %u differ\n", outcome.mismatches);
+        g_tsNativeMath.mismatches += outcome.mismatches;
+        if (!outcome.mismatches) return true;
+        ++g_tsNativeMath.failed;
+        if (!g_tsNativeMath.firstFailed) g_tsNativeMath.firstFailed = reset.name;
+        return false;
+    }
+#endif
+
     void setupAnimUpdate(TestRng &rng, R5900Context &c, uint8_t *rdram)
     {
         setupCalMatrices(rng, c, rdram);
@@ -7018,6 +7077,11 @@ void registerTsNativeGame3(PS2Runtime &runtime)
     uint32_t enabled = (1u << kNativeGame3Count) - 1u;
 #if TS_NATIVE_MATH_SELFTEST
     enabled = selfTest(runtime);
+#elif TS_XBOX60_QA && TS_NATIVE_TRANSCRIBED_ANIM
+    if (!checkBoneResets(runtime))
+        for (uint32_t i = 0; i < kNativeGame3Count; ++i)
+            if (kNativeGame3[i].address == 0x212cf8u)
+                enabled &= ~(1u << i);
 #endif
     uint32_t native = 0;
     for (uint32_t i = 0; i < kNativeGame3Count; ++i)

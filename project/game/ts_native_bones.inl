@@ -4,6 +4,7 @@ struct SkeletonCosts
 {
     uint64_t treeCycles, lightCycles;
     uint32_t trees, nodes, multiplied, lit, batched, lightChecks, lightDiffs;
+    uint32_t sineGroups, nativeSines, otherSines, resetBones, resetRuns;
 };
 SkeletonCosts skeletonCosts{};
 uint32_t treeChecks = 0, treeDiffs = 0;
@@ -25,11 +26,27 @@ void reportSkeleton(XboxReportLine &line)
              now.multiplied - prev.multiplied, unsigned((now.lightCycles - prev.lightCycles) / 1000),
              now.lit - prev.lit, now.batched - prev.batched);
     line.add(" treeDiff=%u/%u lightDiff=%u/%u", treeDiffs, treeChecks, now.lightDiffs, now.lightChecks);
+    line.add(" slerpGroups=%u sines=%u other=%u", now.sineGroups - prev.sineGroups,
+             now.nativeSines - prev.nativeSines, now.otherSines - prev.otherSines);
+    line.add(" resetBones=%u runs=%u", now.resetBones - prev.resetBones, now.resetRuns - prev.resetRuns);
     frame = end;
     prev = now;
 }
 [[maybe_unused]] const bool registeredSkeleton = xboxRegisterReportLine("[TS:bones]", &reportSkeleton);
 #endif
+
+// Validate the installed function at each object. A known slot avoids
+// resolving its address repeatedly and still sees later replacements.
+template<uint32_t pc>
+TS_ALWAYS_INLINE GuestFunction boneFunction(PS2Runtime *runtime)
+{
+#if TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+    constexpr uint32_t slot = ps2SlotOf(pc);
+    if constexpr (slot != PS2X_NO_FUNCTION_SLOT)
+        return g_ps2RecompiledFunctionTable[slot];
+#endif
+    return runtime->lookupFunction(pc);
+}
 
 // calGlobalMatrices, 0x2149b0. The guest uses a self jump and returns to
 // 0x214a50 at each level. Keep the traversal here until the outer return.
@@ -41,7 +58,7 @@ void nativeGlobalMatrices(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime
     BoneTimer timer{skeletonCosts.treeCycles};
     ++skeletonCosts.trees;
 #endif
-    if (runtime->lookupFunction(0x2d5e98u) != &nativeVu0MulMatrix)
+    if (boneFunction<0x2d5e98u>(runtime) != &nativeVu0MulMatrix)
     {
         calGlobalMatrices_0x2149b0(rdram, ctx, runtime);
         return;
@@ -262,9 +279,9 @@ struct LightBatch
                 return false;
         }
         // Respect replacements of any of the three math routines.
-        if (runtime->lookupFunction(0x2d5e98u) != &nativeVu0MulMatrix ||
-            runtime->lookupFunction(0x2d5f60u) != &nativeVu0TransposeMatrix ||
-            runtime->lookupFunction(0x2b5638u) != &nativeMatrixVecRotAligned)
+        if (boneFunction<0x2d5e98u>(runtime) != &nativeVu0MulMatrix ||
+            boneFunction<0x2d5f60u>(runtime) != &nativeVu0TransposeMatrix ||
+            boneFunction<0x2b5638u>(runtime) != &nativeMatrixVecRotAligned)
             return false;
 
         active = true;

@@ -14,7 +14,7 @@ src/xbox/PUSH-BC-PLAN.md section 5.2; src/xbox/mk/b_codegen.mk runs it):
 
 usage: compact_function_table.py --slots <register_functions_xbox.cpp> <output.h> <source.cpp>...
 
-It collects every constant guestCall / lightCall target in the given
+It collects every constant guestCall / lightCall / lightLeaf target in the given
 native sources, resolves each to its slot in the compact table (the one
 the first form wrote, so the two cannot disagree) and writes
 build/xbox/gen/ps2_function_slots_xbox.h: `ps2SlotOf(target)`, a constexpr
@@ -34,7 +34,11 @@ import direct_calls
 NO_SLOT = 0xFFFFFFFF
 # guestCall(G_PASS, 0xTu, ...) / lightCall(rdram, ctx, runtime, 0xTu, ...):
 # the first hex constant after the helper's name is the target.
-CALL_TARGET = re.compile(r"\b(?:guestCall|lightCall)\((?:G_PASS|rdram, ctx, runtime), (0x[0-9A-Fa-f]+)u")
+# lightLeaf forwards through lightCall. Accept both 0xTu and 0xT, but
+# require the argument to end here so a computed address cannot match.
+CALL_TARGET = re.compile(
+    r"\b(?:guestCall|lightCall|lightLeaf)\((?:G_PASS|rdram, ctx, runtime),\s*(0x[0-9A-Fa-f]+)[uU]?\s*,"
+)
 
 
 def write_table(source, output):

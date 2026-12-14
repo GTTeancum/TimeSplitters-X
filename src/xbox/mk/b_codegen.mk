@@ -20,8 +20,9 @@ TS_CALL_SLOT_CHECK ?= 0
 CODEGEN_SLOTS_H := $(OUT)/gen/ps2_function_slots_xbox.h
 CODEGEN_NATIVE_SRCS := $(GAME)/ts_native_game.cpp $(GAME)/ts_native_game2.cpp $(GAME)/ts_native_game3.cpp \
     $(GAME)/ts_native_math.cpp
-CODEGEN_GAME2_INCLUDES := $(GAME)/ts_native_room.inl $(GAME)/ts_native_props.inl
-CODEGEN_CALL_SOURCES := $(CODEGEN_NATIVE_SRCS) $(CODEGEN_GAME2_INCLUDES)
+CODEGEN_GAME2_INCLUDES := $(GAME)/ts_native_room.inl $(GAME)/ts_native_props.inl $(GAME)/ts_native_visibility.inl
+CODEGEN_CALL_SOURCES := $(CODEGEN_NATIVE_SRCS) $(CODEGEN_GAME2_INCLUDES) $(GAME)/ts_native_bones.inl
+$(OBJ)/project/game/ts_native_math.obj: $(GAME)/ts_native_bones.inl
 $(OBJ)/project/game/ts_native_game2.obj: $(CODEGEN_GAME2_INCLUDES)
 CODEGEN_OBJS := $(patsubst $(ROOT)/%.cpp,$(OBJ)/%.obj,$(CODEGEN_NATIVE_SRCS)) $(OBJ)/src/xbox/xbox_codegen.obj
 ifeq ($(TS_NATIVE_CALL_SLOTS),1)

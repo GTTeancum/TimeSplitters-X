@@ -198,7 +198,7 @@ namespace
     }
 
     // sceVu0UnitMatrix(m): built from vf0 in vf4-vf7, stored last row first.
-    void nativeVu0UnitMatrix(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    TS_ALWAYS_INLINE void makeUnitRows(R5900Context *ctx)
     {
         const __m128 vf0 = ctx->vu0_vf[0];
         __m128 row3 = PS2_VSUB(vf0, vf0);
@@ -210,11 +210,16 @@ namespace
         ctx->vu0_vf[5] = row2;
         ctx->vu0_vf[6] = row1;
         ctx->vu0_vf[7] = row0;
+    }
+
+    void nativeVu0UnitMatrix(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        makeUnitRows(ctx);
         const uint32_t m = GPR_U32(ctx, 4);
-        WRITE128(m + 48u, _mm_castps_si128(row3));
-        WRITE128(m + 32u, _mm_castps_si128(row2));
-        WRITE128(m + 16u, _mm_castps_si128(row1));
-        WRITE128(m, _mm_castps_si128(row0));
+        WRITE128(m + 48u, _mm_castps_si128(ctx->vu0_vf[4]));
+        WRITE128(m + 32u, _mm_castps_si128(ctx->vu0_vf[5]));
+        WRITE128(m + 16u, _mm_castps_si128(ctx->vu0_vf[6]));
+        WRITE128(m, _mm_castps_si128(ctx->vu0_vf[7]));
         returnToCaller(ctx);
     }
 
@@ -869,17 +874,10 @@ namespace
         ctx->pc = lo32(r.ra);
     }
 
-    void nativeSinf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    // The caller checks the argument and owns the register transfer.
+    // The complete guest stack frame still exists on every invocation.
+    void sineBody(TrigRegs &r, uint32_t hx, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        uint32_t hx;
-        std::memcpy(&hx, &ctx->f[12], sizeof(hx));
-        if (trigNeedsOriginal(hx))
-        {
-            sinf_0x2d7398(rdram, ctx, runtime);
-            return;
-        }
-        TrigRegs r;
-        loadTrig(r, ctx);
         trigEnter(r, hx, rdram, ctx, runtime);
         const uint32_t sp = lo32(r.sp);
         if (r.v0 == 0u)
@@ -937,7 +935,24 @@ namespace
                 }
             }
         }
-        trigLeave(r, rdram, ctx, runtime);
+        r.ra = READ64(sp + 16u);
+        r.sp = sext32(sp + 0x20u);
+    }
+
+    void nativeSinf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        uint32_t hx;
+        std::memcpy(&hx, &ctx->f[12], sizeof(hx));
+        if (trigNeedsOriginal(hx))
+        {
+            sinf_0x2d7398(rdram, ctx, runtime);
+            return;
+        }
+        TrigRegs r;
+        loadTrig(r, ctx);
+        sineBody(r, hx, rdram, ctx, runtime);
+        storeTrig(r, ctx);
+        ctx->pc = lo32(r.ra);
     }
 
     void nativeCosf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -4020,6 +4035,114 @@ namespace
                      g_tsNativeMath.nanPayloads, static_cast<uint32_t>(ms.count()));
     }
 #endif
+}
+
+// animUpdate at 0x212dd0. No other routine can change the skeleton
+// during an uninterrupted sequence of unit-matrix stores. Aliasing the
+// header, count or destination pointer would change loop control, so
+// those layouts retain the original load and dispatch on every bone.
+TsBoneReset tsResetBoneRun(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t count)
+{
+#if TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+    if (boneFunction<0x2d6188u>(runtime) != &nativeVu0UnitMatrix)
+        return TsBoneReset::Fallback;
+    const uint32_t object = GPR_U32(ctx, 17), header = GPR_U32(ctx, 7), base = GPR_U32(ctx, 2);
+    const uint32_t bytes = count * 64;
+    if (!base || count < 2 || count > 128 || !Ps2FastRangeIsContiguous(base, bytes) ||
+        !Ps2XboxInRam<uint8_t[8]>(object) || !Ps2XboxInRam<uint8_t[8]>(header) ||
+        (object < base + bytes && base < object + 8) ||
+        (header < base + bytes && base < header + 8))
+        return TsBoneReset::Fallback;
+
+    SET_GPR_U32(ctx, 31, 0x212de0u);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const uint32_t dst = base + i * 64;
+        SET_GPR_U32(ctx, 4, dst);
+        SET_GPR_U32(ctx, 16, i + 1);
+        auto write = [&](uint8_t *mem, R5900Context *state, PS2Runtime *) {
+            if (!i) makeUnitRows(state);
+            for (unsigned row = 0; row < 4; ++row)
+                Ps2XboxWriteRam128(mem, state, dst + 48 - 16 * row, _mm_castps_si128(state->vu0_vf[4 + row]));
+            state->pc = 0x212de0u;
+        };
+        PS2X_CALL_ENTRY(write, 0x2d6188u, 0x212de0u, return TsBoneReset::Interrupted);
+#if TS_XBOX60_QA
+        ++skeletonCosts.resetBones;
+        skeletonCosts.resetRuns += !i;
+#endif
+        if (!i) SET_GPR_U32(ctx, 3, header);
+        if (i + 1 == count) break;
+        ctx->pc = 0x212dd0u;
+        if (runtime->eeCheckpointDue()) return TsBoneReset::Interrupted;
+    }
+    SET_GPR_U32(ctx, 2, 0u);
+    ctx->pc = 0x212df4u;
+    return TsBoneReset::Done;
+#else
+    return TsBoneReset::Fallback;
+#endif
+}
+
+// The caller has already selected the perpendicular or spherical branch.
+// Keep the live sine registers across the two or three calls. Each call
+// still saves its own guest return address and charges its checkpoint.
+// A checkpoint can resume sinf or the original quaternionSlerp directly.
+bool tsSlerpSines(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, bool perpendicular)
+{
+    TrigRegs r;
+    loadTrig(r, ctx);
+#if TS_XBOX60_QA
+    ++skeletonCosts.sineGroups;
+#endif
+    for (unsigned stage = perpendicular ? 1u : 0u; ; ++stage)
+    {
+        constexpr uint32_t normal[] = {0x2b41fcu, 0x2b421cu, 0x2b4228u};
+        const uint32_t site = perpendicular ? (stage == 1 ? 0x2b42a8u : 0x2b42b4u) : normal[stage];
+        const uint32_t resume = site + 8;
+#if TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+        const uint32_t hx = bitsOf(r.f12);
+        if (boneFunction<0x2d7398u>(runtime) == &nativeSinf && !trigNeedsOriginal(hx))
+        {
+            r.ra = resume;
+            auto sine = [&](uint8_t *mem, R5900Context *state, PS2Runtime *rt) {
+                sineBody(r, hx, mem, state, rt);
+                state->pc = lo32(r.ra);
+            };
+            PS2X_CALL_ENTRY(sine, 0x2d7398u, resume, { storeTrig(r, ctx); return false; });
+#if TS_XBOX60_QA
+            ++skeletonCosts.nativeSines;
+#endif
+        }
+        else
+#endif
+        {
+            storeTrig(r, ctx);
+            if (!lightCall(rdram, ctx, runtime, 0x2d7398u, site, resume))
+                return false;
+            loadTrig(r, ctx);
+#if TS_XBOX60_QA
+            ++skeletonCosts.otherSines;
+#endif
+        }
+        if (stage == 2) break;
+        if (stage == 0)
+        {
+            // The game divides this argument before sinf. Keep its
+            // instruction order, including the divide-by-zero bit.
+            r.f12 = FPU_SUB_S(ctx->f[21], ctx->f[22]);
+            ctx->f[21] = FPU_MOV_S(r.f0);
+            r.f12 = FPU_MUL_S(r.f12, ctx->f[20]);
+            r.f12 = divS(r.f12, ctx->f[21], ctx->fcr31);
+        }
+        else
+        {
+            r.f12 = FPU_MUL_S(ctx->f[22], ctx->f[20]);
+            ctx->f[20] = FPU_MOV_S(r.f0);
+        }
+    }
+    storeTrig(r, ctx);
+    return true;
 }
 
 void registerTsNativeMath(PS2Runtime &runtime)

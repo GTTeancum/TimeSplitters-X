@@ -6,6 +6,14 @@
 #include <cstdint>
 
 class PS2Runtime;
+struct R5900Context;
+
+enum class TsBoneReset { Fallback, Interrupted, Done };
+TsBoneReset tsResetBoneRun(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t count);
+
+// Enter with the first sine argument in f12. False means that the
+// dispatcher must resume the original code at the published guest PC.
+bool tsSlerpSines(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, bool perpendicular);
 
 // What the boot-time differential test found, for the Xbox status block.
 struct TsNativeMathStatus
