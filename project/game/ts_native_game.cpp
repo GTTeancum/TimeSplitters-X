@@ -63,6 +63,9 @@
 #define TS_NATIVE_TRANSCRIBED_PORTAL 1
 #endif
 #include "ts_native_math.h"
+#if TS_XBOX60_QA
+#include "../../src/xbox/xbox_perf.h"
+#endif
 #include "ts_native_selftest.h"
 
 #include <chrono>
@@ -229,6 +232,144 @@ namespace
     }
 
 #if TS_NATIVE_TRANSCRIBED_ANIM
+#if TS_XBOX60_QA
+    struct PoseStats
+    {
+        uint32_t blocks, ordered, searches, visited, skipped;
+    } poseStats{};
+    void reportPoses(XboxReportLine &line)
+    {
+        static PoseStats prev{};
+        const auto &s = poseStats;
+        line.add(" blocks=%u ordered=%u searches=%u visited=%u skippedDiv=%u",
+                 s.blocks - prev.blocks, s.ordered - prev.ordered, s.searches - prev.searches,
+                 s.visited - prev.visited, s.skipped - prev.skipped);
+        prev = s;
+    }
+    [[maybe_unused]] const bool poseReport = xboxRegisterReportLine("[TS:poses]", &reportPoses);
+#endif
+
+    // getKeyFrames (0x214c50). Search backwards, even if keys are
+    // duplicated or out of order. A hit between keys has a checkpoint
+    // between the writes of the two indices.
+    constexpr uint32_t kAnimationTable = 0x0032ab60u;
+    void nativeGetKeyFrames(G_ARGS)
+    {
+#if TS_XBOX60_QA
+        ++poseStats.searches;
+#endif
+        const uint32_t state = GPR_U32(ctx, 5);
+        const uint32_t low = GPR_U32(ctx, 6), high = GPR_U32(ctx, 7);
+        const uint32_t entry = kAnimationTable + 4u * READ32(state);
+        const float time = LWC1(state + 4);
+        const bool first = FPU_C_EQ_S(time, 0.0f);
+        const uint32_t anim = READ32(entry);
+        SET_GPR_S32(ctx, 5, anim);
+        ctx->f[1] = time;
+        ctx->f[0] = LWC1(anim + 16);
+        ctx->fcr31 = conditionBit(ctx->fcr31, first);
+        const uint32_t n = first ? 0 : READ32(anim + 4);
+        SET_GPR_S32(ctx, 2, first ? entry : 1u);
+        SET_GPR_S32(ctx, 3, first ? kAnimationTable : n);
+        if (first || n == 1u)
+        {
+            WRITE32(high, 0);
+            WRITE32(low, 0);
+            returnToCaller(ctx);
+            return;
+        }
+        const bool last = FPU_C_EQ_S(time, ctx->f[0]);
+        ctx->fcr31 = conditionBit(ctx->fcr31, last);
+        if (last)
+        {
+            SET_GPR_S32(ctx, 2, n - 1u);
+            WRITE32(high, n - 1u);
+            WRITE32(low, n - 1u);
+            returnToCaller(ctx);
+            return;
+        }
+        WRITE32(high, 0);
+        WRITE32(low, 0);
+        SET_GPR_U64(ctx, 1, 0x42700000u);
+        ctx->f[2] = 60.f;
+        ctx->f[3] = time;
+        const uint32_t count = READ32(anim + 4);
+        SET_GPR_S32(ctx, 2, count);
+        uint32_t i = count - 2u;
+        SET_GPR_S32(ctx, 4, i);
+        if (int32_t(i) < 0)
+        {
+            returnToCaller(ctx);
+            return;
+        }
+
+        // In this range 60*time has spacing <= 1/16 of a tick, and
+        // dividing a nearby integer by 60 rounds by < 1/8 tick. Reject
+        // only keys more than a full tick ahead. At a boundary, the last
+        // iteration, or a yield, retain the game's actual CVT and DIV.
+        const int32_t ahead = (time >= 0.f && time <= 16384.f)
+            ? int32_t(time * 60.f) + 2 : INT32_MAX;
+        for (;;)
+        {
+            const uint32_t table = READ32(anim + 20u);
+            const uint32_t at = table + 4u * i;
+            const int32_t tick = int32_t(READ32(at));
+#if TS_XBOX60_QA
+            ++poseStats.visited;
+#endif
+            if (i && tick >= ahead && ahead != INT32_MAX)
+            {
+                --i;
+                if (!loopCheckpoint(ctx, runtime, 0x214d10u))
+                {
+#if TS_XBOX60_QA
+                    ++poseStats.skipped;
+#endif
+                    continue;
+                }
+                SET_GPR_S32(ctx, 2, table);
+                SET_GPR_S32(ctx, 3, at);
+                SET_GPR_S32(ctx, 4, i);
+                ctx->f[0] = FPU_CVT_S_W(tick) / 60.f;
+                ctx->fcr31 = conditionBit(ctx->fcr31, false);
+                return;
+            }
+            SET_GPR_S32(ctx, 2, table);
+            SET_GPR_S32(ctx, 3, at);
+            SET_GPR_S32(ctx, 4, i);
+            const float key = FPU_CVT_S_W(tick) / 60.f;
+            ctx->f[0] = key;
+            const bool between = FPU_C_OLT_S(key, time);
+            if (between || FPU_C_EQ_S(time, key))
+            {
+                ctx->fcr31 = conditionBit(ctx->fcr31, true);
+                if (between)
+                {
+                    WRITE32(low, i);
+                    if (loopCheckpoint(ctx, runtime, 0x214cb8u)) return;
+                    SET_GPR_S32(ctx, 2, i + 1u);
+                    WRITE32(high, i + 1u);
+                }
+                else
+                {
+                    WRITE32(high, i);
+                    WRITE32(low, i);
+                }
+                break;
+            }
+            ctx->fcr31 = conditionBit(ctx->fcr31, false);
+            --i;
+            SET_GPR_S32(ctx, 4, i);
+            if (loopCheckpoint(ctx, runtime, 0x214d10u)) return;
+            if (int32_t(i) < 0)
+            {
+                SET_GPR_S32(ctx, 3, i << 2);
+                break;
+            }
+        }
+        returnToCaller(ctx);
+    }
+
     // ---- extractAnimData (0x215280)
     //
     // extractAnimData(obj, anim, channel, frame, out, scale): the seven
@@ -240,165 +381,95 @@ namespace
 
     void nativeExtractAnimData(G_ARGS)
     {
-        uint64_t v0 = GPR_U64(ctx, 2), v1, a0 = GPR_U64(ctx, 4), a1 = GPR_U64(ctx, 5);
-        const uint64_t a2 = GPR_U64(ctx, 6), a3 = GPR_U64(ctx, 7);
-        uint64_t t1;
-        float f0 = ctx->f[0], f1 = ctx->f[1], f2 = ctx->f[2], f12 = ctx->f[12];
+        const uint64_t object = GPR_U64(ctx, 4), index = GPR_U64(ctx, 6), frame = GPR_U64(ctx, 7);
         const uint32_t out = GPR_U32(ctx, 8), gp = GPR_U32(ctx, 28);
-
-        v1 = LW(lo32(a1) + 0x20u);
-        v0 = sll32(a2, 5);
-        a1 = addu(v1, v0);
-        v1 = LW(lo32(a1) + 4u);
-        v0 = 2u;
-        t1 = a0;
-        const uint32_t channel = lo32(a1), object = lo32(t1);
-        // Seven floats copied from a record (loads and stores interleaved: the output may overlap).
-        auto copyRecord = [&](uint32_t src) {
-            f0 = LWC1(src);
-            SWC1(out, f0);
-            f1 = LWC1(src + 4u);
-            SWC1(out + 4u, f1);
-            f0 = LWC1(src + 8u);
-            SWC1(out + 8u, f0);
-            f1 = LWC1(src + 0xCu);
-            SWC1(out + 0xCu, f1);
-            f0 = LWC1(src + 0x10u);
-            SWC1(out + 0x10u, f0);
-            f1 = LWC1(src + 0x14u);
-            SWC1(out + 0x14u, f1);
-            f0 = LWC1(src + 0x18u);
-            SWC1(out + 0x18u, f0);
-        };
-        if (v1 == v0)
+        const uint32_t channel = READ32(GPR_U32(ctx, 5) + 0x20u) + 32u * lo32(index);
+        const uint32_t kind = READ32(channel + 4u);
+        uint64_t v1 = sext32(kind), a0 = object, a1 = sext32(channel);
+        if (kind == 0u || kind == 2u || kind == 4u || kind == 8u)
         {
-            // 0x2152d0: type 2
-            v0 = LW(channel + 0x14u);
-            v1 = sll32(a3, 4);
-            const uint32_t shared = lo32(v0);
-            f1 = LWC1(shared);
-            v1 = addu(v1, v0);
-            const uint32_t rotation = lo32(v1);
-            SWC1(out, f1);
-            f0 = LWC1(shared + 4u);
-            SWC1(out + 4u, f0);
-            f1 = LWC1(shared + 8u);
-            SWC1(out + 8u, f1);
-            f0 = LWC1(rotation + 0xCu);
-            SWC1(out + 0xCu, f0);
-            f1 = LWC1(rotation + 0x10u);
-            SWC1(out + 0x10u, f1);
-            f0 = LWC1(rotation + 0x14u);
-            SWC1(out + 0x14u, f0);
-            f1 = LWC1(rotation + 0x18u);
-            SWC1(out + 0x18u, f1);
-            v0 = LW(object + 0x58u);
-        }
-        else
-        {
-            v0 = slti(v1, 3);
-            if (v0 == 0u)
+            const uint32_t data = READ32(channel + 0x14u);
+            uint32_t pos = data, rot = data + 12u;
+            if (kind == 2u)
             {
-                v0 = 4u;
-                const bool type4 = v1 == v0;
-                v0 = 8u;
-                if (type4)
+                v1 = sext32(data + 16u * lo32(frame));
+                rot = lo32(v1) + 12u;
+            }
+            else if (kind == 4u)
+            {
+                a0 = addiu(frame, -1);
+                if (frame)
                 {
-                    // 0x215318: per-frame positions before a shared rotation.
-                    a0 = addiu(a3, -1);
-                    if (a3 != 0u)
-                    {
-                        a1 = LW(channel + 0x14u);
-                        v0 = sll32(a0, 1);
-                        v0 = addu(v0, a0);
-                        v1 = sll32(v0, 2);
-                        v1 = addu(v1, a1);
-                        const uint32_t position = lo32(v1), shared = lo32(a1);
-                        f0 = LWC1(position + 0x1Cu);
-                        SWC1(out, f0);
-                        f1 = LWC1(position + 0x20u);
-                        SWC1(out + 4u, f1);
-                        f0 = LWC1(position + 0x24u);
-                        SWC1(out + 8u, f0);
-                        f1 = LWC1(shared + 0xCu);
-                        SWC1(out + 0xCu, f1);
-                        f0 = LWC1(shared + 0x10u);
-                        SWC1(out + 0x10u, f0);
-                        f1 = LWC1(shared + 0x14u);
-                        SWC1(out + 0x14u, f1);
-                        f0 = LWC1(shared + 0x18u);
-                        SWC1(out + 0x18u, f0);
-                    }
-                    else
-                    {
-                        v0 = LW(channel + 0x14u);
-                        copyRecord(lo32(v0));
-                    }
-                    v0 = LW(object + 0x58u);
+                    a1 = sext32(data);
+                    v1 = sext32(data + 12u * lo32(a0));
+                    pos = lo32(v1) + 28u;
                 }
-                else
-                {
-                    const bool type8 = v1 == v0;
-                    v1 = sll32(a3, 3);
-                    if (type8)
-                    {
-                        // 0x215374: record `frame` of 28 bytes.
-                        a0 = LW(channel + 0x14u);
-                        v0 = subu(v1, a3);
-                        v0 = sll32(v0, 2);
-                        v0 = addu(v0, a0);
-                        copyRecord(lo32(v0));
-                    }
-                    v0 = LW(object + 0x58u);
-                }
+            }
+            else if (kind == 8u)
+            {
+                a0 = sext32(data);
+                v1 = sll32(frame, 3);
+                pos += 28u * lo32(frame);
+                rot = pos + 12u;
+            }
+
+            // Validate both source spans independently. The quaternion
+            // follows XYZ in the destination even for split channels.
+#if !PS2X_WRITE_JOURNAL && !TS_NATIVE_INPLACE
+            if (Ps2XboxInRam<uint8_t[28]>(out) && Ps2XboxInRam<uint8_t[12]>(pos) &&
+                Ps2XboxInRam<uint8_t[16]>(rot) && (pos + 12u <= out || pos >= out + 28u) &&
+                (rot + 16u <= out || rot >= out + 28u))
+            {
+                std::memcpy(rdram + out, rdram + pos, 12);
+                std::memcpy(rdram + out + 12, rdram + rot, 16);
+#if TS_XBOX60_QA
+                ++poseStats.blocks;
+#endif
             }
             else
+#endif
             {
-                v0 = 4u;
-                if (v1 == 0u)
-                {
-                    v0 = LW(channel + 0x14u);
-                    copyRecord(lo32(v0));
-                }
-                v0 = LW(object + 0x58u);
+                // Includes in-place, aliased and boundary-crossing records.
+                for (unsigned i = 0; i < 12; i += 4)
+                    WRITE32(out + i, READ32(pos + i));
+                for (unsigned i = 0; i < 16; i += 4)
+                    WRITE32(out + 12u + i, READ32(rot + i));
+#if TS_XBOX60_QA
+                ++poseStats.ordered;
+#endif
             }
         }
-        // 0x2153c0: the root channel's position is scaled for a mounted object.
-        bool scaled = false;
-        if (v0 != 0u)
+        else if (int32_t(kind) >= 3)
+            v1 = sll32(frame, 3); // delay slot on an unknown format
+
+        // Do not hoist these loads. Output can overlap the state or
+        // scale, and an unrecognized channel still scales its old XYZ.
+        float scale = ctx->f[12];
+        uint64_t v0 = LW(lo32(object) + 0x58u);
+        if (v0)
         {
-            v1 = LW(lo32(v0) + 0xCu);
-            v0 = 1u;
-            if (v1 == v0)
+            v1 = LW(lo32(v0) + 0xcu);
+            v0 = 1;
+            if (v1 == 1)
             {
-                v0 = LW(object + 0x60u);
-                v0 = slti(v0, 0x236);
-                scaled = v0 != 0u || !(static_cast<int64_t>(a2) > 0);
+                v0 = slti(LW(lo32(object) + 0x60u), 0x236);
+                if (v0 || lez64(index))
+                    scale = FPU_MUL_S(scale, LWC1(gp - 0x7fb8u));
             }
         }
-        if (scaled)
-        {
-            f0 = LWC1(gp - 0x7FB8u);
-            f12 = FPU_MUL_S(f12, f0);
-        }
-        f0 = LWC1(out);
-        f1 = LWC1(out + 4u);
-        f2 = LWC1(out + 8u);
-        f0 = FPU_MUL_S(f0, f12);
-        f1 = FPU_MUL_S(f1, f12);
-        f2 = FPU_MUL_S(f2, f12);
-        SWC1(out, f0);
-        SWC1(out + 4u, f1);
-        SWC1(out + 8u, f2);
+        const float x = LWC1(out), y = LWC1(out + 4u), z = LWC1(out + 8u);
+        ctx->f[0] = FPU_MUL_S(x, scale);
+        ctx->f[1] = FPU_MUL_S(y, scale);
+        ctx->f[2] = FPU_MUL_S(z, scale);
+        ctx->f[12] = scale;
+        SWC1(out, ctx->f[0]);
+        SWC1(out + 4u, ctx->f[1]);
+        SWC1(out + 8u, ctx->f[2]);
         SET_GPR_U64(ctx, 2, v0);
         SET_GPR_U64(ctx, 3, v1);
         SET_GPR_U64(ctx, 4, a0);
         SET_GPR_U64(ctx, 5, a1);
-        SET_GPR_U64(ctx, 9, t1);
-        ctx->f[0] = f0;
-        ctx->f[1] = f1;
-        ctx->f[2] = f2;
-        ctx->f[12] = f12;
+        SET_GPR_U64(ctx, 9, object);
         returnToCaller(ctx);
     }
 
@@ -2886,12 +2957,19 @@ namespace
 
     constexpr uint32_t kDepthMode = kGameGp - 0x4b5cu, kTextureTable = kGameGp - 0x4b68u;
     constexpr SavedRegion kTestGlobals[] = {
+#if TS_NATIVE_TRANSCRIBED_ANIM
+        {kAnimationTable, 4u},
+#endif
         {kDepthMode, 4u}, {kTextureTable, 4u},
         {kLibVersion, 4u},        {kDlListAddress, 4u},    {kMemdbPointerAddress, 4u}, {kMemdbUsedAddress, 4u},
         {kBlendModeAddress, 4u},  {kBlendTestAddress, 4u}, {kClipPoolAddress, 8u},    {kClipPlanesAddress, 16u},
         {kFloorStartAddress, 4u}, {kSlerpHalfPiAddress, 4u}, {kAnimScaleAddress, 4u},  {kRoomTableAddress, 8u},
     };
-    constexpr uint32_t kTestGlobalBytes = 4u * 11u + 8u + 16u + 8u;
+    constexpr uint32_t kTestGlobalBytes = [] {
+        uint32_t size = 0;
+        for (const auto &region : kTestGlobals) size += region.bytes;
+        return size;
+    }();
 
     // The regions outside the scratch each function writes.
     constexpr SavedRegion kSpriteExtra[] = {{kDlListAddress, 4u}, {kMemdbPointerAddress, 4u},
@@ -2946,6 +3024,33 @@ namespace
             setFloat(c, reg, randomFloatBits(rng));
     }
 
+#if TS_NATIVE_TRANSCRIBED_ANIM
+    void setupKeys(TestRng &rng, R5900Context &c, uint8_t *rdram)
+    {
+        constexpr uint32_t state = kScratch + 0x200u, anim = kScratch + 0x240u, keys = kScratch + 0x300u;
+        const uint32_t n = rng.next() % 32u;
+        const uint32_t stride = 1 + rng.next() % 11u;
+        const uint32_t first = (rng.next() & 3) ? 0u : 980000u;
+        const uint32_t index = n ? rng.next() % n : 0;
+        const int32_t selected = int32_t(first + index * stride);
+        const float exact = float(selected) / 60.f;
+        const float length = float(first + (n ? n - 1u : 0u) * stride) / 60.f;
+        const uint32_t samples[] = {0, 0x80000000u, bitsOf(length), bitsOf(-1.f),
+            bitsOf(exact), bitsOf(exact) + 1u, bitsOf(exact) - 1u, bitsOf(exact + 0.005f), 0x7fc00000u};
+        writeTestWord(rdram, kAnimationTable, anim);
+        writeTestWord(rdram, state, 0);
+        writeTestWord(rdram, state + 4, samples[rng.next() % 9u]);
+        writeTestWord(rdram, anim + 4, n);
+        writeTestWord(rdram, anim + 16, bitsOf(length));
+        writeTestWord(rdram, anim + 20, keys);
+        for (unsigned i = 0; i < n; ++i)
+            writeTestWord(rdram, keys + 4u * i, (rng.next() & 15u) ? first + i * stride : rng.next());
+        setPointer(rng, c, 5, state);
+        setOperand(rng, c, 6);
+        setOperand(rng, c, 7);
+    }
+#endif
+
     // extractAnimData(obj, anim, channel, frame, out, scale)
     void setupExtractAnim(TestRng &rng, R5900Context &c, uint8_t *rdram)
     {
@@ -2968,7 +3073,10 @@ namespace
         setPointer(rng, c, 5, anim);
         setSmall(rng, c, 6, 0, 3);
         setSmall(rng, c, 7, 0, 3);
-        setOperand(rng, c, 8);
+        if ((rng.next() & 3u) == 0u)
+            setPointer(rng, c, 8, kScratch + kAnimData + GPR_U32(ctx, 6) * 0x100u + (rng.next() & 3u) * 4u);
+        else
+            setOperand(rng, c, 8);
         setFloat(c, 12, randomFloatBits(rng));
         (void)ctx;
     }
@@ -3247,7 +3355,7 @@ namespace
         setFloat(c, 12, randomFloatBits(rng));
     }
 
-    constexpr uint32_t kHudFunctions = 4;
+    constexpr uint32_t kShortChecks = TS_NATIVE_TRANSCRIBED_ANIM ? 6u : 4u;
     const NativeEntry kNativeGame[] = {
         {"dlSetZB", 0x2b7cd0u, &dlSetZB_0x2b7cd0, &nativeDlSetZB, &setupSprite, false, kSpriteExtra, 4u},
         {"dlSelectTextureKick", 0x2b7ad0u, &dlSelectTextureKick_0x2b7ad0, &nativeDlSelectTextureKick,
@@ -3256,10 +3364,11 @@ namespace
          &setupSprite, false, kSpriteExtra, 4u},
         {"dlTextureRectangleFloat", 0x2b8df8u, &dlTextureRectangleFloat_0x2b8df8, &nativeTextureRectangle<true>,
          &setupSprite, false, kSpriteExtra, 4u},
-        {"matrixScaleSet", 0x2B4F20u, &matrixScaleSet_0x2b4f20, &nativeMatrixScaleSet, &setupMatrixScale, true, nullptr, 0u},
 #if TS_NATIVE_TRANSCRIBED_ANIM
         {"extractAnimData", 0x215280u, &extractAnimData_0x215280, &nativeExtractAnimData, &setupExtractAnim, true, nullptr, 0u},
+        {"getKeyFrames", 0x214c50u, &getKeyFrames_0x214c50, &nativeGetKeyFrames, &setupKeys, false, nullptr, 0u},
 #endif // TS_NATIVE_TRANSCRIBED_ANIM
+        {"matrixScaleSet", 0x2B4F20u, &matrixScaleSet_0x2b4f20, &nativeMatrixScaleSet, &setupMatrixScale, true, nullptr, 0u},
 #if TS_NATIVE_TRANSCRIBED_COLLISION
         {"hittestLinePoly", 0x209B08u, &hittestLinePoly_0x209b08, &nativeHittestLinePoly, &setupLinePoly, true, nullptr, 0u},
 #endif // TS_NATIVE_TRANSCRIBED_COLLISION
@@ -3281,7 +3390,7 @@ namespace
     constexpr uint32_t kNativeGameCount = sizeof(kNativeGame) / sizeof(kNativeGame[0]);
 
 #if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
-    // The normal QA build checks just the four new HUD routines.
+    // The normal QA build compares HUD builders and animation record access.
     // The extended self-test checks every function against its original before any replacement
     // (the originals call one another through the function table).
     // Returns the set of functions that passed.
@@ -3297,7 +3406,7 @@ namespace
             std::memcpy(savedGlobals + savedOffset, rdram + region.address, region.bytes);
             savedOffset += region.bytes;
         }
-        constexpr uint32_t checked = TS_NATIVE_MATH_SELFTEST ? kNativeGameCount : kHudFunctions;
+        constexpr uint32_t checked = TS_NATIVE_MATH_SELFTEST ? kNativeGameCount : kShortChecks;
         constexpr int cases = TS_NATIVE_MATH_SELFTEST ? kTestCases : 64;
         uint32_t passed = ((1u << kNativeGameCount) - 1u) & ~((1u << checked) - 1u);
         uint32_t failed = 0, mismatches = 0, nanOnly = 0;
@@ -3347,6 +3456,9 @@ void registerTsNativeGame(PS2Runtime &runtime)
     uint32_t enabled = (1u << kNativeGameCount) - 1u;
 #if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
     enabled = selfTest(runtime);
+#endif
+#if TS_XBOX60_QA && TS_NATIVE_TRANSCRIBED_ANIM
+    poseStats = {};
 #endif
     uint32_t native = 0;
     for (uint32_t i = 0; i < kNativeGameCount; ++i)
