@@ -493,6 +493,36 @@
     }
 #endif
 
+    // Retain matching raster registers across texture, program and
+    // matrix switches. Neither a change of ID nor a missing ID requires
+    // a flush if the registers themselves match.
+    bool continuesXfBatch(const DrawKey &base, const DrawRoute &route, bool &retain) const
+    {
+#if TS_MEASURE_PUSHBC
+        MeasureTimer measureCmp(g_measure.keyCmpCycles, g_measure.keyCmps);
+#endif
+        retain = base.rasterId && base.rasterId == batchKey.rasterId;
+        const RasterRegs &raster = base;
+        const RasterRegs &old = batchKey;
+#if TS_XBOX60_QA
+        if (retain)
+        {
+            if (!(s_bindStats.retained++ & 255u))
+            {
+                ++s_bindStats.retainChecks;
+                if (!(raster == old))
+                {
+                    ++s_bindStats.rasterDiffs;
+                    noteDrawDiff("batch raster", base.rasterId, batchKey.rasterId);
+                }
+            }
+            if (s_bindStats.rasterDiffs) retain = false;
+        }
+#endif
+        return !batchCount ||
+               (route == static_cast<const DrawRoute &>(batchKey) && (retain || raster == old));
+    }
+
     // Keep the full rebuild, viewport conversion and QA scratch out of
     // the common begin path. A flush here never changes batchKey itself.
     __attribute__((noinline)) void syncXfConstants(const GSDrawState &state, const GSXfConstants &c)
@@ -757,7 +787,8 @@
             }
         }
 #endif
-        DrawKey key = keyFor(state, tex);
+        const DrawKey &base = keyFor(state, tex);
+        DrawRoute key = base;
         key.vertexMode = 1u + c.variant;
         key.topology = state.prim.iip ? 1u : 0u; // flat shading needs the list's vertex order
 #if TS_NV2A_SCISSOR
@@ -779,16 +810,18 @@
 
         syncXfConstants(state, c);
         key.constSerial = xfSerial;
-        // The run's strips share the key: one comparison for all of them
-        // (a batch open after it has this key; a segment change starts a
-        // new batch of it).
-        if (!sameRun(key))
-            flushBatch();
-        // The cursor owns this batch until endXfRun. Segment changes
-        // submit and clear counts but leave the key intact.
+        // syncXfConstants can submit the preceding batch, but never
+        // looks up another key. Its raster state survives submission.
+        bool retain;
+        if (!continuesXfBatch(base, key, retain)) flushBatch();
         if (!batchCount)
         {
-            batchKey = key;
+            static_cast<DrawRoute &>(batchKey) = key;
+            if (!retain)
+            {
+                static_cast<RasterRegs &>(batchKey) = base;
+                batchKey.rasterId = base.rasterId;
+            }
             xfConstantsOnly = false;
         }
 #if TS_XF_COMPACT_INPUT

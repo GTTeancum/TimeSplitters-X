@@ -1843,23 +1843,25 @@
         uint32_t colorMask = 0, shade = 0;
         bool operator==(const RasterRegs &) const = default;
     };
-    struct DrawKey : TextureRegs, RasterRegs
+    // The part that can change while all thirteen raster registers
+    // stay put. Include the clip even when the input scissor matched.
+    struct DrawRoute : TextureRegs
     {
         uint32_t vertexMode = 0, constSerial = 0; // transform programs (BeginXfRun)
         uint32_t topology = 0;                    // 0 triangle list, 1 one triangle strip (joined)
 #if TS_NV2A_SCISSOR
         uint32_t clipX = 0, clipY = 0; // the GS scissor as window-clip words (clipFor)
 #endif
-        // Only an accelerator for applyState. A different derivation can
-        // still produce the same registers and must allow the same joins.
+        bool operator==(const DrawRoute &) const = default;
+    };
+    struct DrawKey : DrawRoute, RasterRegs
+    {
+        // An ID proves equality in one direction only. A different
+        // derivation can produce the same registers and must allow joins.
         uint32_t rasterId = 0;
         bool operator==(const DrawKey &other) const
         {
-            return static_cast<const TextureRegs &>(*this) == static_cast<const TextureRegs &>(other) &&
-                   vertexMode == other.vertexMode && constSerial == other.constSerial && topology == other.topology &&
-#if TS_NV2A_SCISSOR
-                   clipX == other.clipX && clipY == other.clipY &&
-#endif
+            return static_cast<const DrawRoute &>(*this) == static_cast<const DrawRoute &>(other) &&
                    static_cast<const RasterRegs &>(*this) == static_cast<const RasterRegs &>(other);
         }
     };
@@ -2070,7 +2072,9 @@
                (!tex || (m.unitAlpha == tex->unitAlpha && m.forceLinear == tex->forceLinear && m.levels == tex->levels));
     }
 
-    DrawKey keyFor(const GSDrawState &state, const Texture *tex)
+    // The result lives until the next key lookup. The screen path
+    // takes a copy. Xf finishes borrowing it before opening the cursor.
+    const DrawKey &keyFor(const GSDrawState &state, const Texture *tex)
     {
         xfHasLiveKey = false;
 #if TS_MEASURE_PUSHBC
@@ -2097,7 +2101,8 @@
         if (!state.serial)
         {
             keyMemo.serial = 0;
-            return buildKey(state, tex);
+            keyMemo.key = buildKey(state, tex);
+            return keyMemo.key;
         }
         // The resolved texture can be different even at the same GS
         // serial. Replace every sampler and pixel-program field in place.
@@ -2147,10 +2152,10 @@
         keyMemo.levels = tex ? tex->levels : 0u;
         keyMemo.fbw = frameFbw;
         keyMemo.height = frameHeight;
-        return keyMemo.key;
 #else
-        return buildKey(state, tex);
+        keyMemo.key = buildKey(state, tex);
 #endif
+        return keyMemo.key;
     }
 
     static void textureRegs(const GSDrawState &state, const Texture *tex, TextureRegs &k)
@@ -2307,7 +2312,10 @@
         if (k.clipX != gpuClipX || k.clipY != gpuClipY)
             p = pushWindowClip(p, k.clipX, k.clipY);
 #endif
-        applied = k;
+        if (reuse)
+            static_cast<DrawRoute &>(applied) = k;
+        else
+            applied = k;
         stateValid = true;
         return p;
     }
