@@ -319,6 +319,13 @@ namespace
                  unsigned(g_audioBuffers), unsigned(g_audioMixKcyc), unsigned(g_audioMusicKcyc),
                  unsigned(g_audioDiscKcyc), unsigned(g_musicLoaderCycles / 1000u), g_musicLoaderReads,
                  g_musicSyncReads, g_spu2Checks, g_spu2Diffs, g_musicChecks, g_musicDiffs);
+#if TS_XBOX60_QA
+        line.add(" voice=%u fixed=%u paired=%u packed=%u",
+                 unsigned(g_spu2MixedSamples.load(std::memory_order_relaxed)),
+                 unsigned(g_spu2FixedSamples.load(std::memory_order_relaxed)),
+                 unsigned(g_spu2PairBlocks.load(std::memory_order_relaxed)),
+                 unsigned(g_spu2PackedFrames.load(std::memory_order_relaxed)));
+#endif
     }
     [[maybe_unused]] const bool g_audioLineRegistered = xboxRegisterReportLine("[TS:audio]", &audioReportLine);
 }

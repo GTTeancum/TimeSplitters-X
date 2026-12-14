@@ -22,6 +22,9 @@
 unsigned long long g_spu2VoiceSamples = 0;
 #if defined(PLATFORM_XBOX)
 unsigned g_spu2Checks = 0, g_spu2Diffs = 0;
+#if TS_XBOX60_QA
+std::atomic<uint32_t> g_spu2MixedSamples{}, g_spu2FixedSamples{}, g_spu2PackedFrames{}, g_spu2PairBlocks{};
+#endif
 #endif
 #endif
 
@@ -127,7 +130,111 @@ void Spu2::Volume::tick()
     current = (reg & 0x1000u) ? -sweep.level : sweep.level;
 }
 
+#if defined(PLATFORM_XBOX)
+namespace
+{
+    // Keep the four coefficients of a phase together. Shift each product
+    // independently, even the negative ones, before adding the taps.
+    struct Taps { int16_t a, b, c, d; };
+    alignas(32) constexpr auto kVoiceTaps = [] {
+        std::array<Taps, 256> phases{};
+        using ps2_spu::kGauss;
+        for (unsigned i = 0; i < 256; ++i)
+            phases[i] = {kGauss[255-i], kGauss[511-i], kGauss[256+i], kGauss[i]};
+        return phases;
+    }();
+
+    inline int32_t interpolateVoice(const int16_t *samples, uint32_t pos)
+    {
+        const auto &t = kVoiceTaps[(pos >> 4) & 255u];
+        const int16_t *s = samples + (pos >> 12);
+        return ((s[0] * t.a) >> 15) + ((s[1] * t.b) >> 15) +
+               ((s[2] * t.c) >> 15) + ((s[3] * t.d) >> 15);
+    }
+
+    // One signed nibble at each legal ADPCM shift. Invalid shifts are
+    // already remapped to nine by decodeBlock.
+    alignas(32) constexpr auto kDeltas = [] {
+        std::array<std::array<int16_t, 16>, 13> deltas{};
+        for (unsigned shift = 0; shift <= 12; ++shift)
+            for (int n = 0; n < 16; ++n)
+                deltas[shift][n] = int16_t((n < 8 ? n : n - 16) * (1 << (12 - shift)));
+        return deltas;
+    }();
+
+    inline void decodePairs(int16_t *dst, const uint8_t *packed, unsigned shift, unsigned filter,
+                            int32_t &prev1, int32_t &prev2)
+    {
+        const auto &delta = kDeltas[shift];
+        const int32_t a = kFilter0[filter], b = kFilter1[filter];
+        int32_t newest = prev1, older = prev2;
+        for (unsigned i = 0; i < 14; ++i)
+        {
+            const unsigned byte = packed[i];
+            // Clamp the low sample before predicting the high one.
+            older = clamp16(delta[byte & 15u] + ((newest * a + older * b + 32) >> 6));
+            newest = clamp16(delta[byte >> 4] + ((older * a + newest * b + 32) >> 6));
+            dst[2*i] = int16_t(older);
+            dst[2*i + 1] = int16_t(newest);
+        }
+        prev1 = newest;
+        prev2 = older;
+    }
+
+    struct DryFrame { int32_t l, r; };
+    static_assert(sizeof(DryFrame) == 8);
+
+#if defined(__i386__) && defined(__clang__)
+    // Two stereo frames per iteration. PACKSSDW performs the clamps
+    // before each master volume and after the last one. PMADDWD gets
+    // (gain, zero) pairs, leaving a full signed product per channel.
+    // Keep the first result wide: -32768 * -32768 >> 15 is +32768.
+    inline void fixedMasters(const DryFrame *a, const DryFrame *b, int16_t *out, unsigned pairs,
+                             int32_t l0, int32_t r0, int32_t l1, int32_t r1)
+    {
+        const uint32_t gain0[2] = {uint32_t(l0) & 65535u, uint32_t(r0) & 65535u};
+        const uint32_t gain1[2] = {uint32_t(l1) & 65535u, uint32_t(r1) & 65535u};
+        __asm__ __volatile__(
+            "movq %[g0], %%mm6\n\t"
+            "movq %[g1], %%mm7\n\t"
+            "1:\n\t"
+            "movq (%[a]), %%mm0\n\t"
+            "packssdw 8(%[a]), %%mm0\n\t"
+            "movq %%mm0, %%mm1\n\t"
+            "punpcklwd %%mm0, %%mm0\n\t"
+            "punpckhwd %%mm1, %%mm1\n\t"
+            "pmaddwd %%mm6, %%mm0\n\t"
+            "pmaddwd %%mm6, %%mm1\n\t"
+            "psrad $15, %%mm0\n\t"
+            "psrad $15, %%mm1\n\t"
+            "paddd (%[b]), %%mm0\n\t"
+            "paddd 8(%[b]), %%mm1\n\t"
+            "packssdw %%mm1, %%mm0\n\t"
+            "movq %%mm0, %%mm1\n\t"
+            "punpcklwd %%mm0, %%mm0\n\t"
+            "punpckhwd %%mm1, %%mm1\n\t"
+            "pmaddwd %%mm7, %%mm0\n\t"
+            "pmaddwd %%mm7, %%mm1\n\t"
+            "psrad $15, %%mm0\n\t"
+            "psrad $15, %%mm1\n\t"
+            "packssdw %%mm1, %%mm0\n\t"
+            "movq %%mm0, (%[out])\n\t"
+            "addl $16, %[a]\n\t"
+            "addl $16, %[b]\n\t"
+            "addl $8, %[out]\n\t"
+            "decl %[pairs]\n\t"
+            "jnz 1b\n\t"
+            "emms"
+            : [a] "+&r"(a), [b] "+&r"(b), [out] "+&r"(out), [pairs] "+&r"(pairs)
+            : [g0] "m"(gain0), [g1] "m"(gain1)
+            : "cc", "memory", "mm0", "mm1", "mm6", "mm7");
+    }
+#endif
+}
+#endif
+
 // Decodes the block at NAX after the last three samples of the previous one.
+template<bool paired>
 void Spu2::decodeBlock(Voice &v)
 {
     std::copy(v.samples.end() - 3, v.samples.end(), v.samples.begin());
@@ -143,6 +250,13 @@ void Spu2::decodeBlock(Voice &v)
     checkIrq(address, 16u);
     if ((v.blockFlags & 4u) && !v.customLoop)
         v.lsa = address;
+#if defined(PLATFORM_XBOX)
+    if constexpr (paired)
+    {
+        decodePairs(v.samples.data() + 3, block + 2, shift, filter, v.prev1, v.prev2);
+        return;
+    }
+#endif
     for (unsigned i = 0; i < 28; ++i)
     {
         const uint8_t byte = block[2 + i / 2];
@@ -185,6 +299,7 @@ void Spu2::keyOn(Core &core, unsigned voice)
 
 // Moves past the end of the current ADPCM block: follows its loop flags and
 // decodes the next block.
+template<bool paired>
 void Spu2::nextBlock(Core &core, unsigned index, Voice &v)
 {
     v.index -= 28;
@@ -202,7 +317,7 @@ void Spu2::nextBlock(Core &core, unsigned index, Voice &v)
     }
     else
         v.nax = (v.blockAddr + 16u) & kRamMask;
-    decodeBlock(v);
+    decodeBlock<paired>(v);
 }
 
 int16_t Spu2::tickVoice(Core &core, unsigned index, Voice &v)
@@ -318,9 +433,10 @@ void Spu2::mix(int16_t *out, unsigned frames)
 void Spu2::mixVoiceMajor(int16_t *out, unsigned frames)
 {
     constexpr unsigned kChunk = 256;
-    static int32_t s_dry[2][2][kChunk]; // core, left/right (the mix holds m_mutex)
-#if defined(PLATFORM_XBOX)
+    alignas(32) static DryFrame s_dry[2][kChunk]; // the mix holds m_mutex
     unsigned voiceSamples = 0;
+#if TS_XBOX60_QA
+    unsigned fixedSamples = 0, packedFrames = 0, pairBlocks = 0;
 #endif
     for (unsigned base = 0; base < frames; base += kChunk)
     {
@@ -328,20 +444,35 @@ void Spu2::mixVoiceMajor(int16_t *out, unsigned frames)
         for (unsigned c = 0; c < 2; ++c)
         {
             Core &core = m_cores[c];
-            int32_t *const dryL = s_dry[c][0], *const dryR = s_dry[c][1];
-            std::fill(dryL, dryL + n, 0);
-            std::fill(dryR, dryR + n, 0);
-            for (uint32_t playing = core.playing; playing != 0u; playing &= playing - 1u)
+            DryFrame *const dry = s_dry[c];
+            std::memset(dry, 0, n * sizeof(*dry));
+            for (uint32_t playing = core.playing; playing; playing &= playing - 1u)
             {
                 const unsigned i = static_cast<unsigned>(std::countr_zero(playing));
                 const uint32_t bit = 1u << i;
                 Voice &v = core.voices[i];
                 const bool left = (core.vmixL & bit) != 0u, right = (core.vmixR & bit) != 0u;
+                unsigned f = 0;
 #if TS_SPU2_SUSTAIN
-                // Sustain can leave its phase only at a block boundary
-                // while the mixer holds the lock. Advance position in
-                // 20.12 units and publish both fields before each decode.
-                if (v.phase == Phase::Sustain && !((v.volL.reg | v.volR.reg) & 0x8000u))
+                const bool sweeping = ((v.volL.reg | v.volR.reg) & 0x8000u) != 0;
+#endif
+                // A voice can reach sustain in the middle of this chunk.
+                // Finish its attack and decay with the ordinary tick first.
+                for (; f < n;)
+                {
+#if TS_SPU2_SUSTAIN
+                    if (!sweeping && v.phase == Phase::Sustain) break;
+#endif
+                    v.volL.tick();
+                    v.volR.tick();
+                    const int32_t s = tickVoice(core, i, v);
+                    if (left) dry[f].l += (s * v.volL.current) >> 15;
+                    if (right) dry[f].r += (s * v.volR.current) >> 15;
+                    ++f;
+                    if (v.phase == Phase::Off) break;
+                }
+#if TS_SPU2_SUSTAIN
+                if (f < n && v.phase == Phase::Sustain)
                 {
                     const int32_t gainL = left ? v.volL.current : 0;
                     const int32_t gainR = right ? v.volR.current : 0;
@@ -349,77 +480,97 @@ void Spu2::mixVoiceMajor(int16_t *out, unsigned frames)
                     const bool down = (v.adsr2 & 0x4000u) != 0u;
                     const bool exp = (v.adsr2 & 0x8000u) != 0u;
                     const uint32_t rate = (v.adsr2 >> 6) & 127u;
+                    const int32_t level = v.env.level;
+                    const auto kind = down ? kDecrease : (exp && level >= 0x6000) ? kExponentialHigh : kIncrease;
+                    const uint32_t inc = kEnvelopeRates.rates[kind][rate].increment;
+                    // No level change before the end of this chunk, or the
+                    // envelope is pinned at the limit it is moving towards.
+                    const bool fixed = level == (down ? 0 : 0x7fff) || v.env.counter + inc * (n - f) < 0x8000u;
+                    const unsigned first = f;
                     uint32_t pos = (v.index << 12) | v.counter;
-                    unsigned f = 0;
-                    do
-                    {
+                    auto sustain = [&]<bool constant, bool audible>() {
                         do
                         {
-                            const int32_t sample = ps2_spu::gaussInterpolate(
-                                v.samples.data() + (pos >> 12), (pos >> 4) & 255u);
-                            v.env.tick(rate, down, exp);
-                            const int32_t s = static_cast<int16_t>((sample * v.env.level) >> 15);
-                            dryL[f] += (s * gainL) >> 15;
-                            dryR[f] += (s * gainR) >> 15;
-                            ++f;
-                            pos += pitch;
-                        } while (pos < (28u << 12) && f < n);
-                        v.index = pos >> 12;
-                        v.counter = pos & 0xFFFu;
-                        if (v.index >= 28u)
-                        {
-                            nextBlock(core, i, v);
-                            if (v.phase == Phase::Off)
+                            do
                             {
-                                core.playing &= ~bit;
-                                break;
+                                if constexpr (!constant) v.env.tick(rate, down, exp);
+                                if constexpr (audible)
+                                {
+                                    const int32_t sample = interpolateVoice(v.samples.data(), pos);
+                                    const int32_t envelope = constant ? level : v.env.level;
+                                    const int32_t s = static_cast<int16_t>((sample * envelope) >> 15);
+                                    dry[f].l += (s * gainL) >> 15;
+                                    dry[f].r += (s * gainR) >> 15;
+                                }
+                                ++f;
+                                pos += pitch;
+                            } while (pos < (28u << 12) && f < n);
+                            v.index = pos >> 12;
+                            v.counter = pos & 0xFFFu;
+                            if (v.index >= 28u)
+                            {
+                                nextBlock<true>(core, i, v);
+#if TS_XBOX60_QA
+                                ++pairBlocks;
+#endif
+                                if (v.phase == Phase::Off) break;
+                                pos -= 28u << 12;
                             }
-                            pos -= 28u << 12;
-                        }
-                    } while (f < n);
-                    voiceSamples += f;
-                    continue;
-                }
-#endif
-                for (unsigned f = 0; f < n; ++f)
-                {
-#if defined(PLATFORM_XBOX)
-                    ++voiceSamples;
-#endif
-                    v.volL.tick();
-                    v.volR.tick();
-                    const int32_t s = tickVoice(core, i, v);
-                    if (left)
-                        dryL[f] += (s * v.volL.current) >> 15;
-                    if (right)
-                        dryR[f] += (s * v.volR.current) >> 15;
-                    if (v.phase == Phase::Off)
+                        } while (f < n);
+                    };
+                    if (fixed)
                     {
-                        // Stopped this tick: silent from the next frame on.
-                        core.playing &= ~bit;
-                        break;
+                        if (!level || !(gainL | gainR)) sustain.template operator()<true, false>();
+                        else sustain.template operator()<true, true>();
+                        // tick resets to zero on the first crossing, even
+                        // when a previous rate left a fractional remainder.
+                        // Every nonzero increment divides 0x8000 exactly.
+                        const uint32_t total = v.env.counter + inc * (f - first);
+                        v.env.counter = total < 0x8000u ? total : (total & (0u - inc) & 0x7fffu);
+#if TS_XBOX60_QA
+                        fixedSamples += f - first;
+#endif
                     }
+                    else sustain.template operator()<false, true>();
                 }
+#endif
+                voiceSamples += f;
+                if (v.phase == Phase::Off) core.playing &= ~bit;
             }
         }
         Core &core0 = m_cores[0], &core1 = m_cores[1];
-        for (unsigned f = 0; f < n; ++f)
+        unsigned f = 0;
+#if defined(__i386__) && defined(__clang__)
+        if (n >= 2 && !((core0.mvolL.reg | core0.mvolR.reg | core1.mvolL.reg | core1.mvolR.reg) & 0x8000u))
+        {
+            fixedMasters(s_dry[0], s_dry[1], out + base * 2, n / 2,
+                         core0.mvolL.current, core0.mvolR.current, core1.mvolL.current, core1.mvolR.current);
+            f = n & ~1u;
+#if TS_XBOX60_QA
+            packedFrames += f;
+#endif
+        }
+#endif
+        for (; f < n; ++f)
         {
             core0.mvolL.tick();
             core0.mvolR.tick();
-            const int32_t outL0 = (clamp16(s_dry[0][0][f]) * core0.mvolL.current) >> 15;
-            const int32_t outR0 = (clamp16(s_dry[0][1][f]) * core0.mvolR.current) >> 15;
+            const int32_t outL0 = (clamp16(s_dry[0][f].l) * core0.mvolL.current) >> 15;
+            const int32_t outR0 = (clamp16(s_dry[0][f].r) * core0.mvolR.current) >> 15;
             core1.mvolL.tick();
             core1.mvolR.tick();
-            // Core 0's output feeds core 1's input.
-            const int32_t outL = (clamp16(s_dry[1][0][f] + outL0) * core1.mvolL.current) >> 15;
-            const int32_t outR = (clamp16(s_dry[1][1][f] + outR0) * core1.mvolR.current) >> 15;
+            const int32_t outL = (clamp16(s_dry[1][f].l + outL0) * core1.mvolL.current) >> 15;
+            const int32_t outR = (clamp16(s_dry[1][f].r + outR0) * core1.mvolR.current) >> 15;
             out[(base + f) * 2] = clamp16(outL);
             out[(base + f) * 2 + 1] = clamp16(outR);
         }
     }
-#if defined(PLATFORM_XBOX)
     g_spu2VoiceSamples += voiceSamples;
+#if TS_XBOX60_QA
+    g_spu2MixedSamples.fetch_add(voiceSamples, std::memory_order_relaxed);
+    g_spu2FixedSamples.fetch_add(fixedSamples, std::memory_order_relaxed);
+    g_spu2PackedFrames.fetch_add(packedFrames, std::memory_order_relaxed);
+    g_spu2PairBlocks.fetch_add(pairBlocks, std::memory_order_relaxed);
 #endif
 }
 
@@ -484,6 +635,9 @@ void Spu2::mix(int16_t *out, unsigned frames)
     std::lock_guard<std::mutex> lock(m_mutex);
 #if TS_SPU2_VOICE_MAJOR
 #if TS_SPU2_SELFCHECK
+    // Keep the reference mixer active after any parity failure.
+    if (g_spu2Diffs)
+        return mixFrameMajor(out, frames);
     // One mix in TS_SPU2_SELFCHECK_EVERY: the frame-major reference first,
     // from the same state, then the voice-major mix from that state again;
     // output and end state must agree to the bit. (Fixed storage.)

@@ -137,8 +137,8 @@ private:
 
     void keyOn(Core &core, unsigned voice);
     void checkIrq(uint32_t byteAddress, uint32_t bytes);
-    void decodeBlock(Voice &v);
-    void nextBlock(Core &core, unsigned index, Voice &v);
+    template<bool paired = false> void decodeBlock(Voice &v);
+    template<bool paired = false> void nextBlock(Core &core, unsigned index, Voice &v);
     int16_t tickVoice(Core &core, unsigned index, Voice &v);
 #if defined(PLATFORM_XBOX)
     // The two mixes' bodies (the lock held).
@@ -179,5 +179,8 @@ extern unsigned long long g_spu2VoiceSamples;
 // TS_SPU2_SELFCHECK: mixes compared, and those whose voice-major output or
 // state differed from the frame-major reference (spu2diff=, [TS:audio]).
 extern unsigned g_spu2Checks, g_spu2Diffs;
+#if TS_XBOX60_QA
+extern std::atomic<uint32_t> g_spu2MixedSamples, g_spu2FixedSamples, g_spu2PackedFrames, g_spu2PairBlocks;
+#endif
 #endif
 #endif
