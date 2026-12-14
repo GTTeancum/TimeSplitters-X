@@ -4,6 +4,9 @@
 #pragma once
 #include "vu1_native_xf.h"
 #include "runtime/ps2_memory.h"
+#if defined(PLATFORM_XBOX)
+#include "runtime/gs/gs_frontend.h"
+#endif
 
 const ts_native_xf::Layout *vu1NativeDrawLayout(uint32_t pc);
 bool vu1NativeConstantEntry(uint32_t pc, uint8_t *vuData, uint32_t top);
@@ -53,6 +56,10 @@ namespace ts_geometry
         void (*restore)(PS2Memory &);
         const StripPlan *plan = nullptr;
         bool emitted = false;
+#if defined(PLATFORM_XBOX)
+        GSMaterialSequence *sequence = nullptr;
+        bool following = false;
+#endif
     };
 
     // Only the registered program may consume a snapshot.

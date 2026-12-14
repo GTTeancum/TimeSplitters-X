@@ -2141,10 +2141,27 @@ bool GS::beginXfRun(uint32_t primRegister, const GSXfConstants &constants, GSXfC
 }
 
 GS::StateBlockResult GS::beginMaterialRun(const StateBlock &block, uint32_t prim, const GSXfConstants &constants,
-                                           GSXfCursor &cursor, bool &opened)
+                                           GSXfCursor &cursor, bool &opened, GSMaterialSequence *sequence)
 {
     opened = false;
-    m_stateMutex.lock();
+    if (sequence && sequence->held == &m_stateMutex)
+    {
+        // Transfer the outstanding acquisition to this invocation. The
+        // normal decline and end paths own it from this point forward.
+        sequence->held = nullptr;
+        --sequence->remaining;
+        ++s_gsStats.materialHandoffs;
+    }
+    else
+    {
+        if (sequence)
+        {
+            sequence->finish();
+            sequence->remaining = 7; // at most eight groups per acquisition
+        }
+        m_stateMutex.lock();
+        ++s_gsStats.materialLocks;
+    }
     const auto &path = m_gifStreams[0];
     if (!m_backend || !block.count || path.remaining || path.padding || path.unitBytes)
     {
@@ -2235,6 +2252,13 @@ bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GS
 }
 
 void GS::endXfRun(GSXfCursor &cursor)
+#if defined(PLATFORM_XBOX)
+{
+    endXfRun(cursor, nullptr);
+}
+
+void GS::endXfRun(GSXfCursor &cursor, GSMaterialSequence *sequence)
+#endif
 {
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT
     if (cursor.group.reserved)
@@ -2244,9 +2268,17 @@ void GS::endXfRun(GSXfCursor &cursor)
 #if TS_XBOX60_QA
         if (cursor.planes.written != cursor.group.reserved || cursor.strips != cursor.group.strips ||
             cursor.vertices != cursor.group.vertices || cursor.odd != cursor.group.finalOdd)
+        {
             m_backend->EndXfRun(cursor); // reconcile against actual output
+            sequence = nullptr;
+        }
 #endif
         cursor.group = {};
+        if (sequence && sequence->remaining && !sequence->held)
+        {
+            sequence->held = &m_stateMutex;
+            return;
+        }
     }
     else
 #endif

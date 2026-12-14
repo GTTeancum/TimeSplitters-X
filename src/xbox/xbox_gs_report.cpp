@@ -31,7 +31,8 @@ namespace
                  s.bulkFallbackPackets, s.primsNoDraw);
         line.add(" statediff=%u/%u matdiff=%u/%u bulkdiff=%u/%u", s.stateChecks, s.stateDiffs, s.materialChecks,
                  s.materialDiffs, s.bulkChecks, s.bulkDiffs);
-        line.add(" rect=%u env=%u", s.rectangleTags, s.shortEnvironmentTags);
+        line.add(" rect=%u env=%u matLocks=%u handoffs=%u", s.rectangleTags, s.shortEnvironmentTags,
+                 s.materialLocks, s.materialHandoffs);
     }
     [[maybe_unused]] const bool g_gsLineRegistered = xboxRegisterReportLine("[TS:gs]", &gsReportLine);
 }

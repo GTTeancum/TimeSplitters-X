@@ -1569,6 +1569,9 @@ namespace ts_native_draw
             packed = src.packed;
         if (packed && (!plan || !packed->bank->covers(plan->vertices)))
         {
+#if defined(PLATFORM_XBOX)
+            if (packed->sequence) packed->sequence->finish();
+#endif
             packed->restore(*memory);
             packed = nullptr;
         }
@@ -1603,7 +1606,8 @@ namespace ts_native_draw
                 const uint64_t begin = __builtin_ia32_rdtsc();
                 g_stripTotals.setup += begin - setupStart;
 #endif
-                const auto result = gs.beginMaterialRun(*material, prim, *xc, cursor, prepared.opened);
+                auto *const sequence = packed ? packed->sequence : nullptr;
+                const auto result = gs.beginMaterialRun(*material, prim, *xc, cursor, prepared.opened, sequence);
                 prepared.consumed = result != GS::StateBlockResult::NotApplied;
 #if TS_NATIVE_RING_SELFCHECK
                 prepared.setupStart = __builtin_ia32_rdtsc();
@@ -1630,12 +1634,19 @@ namespace ts_native_draw
                         ++g_stripTotals.streamed;
                         g_stripCycles += __builtin_ia32_rdtsc() - prepared.setupStart;
 #endif
-                        sink.endXfRun(gs, cursor);
+                        gs.endXfRun(cursor, packed && packed->following ? sequence : nullptr);
                         return true;
                     }
                 }
             }
         }
+#endif
+        // An inspection, a missing plane or another GIF path can
+        // bypass beginMaterialRun. Release any previous group's lock
+        // before general replay, including packet submission and drains.
+#if defined(PLATFORM_XBOX)
+        if constexpr (std::is_same_v<Source, VuSource>)
+            if (src.packed && src.packed->sequence) src.packed->sequence->finish();
 #endif
         return runDrawGeneral(L, src, top, memory, gs, sink, prepared);
     }

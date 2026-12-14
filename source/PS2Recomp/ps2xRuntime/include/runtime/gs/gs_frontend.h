@@ -14,6 +14,33 @@
 #if defined(PLATFORM_XBOX)
 #include "runtime/gs/gs_material.h"
 #include "runtime/ps2_host_lock.h"
+
+// One synchronous record replay can pass the GS lock directly from a
+// completed planar group to the next group. It never crosses a token,
+// a worker handoff, or an interpreter call. The guard owns the lock
+// only BETWEEN runs. Inside a run the ordinary cursor contract applies.
+class GSMaterialSequence
+{
+public:
+    GSMaterialSequence() = default;
+    GSMaterialSequence(const GSMaterialSequence &) = delete;
+    GSMaterialSequence &operator=(const GSMaterialSequence &) = delete;
+    ~GSMaterialSequence() { finish(); }
+
+    void finish()
+    {
+        if (held)
+        {
+            held->unlock();
+            held = nullptr;
+        }
+    }
+
+private:
+    friend class GS;
+    ps2x::OwnedRecursiveMutex *held = nullptr;
+    unsigned remaining = 0;
+};
 #endif
 
 // TS_LEAN_GS_HISTORY 1 (Xbox): GS::m_debugHistory keeps one entry, not 512
@@ -134,6 +161,9 @@ public:
     void growXfCursor(GSXfCursor &cursor, uint32_t count) { m_backend->GrowXfCursor(cursor, count); }
     void emitXfStrip(const GSXfVertex *vertices, uint32_t count) { m_backend->EmitXfStrip(vertices, count); }
     void endXfRun(GSXfCursor &cursor);
+#if defined(PLATFORM_XBOX)
+    void endXfRun(GSXfCursor &cursor, GSMaterialSequence *sequence);
+#endif
     // Render-state blocks of native vertex pipelines (project/game/
     // vu1_native_ts.cpp): a PACKED GIF packet of one tag, no PRE, every
     // register A+D, writing drawing-state registers only (no vertex, PRIM,
@@ -186,7 +216,7 @@ public:
     // the block has been consumed and opened says whether to call endXfRun.
     bool submitEmptyXf(uint32_t prim, const GSXfConstants &constants);
     StateBlockResult beginMaterialRun(const StateBlock &block, uint32_t prim, const GSXfConstants &constants,
-                                      GSXfCursor &cursor, bool &opened);
+                                      GSXfCursor &cursor, bool &opened, GSMaterialSequence *sequence = nullptr);
 
     // ---- Push B/C front-end API (src/xbox/PUSH-BC-PLAN.md section 6, I-5;
     // owned by B-GS). Week 0: each exists with the old path's behaviour so
@@ -261,6 +291,7 @@ public:
         uint32_t bulkPackets = 0, bulkTags = 0, bulkStateTags = 0, bulkVertexTags = 0, bulkFallbackTags = 0;
         uint32_t bulkSubmits = 0, bulkDeclined = 0, bulkVertices = 0, bulkFallbackPackets = 0;
         uint32_t rectangleTags = 0, shortEnvironmentTags = 0;
+        uint32_t materialLocks = 0, materialHandoffs = 0;
         uint32_t bulkChecks = 0, bulkDiffs = 0;   // TS_GS_BULK_SELFCHECK: bulk against per-register, by packet
         uint32_t primsNoDraw = 0;                 // notePrimNoDraw
         uint32_t submitPrimitives = 0, submitPrimitivesTaken = 0;

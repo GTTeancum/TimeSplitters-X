@@ -916,12 +916,13 @@ namespace
     }
 
     inline void drawPacked(PS2Memory &memory, uint32_t cmd, Bank &bank,
-                           const ts_geometry::StripPlan *plan)
+                           const ts_geometry::StripPlan *plan, GSMaterialSequence &sequence, bool following)
     {
         const uint32_t pc = (cmd & 65535u) * 8u;
         const auto native = memory.vif1NativeEnter(pc);
         if (!native)
         {
+            sequence.finish();
             restoreGeometry(memory);
             memory.vif1Mscal(cmd);
             return;
@@ -933,6 +934,8 @@ namespace
         if (native == ts_geometry::program() && top == bank.top)
         {
             ts_geometry::Draw draw{&bank, &restoreGeometry, plan};
+            draw.sequence = &sequence;
+            draw.following = following;
             handled = ts_geometry::submit(pc, top, memory, draw);
 #if TS_XBOX60_QA
             ++s_geometry.groups;
@@ -941,6 +944,7 @@ namespace
         }
         else
         {
+            sequence.finish();
             restoreGeometry(memory);
             handled = native(pc, memory.getVU1Data(), 16384u, top, &memory, *memory.vif1NativeGs());
         }
@@ -948,6 +952,7 @@ namespace
             memory.vif1NativeExit(top, itop);
         else
         {
+            sequence.finish();
             restoreGeometry(memory);
             memory.vif1Interpret(pc, top, itop);
         }
@@ -970,6 +975,7 @@ namespace
         if (window && window->settle) ++s_geometry.continued;
 #endif
         s_busy = true;
+        GSMaterialSequence sequence;
         auto &regs = memory.vif1_regs;
         const auto *stop = prefetchBatch<true>(op, end);
         while (stop != end)
@@ -1017,8 +1023,10 @@ namespace
             else if (!copyBlocks<false>(memory, *bank, topData, regs, op, stop, routes, counts)) break;
             const uint32_t cmd = op++->cmd;
             stop = prefetchBatch<true>(op, end);
-            drawPacked(memory, cmd, *bank, plan.count ? &plan : nullptr);
+            drawPacked(memory, cmd, *bank, plan.count ? &plan : nullptr, sequence,
+                       stop != end && stop->routes != 0);
         }
+        sequence.finish();
 #if TS_XBOX60_QA
         s_geometry.declined += op != end;
 #endif
