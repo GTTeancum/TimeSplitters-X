@@ -21,7 +21,7 @@ CODEGEN_SLOTS_H := $(OUT)/gen/ps2_function_slots_xbox.h
 CODEGEN_NATIVE_SRCS := $(GAME)/ts_native_game.cpp $(GAME)/ts_native_game2.cpp $(GAME)/ts_native_game3.cpp \
     $(GAME)/ts_native_math.cpp
 CODEGEN_GAME2_INCLUDES := $(GAME)/ts_native_room.inl $(GAME)/ts_native_props.inl $(GAME)/ts_native_visibility.inl \
-                          $(GAME)/ts_native_slide.inl $(GAME)/ts_native_alloc.inl
+                          $(GAME)/ts_native_slide.inl $(GAME)/ts_native_walls.inl $(GAME)/ts_native_alloc.inl
 CODEGEN_CALL_SOURCES := $(CODEGEN_NATIVE_SRCS) $(CODEGEN_GAME2_INCLUDES) $(GAME)/ts_native_bones.inl $(GAME)/ts_native_text.inl
 $(OBJ)/project/game/ts_native_game.obj: $(GAME)/ts_native_text.inl $(GAME)/ts_native_alloc.inl
 $(OBJ)/project/game/ts_native_math.obj: $(GAME)/ts_native_bones.inl

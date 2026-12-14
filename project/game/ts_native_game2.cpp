@@ -10881,8 +10881,17 @@ namespace
 #include "ts_native_room.inl"
 #include "ts_native_props.inl"
 #include "ts_native_visibility.inl"
+#if TS_NATIVE_TRANSCRIBED_COLLISION
+#include "ts_native_walls.inl"
+#endif
 
     constexpr NativeEntry kObjectFunctions[] = {
+#if TS_NATIVE_TRANSCRIBED_COLLISION
+        {"DistFromWallSq", 0x27cb68u, &DistFromWallSq_0x27cb68, &nativeWallDistance, &setupWallDistance,
+         true, kErrnoExtra, 1u},
+        {"MoveTestWall", 0x27cce0u, &MoveTestWall_0x27cce0, &nativeTestWalls, &setupWallList,
+         true, kErrnoExtra, 1u},
+#endif
         {"bgGfx", 0x256830, &bgGfx_0x256830, &nativeBgGfx, &setupBgGfx, false, kBgGlobals, kBgGlobalCount},
         {"bgPortalTick", 0x2586c0, &bgPortalTick_0x2586c0, &nativePortalTick, &setupPortalTick, false,
          kVisibilityGlobals, kVisibilityCount},
@@ -10938,6 +10947,9 @@ namespace
         }
         std::memcpy(rdram + kScratch, scratch, kScratchBytes);
 #if TS_XBOX60_QA
+#if TS_NATIVE_TRANSCRIBED_COLLISION
+        wallWork = {};
+#endif
         roomWork = {};
         propWork = {};
         portalWork = {};
