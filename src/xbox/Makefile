@@ -245,11 +245,16 @@ PS_DEFINES_highlight_tcc := -DGS_HIGHLIGHT -DGS_TCC
 PS_DEFINES_modulate_tcc_unit  := -DGS_MODULATE -DGS_TCC -DGS_UNIT_ALPHA
 PS_DEFINES_decal_tcc_unit     := -DGS_DECAL -DGS_TCC -DGS_UNIT_ALPHA
 PS_DEFINES_highlight_tcc_unit := -DGS_HIGHLIGHT -DGS_TCC -DGS_UNIT_ALPHA
-XF_VARIANTS := plain lit env skin
+XF_VARIANTS := plain lit env skin plain_rgba lit_rgba env_rgba skin_rgba
 XF_DEFINES_plain :=
 XF_DEFINES_lit   := -DXF_LIT
 XF_DEFINES_env   := -DXF_ENV
 XF_DEFINES_skin  := -DXF_LIT -DXF_SKIN
+# Separate filenames keep an interleaved build from reusing a planar shader.
+XF_DEFINES_plain_rgba := $(XF_DEFINES_plain) -DXF_RGBA
+XF_DEFINES_lit_rgba   := $(XF_DEFINES_lit) -DXF_RGBA
+XF_DEFINES_env_rgba   := $(XF_DEFINES_env) -DXF_RGBA
+XF_DEFINES_skin_rgba  := $(XF_DEFINES_skin) -DXF_RGBA
 SHADER_INLS := $(SHADERS)/gs_vs.inl $(foreach v,$(PS_VARIANTS),$(SHADERS)/gs_ps_$(v).inl) \
                $(foreach v,$(XF_VARIANTS),$(SHADERS)/gs_xf_$(v).inl)
 

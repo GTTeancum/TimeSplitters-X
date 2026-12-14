@@ -127,7 +127,7 @@ namespace ts_native_draw
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
         uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
-        uint32_t prefixes = 0, texVec = 0;
+        uint32_t prefixes = 0, texVec = 0, colorCopy = 0;
     };
     inline StripTotals g_stripTotals;
 #endif
@@ -365,12 +365,15 @@ namespace ts_native_draw
         }
     };
 
-    inline void copyTriples(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    // Three words for positions/normals, one for RGBA. A span includes
+    // its own winding prefix. Never read a vector beyond its final word.
+    template<unsigned stride>
+    inline void copyPlaneWords(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
     {
         runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 12);
-            const auto *src = reinterpret_cast<const float *>(in + first * 12);
-            unsigned words = 3u * (end - first);
+            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * stride * 4u);
+            const auto *src = reinterpret_cast<const float *>(in + first * stride * 4u);
+            unsigned words = stride * (end - first);
             while (words >= 12)
             {
                 const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4), c = _mm_loadu_ps(src + 8);
@@ -472,18 +475,9 @@ namespace ts_native_draw
         const auto *rows = data + base * 16;
         if (bank)
         {
-            copyTriples(dst.xyz, bank->xyz, runs);
-            if constexpr (L.lit || L.envMap) copyTriples(dst.normal, bank->normals, runs);
-            runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-                for (unsigned i = first; i < end; ++i)
-                {
-                    uint32_t rgba;
-                    std::memcpy(&rgba, bank->rgba + 4 * i, 4);
-                    const uint32_t reversed = __builtin_bswap32(rgba);
-                    const uint32_t argb = (reversed >> 8) | (reversed << 24);
-                    std::memcpy(dst.color + 4 * (i + repeats), &argb, 4);
-                }
-            });
+            copyPlaneWords<3>(dst.xyz, bank->xyz, runs);
+            if constexpr (L.lit || L.envMap) copyPlaneWords<3>(dst.normal, bank->normals, runs);
+            copyPlaneWords<1>(dst.color, bank->rgba, runs);
         }
         else
         {
@@ -493,9 +487,9 @@ namespace ts_native_draw
                 for (unsigned i = first; i < end; ++i)
                 {
                     const uint8_t *rgba = rows + 16 * (L.rgba + i);
-                    const uint32_t argb = uint32_t(rgba[8]) | (uint32_t(rgba[4]) << 8) |
-                                          (uint32_t(rgba[0]) << 16) | (uint32_t(rgba[12]) << 24);
-                    std::memcpy(dst.color + 4 * (i + repeats), &argb, 4);
+                    const uint32_t abgr = uint32_t(rgba[0]) | (uint32_t(rgba[4]) << 8) |
+                                          (uint32_t(rgba[8]) << 16) | (uint32_t(rgba[12]) << 24);
+                    std::memcpy(dst.color + 4 * (i + repeats), &abgr, 4);
                 }
             });
         }
@@ -758,6 +752,7 @@ namespace ts_native_draw
             const unsigned records = cursor.compact ? bytes / sizeof(ts_native_xf::CompactVertex)
                                                     : bytes / sizeof(GSXfVertex);
             g_stripTotals.prefixes += records - plan->vertices;
+            if (cursor.planes.color) g_stripTotals.colorCopy += cursor.planes.written;
         }
         ++g_stripTotals.batches;
 #endif
@@ -1356,7 +1351,11 @@ namespace ts_native_draw
                                     std::memcpy(&rec.x, testRing + 12 * slot, 12);
                                     if (L.lit || L.envMap)
                                         std::memcpy(&rec.nx, testRing + 12 * planeCapacity + 12 * slot, 12);
-                                    std::memcpy(&rec.color, testRing + 40 * planeCapacity + 4 * slot, 4);
+                                    // Reconstruct the reference D3D word after the
+                                    // planar vertex program's red/blue exchange.
+                                    const auto *rgba = testRing + 40 * planeCapacity + 4 * slot;
+                                    rec.color = uint32_t(rgba[2]) | (uint32_t(rgba[1]) << 8) |
+                                                (uint32_t(rgba[0]) << 16) | (uint32_t(rgba[3]) << 24);
                                     if (L.envMap) rec.q = 1.f;
                                     else std::memcpy(&rec.s, testRing + 24 * planeCapacity + 16 * slot, 16);
                                     if (tmp.compact)

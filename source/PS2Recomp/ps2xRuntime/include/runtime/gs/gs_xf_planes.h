@@ -1,4 +1,6 @@
 // The four NV2A arrays share the same vertex indices and segment fences.
+// Colour bytes are R,G,B,A here. The planar vertex programs compensate
+// for UB_D3D's B,G,R,A fetch before applying any lighting.
 // Only the GPU reads the live ring. QA can redirect a cursor to cached RAM.
 #pragma once
 #include <cstdint>

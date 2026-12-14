@@ -820,7 +820,10 @@
         std::memcpy(dst.xyz + 12u * i, &v.x, 12);
         if (batchKey.vertexMode != 1u + GSXfConstants::Plain)
             std::memcpy(dst.normal + 12u * i, &v.nx, 12);
-        std::memcpy(dst.color + 4u * i, &v.color, 4);
+        // Staged and flat vertices arrive in the interleaved D3D format.
+        const uint32_t rgb = __builtin_bswap32(v.color);
+        const uint32_t rgba = (rgb >> 8) | (rgb << 24);
+        std::memcpy(dst.color + 4u * i, &rgba, 4);
         if (batchKey.vertexMode != 1u + GSXfConstants::EnvMap)
             std::memcpy(dst.tex + 16u * i, &v.s, 16);
     }

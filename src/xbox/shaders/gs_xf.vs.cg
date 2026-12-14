@@ -36,6 +36,13 @@ struct vOut {
 vOut main(vIn I, uniform float4 k[34] : C0)
 {
     vOut o;
+#if defined(XF_RGBA)
+    // The plane is already in game byte order. UB_D3D fetches BGRA.
+    // Swizzle the source before multiplying by per-channel lighting.
+    float4 colour = I.col.bgra;
+#else
+    float4 colour = I.col;
+#endif
 #if defined(XF_SKIN_INPLACE)
     float one = k[33].z + k[33].z;
     float two = one + one;
@@ -57,10 +64,10 @@ vOut main(vIn I, uniform float4 k[34] : C0)
 #if defined(XF_LIT)
     float4 inten = max(I.nrm.x * k[b + 12] + I.nrm.y * k[b + 13] + I.nrm.z * k[b + 14] + k[b + 15], 0.0);
     float4 lc = inten.x * k[24] + inten.y * k[25] + inten.z * k[26] + inten.w * k[27];
-    o.col.rgb = min(I.col.rgb * lc.rgb, k[33].x);
-    o.col.a = I.col.a;
+    o.col.rgb = min(colour.rgb * lc.rgb, k[33].x);
+    o.col.a = colour.a;
 #else
-    o.col = I.col;
+    o.col = colour;
 #endif
 #if defined(XF_ENV)
     float rx = I.nrm.x * k[30].x + I.nrm.y * k[31].x + I.nrm.z * k[32].x;

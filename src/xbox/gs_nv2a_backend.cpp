@@ -320,16 +320,32 @@ namespace
 #include "gs_vs.inl"
     };
     const uint32_t kXfPlain[] = {
+#if TS_XF_PLANES
+#include "gs_xf_plain_rgba.inl"
+#else
 #include "gs_xf_plain.inl"
+#endif
     };
     const uint32_t kXfLit[] = {
+#if TS_XF_PLANES
+#include "gs_xf_lit_rgba.inl"
+#else
 #include "gs_xf_lit.inl"
+#endif
     };
     const uint32_t kXfEnv[] = {
+#if TS_XF_PLANES
+#include "gs_xf_env_rgba.inl"
+#else
 #include "gs_xf_env.inl"
+#endif
     };
     const uint32_t kXfSkin[] = {
+#if TS_XF_PLANES
+#include "gs_xf_skin_rgba.inl"
+#else
 #include "gs_xf_skin.inl"
+#endif
     };
 #if TS_NATIVE_INPLACE
     // M8's skin program for in-place strips (vertex mode 8): the bone index
