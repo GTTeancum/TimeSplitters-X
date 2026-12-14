@@ -42,7 +42,7 @@ namespace
         uint32_t rows[3] = {}, xyz = 0, other = 0, packets = 0;
         uint64_t replay = 0, replayNative = 0;
         uint32_t linear = 0, chains = 0, repeated = 0, bytes = 0, repeatBytes = 0;
-        uint32_t sampled = 0, equal = 0;
+        uint32_t sampled = 0, equal = 0, alignedGroups = 0, tails = 0, expanded = 0;
         uint32_t formats[16] = {}, masked = 0, mode = 0, strided = 0;
     } s_uploads;
     void uploadReport(XboxReportLine &line)
@@ -68,6 +68,8 @@ namespace
                  s_uploads.repeated - previous.repeated, s_uploads.bytes - previous.bytes,
                  s_uploads.repeatBytes - previous.repeatBytes, s_uploads.sampled - previous.sampled,
                  s_uploads.equal - previous.equal);
+        line.add(" aligned=%u tails=%u expanded=%u", s_uploads.alignedGroups - previous.alignedGroups,
+                 s_uploads.tails - previous.tails, s_uploads.expanded - previous.expanded);
         for (unsigned i = 0; i < 16; ++i)
             if (const uint32_t n = s_uploads.formats[i] - previous.formats[i])
                 line.add(" fmt%u=%u", i, n);
@@ -253,7 +255,17 @@ namespace
             if constexpr (linear)
             {
                 const unsigned bytes = payloadBytes(op->cmd);
-                for (unsigned offset = 32u - (uintptr_t(p) & 31u); offset < bytes; offset += 32)
+                // Request only lines touched by this payload. A typical
+                // array spans several 32-byte lines on the Xbox CPU.
+                unsigned offset = 32u - (uintptr_t(p) & 31u);
+                for (; offset + 96u < bytes; offset += 128u)
+                {
+                    _mm_prefetch(p + offset, _MM_HINT_T0);
+                    _mm_prefetch(p + offset + 32, _MM_HINT_T0);
+                    _mm_prefetch(p + offset + 64, _MM_HINT_T0);
+                    _mm_prefetch(p + offset + 96, _MM_HINT_T0);
+                }
+                for (; offset < bytes; offset += 32u)
                     _mm_prefetch(p + offset, _MM_HINT_T0);
             }
         }
@@ -482,56 +494,54 @@ namespace
         return free;
     }
 
-    enum Route : unsigned { kImmediate, kPosition, kNormal, kColor, kBone };
+    enum Route : unsigned { kImmediate, kPosition, kNormal, kColor, kBone, kExpand };
 
-    inline bool capture(Bank &bank, unsigned route, uint32_t cmd, const uint8_t *src,
-                        PS2Memory::Vif1UnpackCounts &counts)
+    // Source alignment and byte count are immutable descriptor properties.
+    // TOP is a live value, so its alignment is checked on entry. A partial
+    // vector is never read past the payload or written over the old tail.
+    template<bool aligned>
+    inline void transferArray(uint8_t *dst, const uint8_t *src, unsigned bytes)
     {
-        // The builder checked the nonzero count against the plane capacity.
-        const uint32_t n = (cmd >> 16) & 255u;
-        auto store = [&](Plane &plane, uint8_t *dst, uint32_t bytes) {
-            const unsigned old = plane.count();
-            // Signed and unsigned byte expansion cannot share one tail.
-            if (old > n && bytes == 4u && ((plane.cmd ^ cmd) & 0x4000u))
-                return false;
-            // SSE is available on the synchronous render thread. Stores
-            // go to aligned scratch. A tail can end on any source word.
-            unsigned left = n * bytes;
-            const uint8_t *in = src;
-#pragma clang loop unroll_count(4)
-            for (; left >= 16; left -= 16, in += 16, dst += 16)
-                _mm_store_ps(reinterpret_cast<float *>(dst), _mm_loadu_ps(reinterpret_cast<const float *>(in)));
-            for (; left; left -= 4, in += 4, dst += 4)
-                std::memcpy(dst, in, 4);
-            if (old <= n) plane.cmd = cmd;
-            counts.fast += n;
-#if TS_XBOX60_QA
-            s_geometry.rows += n;
-            s_geometry.replaced += std::min(n, old);
-            if (bytes == 12u) s_uploads.xyz += n;
-            else s_uploads.rows[2] += n;
-#endif
-            return true;
-        };
-        switch (route)
+        auto *out = reinterpret_cast<float *>(dst);
+        const auto *in = reinterpret_cast<const float *>(src);
+        const unsigned words = (bytes & ~15u) >> 2;
+        if (aligned || !((uintptr_t(in) | uintptr_t(out)) & 15u))
         {
-        case kPosition: return store(bank.position, bank.xyz, 12);
-        case kNormal: return store(bank.normal, bank.normals, 12);
-        case kColor: return store(bank.color, bank.rgba, 4);
-        case kBone:
-            if (!store(bank.bone, bank.indices, 4)) return false;
+#pragma clang loop unroll_count(4)
+            for (unsigned i = 0; i < words; i += 4)
+                _mm_store_ps(out + i, _mm_load_ps(in + i));
+        }
+        else
+        {
+#pragma clang loop unroll_count(4)
+            for (unsigned i = 0; i < words; i += 4)
+                _mm_storeu_ps(out + i, _mm_loadu_ps(in + i));
+        }
+        if constexpr (!aligned)
+        {
+            if (bytes & 15u)
+            {
 #if TS_XBOX60_QA
-            s_geometry.bones += n;
+                ++s_uploads.tails;
 #endif
-            return true;
-        default: return false;
+                src += bytes & ~15u;
+                dst += bytes & ~15u;
+                if (bytes & 8u)
+                {
+                    _mm_storel_pi(reinterpret_cast<__m64 *>(dst),
+                                  _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(src)));
+                    src += 8;
+                    dst += 8;
+                }
+                if (bytes & 4u) std::memcpy(dst, src, 4);
+            }
         }
     }
 
-    // Common precalculated draws have whole 16-byte payloads. Test
-    // alignment per array, including the live VU base. Plane tails keep the old
-    // count and signedness until replaced or expanded by a barrier.
-    inline bool copyBlocks(Bank &bank, uint8_t *topData, VIFRegisters &regs,
+    // Only independent V3 and byte uploads need expansion here. Other
+    // arrays can use the same copy loop, even in a mixed-format draw.
+    template<bool aligned>
+    inline bool copyBlocks(PS2Memory &memory, Bank &bank, uint8_t *topData, VIFRegisters &regs,
                            const ts_record::RecOp *&op, const ts_record::RecOp *stop,
                            uint32_t routes, PS2Memory::Vif1UnpackCounts &counts)
     {
@@ -561,6 +571,20 @@ namespace
             }
             const unsigned route = routes & 7u;
             routes >>= 3;
+            if constexpr (!aligned)
+            {
+                if (route == kExpand)
+                {
+                    uploadRows<true>(memory, cmd, op->data, counts, bank.top);
+#if TS_XBOX60_QA
+                    if (s_compare) mirror(op->data, cmd, bank.top);
+                    ++s_uploads.packets;
+                    ++s_uploads.linear;
+                    ++s_uploads.expanded;
+#endif
+                    continue;
+                }
+            }
             const Target &target = targets[route];
             const unsigned n = (((cmd >> 16) - 1u) & 255u) + 1u;
             uint8_t *dst;
@@ -588,22 +612,8 @@ namespace
                 s_uploads.rows[0] += n;
 #endif
             }
-            const auto *in = reinterpret_cast<const float *>(op->data);
-            auto *out = reinterpret_cast<float *>(dst);
             const unsigned bytes = n * target.stride;
-            const unsigned words = bytes / 4;
-            if (!((uintptr_t(in) | uintptr_t(out)) & 15u))
-            {
-#pragma clang loop unroll_count(4)
-                for (unsigned j = 0; j < words; j += 4)
-                    _mm_store_ps(out + j, _mm_load_ps(in + j));
-            }
-            else
-            {
-#pragma clang loop unroll_count(4)
-                for (unsigned j = 0; j < words; j += 4)
-                    _mm_storeu_ps(out + j, _mm_loadu_ps(in + j));
-            }
+            transferArray<aligned>(dst, op->data, bytes);
             counts.fast += n;
 #if TS_XBOX60_QA
             if (s_compare) mirror(op->data, cmd, bank.top);
@@ -705,35 +715,18 @@ namespace
             s_geometry.folded += (routes >> ts_record::kFoldedShift) & 15u;
 #endif
             uint8_t *const topData = memory.getVU1Data() + top * 16u;
-            if (routes & ts_record::kWholeBlocks)
+            if ((routes & ts_record::kAlignedArrays) && !(uintptr_t(topData) & 15u))
             {
-                if (!copyBlocks(*bank, topData, regs, op, stop, routes, counts)) goto finish;
-            }
-            else for (; op < stop; ++op)
-            {
-                const uint32_t cmd = op->cmd;
-                if (!op->data)
-                {
-                    regs.cycle = cmd & 65535u;
-                    continue;
-                }
-                const unsigned route = routes & 7u;
-                routes >>= 3;
-                if (route == kImmediate)
-                    uploadRows<true>(memory, cmd, op->data, counts, top);
-                else if (!capture(*bank, route, cmd, op->data, counts))
-                    goto finish;
 #if TS_XBOX60_QA
-                if (s_compare) mirror(op->data, cmd, top);
-                ++s_uploads.packets;
-                ++s_uploads.linear;
+                ++s_uploads.alignedGroups;
 #endif
+                if (!copyBlocks<true>(memory, *bank, topData, regs, op, stop, routes, counts)) break;
             }
+            else if (!copyBlocks<false>(memory, *bank, topData, regs, op, stop, routes, counts)) break;
             const uint32_t cmd = op++->cmd;
             stop = prefetchBatch<true>(op, end);
             drawPacked(memory, cmd, *bank);
         }
-    finish:
 #if TS_XBOX60_QA
         s_geometry.declined += op != end;
 #endif
@@ -822,7 +815,7 @@ namespace ts_record
         const unsigned base = L.vertexBase;
         uint32_t plan = uint32_t(layout - ts_native_xf::kLayouts + 1) << 24;
         unsigned shift = 0;
-        bool whole = true;
+        bool aligned = true;
         for (; first != call; ++first)
         {
             if (!first->data) continue;
@@ -844,13 +837,13 @@ namespace ts_record
                     route = kBone;
             }
             if (route == kImmediate && !independent(L, cmd)) return 0;
-            // V3 and byte streams have a multiple of four vertices
-            // including padding. Only normal V4-32 can go to VU rows.
-            whole &= route == kImmediate ? format == 12u : !(n & 3u);
+            if (route == kImmediate && format != 12u) route = kExpand;
+            aligned &= route != kExpand && (route == kImmediate || !(n & 3u)) &&
+                       !(uintptr_t(first->data) & 15u);
             plan |= route << shift;
             shift += 3;
         }
-        return whole && shift ? plan | kWholeBlocks : plan;
+        return aligned && shift ? plan | kAlignedArrays : plan;
 #endif
     }
 
