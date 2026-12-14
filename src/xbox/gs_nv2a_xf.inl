@@ -727,6 +727,26 @@
             else if (xfBuiltSerial && c.serial == next && c.serial == s_xfChangedSerial)
             {
                 rows = s_xfChangedRows & kAllXfRows;
+                // Every program uses matrix zero. When only its rows
+                // changed and the rest of this shader is current, the
+                // previous batch is the only reader of the old matrix.
+                // Copy all four rows locally, upload just the changed ones.
+                if (mapped && s_xfExactRows && !c.check && rows && rows <= 15u && !(xfPending & needed))
+                {
+                    if (batchCount) flushBatch();
+                    __builtin_memcpy(xfK, c.mvp[0], sizeof(c.mvp[0]));
+                    gpuDirty |= rows;
+                    xfBuiltSerial = c.serial;
+                    ++xfSerial;
+                    const unsigned count = rows == 15u ? 4u : std::popcount(uint32_t(rows));
+                    s_lookupStats.constRows += count;
+#if TS_XBOX60_QA
+                    ++s_xfCosts.matrixOnly;
+                    s_xfCosts.exact += count;
+                    s_xfCosts.constants += __builtin_ia32_rdtsc() - constStart;
+#endif
+                    return;
+                }
                 // A pending row can change back before its shader uses
                 // it. The delta from the immediate predecessor cannot
                 // tell us whether that row differs from the open batch.
@@ -774,8 +794,7 @@
                 // A model matrix is the common update.
                 if (raw == 15u)
                 {
-                    for (unsigned r = 0; r < 4; ++r)
-                        __builtin_memcpy(xfK[r], source + r * 16u, 16);
+                    __builtin_memcpy(xfK, c.mvp[0], sizeof(c.mvp[0]));
                     s_lookupStats.constRows += 4;
                 }
                 else

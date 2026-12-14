@@ -29,13 +29,14 @@
         uint32_t gpuWidth = 0, gpuHeight = 0; // stored size (large textures are halved)
         size_t bytes = 0;
         uint32_t lastFrame = 0;
-        bool unitAlpha = false; // one alpha bit whose 1.0 is GS 0x80 (selects the pixel program)
+        uint32_t bindFormat = 0; // complete NV097_SET_TEXTURE_FORMAT word for this allocation
         // Texture pack: the entry with this texture's key (-1: none). Pooled
         // textures are the pack's copy in its pool (bytes 0: the pack owns
         // the memory); others are drawn from the runtime path while the
         // entry is not in the pool (on its way from the disc, or no room for
         // it), and try again from packRetryFrame on.
         int packEntry = -1;
+        bool unitAlpha = false; // one alpha bit whose 1.0 is GS 0x80 (selects the pixel program)
         bool pooled = false;
         bool forceLinear = false; // HD replacement: always filtered, as on the PC
         uint32_t levels = 1;      // mip levels (pack textures only have more than one)
@@ -1011,10 +1012,22 @@
         return textures.end();
     }
 
+    // Build after encoding or pack selection. A retry may replace a
+    // one-level runtime image with different dimensions and mip levels.
+    static uint32_t textureFormatWord(const Texture &t)
+    {
+        const auto exponent = [](uint32_t size) {
+            return size > 1u ? 32u - unsigned(__builtin_clz(size - 1u)) : 0u;
+        };
+        return 0x0000002Au | (t.format << 8) | (t.levels << 16) |
+               (exponent(t.gpuWidth) << 20) | (exponent(t.gpuHeight) << 24);
+    }
+
     // A record joins the cache (and its index).
     Texture &addTexture(const Texture &t)
     {
         textures.push_back(t);
+        textures.back().bindFormat = textureFormatWord(t);
 #if TS_TEXTURE_INDEX
         indexAdd(std::prev(textures.end()));
 #endif
@@ -1241,6 +1254,8 @@
             noteUse(added);
             return &added;
         }
+        // A one-frame allocation bypasses addTexture.
+        t.bindFormat = textureFormatWord(t);
         retired.push_back(t);
         retiredBytes += bytes;
         noteUse(retired.back());
@@ -2418,10 +2433,26 @@
             const Texture &t = *k.texture;
             if (all || o.texture != k.texture)
             {
-                p = push1(p, NV097_SET_TEXTURE_OFFSET, physical(t.texels));
-                p = push1(p, NV097_SET_TEXTURE_FORMAT,
-                             0x0000002Au | (t.format << 8) | (t.levels << 16) |
-                                 (log2u(t.gpuWidth) << 20) | (log2u(t.gpuHeight) << 24));
+                static_assert(NV097_SET_TEXTURE_FORMAT == NV097_SET_TEXTURE_OFFSET + 4u);
+                uint32_t format = t.bindFormat;
+#if TS_XBOX60_QA
+                if (!(s_xfCosts.binds++ & 255u) || s_xfCosts.formatDiffs)
+                {
+                    ++s_xfCosts.formatChecks;
+                    const uint32_t expected = 0x0000002Au | (t.format << 8) | (t.levels << 16) |
+                        (log2u(t.gpuWidth) << 20) | (log2u(t.gpuHeight) << 24);
+                    if (format != expected)
+                    {
+                        ++s_xfCosts.formatDiffs;
+                        noteDrawDiff("texture format", format, expected);
+                        format = expected;
+                    }
+                }
+#endif
+                // Increment once from OFFSET to FORMAT, retaining write order.
+                p = pushMethod(p, NV097_SET_TEXTURE_OFFSET, 2u);
+                *p++ = physical(t.texels);
+                *p++ = format;
             }
             // MAX_LOD_CLAMP (4.8 fixed point, bits 6..17) lets the sampler
             // reach the last level; one level leaves it 0, as before.

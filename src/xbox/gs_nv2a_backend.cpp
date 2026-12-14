@@ -302,7 +302,7 @@ namespace
         return p + 2;
     }
 
-    uint32_t log2u(uint32_t v)
+    [[maybe_unused]] uint32_t log2u(uint32_t v)
     {
         uint32_t n = 0;
         while ((1u << n) < v)
@@ -666,6 +666,7 @@ namespace
         uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows, exact, planar, staged, segments, planeSwitches;
         uint32_t indexBatches, indexWords, indexSplits, indexChecks, indexDiffs;
         uint32_t planned, planChecks, planDiffs;
+        uint32_t binds, formatChecks, formatDiffs, matrixOnly;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -704,6 +705,8 @@ namespace
                  cur.indexBatches - prev.indexBatches, cur.indexWords - prev.indexWords,
                  cur.indexSplits - prev.indexSplits);
         line.add(" plans=%u planDiff=%u/%u", cur.planned - prev.planned, cur.planDiffs, cur.planChecks);
+        line.add(" binds=%u formatDiff=%u/%u matrixOnly=%u", cur.binds - prev.binds,
+                 cur.formatDiffs, cur.formatChecks, cur.matrixOnly - prev.matrixOnly);
         prev = cur;
     }
     [[maybe_unused]] const bool s_indexReport = xboxRegisterReportLine("[TS:indices]", &reportIndices);
