@@ -42,6 +42,8 @@ namespace
         uint64_t replay = 0, replayNative = 0;
         uint32_t linear = 0, chains = 0, bytes = 0;
         uint32_t alignedGroups = 0, tails = 0, expanded = 0;
+        uint32_t prefetched = 0, prefetchSamples = 0;
+        uint64_t prefetchCycles = 0;
         uint32_t parts = 0, partArrays = 0, plans = 0, partDiffs = 0, partChecks = 0;
         uint32_t formats[16] = {}, masked = 0, mode = 0, strided = 0;
     } s_uploads;
@@ -258,6 +260,58 @@ namespace
             _mm_prefetch(p + offset, _MM_HINT_T0);
     }
 
+    // Eight padded vertices occupy three cache lines per XYZ stream
+    // and one per byte stream. Walk these together. An array starting
+    // halfway into a line can also touch a final half-line. compilePart
+    // records which ones need it, without retaining any payload bytes.
+    template<bool lit, bool skin>
+    inline void prefetchPlanes(ts_record::PartShape part, const uint8_t *xyz, const uint8_t *color,
+                               const uint8_t *normal, const uint8_t *bone)
+    {
+        using Shape = ts_record::PartShape;
+        auto hint = [](const uint8_t *p) { _mm_prefetch(reinterpret_cast<const char *>(p), _MM_HINT_T0); };
+        const unsigned bytes = part.padded * 4u;
+        const unsigned full = bytes & ~31u;
+#pragma clang loop unroll(disable)
+        for (unsigned i = 0; i < full; i += 32)
+        {
+            hint(xyz + 3 * i);
+            hint(xyz + 3 * i + 32);
+            hint(xyz + 3 * i + 64);
+            if constexpr (lit)
+            {
+                hint(normal + 3 * i);
+                hint(normal + 3 * i + 32);
+                hint(normal + 3 * i + 64);
+            }
+            hint(color + i);
+            if constexpr (skin) hint(bone + i);
+        }
+        if (bytes != full)
+        {
+            // Four remaining vertices occupy 48 and 16 bytes. Both
+            // permitted start alignments touch exactly two and one lines.
+            hint(xyz + 3 * full);
+            hint(xyz + 3 * full + 32);
+            if constexpr (lit)
+            {
+                hint(normal + 3 * full);
+                hint(normal + 3 * full + 32);
+            }
+            hint(color + full);
+            if constexpr (skin) hint(bone + full);
+        }
+        else if (part.flags & (Shape::XyzTail | Shape::ColorTail | Shape::NormalTail | Shape::BoneTail))
+        {
+            if (part.flags & Shape::XyzTail) hint(xyz + (3 * bytes - 16));
+            if (part.flags & Shape::ColorTail) hint(color + (bytes - 16));
+            if constexpr (lit)
+                if (part.flags & Shape::NormalTail) hint(normal + (3 * bytes - 16));
+            if constexpr (skin)
+                if (part.flags & Shape::BoneTail) hint(bone + (bytes - 16));
+        }
+    }
+
     template <bool linear = false>
     inline const ts_record::RecOp *prefetchBatch(const ts_record::RecOp *op, const ts_record::RecOp *end)
     {
@@ -266,14 +320,40 @@ namespace
             if (op < end && op->cmd == ts_record::kPartCycle && op->part.headers)
             {
                 const auto part = op->part;
+#if TS_XBOX60_QA
+                const bool sample = !(s_uploads.prefetched++ & 255u);
+                const uint64_t start = sample ? __builtin_ia32_rdtsc() : 0;
+#endif
                 const auto *a = op + 1;
                 prefetchSpan(a++->data, part.headers * 16u);
-                prefetchSpan(a++->data, part.padded * 12u);
-                if (part.skinned()) prefetchSpan(a++->data, part.padded * 4u);
-                prefetchSpan(a++->data, part.vertices * 16u);
-                prefetchSpan(a++->data, part.padded * 4u);
-                if (part.lit()) prefetchSpan(a++->data, part.padded * 12u);
-                if (part.material()) prefetchSpan(a++->data, 112u);
+                const auto *xyz = a++->data;
+                const auto *bone = part.skinned() ? a++->data : nullptr;
+                const auto *stq = a++->data;
+                const auto *color = a++->data;
+                const auto *normal = part.lit() ? a++->data : nullptr;
+                if (part.skinned())
+                    prefetchPlanes<true, true>(part, xyz, color, normal, bone);
+                else if (part.lit())
+                    prefetchPlanes<true, false>(part, xyz, color, normal, nullptr);
+                else
+                    prefetchPlanes<false, false>(part, xyz, color, nullptr, nullptr);
+                prefetchSpan(stq, part.vertices * 16u);
+                if (part.material())
+                {
+                    // Seven aligned vectors touch four lines at either alignment.
+                    const auto *p = reinterpret_cast<const char *>(a++->data);
+                    _mm_prefetch(p, _MM_HINT_T0);
+                    _mm_prefetch(p + 32, _MM_HINT_T0);
+                    _mm_prefetch(p + 64, _MM_HINT_T0);
+                    _mm_prefetch(p + 96, _MM_HINT_T0);
+                }
+#if TS_XBOX60_QA
+                if (sample)
+                {
+                    s_uploads.prefetchCycles += __builtin_ia32_rdtsc() - start;
+                    ++s_uploads.prefetchSamples;
+                }
+#endif
                 return a;
             }
         }
@@ -348,27 +428,41 @@ namespace
                  g_nv2aTextureStats.gameFrames - frame, g.groups - prev.groups, g.packed - prev.packed,
                  g.rows - prev.rows, g.replaced - prev.replaced, g.settled - prev.settled,
                  g.declined - prev.declined, unsigned((g.restore - prev.restore) / 1000), g.diffs, g.samples);
-        static Vif1Timing previous{};
         line.add(" superseded=%u", g.superseded - prev.superseded);
+        line.add(" continued=%u bridged=%u patched=%u bones=%u",
+                 g.continued - prev.continued, g.matrices - prev.matrices,
+                 g.patched - prev.patched, g.bones - prev.bones);
+        line.add(" folded=%u blocks=%u bytes=%u single=%u", g.folded - prev.folded,
+                 g.blocks - prev.blocks, g.blockBytes - prev.blockBytes, g.single - prev.single);
+        prev = g;
+        frame = g_nv2aTextureStats.gameFrames;
+    }
+    void replayReport(XboxReportLine &line)
+    {
+        static Vif1Timing previous{};
+        static uint32_t joined, hints, samples;
+        static uint64_t cycles;
+        const auto &g = s_geometry;
+        const uint32_t n = s_uploads.prefetchSamples - samples;
+        line.add(" parts=%u hintSamples=%u hintCycles=%u", s_uploads.prefetched - hints, n,
+                 n ? unsigned((s_uploads.prefetchCycles - cycles) / n) : 0u);
+        hints = s_uploads.prefetched;
+        samples = s_uploads.prefetchSamples;
+        cycles = s_uploads.prefetchCycles;
         line.add(" dynamic=%u dynRows=%u dynCalls=%u",
                  g_vif1Timing.inlinePackets - previous.inlinePackets,
                  g_vif1Timing.inlineRows - previous.inlineRows,
                  g_vif1Timing.inlineCalls - previous.inlineCalls);
         line.add(" matrices=%u directRefs=%u", g_vif1Timing.matrices - previous.matrices,
                  g_vif1Timing.directRefs - previous.directRefs);
-        line.add(" continued=%u bridged=%u patched=%u bones=%u",
-                 g.continued - prev.continued, g.matrices - prev.matrices,
-                 g.patched - prev.patched, g.bones - prev.bones);
         line.add(" splitSix=%u joined=%u mDiff=%u/%u", g_vif1Timing.splitSix - previous.splitSix,
-                 g.combined - prev.combined, g.matrixDiffs, g.matrixChecks);
-        line.add(" folded=%u blocks=%u bytes=%u single=%u", g.folded - prev.folded,
-                 g.blocks - prev.blocks, g.blockBytes - prev.blockBytes, g.single - prev.single);
+                 g.combined - joined, g.matrixDiffs, g.matrixChecks);
+        joined = g.combined;
         line.add(" next=%u posDiff=%u/%u", g_vif1Timing.following - previous.following,
                  g_vif1Timing.cursorDiffs, g_vif1Timing.cursorChecks);
         previous = g_vif1Timing;
-        prev = g;
-        frame = g_nv2aTextureStats.gameFrames;
     }
+    [[maybe_unused]] const bool s_reportReplay = xboxRegisterReportLine("[TS:replay]", &replayReport);
     [[maybe_unused]] const bool s_reportGeometry = xboxRegisterReportLine("[TS:geometry]", &geometryReport);
 #endif
 
@@ -1284,9 +1378,17 @@ namespace ts_record
             (layout.lit && !match(0x68, base + layout.normal, padded)) ||
             (material && !match(0x6c, 216, 7)) || op != call)
             return;
-        const unsigned flags = (layout.lit ? PartShape::Lit : 0) |
-                               (layout.skinned ? PartShape::Skin : 0) |
-                               (material ? PartShape::Material : 0);
+        unsigned flags = (layout.lit ? PartShape::Lit : 0) |
+                         (layout.skinned ? PartShape::Skin : 0) |
+                         (material ? PartShape::Material : 0);
+        if (!(padded & 7u))
+        {
+            const unsigned color = 4 + unsigned(layout.skinned);
+            if (uintptr_t(first[2].data) & 16u) flags |= PartShape::XyzTail;
+            if (uintptr_t(first[color].data) & 16u) flags |= PartShape::ColorTail;
+            if (layout.skinned && (uintptr_t(first[3].data) & 16u)) flags |= PartShape::BoneTail;
+            if (layout.lit && (uintptr_t(first[color + 1].data) & 16u)) flags |= PartShape::NormalTail;
+        }
         first->part = {uint8_t(headers), uint8_t(vertices), uint8_t(padded), uint8_t(flags)};
     }
 #endif

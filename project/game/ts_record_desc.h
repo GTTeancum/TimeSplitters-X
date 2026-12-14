@@ -87,7 +87,12 @@ namespace ts_record
     constexpr uint32_t kPartCycle = 0x01000404u;
     struct PartShape
     {
-        enum : uint8_t { Lit = 1, Skin = 2, Material = 4 };
+        enum : uint8_t
+        {
+            Lit = 1, Skin = 2, Material = 4,
+            // Extra cache line after the complete eight-vertex blocks.
+            XyzTail = 8, ColorTail = 16, NormalTail = 32, BoneTail = 64
+        };
         uint8_t headers, vertices, padded, flags;
         bool lit() const { return flags & Lit; }
         bool skinned() const { return flags & Skin; }
