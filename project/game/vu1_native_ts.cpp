@@ -92,8 +92,8 @@ namespace
                  now.uniform - old.uniform, now.streamed - old.streamed, now.planChecks - old.planChecks,
                  now.fused - old.fused, now.fusedRepeat - old.fusedRepeat,
                  unsigned((now.setup - old.setup) / 1000), unsigned((now.begin - old.begin) / 1000));
-        line.add(" reused=%u texVec=%u colorCopy=%u", now.prefixes - old.prefixes, now.texVec - old.texVec,
-                 now.colorCopy - old.colorCopy);
+        line.add(" reused=%u texVec=%u colorCopy=%u texBulk=%u", now.prefixes - old.prefixes, now.texVec - old.texVec,
+                 now.colorCopy - old.colorCopy, now.texBulk - old.texBulk);
         old = now;
 #endif
 #if TS_GS_MATERIAL_TABLE

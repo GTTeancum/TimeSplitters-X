@@ -644,9 +644,21 @@ namespace
     // image comparison. Check sampled uploads here as well, using only
     // the original command's destination, format and element count.
     bool checkPart(const Bank &bank, const uint8_t *topData, const ts_record::RecOp *first,
-                   const ts_record::RecOp *call)
+                   const ts_record::RecOp *call, bool nonzeroQ)
     {
         const auto &layout = *bank.layout;
+        if (nonzeroQ)
+        {
+            if (layout.skinned || layout.envMap) return false;
+            const auto &tex = first[3];
+            if ((tex.cmd & 1023u) != layout.vertexBase + layout.st) return false;
+            for (unsigned i = 0; i < payloadBytes(tex.cmd); i += 16)
+            {
+                uint32_t q;
+                std::memcpy(&q, tex.data + i + 8, sizeof(q));
+                if (!(q & 0x7fffffffu)) return false;
+            }
+        }
         for (auto *a = first + 1; a != call; ++a)
         {
             const unsigned offset = a->cmd & 1023u;
@@ -663,6 +675,68 @@ namespace
     }
 #endif
 
+    // The four-row padding is common to every byte and triple stream,
+    // but never applies to STQ. One iteration owns four vertices and
+    // consumes exactly three aligned vectors per triple array.
+    template<bool lit, bool skin>
+    inline void copyPartPlanes(Bank &bank, unsigned n, const uint8_t *xyz,
+                               const uint8_t *color, const uint8_t *normal, const uint8_t *bone)
+    {
+        auto copy = [](uint8_t *dst, const uint8_t *src) {
+            _mm_store_ps(reinterpret_cast<float *>(dst), _mm_load_ps(reinterpret_cast<const float *>(src)));
+        };
+        auto triples = [](uint8_t *dst, const uint8_t *src) {
+            const auto *in = reinterpret_cast<const float *>(src);
+            auto *out = reinterpret_cast<float *>(dst);
+            const auto x = _mm_load_ps(in), y = _mm_load_ps(in + 4), z = _mm_load_ps(in + 8);
+            _mm_store_ps(out, x);
+            _mm_store_ps(out + 4, y);
+            _mm_store_ps(out + 8, z);
+        };
+#pragma clang loop unroll(disable)
+        for (unsigned i = 0; i < n * 4u; i += 16)
+        {
+            triples(bank.xyz + 3 * i, xyz + 3 * i);
+            if constexpr (lit) triples(bank.normals + 3 * i, normal + 3 * i);
+            copy(bank.rgba + i, color + i);
+            if constexpr (skin) copy(bank.indices + i, bone + i);
+        }
+    }
+
+    // Fold Q while the rows are already in registers. A magnitude bit
+    // shared by every Q proves neither sign of zero occurs. A zero AND
+    // is inconclusive and leaves per-row handling enabled. No floating
+    // comparison, no mutation of the VU image, no reads into padding.
+    inline bool copyRigidTexture(uint8_t *dst, const uint8_t *src, unsigned vertices)
+    {
+        auto *out = reinterpret_cast<float *>(dst);
+        const auto *in = reinterpret_cast<const float *>(src);
+        // Start on a four-row boundary even for an exact multiple of four.
+        alignas(16) static constexpr uint32_t allBits[4] = {~0u, ~0u, ~0u, ~0u};
+        __m128 common;
+        std::memcpy(&common, allBits, sizeof(common));
+        unsigned i = 0;
+        for (; i + 4 <= vertices; i += 4)
+        {
+            const auto a = _mm_load_ps(in + 4 * i), b = _mm_load_ps(in + 4 * i + 4);
+            const auto c = _mm_load_ps(in + 4 * i + 8), d = _mm_load_ps(in + 4 * i + 12);
+            _mm_store_ps(out + 4 * i, a);
+            _mm_store_ps(out + 4 * i + 4, b);
+            _mm_store_ps(out + 4 * i + 8, c);
+            _mm_store_ps(out + 4 * i + 12, d);
+            common = _mm_and_ps(common, _mm_and_ps(_mm_and_ps(a, b), _mm_and_ps(c, d)));
+        }
+        for (; i < vertices; ++i)
+        {
+            const auto row = _mm_load_ps(in + 4 * i);
+            _mm_store_ps(out + 4 * i, row);
+            common = _mm_and_ps(common, row);
+        }
+        uint32_t words[4];
+        std::memcpy(words, &common, sizeof(words));
+        return (words[2] & 0x7fffffffu) != 0;
+    }
+
     // The shape was proved with all sources aligned. We still take
     // ownership at replay time. No cached payload or delayed guest read.
     // A shorter prefix keeps its previous tail. Mixed sign extension
@@ -678,23 +752,34 @@ namespace
             return false;
 
         const auto *op = first + 1;
-        const auto save = [&](Plane &plane, uint8_t *dst, unsigned bytes) {
+        const auto claim = [&](Plane &plane) {
             const auto &upload = *op++;
             const unsigned old = plane.count();
             if (old <= n) plane.cmd = upload.cmd;
-            transferArray<true>(dst, upload.data, bytes);
 #if TS_XBOX60_QA
             s_geometry.replaced += std::min(n, old);
 #endif
+            return upload.data;
         };
         regs.cycle = ts_record::kPartCycle & 65535u;
         copyHeaders(plan, topData, op++->data, part);
-        save(bank.position, bank.xyz, n * 12u);
-        if (part.skinned()) save(bank.bone, bank.indices, n * 4u);
-        const unsigned tex = bank.layout->vertexBase + bank.layout->st;
-        transferArray<true>(topData + tex * 16u, op++->data, part.vertices * 16u);
-        save(bank.color, bank.rgba, n * 4u);
-        if (part.lit()) save(bank.normal, bank.normals, n * 12u);
+        const auto *xyz = claim(bank.position);
+        const auto *bone = part.skinned() ? claim(bank.bone) : nullptr;
+        const auto *stq = op++->data;
+        const auto *color = claim(bank.color);
+        const auto *normal = part.lit() ? claim(bank.normal) : nullptr;
+        if (part.skinned())
+            copyPartPlanes<true, true>(bank, n, xyz, color, normal, bone);
+        else if (part.lit())
+            copyPartPlanes<true, false>(bank, n, xyz, color, normal, nullptr);
+        else
+            copyPartPlanes<false, false>(bank, n, xyz, color, nullptr, nullptr);
+
+        auto *tex = topData + (bank.layout->vertexBase + bank.layout->st) * 16u;
+        if (!part.skinned() && plan.count)
+            plan.nonzeroQ = copyRigidTexture(tex, stq, part.vertices);
+        else
+            transferArray<true>(tex, stq, part.vertices * 16u);
         if (part.material()) transferArray<true>(topData + 216u * 16u, op++->data, 112u);
 
         const unsigned full = part.headers + part.vertices + (part.material() ? 7u : 0u);
@@ -707,7 +792,7 @@ namespace
             for (const auto *a = first + 1; a != op; ++a)
                 mirror(a->data, a->cmd, bank.top);
             ++s_uploads.partChecks;
-            if (!checkPart(bank, topData, first, op)) ++s_uploads.partDiffs;
+            if (!checkPart(bank, topData, first, op, plan.nonzeroQ)) ++s_uploads.partDiffs;
         }
         s_uploads.plans += plan.count != 0;
         const unsigned arrays = unsigned(op - first - 1);

@@ -127,7 +127,7 @@ namespace ts_native_draw
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
         uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
-        uint32_t prefixes = 0, texVec = 0, colorCopy = 0;
+        uint32_t prefixes = 0, texVec = 0, colorCopy = 0, texBulk = 0;
     };
     inline StripTotals g_stripTotals;
 #endif
@@ -418,6 +418,35 @@ namespace ts_native_draw
         });
     }
 
+    // Only the current part's aligned, rigid STQ rows can carry the
+    // nonzero proof. Plain fetches three components. Lit also fetches
+    // the fourth, so leave the original zero bone slot in that stream.
+    template<bool lit>
+    inline void copyRigidRows(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    {
+        alignas(16) static constexpr uint32_t xyzMask[4] = {~0u, ~0u, ~0u, 0u};
+        __m128 xyz;
+        std::memcpy(&xyz, xyzMask, sizeof(xyz));
+        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+            const auto *src = reinterpret_cast<const float *>(in + first * 16);
+            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 16);
+            auto store = [&](unsigned offset) {
+                auto row = _mm_load_ps(src + offset);
+                if constexpr (lit) row = _mm_and_ps(row, xyz);
+                _mm_store_ps(dst + offset, row);
+            };
+            for (; first + 4 <= end; first += 4, src += 16, dst += 16)
+            {
+                store(0);
+                store(4);
+                store(8);
+                store(12);
+            }
+            for (; first < end; ++first, src += 4, dst += 4)
+                store(0);
+        });
+    }
+
     // Both arrays have a 16-byte stride. Replace W in the register so
     // each write-combined row is written exactly once. The integer test
     // preserves every nonzero Q bit pattern, including subnormal values.
@@ -498,7 +527,12 @@ namespace ts_native_draw
             const uint8_t *tex = rows + L.st * 16;
             const uint8_t *bones = rows + L.boneIndex * 16;
             if (((uintptr_t(tex) | uintptr_t(dst.tex)) & 15u) == 0)
-                copyTextureRows<true, L.skinned>(dst.tex, tex, runs, bank, bones);
+            {
+                if (!L.skinned && plan.nonzeroQ)
+                    copyRigidRows<L.lit>(dst.tex, tex, runs);
+                else
+                    copyTextureRows<true, L.skinned>(dst.tex, tex, runs, bank, bones);
+            }
             else
                 copyTextureRows<false, L.skinned>(dst.tex, tex, runs, bank, bones);
         }
@@ -744,7 +778,10 @@ namespace ts_native_draw
         // Count the real output only, excluding the QA shadow.
         if (plan && cursor.planes.tex && kind != ts_native_xf::EnvMap &&
             ((uintptr_t(data) | uintptr_t(cursor.planes.tex)) & 15u) == 0)
+        {
             g_stripTotals.texVec += cursor.planes.written;
+            if (plan->nonzeroQ) g_stripTotals.texBulk += cursor.planes.written;
+        }
         // Plain uses a four-float texture stride in the planar ring.
         g_stripTotals.bytes += bytes + (kind == ts_native_xf::Plain ? cursor.planes.written * 4u : 0u);
         if (packed && plan)
