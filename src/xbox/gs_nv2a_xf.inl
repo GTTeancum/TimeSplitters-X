@@ -323,13 +323,10 @@
             p = pushMethod(p, 0x40000000u | NV097_DRAW_ARRAYS, words);
             for (; i < stop; ++i)
             {
-                const uint32_t code = xfRanges[i];
-                const uint32_t repeat = code >> 7;
-                if (i != 0u)
-                    *p++ = ((1u - repeat) << 24) | (first - 1u);
-                const uint32_t count = (code & 127u) + repeat;
-                *p++ = ((count - 1u) << 24) | first;
-                first += count;
+                const GSXfRange range(first, xfRanges[i]);
+                if (i != 0u) *p++ = range.bridge();
+                *p++ = range.strip();
+                first += range.count;
             }
         }
         xfRangeCount = 0;
@@ -874,8 +871,8 @@
     }
 
 #if TS_XF_PLANES
-    // At most 64 vertices and 24 physical repeats for a packed group.
-    // Other sources fill this bounded staging span and grow normally.
+    // Complete packed groups use at most 64 slots. Leave space for the
+    // interleaved fallback and its stored duplicates in staging.
     // The packed writer advances over the slots it wrote directly.
     static constexpr uint32_t kStageSlots = 96;
     alignas(16) GSXfVertex xfStage[kStageSlots];
@@ -887,14 +884,14 @@
     bool reserveXfGroup(GSXfCursor &cursor, uint32_t room)
     {
         auto &g = cursor.group;
-        if (!g.strips || g.strips > 24u || g.vertices > 64u || g.vertices < 3u * g.strips ||
-            g.oddStarts > g.strips || g.vertices + g.strips + 1u > room)
+        if (!g.strips || g.strips > 24u || g.vertices > 64u || g.vertices < 3u * g.strips || g.vertices > room)
             return false;
 #if TS_XBOX60_QA
         if (s_bindStats.reserveDiffs) return false;
 #endif
-        // Odd incoming winding inverts every local prefix decision.
-        const uint32_t slots = g.vertices + (cursor.odd ? g.strips - g.oddStarts : g.oddStarts);
+        // The bridge references both endpoints. No stored prefix is needed,
+        // including when the previous group ended on an odd vertex.
+        const uint32_t slots = g.vertices;
         g.reserved = uint8_t(slots);
         noteXfWrite(slots);
         xfUsed += slots;

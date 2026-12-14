@@ -61,7 +61,7 @@
 // the way the pipeline first did it (into a cached array, vu1_native_xf.h),
 // and compared bit for bit with a second decode by the per-layout decoder
 // (decodeXfStrip) that the ring writer uses. The range path also checks
-// physical prefix placement and parity in a shadow buffer. This does not
+// physical prefixes or GPU bridge indices in a shadow buffer. This does not
 // cover segment moves or GPU fetch. Differences count in ringdiff=
 // (status block; must stay 0), the first few are logged.
 #ifndef TS_NATIVE_RING_SELFCHECK
@@ -127,7 +127,7 @@ namespace ts_native_draw
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
         uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
-        uint32_t prefixes = 0, texVec = 0, colorCopy = 0, texBulk = 0;
+        uint32_t prefixes = 0, fetchJoins = 0, texVec = 0, colorCopy = 0, texBulk = 0;
     };
     inline StripTotals g_stripTotals;
 #endif
@@ -346,138 +346,113 @@ namespace ts_native_draw
     };
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-    // Emit one array at a time so each write-combining line fills
-    // before moving to the next array. A span boundary duplicates its
-    // last record at the start of the following span for odd winding.
-    struct PlaneSpans
-    {
-        uint8_t ends[25]; // one per strip plus the end of the group
-        unsigned count = 0;
-
-        template<class Emit>
-        inline void each(Emit emit) const
-        {
-            unsigned first = 0;
-            for (unsigned k = 0; k < count; ++k)
-            {
-                const unsigned end = ends[k];
-                emit(first, end, k);
-                first = end - 1u;
-            }
-        }
-    };
-
-    // Three words for positions/normals, one for RGBA. A span includes
-    // its own winding prefix. Never read a vector beyond its final word.
+    // Each array is one contiguous interval. The GPU fetches both sides
+    // of a join, so even short strips share the same aligned store loop.
+    // Three words for positions/normals, one for RGBA.
     template<unsigned stride>
-    inline void copyPlaneWords(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    inline void copyPlaneWords(uint8_t *out, const uint8_t *in, unsigned vertices)
     {
-        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * stride * 4u);
-            const auto *src = reinterpret_cast<const float *>(in + first * stride * 4u);
-            unsigned words = stride * (end - first);
-            // A winding prefix can shift this span by a word even if
-            // the bank and ring both started aligned. Peel at most three
-            // words once. All long writes then stay inside a cache line.
-            if (words >= 16 && !(uintptr_t(dst) & 3u))
+        auto *dst = reinterpret_cast<float *>(out);
+        const auto *src = reinterpret_cast<const float *>(in);
+        unsigned words = stride * vertices;
+        // The ring can start at any vertex. Peel at most three words
+        // once per plane so long stores stay inside a cache line.
+        if (words >= 16 && !(uintptr_t(dst) & 3u))
+        {
+            const unsigned head = unsigned((-uintptr_t(dst) & 15u) >> 2);
+            if (head & 1u)
             {
-                const unsigned head = unsigned((-uintptr_t(dst) & 15u) >> 2);
-                if (head & 1u)
-                {
-                    std::memcpy(dst, src, 4);
-                    ++src;
-                    ++dst;
-                }
-                if (head & 2u)
-                {
-                    _mm_storel_pi(reinterpret_cast<__m64 *>(dst),
-                                  _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(src)));
-                    src += 2;
-                    dst += 2;
-                }
-                words -= head;
-                do
-                {
-                    const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4);
-                    const auto c = _mm_loadu_ps(src + 8);
-                    _mm_store_ps(dst, a);
-                    _mm_store_ps(dst + 4, b);
-                    _mm_store_ps(dst + 8, c);
-                    src += 12;
-                    dst += 12;
-                    words -= 12;
-                } while (words >= 12);
-                for (; words >= 4; words -= 4, src += 4, dst += 4)
-                    _mm_store_ps(dst, _mm_loadu_ps(src));
+                std::memcpy(dst, src, 4);
+                ++src;
+                ++dst;
             }
-            for (; words >= 4; words -= 4, src += 4, dst += 4)
-                _mm_storeu_ps(dst, _mm_loadu_ps(src));
-            if (words & 2u)
+            if (head & 2u)
             {
                 _mm_storel_pi(reinterpret_cast<__m64 *>(dst),
                               _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(src)));
-                dst += 2;
                 src += 2;
+                dst += 2;
             }
-            if (words & 1u) std::memcpy(dst, src, 4);
-        });
+            words -= head;
+            do
+            {
+                const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4);
+                const auto c = _mm_loadu_ps(src + 8);
+                _mm_store_ps(dst, a);
+                _mm_store_ps(dst + 4, b);
+                _mm_store_ps(dst + 8, c);
+                src += 12;
+                dst += 12;
+                words -= 12;
+            } while (words >= 12);
+            for (; words >= 4; words -= 4, src += 4, dst += 4)
+                _mm_store_ps(dst, _mm_loadu_ps(src));
+        }
+        for (; words >= 4; words -= 4, src += 4, dst += 4)
+            _mm_storeu_ps(dst, _mm_loadu_ps(src));
+        if (words & 2u)
+        {
+            _mm_storel_pi(reinterpret_cast<__m64 *>(dst),
+                          _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(src)));
+            dst += 2;
+            src += 2;
+        }
+        if (words & 1u) std::memcpy(dst, src, 4);
     }
 
     // Commands outside a registered chain already have canonical
     // 16-byte VU rows. Drop W while copying four rows into three blocks.
-    inline void copyVuTriples(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    inline void copyVuTriples(uint8_t *out, const uint8_t *in, unsigned vertices)
     {
-        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 12);
-            const auto *src = reinterpret_cast<const float *>(in + first * 16);
-            for (; first + 4 <= end; first += 4, src += 16, dst += 12)
-            {
-                const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4);
-                const auto c = _mm_loadu_ps(src + 8), d = _mm_loadu_ps(src + 12);
-                const auto ab = _mm_shuffle_ps(a, b, _MM_SHUFFLE(0, 0, 2, 2));
-                const auto cd = _mm_shuffle_ps(c, d, _MM_SHUFFLE(0, 0, 2, 2));
-                _mm_storeu_ps(dst, _mm_shuffle_ps(a, ab, _MM_SHUFFLE(2, 0, 1, 0)));
-                _mm_storeu_ps(dst + 4, _mm_shuffle_ps(b, c, _MM_SHUFFLE(1, 0, 2, 1)));
-                _mm_storeu_ps(dst + 8, _mm_shuffle_ps(cd, d, _MM_SHUFFLE(2, 1, 2, 0)));
-            }
-            for (; first < end; ++first, src += 4, dst += 3) std::memcpy(dst, src, 12);
-        });
+        auto *dst = reinterpret_cast<float *>(out);
+        const auto *src = reinterpret_cast<const float *>(in);
+        unsigned i = 0;
+        for (; i + 4 <= vertices; i += 4, src += 16, dst += 12)
+        {
+            const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4);
+            const auto c = _mm_loadu_ps(src + 8), d = _mm_loadu_ps(src + 12);
+            const auto ab = _mm_shuffle_ps(a, b, _MM_SHUFFLE(0, 0, 2, 2));
+            const auto cd = _mm_shuffle_ps(c, d, _MM_SHUFFLE(0, 0, 2, 2));
+            _mm_storeu_ps(dst, _mm_shuffle_ps(a, ab, _MM_SHUFFLE(2, 0, 1, 0)));
+            _mm_storeu_ps(dst + 4, _mm_shuffle_ps(b, c, _MM_SHUFFLE(1, 0, 2, 1)));
+            _mm_storeu_ps(dst + 8, _mm_shuffle_ps(cd, d, _MM_SHUFFLE(2, 1, 2, 0)));
+        }
+        for (; i < vertices; ++i, src += 4, dst += 3) std::memcpy(dst, src, 12);
     }
 
     // Only the current part's aligned, rigid STQ rows can carry the
     // nonzero proof. Plain fetches three components. Lit also fetches
     // the fourth, so leave the original zero bone slot in that stream.
     template<bool lit>
-    inline void copyRigidRows(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    inline void copyRigidRows(uint8_t *out, const uint8_t *in, unsigned vertices)
     {
         alignas(16) static constexpr uint32_t xyzMask[4] = {~0u, ~0u, ~0u, 0u};
         __m128 xyz;
         std::memcpy(&xyz, xyzMask, sizeof(xyz));
-        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-            const auto *src = reinterpret_cast<const float *>(in + first * 16);
-            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 16);
-            auto store = [&](unsigned offset) {
-                auto row = _mm_load_ps(src + offset);
-                if constexpr (lit) row = _mm_and_ps(row, xyz);
-                _mm_store_ps(dst + offset, row);
-            };
-            for (; first + 4 <= end; first += 4, src += 16, dst += 16)
-            {
-                store(0);
-                store(4);
-                store(8);
-                store(12);
-            }
-            for (; first < end; ++first, src += 4, dst += 4)
-                store(0);
-        });
+        const auto *src = reinterpret_cast<const float *>(in);
+        auto *dst = reinterpret_cast<float *>(out);
+        auto store = [&](unsigned offset) {
+            auto row = _mm_load_ps(src + offset);
+            if constexpr (lit) row = _mm_and_ps(row, xyz);
+            _mm_store_ps(dst + offset, row);
+        };
+        unsigned i = 0;
+        for (; i + 4 <= vertices; i += 4, src += 16, dst += 16)
+        {
+            store(0);
+            store(4);
+            store(8);
+            store(12);
+        }
+        for (; i < vertices; ++i, src += 4, dst += 4)
+            store(0);
     }
 
     // Both arrays have a 16-byte stride. Replace W in the register so
     // each write-combined row is written exactly once. The integer test
     // preserves every nonzero Q bit pattern, including subnormal values.
     template<bool aligned, bool skinned>
-    inline void copyTextureRows(uint8_t *out, const uint8_t *in, const PlaneSpans &runs,
+    inline void copyTextureRows(uint8_t *out, const uint8_t *in, unsigned vertices,
                                 const ts_geometry::Bank *bank, const uint8_t *bones)
     {
         alignas(16) static constexpr float offsets[3][4] = {
@@ -486,26 +461,24 @@ namespace ts_native_draw
         alignas(16) static constexpr uint32_t xyzMask[4] = {~0u, ~0u, ~0u, 0u};
         __m128 xyz;
         std::memcpy(&xyz, xyzMask, sizeof(xyz));
-        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-            const auto *src = reinterpret_cast<const float *>(in + first * 16);
-            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 16);
-            for (unsigned i = first; i < end; ++i, src += 4, dst += 4)
+        const auto *src = reinterpret_cast<const float *>(in);
+        auto *dst = reinterpret_cast<float *>(out);
+        for (unsigned i = 0; i < vertices; ++i, src += 4, dst += 4)
+        {
+            uint32_t q;
+            std::memcpy(&q, src + 2, 4);
+            auto row = aligned ? _mm_load_ps(src) : _mm_loadu_ps(src);
+            row = (q & 0x7fffffffu) ? _mm_and_ps(row, xyz) : _mm_movelh_ps(row, _mm_set_ss(1.0f));
+            if constexpr (skinned)
             {
-                uint32_t q;
-                std::memcpy(&q, src + 2, 4);
-                auto row = aligned ? _mm_load_ps(src) : _mm_loadu_ps(src);
-                row = (q & 0x7fffffffu) ? _mm_and_ps(row, xyz) : _mm_movelh_ps(row, _mm_set_ss(1.0f));
-                if constexpr (skinned)
-                {
-                    uint16_t index;
-                    if (bank) index = bank->indices[i * 4];
-                    else std::memcpy(&index, bones + i * 16, 2);
-                    row = _mm_or_ps(row, _mm_load_ps(offsets[std::min<unsigned>(index, 2u)]));
-                }
-                if constexpr (aligned) _mm_store_ps(dst, row);
-                else _mm_storeu_ps(dst, row);
+                uint16_t index;
+                if (bank) index = bank->indices[i * 4];
+                else std::memcpy(&index, bones + i * 16, 2);
+                row = _mm_or_ps(row, _mm_load_ps(offsets[std::min<unsigned>(index, 2u)]));
             }
-        });
+            if constexpr (aligned) _mm_store_ps(dst, row);
+            else _mm_storeu_ps(dst, row);
+        }
     }
 
     template <uint32_t kind>
@@ -514,43 +487,29 @@ namespace ts_native_draw
     {
         constexpr auto L = ts_native_xf::kLayouts[kind];
         auto &dst = c.planes;
-        PlaneSpans runs;
-        unsigned vertex = 0;
-        const unsigned flip = c.odd ? 0x80u : 0u;
+        const unsigned vertices = plan.vertices;
         for (unsigned k = 0; k < plan.count; ++k)
-        {
-            const unsigned code = plan.codes[k] ^ flip;
-            c.ranges[k] = uint8_t(code);
-            // Write the next possible boundary without a branch on
-            // winding. An even start leaves it for the next strip or
-            // the final sentinel to overwrite.
-            runs.ends[runs.count] = uint8_t(vertex + 1u);
-            runs.count += code >> 7;
-            vertex += code & 127u;
-        }
-        dst.written = vertex + runs.count;
-        runs.ends[runs.count++] = uint8_t(vertex);
+            c.ranges[k] = plan.codes[k] & 127u;
+        dst.written = vertices;
 
         const auto *rows = data + base * 16;
         if (bank)
         {
-            copyPlaneWords<3>(dst.xyz, bank->xyz, runs);
-            if constexpr (L.lit || L.envMap) copyPlaneWords<3>(dst.normal, bank->normals, runs);
-            copyPlaneWords<1>(dst.color, bank->rgba, runs);
+            copyPlaneWords<3>(dst.xyz, bank->xyz, vertices);
+            if constexpr (L.lit || L.envMap) copyPlaneWords<3>(dst.normal, bank->normals, vertices);
+            copyPlaneWords<1>(dst.color, bank->rgba, vertices);
         }
         else
         {
-            copyVuTriples(dst.xyz, rows + L.pos * 16, runs);
-            if constexpr (L.lit || L.envMap) copyVuTriples(dst.normal, rows + L.normal * 16, runs);
-            runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-                for (unsigned i = first; i < end; ++i)
-                {
-                    const uint8_t *rgba = rows + 16 * (L.rgba + i);
-                    const uint32_t abgr = uint32_t(rgba[0]) | (uint32_t(rgba[4]) << 8) |
-                                          (uint32_t(rgba[8]) << 16) | (uint32_t(rgba[12]) << 24);
-                    std::memcpy(dst.color + 4 * (i + repeats), &abgr, 4);
-                }
-            });
+            copyVuTriples(dst.xyz, rows + L.pos * 16, vertices);
+            if constexpr (L.lit || L.envMap) copyVuTriples(dst.normal, rows + L.normal * 16, vertices);
+            for (unsigned i = 0; i < vertices; ++i)
+            {
+                const uint8_t *rgba = rows + 16 * (L.rgba + i);
+                const uint32_t abgr = uint32_t(rgba[0]) | (uint32_t(rgba[4]) << 8) |
+                                      (uint32_t(rgba[8]) << 16) | (uint32_t(rgba[12]) << 24);
+                std::memcpy(dst.color + 4 * i, &abgr, 4);
+            }
         }
         if constexpr (!L.envMap)
         {
@@ -559,12 +518,12 @@ namespace ts_native_draw
             if (((uintptr_t(tex) | uintptr_t(dst.tex)) & 15u) == 0)
             {
                 if (!L.skinned && plan.nonzeroQ)
-                    copyRigidRows<L.lit>(dst.tex, tex, runs);
+                    copyRigidRows<L.lit>(dst.tex, tex, vertices);
                 else
-                    copyTextureRows<true, L.skinned>(dst.tex, tex, runs, bank, bones);
+                    copyTextureRows<true, L.skinned>(dst.tex, tex, vertices, bank, bones);
             }
             else
-                copyTextureRows<false, L.skinned>(dst.tex, tex, runs, bank, bones);
+                copyTextureRows<false, L.skinned>(dst.tex, tex, vertices, bank, bones);
         }
         // A pre-counted group never enters the staging buffer.
         if (!c.group.reserved)
@@ -573,9 +532,9 @@ namespace ts_native_draw
             else c.compactNext += dst.written * sizeof(ts_native_xf::CompactVertex);
         }
         c.join = true;
-        c.odd ^= (vertex & 1u) != 0;
+        c.odd ^= (vertices & 1u) != 0;
         c.strips = plan.count;
-        c.vertices = vertex;
+        c.vertices = vertices;
     }
 
     // A packed group starts at vertex zero in the owned bank. The plan
@@ -678,9 +637,8 @@ namespace ts_native_draw
         c.vertices += plan.vertices;
     }
 
-    // Each strip takes its own range code, but adjacent vertex arrays
-    // need only split at an odd join. Include the next first vertex
-    // in the preceding span as the required duplicate, then restart on it.
+    // Interleaved writers still use a physical duplicate at an odd
+    // boundary. The planar writer references both endpoints on the GPU.
     template <uint32_t kind>
     inline void writeRanges(GSXfCursor &c, const uint8_t *data, const Strip *first, uint32_t count,
                             const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
@@ -785,11 +743,13 @@ namespace ts_native_draw
     };
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
-    inline bool groupFits(const GSXfCursor &cursor, uint32_t first, uint32_t limit, uint32_t count)
+    inline bool groupFits(const GSXfCursor &cursor, uint32_t first, uint32_t limit, uint32_t count,
+                          const StripPlan *plan)
     {
-        // One possible prefix per strip plus the old writer's
-        // one extra slot. Never change when a segment grows.
-        const uint32_t need = limit - first + count + 1;
+        // Match writeRanges. Only a complete planar group can use the
+        // last slots without allowing for interleaved prefix records.
+        const bool planar = plan && cursor.planes.xyz && !cursor.strips && !cursor.vertices;
+        const uint32_t need = limit - first + (planar ? 0u : count + 1u);
         return cursor.compact
             ? limit + 128u <= kDataQwords &&
               uint32_t(cursor.compactEnd - cursor.compactNext) >= need * sizeof(ts_native_xf::CompactVertex)
@@ -800,6 +760,7 @@ namespace ts_native_draw
                           uint32_t count, const StripPlan *plan, uint32_t firstVi, ts_geometry::Draw *packed)
     {
 #if TS_NATIVE_RING_SELFCHECK
+        const bool incomingOdd = cursor.odd;
         const auto *begin = cursor.group.reserved ? nullptr :
             (cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next));
 #endif
@@ -812,6 +773,8 @@ namespace ts_native_draw
         const uint32_t stride = cursor.compact ? sizeof(ts_native_xf::CompactVertex) : sizeof(GSXfVertex);
         const uint32_t bytes = cursor.group.reserved ? cursor.planes.written * stride : uint32_t(end - begin);
         // Count the real output only, excluding the QA shadow.
+        if (plan && cursor.planes.written)
+            g_stripTotals.fetchJoins += incomingOdd ? plan->count - plan->oddStarts : plan->oddStarts;
         if (plan && cursor.planes.tex && kind != ts_native_xf::EnvMap &&
             ((uintptr_t(data) | uintptr_t(cursor.planes.tex)) & 15u) == 0)
         {
@@ -1387,7 +1350,7 @@ namespace ts_native_draw
                         using namespace ts_native_xf;
                         const uint32_t firstVi = plan ? top + L.vertexBase : strips[i].vi;
                         const uint32_t limit = plan ? firstVi + plan->vertices : strips[j-1].vi + strips[j-1].n;
-                        batched = groupFits(cursor, firstVi, limit, j - i);
+                        batched = groupFits(cursor, firstVi, limit, j - i, plan);
 #if TS_NATIVE_RING_SELFCHECK
                         const uint32_t n = limit - firstVi;
                         batched &= !ringDiffered && !g_nv2aTextureStats.ringDiffs;
@@ -1473,8 +1436,24 @@ namespace ts_native_draw
                             for (uint32_t k = i; k < j; ++k)
                             {
                                 const Strip &s = strips[k];
-                                ringDiffered |= codes[k-i] != (s.n | (unsigned(odd) << 7));
-                                if (odd)
+                                const bool stored = odd && !tmp.planes.xyz;
+                                ringDiffered |= codes[k-i] != (s.n | (unsigned(stored) << 7));
+                                if (tmp.planes.xyz)
+                                {
+                                    // Decode the actual DRAW_ARRAYS words on
+                                    // the shadow. The join must fetch last,
+                                    // first, then start again at first.
+                                    const unsigned slot = offset + unsigned(cursor.join);
+                                    const GSXfRange range(slot, codes[k-i]);
+                                    const uint32_t strip = range.strip();
+                                    ringDiffered |= (strip & 0xffffffu) != slot || (strip >> 24) + 1u != s.n;
+                                    if (slot)
+                                    {
+                                        const uint32_t bridge = range.bridge();
+                                        ringDiffered |= (bridge & 0xffffffu) != slot - 1u || (bridge >> 24) != 1u;
+                                    }
+                                }
+                                if (stored)
                                 {
                                     const auto *prefix = base + offset++ * stride;
                                     ringDiffered |= std::memcmp(prefix, prefix + stride, stride) != 0;
@@ -1646,9 +1625,9 @@ namespace ts_native_draw
                 GSXfCursor &cursor = prepared.cursor;
                 const uint32_t first = top + L.vertexBase;
                 // Only offer a complete, nonwrapping group. The backend
-                // decides the winding and available room after state changes.
+                // decides the available room after state changes.
                 if (plan->vertices <= 64u && (L.lit || first + plan->vertices + 128u <= kDataQwords))
-                    cursor.group = {uint8_t(plan->vertices), plan->count, uint8_t(plan->oddStarts), 0, 0};
+                    cursor.group = {uint8_t(plan->vertices), plan->count, 0, 0};
 #if TS_NATIVE_RING_SELFCHECK
                 const uint64_t begin = __builtin_ia32_rdtsc();
                 g_stripTotals.setup += begin - setupStart;
@@ -1668,7 +1647,7 @@ namespace ts_native_draw
                                    : materialFound ? ++g_nv2aTextureStats.materialHits : ++g_nv2aTextureStats.materialMisses);
                     if (cursor.group.reserved ||
                         (prepared.opened && cursor.direct && cursor.ranges && cursor.compact == (!L.lit && !L.skinned) &&
-                         groupFits(cursor, first, first + plan->vertices, plan->count)))
+                         groupFits(cursor, first, first + plan->vertices, plan->count, plan)))
                     {
                         TS_RENDER_COUNT(++g_renderCounters.draws);
                         TS_RENDER_COUNT(g_renderCounters.drawStrips += plan->count);

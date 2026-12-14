@@ -92,6 +92,7 @@ namespace
                  now.uniform - old.uniform, now.streamed - old.streamed, now.planChecks - old.planChecks,
                  now.fused - old.fused, now.fusedRepeat - old.fusedRepeat,
                  unsigned((now.setup - old.setup) / 1000), unsigned((now.begin - old.begin) / 1000));
+        line.add(" fetchJoins=%u", now.fetchJoins - old.fetchJoins);
         line.add(" reused=%u texVec=%u colorCopy=%u texBulk=%u", now.prefixes - old.prefixes, now.texVec - old.texVec,
                  now.colorCopy - old.colorCopy, now.texBulk - old.texBulk);
         old = now;

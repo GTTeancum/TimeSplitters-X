@@ -85,7 +85,8 @@ struct GSXfCursor
     uint32_t inPlaceTaken = 0;
 #if TS_XF_RANGE_JOINS
     // One byte per source strip, owned by the open batch. The high bit
-    // marks a repeated first vertex stored to preserve odd winding.
+    // marks a stored duplicate in the interleaved path. Planar groups
+    // leave it clear and include the first vertex in the GPU bridge.
     uint8_t *ranges = nullptr;
 #if TS_XF_COMPACT_INPUT
     GSXfPlanes planes{}; // null for recording, legacy and deterministic backends
@@ -94,8 +95,8 @@ struct GSXfCursor
     // growing the cursor. The GS lock protects it until endXfRun.
     struct Group
     {
-        uint8_t vertices, strips, oddStarts;
-        uint8_t reserved : 7; // at most 64 original vertices plus 24 duplicates
+        uint8_t vertices, strips;
+        uint8_t reserved : 7; // one physical slot per original vertex
         uint8_t finalOdd : 1;
     } group{};
 #endif
