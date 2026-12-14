@@ -158,9 +158,6 @@ namespace ts_record
     // R1 (ts_record_exec.cpp): runs the descriptor's ops through the
     // decoder's helpers; false (nothing done) when its entry assumption does
     // not hold (the caller expands the token: T0).
-#if TS_XBOX60_QA
-    void noteReplay(uint32_t slot, const RecDesc &desc);
-#endif
     bool replayRecord(PS2Memory &memory, const RecDesc &desc, Vif1RecordWindow *window = nullptr);
     bool recordEntryHolds(const PS2Memory &memory, const RecDesc &desc);
 

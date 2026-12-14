@@ -41,8 +41,8 @@ namespace
     {
         uint32_t rows[3] = {}, xyz = 0, other = 0, packets = 0;
         uint64_t replay = 0, replayNative = 0;
-        uint32_t linear = 0, chains = 0, repeated = 0, bytes = 0, repeatBytes = 0;
-        uint32_t sampled = 0, equal = 0, alignedGroups = 0, tails = 0, expanded = 0;
+        uint32_t linear = 0, chains = 0, bytes = 0;
+        uint32_t alignedGroups = 0, tails = 0, expanded = 0;
         uint32_t parts = 0, partArrays = 0, plans = 0, partDiffs = 0, partChecks = 0;
         uint32_t formats[16] = {}, masked = 0, mode = 0, strided = 0;
     } s_uploads;
@@ -64,11 +64,8 @@ namespace
                  s_uploads.masked - previous.masked, s_uploads.mode - previous.mode,
                  s_uploads.strided - previous.strided, g_nv2aTextureStats.drawDiffs,
                  g_nv2aTextureStats.drawChecked, g_nv2aTextureStats.ringDiffs, g_nv2aTextureStats.ringChecked);
-        line.add(" linear=%u chains=%u repeated=%u bytes=%u repeatBytes=%u sampled=%u equal=%u",
-                 s_uploads.linear - previous.linear, s_uploads.chains - previous.chains,
-                 s_uploads.repeated - previous.repeated, s_uploads.bytes - previous.bytes,
-                 s_uploads.repeatBytes - previous.repeatBytes, s_uploads.sampled - previous.sampled,
-                 s_uploads.equal - previous.equal);
+        line.add(" linear=%u chains=%u bytes=%u", s_uploads.linear - previous.linear,
+                 s_uploads.chains - previous.chains, s_uploads.bytes - previous.bytes);
         line.add(" aligned=%u tails=%u expanded=%u", s_uploads.alignedGroups - previous.alignedGroups,
                  s_uploads.tails - previous.tails, s_uploads.expanded - previous.expanded);
         line.add(" parts=%u arrays=%u plans=%u partDiff=%u/%u", s_uploads.parts - previous.parts,
@@ -1055,63 +1052,6 @@ namespace ts_record
 #endif
     }
 
-#if TS_XBOX60_QA
-    // Registry reuse is an upper bound. Separately compare every payload
-    // byte for one sampled precalc chain per frame. Never reuse this data.
-    void noteReplay(uint32_t slot, const RecDesc &desc)
-    {
-        if (desc.origin != kPrecalc || slot >= 4096u)
-            return;
-        struct Stamp { uint32_t frame, chain; };
-        static Stamp seen[4096];
-        const uint32_t frame = g_nv2aTextureStats.gameFrames;
-        const bool repeat = seen[slot].frame == frame && seen[slot].chain == desc.chain;
-        seen[slot] = {frame, desc.chain};
-        ++s_uploads.chains;
-        s_uploads.bytes += desc.pieceBytes;
-        if (repeat)
-        {
-            ++s_uploads.repeated;
-            s_uploads.repeatBytes += desc.pieceBytes;
-        }
-        static uint8_t snapshot[16384];
-        static uint32_t sampleFrame = ~0u, address, fingerprint, length, tick;
-        if (!desc.linearRows || desc.pieceBytes > sizeof(snapshot))
-            return;
-        const bool save = sampleFrame != frame;
-        if (save)
-        {
-            if (repeat || (++tick % 73u) != 0)
-                return;
-            sampleFrame = frame;
-            address = desc.chain;
-            fingerprint = desc.fingerprint;
-            length = 0;
-        }
-        else if (address != desc.chain || fingerprint != desc.fingerprint)
-            return;
-        unsigned bytes = 0;
-        if (!save)
-            ++s_uploads.sampled;
-        for (const RecOp *op = desc.ops(); op < desc.ops() + desc.opCount; ++op)
-        {
-            if (!(op->cmd & 0x40000000u)) continue; // linear UNPACK only
-            const unsigned n = payloadBytes(op->cmd);
-            if (bytes + n > sizeof(snapshot))
-                return;
-            if (save)
-                std::memcpy(snapshot + bytes, op->data, n);
-            else if (bytes + n > length || std::memcmp(snapshot + bytes, op->data, n))
-                return;
-            bytes += n;
-        }
-        if (save)
-            length = bytes;
-        else if (length == bytes)
-            ++s_uploads.equal;
-    }
-#endif
-
     bool recordEntryHolds(const PS2Memory &memory, const RecDesc &desc)
     {
         if ((desc.flags & kReplayable) == 0u)
@@ -1202,6 +1142,11 @@ namespace ts_record
         {
             s_uploads.replay += __builtin_ia32_rdtsc() - begin;
             s_uploads.replayNative += uint32_t(g_nv2aTextureStats.kcycNative - native);
+            if (desc.origin == kPrecalc)
+            {
+                ++s_uploads.chains;
+                s_uploads.bytes += desc.pieceBytes;
+            }
         }
 #endif
         return true;

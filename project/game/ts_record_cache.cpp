@@ -319,9 +319,6 @@ namespace
 #endif
             if (replayRecord(memory, *desc, &window))
             {
-#if TS_XBOX60_QA
-                noteReplay(token.id, *desc);
-#endif
                 ++g_renderCounters.recR1;
                 return Vif1ExecResult::Done;
             }
