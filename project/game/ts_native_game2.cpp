@@ -3799,6 +3799,8 @@ namespace
 
     void nativeMoveTest(G_ARGS) { nativeMoveTestLevel(G_PASS, 0u); }
 
+#include "ts_native_slide.inl"
+
 #endif // TS_NATIVE_TRANSCRIBED_COLLISION
 #if TS_NATIVE_TRANSCRIBED_LIGHT
     // ---- obinstCalcAmbientLight (0x25aae0)
@@ -10770,6 +10772,22 @@ namespace
         setFloat(c, 13, nearFloat(rng, 0.5f, 0.4f));
     }
 
+#if TS_NATIVE_TRANSCRIBED_COLLISION
+    void setupSlide(TestRng &rng, R5900Context &c, uint8_t *rdram)
+    {
+        setupMoveTest(rng, c, rdram);
+        R5900Context *ctx = &c;
+        // The wrapper supplies the candidate position on its own stack.
+        // Its last two arguments are the floor output and the mode.
+        SET_GPR_U64(ctx, 7, GPR_U64(ctx, 8));
+        SET_GPR_U64(ctx, 8, GPR_U64(ctx, 9));
+        const uint32_t id = GPR_U32(ctx, 4);
+        writeTestWord(rdram, kLocalPlayersAddress, id + ((rng.next() >> 12) & 1u));
+        if (rng.next() & 0x100u)
+            writeTestWord(rdram, kMvState + id * 0x1210 + 0x119c, 0);
+    }
+#endif
+
     constexpr uint32_t kErrnoAddress = 0x00383020u; // errno (through 0x38330C)
 
     constexpr SavedRegion kTestGlobals[] = {
@@ -10810,6 +10828,8 @@ namespace
         {"calMatrices", 0x212E08u, &calMatrices_0x212e08, &nativeCalMatrices, &setupCalMatrices, true, kErrnoExtra, 1u},
 #if TS_NATIVE_TRANSCRIBED_COLLISION
         {"moveTest", 0x27D0C0u, &moveTest_0x27d0c0, &nativeMoveTest, &setupMoveTest, true, kMoveExtra, 2u},
+        {"moveTestDoSlide", 0x27DB10u, &moveTestDoSlide_0x27db10, &nativeMoveTestDoSlide, &setupSlide, true,
+         kMoveExtra, 2u},
 #endif // TS_NATIVE_TRANSCRIBED_COLLISION
         {"rotateChr", 0x2BC5D0u, &rotateChr_0x2bc5d0, &nativeRotateChr, &setupRotateChr, true, kErrnoExtra, 1u},
 #if TS_NATIVE_TRANSCRIBED_LIGHT
@@ -10938,7 +10958,7 @@ namespace
     // native run and compared after it.
 #if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
     // Release the memory and heap snapshots before starting the game.
-    constexpr int kMatrixCases = TS_NATIVE_MATH_SELFTEST ? kTestCases : 64;
+    constexpr int kGame2Cases = TS_NATIVE_MATH_SELFTEST ? kTestCases : 64;
     constexpr uint32_t kImageBytes = kScratchBytes + kHeapBytes;
     TestOutcome testFunction2(PS2Runtime &runtime, uint8_t *rdram, const NativeEntry &fn, const char *tag,
                               uint8_t *before)
@@ -10955,7 +10975,7 @@ namespace
         for (uint32_t offset = 0; offset < kScratchBytes; offset += 4u)
             writeTestWord(rdram, kScratch + offset, rng.next());
         randomContext(rng, base);
-        for (int i = 0; i < kMatrixCases; ++i)
+        for (int i = 0; i < kGame2Cases; ++i)
         {
             randomInputs(rng, base);
             for (uint32_t offset = 0; offset < kOperandBytes; offset += 4u)
@@ -11004,8 +11024,8 @@ namespace
         return outcome;
     }
 
-    // QA checks the complete matrix loop. The extended check includes
-    // the other replacements in this file.
+    // QA compares the complete matrix loop and both movement entry
+    // points. The extended check includes all the other replacements.
     // Returns the set of functions that passed.
     uint32_t selfTest(PS2Runtime &runtime)
     {
@@ -11026,17 +11046,19 @@ namespace
         std::memcpy(saved, rdram + kScratch, kScratchBytes);
         std::memcpy(savedHeap, rdram + kHeap, kHeapBytes);
         gatherRegions(kTestGlobals, kGlobalCount, rdram, savedGlobals);
-        uint32_t passed = 0, failed = 0, mismatches = 0, nanOnly = 0;
+        uint32_t passed = 0, checked = 0, failed = 0, mismatches = 0, nanOnly = 0;
         {
             ClockHold hold(runtime);
             for (uint32_t i = 0; i < kNativeGame2Count; ++i)
             {
                 const NativeEntry &fn = kNativeGame2[i];
-                if (!TS_NATIVE_MATH_SELFTEST && fn.address != 0x212e08u)
+                if (!TS_NATIVE_MATH_SELFTEST && fn.address != 0x212e08u &&
+                    fn.address != 0x27d0c0u && fn.address != 0x27db10u)
                 {
                     passed |= 1u << i;
                     continue;
                 }
+                ++checked;
                 const TestOutcome outcome = testFunction2(runtime, rdram, fn, "game2", work);
                 mismatches += outcome.mismatches;
                 nanOnly += outcome.nanOnly;
@@ -11051,7 +11073,7 @@ namespace
                         g_tsNativeMath.firstFailed = fn.name;
                 }
                 std::fprintf(stderr, "[TS:game2] %-22s %s: %d cases, %u differ, %u only in NaN payloads\n", fn.name,
-                             outcome.mismatches != 0u ? "ORIGINAL" : "native", kMatrixCases, outcome.mismatches,
+                             outcome.mismatches != 0u ? "ORIGINAL" : "native", kGame2Cases, outcome.mismatches,
                              outcome.nanOnly);
             }
         }
@@ -11064,8 +11086,7 @@ namespace
         g_tsNativeMath.failed += failed;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
         std::fprintf(stderr, "[TS:game2] self-test: %u of %u native, %u cases differ, %u NaN-only, %u ms\n",
-                     (TS_NATIVE_MATH_SELFTEST ? kNativeGame2Count : 1u) - failed,
-                     TS_NATIVE_MATH_SELFTEST ? kNativeGame2Count : 1u, mismatches, nanOnly, static_cast<uint32_t>(ms.count()));
+                     checked - failed, checked, mismatches, nanOnly, static_cast<uint32_t>(ms.count()));
         return passed;
     }
 #endif
@@ -11076,6 +11097,9 @@ void registerTsNativeGame2(PS2Runtime &runtime)
     uint32_t enabled = (1u << kNativeGame2Count) - 1u;
 #if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
     enabled = selfTest(runtime);
+#endif
+#if TS_XBOX60_QA && TS_NATIVE_TRANSCRIBED_COLLISION
+    slideWork = {}; // Exclude startup comparisons from movement counts.
 #endif
     const bool treeOk = registerObjectFunctions(runtime);
     uint32_t native = 0;
