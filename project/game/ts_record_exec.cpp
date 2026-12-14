@@ -965,8 +965,8 @@ namespace
                    Vif1RecordWindow *window)
     {
 #if TS_XBOX60_QA
-        static uint32_t sequence;
-        if ((++sequence & 255u) == 1u && !s_compare)
+        static uint32_t sampleSequence;
+        if ((++sampleSequence & 255u) == 1u && !s_compare)
         {
             if (window) window->finish(memory);
             s_compare = true;
