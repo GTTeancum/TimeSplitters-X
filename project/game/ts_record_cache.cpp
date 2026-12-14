@@ -346,6 +346,9 @@ namespace
         hooks.admitCall = &admitCall;
         hooks.admitListToken = &admitListToken;
         hooks.execute = &execute;
+#if !TS_VU1_DEBT_SITES && TS_MSCAL_FAST && !TS_DET
+        hooks.uploadMatrix = &uploadMatrix;
+#endif
         hooks.expand = &expand;
         hooks.debtBeforeWrite = s_debtBeforeWrite;
         hooks.debtBeforeProgram = s_debtBeforeProgram;

@@ -68,14 +68,12 @@ enum class Vif1ExecResult : uint8_t
 struct Vif1RecordWindow
 {
     void (*settle)(PS2Memory &) = nullptr;
-    bool (*acceptMatrix)(PS2Memory &, uint32_t upload, uint32_t call, const uint8_t *rows) = nullptr;
 
     void finish(PS2Memory &memory)
     {
         if (!settle) return;
         const auto flush = settle;
         settle = nullptr;
-        acceptMatrix = nullptr;
         flush(memory);
     }
 };
@@ -96,6 +94,11 @@ struct Vif1RecordHooks
     // beyond VIF/VU1 state.
     Vif1ExecResult (*execute)(void *owner, PS2Memory &memory, const Vif1Token &token, bool dry,
                               Vif1RecordWindow &window) = nullptr;
+    // A verified STCYCL 4/4, V4-32 upload and MSCAL. True consumes
+    // all three, including the call's register effects. False leaves
+    // the window and machine unchanged for the ordinary decoder.
+    bool (*uploadMatrix)(PS2Memory &, uint32_t upload, uint32_t call, const uint8_t *rows,
+                         Vif1RecordWindow &window) = nullptr;
     // A chain token's original pieces (kept by the registry), for a data
     // read that crosses into it (tokmid) and for dry decodes.
     const Vif1Piece *(*expand)(void *owner, const Vif1Token &token, size_t &count) = nullptr;

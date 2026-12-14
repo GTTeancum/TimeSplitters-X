@@ -1894,6 +1894,9 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
 #if defined(PLATFORM_XBOX)
 #if TS_NATIVE_RECORDS
     Vif1RecordWindow window;
+#if !TS_VU1_DEBT_SITES && TS_RENDER_COUNTERS < 2 && !TS_MEASURE_PUSHBC
+    const auto matrixUpload = vif1RecordHooks().uploadMatrix;
+#endif
     // Where the command being decoded started (vif1Carry).
     uint32_t cmdLeft = 0, cmdExpansions = 0;
     bool cmdInExpansion = false;
@@ -2233,6 +2236,7 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
                             vif1_regs.code = 0;
                             vif1_regs.num = 0;
                             const uint32_t row = (upload + vif1_regs.tops) & 1023u;
+                            bool consumed = false;
                             if (head)
                             {
                                 window.finish(*this);
@@ -2246,19 +2250,25 @@ uint32_t PS2Memory::decodeVIF1Pieces(const Vif1Piece *pieces, size_t count, uint
                             }
                             else
                             {
-                                if (window.settle && !window.acceptMatrix(*this, upload, call, src))
+                                consumed = matrixUpload && matrixUpload(*this, upload, call, src, window);
+                                if (!consumed)
+                                {
                                     window.finish(*this);
-                                vif1_regs.cycle = 0x0404;
-                                g_vu1WatchedRows.note(row, 4);
-                                copyVuRows(m_vu1Data, row, src, 4);
+                                    vif1_regs.cycle = 0x0404;
+                                    g_vu1WatchedRows.note(row, 4);
+                                    copyVuRows(m_vu1Data, row, src, 4);
+                                }
                                 counts.fast += 4;
 #if TS_XBOX60_QA
                                 ++g_vif1Timing.matrices;
 #endif
                             }
-                            vif1_regs.code = call;
-                            vif1_regs.num = 0;
-                            vif1Mscal(call);
+                            if (!consumed)
+                            {
+                                vif1_regs.code = call;
+                                vif1_regs.num = 0;
+                                vif1Mscal(call);
+                            }
                             uint32_t finalCode;
                             if (!in.finishUploadCall(head != nullptr, finalCode)) break;
                             vif1_regs.code = finalCode;

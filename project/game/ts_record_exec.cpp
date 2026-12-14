@@ -336,6 +336,7 @@ namespace
     {
         uint32_t groups, packed, rows, replaced, settled, declined, samples, diffs;
         uint32_t continued, matrices, patched, bones;
+        uint32_t combined, matrixChecks, matrixDiffs;
         uint32_t folded, blocks, blockBytes, single;
         uint64_t restore;
     } s_geometry{};
@@ -358,7 +359,8 @@ namespace
         line.add(" continued=%u bridged=%u patched=%u bones=%u",
                  g.continued - prev.continued, g.matrices - prev.matrices,
                  g.patched - prev.patched, g.bones - prev.bones);
-        line.add(" splitSix=%u", g_vif1Timing.splitSix - previous.splitSix);
+        line.add(" splitSix=%u joined=%u mDiff=%u/%u", g_vif1Timing.splitSix - previous.splitSix,
+                 g.combined - prev.combined, g.matrixDiffs, g.matrixChecks);
         line.add(" folded=%u blocks=%u bytes=%u single=%u", g.folded - prev.folded,
                  g.blocks - prev.blocks, g.blockBytes - prev.blockBytes, g.single - prev.single);
         line.add(" next=%u posDiff=%u/%u", g_vif1Timing.following - previous.following,
@@ -423,28 +425,77 @@ namespace
         s_busy = false;
     }
 
-    // A part's model and light references each upload exactly the four
-    // rows consumed by the following constant entry. Its only other inputs
-    // and destinations are the fixed rows below every accepted TOP.
-    bool acceptMatrix(PS2Memory &memory, uint32_t upload, uint32_t call, const uint8_t *rows)
+    // For a recognised four-row upload, both the original TOP data and
+    // the program results must be visible afterwards. The source is
+    // disjoint from VU memory, and the TOP rows cannot alias constants.
+    inline void writeMatrix(uint8_t *vu, const uint8_t *rows, unsigned row, unsigned offset)
     {
-        unsigned offset;
-        switch ((call & 65535u) * 8u)
+        const auto *src = reinterpret_cast<const float *>(rows);
+        auto *input = reinterpret_cast<float *>(vu + row * 16);
+        auto *base = reinterpret_cast<float *>(vu);
+        if (offset >= 22)
         {
-        case 0x3d40: offset = 4; break;
-        case 0x3e20: offset = 8; break;
-        case 0x3f00: offset = 12; break;
-        case 0x3af8: offset = 22; break;
-        case 0x3b50: offset = 26; break;
-        case 0x3ba8: offset = 30; break;
-        case 0x3c00: offset = 34; break;
-        default: return false;
+            const unsigned dest = 106u + (offset - 22u);
+            for (unsigned i = 0; i < 16; i += 4)
+            {
+                const auto v = _mm_loadu_ps(src + i);
+                _mm_store_ps(input + i, v);
+                _mm_store_ps(base + dest * 4 + i, v);
+            }
+            g_vu1WatchedRows.note(dest, 4);
+            return;
         }
-        const unsigned top = memory.vif1_regs.tops;
-        if ((upload & 1023u) != offset || top < 122u || top > 1024u - 38u ||
-            !memory.vif1NativeActive(ts_geometry::program()))
-            return false;
 
+        // Keep the four multiplies and three additions in the microprogram's
+        // order. Only entry 3d40 also saves the original model at rows 4..7.
+        const auto a = _mm_load_ps(base), b = _mm_load_ps(base + 4);
+        const auto c = _mm_load_ps(base + 8), d = _mm_load_ps(base + 12);
+        for (unsigned i = 0; i < 16; i += 4)
+        {
+            const auto m = _mm_loadu_ps(src + i);
+            _mm_store_ps(input + i, m);
+            if (offset == 4) _mm_store_ps(base + 16 + i, m);
+            auto result = _mm_mul_ps(a, _mm_shuffle_ps(m, m, 0x00));
+            result = _mm_add_ps(result, _mm_mul_ps(b, _mm_shuffle_ps(m, m, 0x55)));
+            result = _mm_add_ps(result, _mm_mul_ps(c, _mm_shuffle_ps(m, m, 0xaa)));
+            result = _mm_add_ps(result, _mm_mul_ps(d, _mm_shuffle_ps(m, m, 0xff)));
+            _mm_store_ps(base + (offset + 4u) * 4u + i, result);
+        }
+        if (offset == 4) g_vu1WatchedRows.note(4, 4);
+        g_vu1WatchedRows.note(offset + 4u, 4);
+    }
+
+#if TS_XBOX60_QA
+    // No second MSCAL or GPU submission. Compare against the separate
+    // UNPACK and constant routine on the existing private reference image.
+    __attribute__((noinline)) void inspectMatrix(uint8_t *vu, const uint8_t *rows, unsigned top,
+                                                  unsigned offset, uint32_t upload, uint32_t pc)
+    {
+        if (!s_compare)
+            std::memcpy(s_expected, vu, 122u * 16u);
+        const auto before = g_vu1WatchedRows;
+        mirror(rows, upload, top);
+        vu1NativeConstantEntry(pc, s_expected, top);
+        const auto expected = g_vu1WatchedRows;
+        g_vu1WatchedRows = before;
+
+        const unsigned row = top + offset;
+        writeMatrix(vu, rows, row, offset);
+        ++s_geometry.matrixChecks;
+        if (g_vu1WatchedRows.dirty != expected.dirty || g_vu1WatchedRows.writes != expected.writes ||
+            std::memcmp(vu + row * 16u, s_expected + row * 16u, 64) ||
+            std::memcmp(vu, s_expected, 122u * 16u))
+        {
+            ++s_geometry.matrixDiffs;
+            std::memcpy(vu + row * 16u, s_expected + row * 16u, 64);
+            std::memcpy(vu, s_expected, 122u * 16u);
+            g_vu1WatchedRows = expected;
+        }
+    }
+#endif
+
+    bool bridgeMatrix(unsigned top, unsigned offset, const uint8_t *rows)
+    {
         for (const auto &bank : s_banks)
             if (bank.layout && bank.top != top && top < bank.top + 224u && bank.top < top + 224u)
                 return false;
@@ -470,15 +521,6 @@ namespace
         }
 #if TS_XBOX60_QA
         ++s_geometry.matrices;
-        if (s_compare)
-        {
-            mirror(rows, upload, top);
-            // Run the normal constant code on the eager reference image.
-            // Its dirty flags must never reach the live renderer.
-            const auto watched = g_vu1WatchedRows;
-            vu1NativeConstantEntry((call & 65535u) * 8u, s_expected, top);
-            g_vu1WatchedRows = watched;
-        }
 #endif
         return true;
     }
@@ -900,7 +942,6 @@ namespace
             (s_banks[0].layout || s_banks[1].layout))
         {
             window->settle = &closeWindow;
-            window->acceptMatrix = &acceptMatrix;
             return;
         }
         if (window && window->settle) window->finish(memory);
@@ -963,6 +1004,52 @@ namespace
 namespace ts_record
 {
 #if !TS_VU1_DEBT_SITES
+    // takeUploadCall already proved the format, count, call opcode and
+    // source span. Refuse before writing anything if the live program,
+    // buffer ownership or destination differs from the expected pair.
+    bool uploadMatrix(PS2Memory &memory, uint32_t upload, uint32_t call, const uint8_t *rows,
+                      Vif1RecordWindow &window)
+    {
+        unsigned offset;
+        const uint32_t pc = (call & 65535u) * 8u;
+        switch (pc)
+        {
+        case 0x3d40: offset = 4; break;
+        case 0x3e20: offset = 8; break;
+        case 0x3f00: offset = 12; break;
+        case 0x3af8: offset = 22; break;
+        case 0x3b50: offset = 26; break;
+        case 0x3ba8: offset = 30; break;
+        case 0x3c00: offset = 34; break;
+        default: return false;
+        }
+        auto &regs = memory.vif1_regs;
+        const unsigned top = regs.tops;
+        uint8_t *const vu = memory.getVU1Data();
+        if ((upload & 1023u) != offset || top < 122u || top > 1024u - 38u ||
+            top < g_vu1WatchedRows.pastLast || (uintptr_t(vu) & 15u) || PS2Memory::onVif1Worker() ||
+            s_busy != (window.settle != nullptr) || (window.settle && window.settle != &closeWindow))
+            return false;
+        const auto src = uintptr_t(rows), base = uintptr_t(vu);
+        if (src < base ? base - src < 64u : src - base < 16384u) return false;
+#if TS_XBOX60_QA
+        if (s_geometry.matrixDiffs || s_geometry.diffs) return false;
+#endif
+        if (!memory.vif1NativeActive(ts_geometry::program())) return false;
+        if (window.settle && !bridgeMatrix(top, offset, rows)) return false;
+        regs.cycle = 0x0404;
+#if TS_XBOX60_QA
+        if (!(s_geometry.combined++ & 255u) || s_compare)
+            inspectMatrix(vu, rows, top, offset, upload, pc);
+        else
+#endif
+            writeMatrix(vu, rows, top + offset, offset);
+        // Preserve TOP/ITOP, DBF, CODE/NUM, D/T enables and VPU_STAT
+        // at each individual call, before the decoder reads the next REF.
+        memory.noteNativeMscal(pc, 1u, call);
+        return true;
+    }
+
     // The level builder uses header, XYZ, optional indices, STQ,
     // colour, optional normals, then an optional material. Only XYZ,
     // indices, colour and normals round up to a four-vertex boundary.

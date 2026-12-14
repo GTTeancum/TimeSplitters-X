@@ -158,6 +158,7 @@ namespace ts_record
     // R1 (ts_record_exec.cpp): runs the descriptor's ops through the
     // decoder's helpers; false (nothing done) when its entry assumption does
     // not hold (the caller expands the token: T0).
+    bool uploadMatrix(PS2Memory &memory, uint32_t upload, uint32_t call, const uint8_t *rows, Vif1RecordWindow &window);
     bool replayRecord(PS2Memory &memory, const RecDesc &desc, Vif1RecordWindow *window = nullptr);
     bool recordEntryHolds(const PS2Memory &memory, const RecDesc &desc);
 
