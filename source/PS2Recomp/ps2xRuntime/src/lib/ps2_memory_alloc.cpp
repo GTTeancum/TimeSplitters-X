@@ -2,10 +2,8 @@
 // code and data): their allocation and release, split out of ps2_memory.cpp
 // (src/xbox/PUSH-BC-PLAN.md W0-S; owned by B-PLATFORM) behind
 // ps2xHostAllocGuest / ps2xHostFreeGuest (runtime/ps2_memory.h), the
-// placement seam of section 6, I-13. Today both are new[] and delete[], as
-// before; RDRAM first asks the weak platform hook, which declines until
-// C-XF's M8 placement defines it (B-PLATFORM's page-aligned allocations
-// come through the same two functions).
+// placement seam of section 6, I-13. RDRAM first asks the optional
+// placement hook. Ordinary guest memory uses cached virtual pages.
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_vu1_watch.h"
 #include "ps2x/exceptions.h"
@@ -14,19 +12,17 @@
 #include <exception>
 #include <iostream>
 
-// TS_GUEST_PAGE_ALIGN 1 (src/xbox/PUSH-BC-PLAN.md M3.8, B-PLATFORM; Xbox
-// only; gated on the console's MISALIGN_MEM_REF count, so 0 by default):
-// RDRAM and GS VRAM come from VirtualAlloc, page-aligned, instead of
-// dlmalloc, which hands large blocks out at a page + 8 bytes (so every
-// 16-byte guest quadword straddled a 16-byte boundary and every 64-byte
-// line held parts of two). The small memories (scratchpad 16 KB, VU0 code
+// Keep the host base of each guest memory page-aligned. A large heap
+// allocation can start eight bytes into a page. That defeats the SSE
+// alignment checks on even perfectly aligned guest arrays. No physical
+// contiguity is needed. The small memories (scratchpad 16 KB, VU0 code
 // and data 4 KB each, VU1 code and data 16 KB each: 56 KB) share one
 // page-aligned VirtualAlloc block, each 4 KB-aligned in it. The contents
 // are the same (zeroed by allocateGuestMemory as before); only the host
 // addresses move. The platform placement hook (ps2xPlatformAllocRdram, C-XF)
 // still goes first for RDRAM. 0: new[] / delete[], as before.
 #ifndef TS_GUEST_PAGE_ALIGN
-#define TS_GUEST_PAGE_ALIGN 0
+#define TS_GUEST_PAGE_ALIGN 1
 #endif
 #if TS_GUEST_PAGE_ALIGN && defined(PLATFORM_XBOX)
 #include <windows.h>
@@ -127,7 +123,10 @@ void ps2xHostFreeGuest(Ps2GuestMemoryKind kind, uint8_t *memory, size_t bytes)
     if (kind == Ps2GuestMemoryKind::Rdram && ps2xPlatformFreeRdram(memory, bytes))
         return;
 #if PS2X_GUEST_PAGES
-    if (s_smallBlock && memory >= s_smallBlock && memory < s_smallBlock + kSmallBlockBytes)
+    // A failed page allocation can leave a mixture of heap and page
+    // allocations. Only release the exact slot handed out for this kind.
+    const SmallSlot *slot = smallSlot(kind, bytes);
+    if (s_smallBlock && slot && memory == s_smallBlock + slot->offset)
     {
         s_smallLive &= ~(1u << static_cast<uint32_t>(kind));
         if (s_smallLive == 0u)

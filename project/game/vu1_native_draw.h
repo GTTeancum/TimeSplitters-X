@@ -127,7 +127,7 @@ namespace ts_native_draw
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
         uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
-        uint32_t prefixes = 0;
+        uint32_t prefixes = 0, texVec = 0;
     };
     inline StripTotals g_stripTotals;
 #endif
@@ -415,6 +415,41 @@ namespace ts_native_draw
         });
     }
 
+    // Both arrays have a 16-byte stride. Replace W in the register so
+    // each write-combined row is written exactly once. The integer test
+    // preserves every nonzero Q bit pattern, including subnormal values.
+    template<bool aligned, bool skinned>
+    inline void copyTextureRows(uint8_t *out, const uint8_t *in, const PlaneSpans &runs,
+                                const ts_geometry::Bank *bank, const uint8_t *bones)
+    {
+        alignas(16) static constexpr float offsets[3][4] = {
+            {0, 0, 0, 0}, {0, 0, 0, 4}, {0, 0, 0, 8}
+        };
+        alignas(16) static constexpr uint32_t xyzMask[4] = {~0u, ~0u, ~0u, 0u};
+        __m128 xyz;
+        std::memcpy(&xyz, xyzMask, sizeof(xyz));
+        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+            const auto *src = reinterpret_cast<const float *>(in + first * 16);
+            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 16);
+            for (unsigned i = first; i < end; ++i, src += 4, dst += 4)
+            {
+                uint32_t q;
+                std::memcpy(&q, src + 2, 4);
+                auto row = aligned ? _mm_load_ps(src) : _mm_loadu_ps(src);
+                row = (q & 0x7fffffffu) ? _mm_and_ps(row, xyz) : _mm_movelh_ps(row, _mm_set_ss(1.0f));
+                if constexpr (skinned)
+                {
+                    uint16_t index;
+                    if (bank) index = bank->indices[i * 4];
+                    else std::memcpy(&index, bones + i * 16, 2);
+                    row = _mm_or_ps(row, _mm_load_ps(offsets[std::min<unsigned>(index, 2u)]));
+                }
+                if constexpr (aligned) _mm_store_ps(dst, row);
+                else _mm_storeu_ps(dst, row);
+            }
+        });
+    }
+
     template <uint32_t kind>
     inline void writePlanes(GSXfCursor &c, const ts_geometry::Bank *bank,
                             const uint8_t *data, const StripPlan &plan, unsigned base)
@@ -466,28 +501,12 @@ namespace ts_native_draw
         }
         if constexpr (!L.envMap)
         {
-            const uint8_t *tex = data + (base + L.st) * 16;
-            runs.each([&](unsigned first, unsigned end, unsigned repeats) {
-                for (unsigned i = first; i < end; ++i)
-                {
-                    uint8_t *to = dst.tex + 16 * (i + repeats);
-                    const uint8_t *from = tex + 16 * i;
-                    uint32_t q, bone = 0;
-                    std::memcpy(&q, from + 8, 4);
-                    if (!(q & 0x7fffffffu)) q = 0x3f800000u;
-                    if constexpr (L.skinned)
-                    {
-                        uint16_t index;
-                        if (bank) index = bank->indices[i * 4];
-                        else std::memcpy(&index, rows + (L.boneIndex + i) * 16, 2);
-                        bone = index == 0 ? 0 : index == 1 ? 0x40800000u : 0x41000000u;
-                    }
-                    _mm_storel_pi(reinterpret_cast<__m64 *>(to),
-                                  _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(from)));
-                    std::memcpy(to + 8, &q, 4);
-                    std::memcpy(to + 12, &bone, 4);
-                }
-            });
+            const uint8_t *tex = rows + L.st * 16;
+            const uint8_t *bones = rows + L.boneIndex * 16;
+            if (((uintptr_t(tex) | uintptr_t(dst.tex)) & 15u) == 0)
+                copyTextureRows<true, L.skinned>(dst.tex, tex, runs, bank, bones);
+            else
+                copyTextureRows<false, L.skinned>(dst.tex, tex, runs, bank, bones);
         }
         // Advance the reservation in the same units as a staged group.
         if constexpr (L.lit) c.next += dst.written;
@@ -728,6 +747,10 @@ namespace ts_native_draw
 #if TS_NATIVE_RING_SELFCHECK
         const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
         const uint32_t bytes = uint32_t(end - begin);
+        // Count the real output only, excluding the QA shadow.
+        if (plan && cursor.planes.tex && kind != ts_native_xf::EnvMap &&
+            ((uintptr_t(data) | uintptr_t(cursor.planes.tex)) & 15u) == 0)
+            g_stripTotals.texVec += cursor.planes.written;
         // Plain uses a four-float texture stride in the planar ring.
         g_stripTotals.bytes += bytes + (kind == ts_native_xf::Plain ? cursor.planes.written * 4u : 0u);
         if (packed && plan)

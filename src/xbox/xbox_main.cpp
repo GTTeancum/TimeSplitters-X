@@ -350,6 +350,14 @@ int main()
     xboxPerfWrapGif(rt.gifArbiter(), rt.gs()); // TS_PERF_BACKEND: GIF packets timed (else nothing)
     nv2aSetGuestRam(rt.memory().getRDRAM()); // the player count: split screen's texture budget
     logMemory("runtime initialised");
+    // Report actual placement, including an allocation fallback. A
+    // nonzero page offset can still be suitable for aligned SSE access.
+    const auto pageOffset = [](const void *p) { return unsigned(uintptr_t(p) & 4095u); };
+    std::cout << "[TS:align] page offsets rdram=" << pageOffset(rt.memory().getRDRAM())
+              << " scratch=" << pageOffset(rt.memory().getScratchpad())
+              << " vram=" << pageOffset(rt.memory().getGSVRAM())
+              << " vu0=" << pageOffset(rt.memory().getVU0Data())
+              << " vu1=" << pageOffset(rt.memory().getVU1Data()) << std::endl;
 
     const std::string elf = std::string(kGameData) + "\\SLUS_200.90";
     if (!rt.loadELF(elf))

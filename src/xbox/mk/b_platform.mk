@@ -19,7 +19,7 @@ EXTRA_XBOX_OBJS_FAST += $(OBJ)/source/PS2Recomp/ps2xRuntime/src/lib/ps2_memory_t
 #   TS_SCRATCH_SHORTCUT   1  aligned scratchpad accesses straight to host memory (ps2_guest_memory_xbox.cpp)
 #   TS_LIBC_CLASSES       1  memcpy / memset by size and alignment class (xbox_string.cpp)
 #   TS_MEMCPY_SSE         0  movaps blocks in memcpy (xbox_string.cpp; needs the DPC audit)
-#   TS_GUEST_PAGE_ALIGN   0  page-aligned RDRAM / VRAM / small memories (ps2_memory_alloc.cpp; gated, M3.8)
+#   TS_GUEST_PAGE_ALIGN   1  page-aligned RDRAM / VRAM / small memories (ps2_memory_alloc.cpp)
 #   TS_CHRONO_MULT        1  steady_clock::now() by multiplier (xbox_chrono.cpp)
 #   TS_PLATFORM_SELFTEST  0  the platform boot self-tests (xbox_platform_selftest.cpp)
 # A given switch goes to every C++ file through EXTRA_DEFINES (the generated
