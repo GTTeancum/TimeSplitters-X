@@ -10,6 +10,17 @@ bool vu1NativeConstantEntry(uint32_t pc, uint8_t *vuData, uint32_t top);
 
 namespace ts_geometry
 {
+    // One live group, built during the only walk of its headers.
+    struct StripPlan
+    {
+        static constexpr uint32_t mask = 0xf3ffc000u; // NREG, PRE, PRIM
+        uint32_t tag;
+        uint16_t vertices;
+        uint8_t count;
+        uint8_t codes[24]; // low 7 bits length, high bit parity of all preceding vertices
+    };
+    static_assert(sizeof(StripPlan) == 32);
+
     struct Plane
     {
         uint32_t cmd; // count is the live high-water mark (1..64), zero if clean
@@ -38,6 +49,7 @@ namespace ts_geometry
     {
         const Bank *bank;
         void (*restore)(PS2Memory &);
+        const StripPlan *plan = nullptr;
         bool emitted = false;
     };
 

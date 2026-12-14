@@ -43,6 +43,7 @@ namespace
         uint64_t replay = 0, replayNative = 0;
         uint32_t linear = 0, chains = 0, repeated = 0, bytes = 0, repeatBytes = 0;
         uint32_t sampled = 0, equal = 0, alignedGroups = 0, tails = 0, expanded = 0;
+        uint32_t parts = 0, partArrays = 0, plans = 0, partDiffs = 0, partChecks = 0;
         uint32_t formats[16] = {}, masked = 0, mode = 0, strided = 0;
     } s_uploads;
     void uploadReport(XboxReportLine &line)
@@ -70,6 +71,9 @@ namespace
                  s_uploads.equal - previous.equal);
         line.add(" aligned=%u tails=%u expanded=%u", s_uploads.alignedGroups - previous.alignedGroups,
                  s_uploads.tails - previous.tails, s_uploads.expanded - previous.expanded);
+        line.add(" parts=%u arrays=%u plans=%u partDiff=%u/%u", s_uploads.parts - previous.parts,
+                 s_uploads.partArrays - previous.partArrays, s_uploads.plans - previous.plans,
+                 s_uploads.partDiffs, s_uploads.partChecks);
         for (unsigned i = 0; i < 16; ++i)
             if (const uint32_t n = s_uploads.formats[i] - previous.formats[i])
                 line.add(" fmt%u=%u", i, n);
@@ -240,34 +244,56 @@ namespace
         return ((((cmd >> 16) - 1u) & 255u) + 1u) * (op == 0x68 ? 12u : op == 0x6c ? 16u : 4u);
     }
 
+    // Only request lines inside an array's storage. Aligned precalculated
+    // arrays can start halfway through a 32-byte CPU cache line.
+    inline void prefetchSpan(const uint8_t *data, unsigned bytes)
+    {
+        const auto *p = reinterpret_cast<const char *>(data);
+        _mm_prefetch(p, _MM_HINT_T0);
+        unsigned offset = 32u - (uintptr_t(p) & 31u);
+        for (; offset + 96u < bytes; offset += 128u)
+        {
+            _mm_prefetch(p + offset, _MM_HINT_T0);
+            _mm_prefetch(p + offset + 32, _MM_HINT_T0);
+            _mm_prefetch(p + offset + 64, _MM_HINT_T0);
+            _mm_prefetch(p + offset + 96, _MM_HINT_T0);
+        }
+        for (; offset < bytes; offset += 32u)
+            _mm_prefetch(p + offset, _MM_HINT_T0);
+    }
+
     template <bool linear = false>
     inline const ts_record::RecOp *prefetchBatch(const ts_record::RecOp *op, const ts_record::RecOp *end)
     {
+        if constexpr (linear)
+        {
+            if (op < end && op->cmd == ts_record::kPartCycle && op->part.headers)
+            {
+                const auto part = op->part;
+                const auto *a = op + 1;
+                prefetchSpan(a++->data, part.headers * 16u);
+                prefetchSpan(a++->data, part.padded * 12u);
+                if (part.skinned()) prefetchSpan(a++->data, part.padded * 4u);
+                prefetchSpan(a++->data, part.vertices * 16u);
+                prefetchSpan(a++->data, part.padded * 4u);
+                if (part.lit()) prefetchSpan(a++->data, part.padded * 12u);
+                if (part.material()) prefetchSpan(a++->data, 112u);
+                return a;
+            }
+        }
         for (; op < end; ++op)
         {
             const uint8_t opcode = (op->cmd >> 24) & 0x7F;
             if (opcode == kMscal || opcode == kMscalf)
                 break;
-            if (!op->data)
+            // Immediates have no payload. A linear STCYCL's spare
+            // word may contain a part shape instead of a null pointer.
+            if (opcode <= kMark)
                 continue;
-            const char *p = reinterpret_cast<const char *>(op->data);
-            _mm_prefetch(p, _MM_HINT_T0);
             if constexpr (linear)
-            {
-                const unsigned bytes = payloadBytes(op->cmd);
-                // Request only lines touched by this payload. A typical
-                // array spans several 32-byte lines on the Xbox CPU.
-                unsigned offset = 32u - (uintptr_t(p) & 31u);
-                for (; offset + 96u < bytes; offset += 128u)
-                {
-                    _mm_prefetch(p + offset, _MM_HINT_T0);
-                    _mm_prefetch(p + offset + 32, _MM_HINT_T0);
-                    _mm_prefetch(p + offset + 64, _MM_HINT_T0);
-                    _mm_prefetch(p + offset + 96, _MM_HINT_T0);
-                }
-                for (; offset < bytes; offset += 32u)
-                    _mm_prefetch(p + offset, _MM_HINT_T0);
-            }
+                prefetchSpan(op->data, payloadBytes(op->cmd));
+            else
+                _mm_prefetch(reinterpret_cast<const char *>(op->data), _MM_HINT_T0);
         }
         return op;
     }
@@ -538,6 +564,129 @@ namespace
         }
     }
 
+    // Read each live GIF header while copying it. Preserve all four
+    // words for CPU draws and fallback. A plan is valid only when this
+    // array alone covers the group and its count matches the STQ array.
+    inline void copyHeaders(ts_geometry::StripPlan &plan, uint8_t *dst,
+                            const uint8_t *src, ts_record::PartShape part)
+    {
+        const auto word = [](const uint8_t *p) {
+            uint32_t v;
+            std::memcpy(&v, p, 4);
+            return v;
+        };
+        const uint32_t tag = word(src + 4) & ts_geometry::StripPlan::mask;
+        unsigned diff = (tag & 0xf0004000u) ^ 0x30004000u;
+        unsigned total = 0;
+        for (unsigned i = 0; i < part.headers; ++i, src += 16, dst += 16)
+        {
+            const uint32_t header = word(src);
+            const uint32_t n = header & 0x7fffu;
+            diff |= (word(src + 4) ^ tag) & ts_geometry::StripPlan::mask;
+            diff |= unsigned(n < 3);
+            diff |= (header & 0x8000u) ^ (i + 1u == part.headers ? 0x8000u : 0u);
+            plan.codes[i] = uint8_t(n | ((total & 1u) << 7));
+            total += n;
+            _mm_store_ps(reinterpret_cast<float *>(dst), _mm_load_ps(reinterpret_cast<const float *>(src)));
+        }
+        // The compiler already bounded vertices by the layout capacity
+        // and the live TOP check bounded the entire texture/normal array.
+        // A single plain triangle can be the special texture kick.
+        if (!diff && total == part.vertices && (part.lit() || total != 3))
+        {
+            plan.tag = tag;
+            plan.vertices = uint16_t(total);
+            plan.count = part.headers;
+        }
+    }
+
+#if TS_XBOX60_QA
+    // A later draw can overwrite all the rows before the end-of-window
+    // image comparison. Check sampled uploads here as well, using only
+    // the original command's destination, format and element count.
+    bool checkPart(const Bank &bank, const uint8_t *topData, const ts_record::RecOp *first,
+                   const ts_record::RecOp *call)
+    {
+        const auto &layout = *bank.layout;
+        for (auto *a = first + 1; a != call; ++a)
+        {
+            const unsigned offset = a->cmd & 1023u;
+            const unsigned bytes = payloadBytes(a->cmd);
+            const uint8_t *dst;
+            if (offset == layout.vertexBase) dst = bank.xyz;
+            else if (offset == layout.vertexBase + layout.rgba) dst = bank.rgba;
+            else if (layout.lit && offset == layout.vertexBase + layout.normal) dst = bank.normals;
+            else if (layout.skinned && offset == layout.vertexBase + layout.boneIndex) dst = bank.indices;
+            else dst = topData + offset * 16;
+            if (std::memcmp(dst, a->data, bytes)) return false;
+        }
+        return true;
+    }
+#endif
+
+    // The shape was proved with all sources aligned. We still take
+    // ownership at replay time. No cached payload or delayed guest read.
+    // A shorter prefix keeps its previous tail. Mixed sign extension
+    // must fall back before any word in the group is consumed.
+    inline bool copyPart(Bank &bank, uint8_t *topData, VIFRegisters &regs,
+                         const ts_record::RecOp *first, PS2Memory::Vif1UnpackCounts &counts,
+                         ts_geometry::StripPlan &plan)
+    {
+        const auto part = first->part;
+        const unsigned n = part.padded;
+        auto signConflict = [n](const Plane &p) { return (p.cmd & 0x4000u) && p.count() > n; };
+        if (signConflict(bank.color) || (part.skinned() && signConflict(bank.bone)))
+            return false;
+
+        const auto *op = first + 1;
+        const auto save = [&](Plane &plane, uint8_t *dst, unsigned bytes) {
+            const auto &upload = *op++;
+            const unsigned old = plane.count();
+            if (old <= n) plane.cmd = upload.cmd;
+            transferArray<true>(dst, upload.data, bytes);
+#if TS_XBOX60_QA
+            s_geometry.replaced += std::min(n, old);
+#endif
+        };
+        regs.cycle = ts_record::kPartCycle & 65535u;
+        copyHeaders(plan, topData, op++->data, part);
+        save(bank.position, bank.xyz, n * 12u);
+        if (part.skinned()) save(bank.bone, bank.indices, n * 4u);
+        const unsigned tex = bank.layout->vertexBase + bank.layout->st;
+        transferArray<true>(topData + tex * 16u, op++->data, part.vertices * 16u);
+        save(bank.color, bank.rgba, n * 4u);
+        if (part.lit()) save(bank.normal, bank.normals, n * 12u);
+        if (part.material()) transferArray<true>(topData + 216u * 16u, op++->data, 112u);
+
+        const unsigned full = part.headers + part.vertices + (part.material() ? 7u : 0u);
+        const unsigned triples = part.lit() ? n * 2u : n;
+        const unsigned byteRows = part.skinned() ? n * 2u : n;
+        counts.fast += full + triples + byteRows;
+#if TS_XBOX60_QA
+        if (s_compare)
+        {
+            for (const auto *a = first + 1; a != op; ++a)
+                mirror(a->data, a->cmd, bank.top);
+            ++s_uploads.partChecks;
+            if (!checkPart(bank, topData, first, op)) ++s_uploads.partDiffs;
+        }
+        s_uploads.plans += plan.count != 0;
+        const unsigned arrays = unsigned(op - first - 1);
+        s_uploads.packets += arrays;
+        s_uploads.linear += arrays;
+        s_uploads.xyz += triples;
+        s_uploads.rows[0] += full;
+        s_uploads.rows[2] += byteRows;
+        s_geometry.rows += triples + byteRows;
+        s_geometry.bones += part.skinned() ? n : 0u;
+        s_geometry.blocks += arrays;
+        s_geometry.blockBytes += full * 16u + triples * 12u + byteRows * 4u;
+        ++s_uploads.parts;
+        s_uploads.partArrays += arrays;
+#endif
+        return true;
+    }
+
     // Only independent V3 and byte uploads need expansion here. Other
     // arrays can use the same copy loop, even in a mixed-format draw.
     template<bool aligned>
@@ -564,7 +713,7 @@ namespace
         for (; op < stop; ++op)
         {
             const uint32_t cmd = op->cmd;
-            if (!op->data)
+            if (!(cmd & 0x40000000u))
             {
                 regs.cycle = cmd & 65535u;
                 continue;
@@ -640,7 +789,8 @@ namespace
         return !(L.lit || L.envMap) || end <= base + L.normal || start >= base + L.normal + L.rgba;
     }
 
-    inline void drawPacked(PS2Memory &memory, uint32_t cmd, Bank &bank)
+    inline void drawPacked(PS2Memory &memory, uint32_t cmd, Bank &bank,
+                           const ts_geometry::StripPlan *plan)
     {
         const uint32_t pc = (cmd & 65535u) * 8u;
         const auto native = memory.vif1NativeEnter(pc);
@@ -656,7 +806,7 @@ namespace
         bool handled;
         if (native == ts_geometry::program() && top == bank.top)
         {
-            ts_geometry::Draw draw{&bank, &restoreGeometry};
+            ts_geometry::Draw draw{&bank, &restoreGeometry, plan};
             handled = ts_geometry::submit(pc, top, memory, draw);
 #if TS_XBOX60_QA
             ++s_geometry.groups;
@@ -714,18 +864,34 @@ namespace
 #if TS_XBOX60_QA
             s_geometry.folded += (routes >> ts_record::kFoldedShift) & 15u;
 #endif
+            ts_geometry::StripPlan plan;
+            plan.count = 0;
             uint8_t *const topData = memory.getVU1Data() + top * 16u;
             if ((routes & ts_record::kAlignedArrays) && !(uintptr_t(topData) & 15u))
             {
 #if TS_XBOX60_QA
                 ++s_uploads.alignedGroups;
 #endif
-                if (!copyBlocks<true>(memory, *bank, topData, regs, op, stop, routes, counts)) break;
+                if (op->cmd == ts_record::kPartCycle && op->part.headers &&
+                    copyPart(*bank, topData, regs, op, counts, plan))
+                {
+                    op = stop;
+#if TS_XBOX60_QA
+                    if (s_uploads.partDiffs)
+                    {
+                        // Finish the pending banks from the eager image
+                        // before executing this still-unconsumed MSCAL.
+                        restoreGeometry(memory);
+                        break;
+                    }
+#endif
+                }
+                else if (!copyBlocks<true>(memory, *bank, topData, regs, op, stop, routes, counts)) break;
             }
             else if (!copyBlocks<false>(memory, *bank, topData, regs, op, stop, routes, counts)) break;
             const uint32_t cmd = op++->cmd;
             stop = prefetchBatch<true>(op, end);
-            drawPacked(memory, cmd, *bank);
+            drawPacked(memory, cmd, *bank, plan.count ? &plan : nullptr);
         }
 #if TS_XBOX60_QA
         s_geometry.declined += op != end;
@@ -755,7 +921,7 @@ namespace
         if (extent <= 248u && !PS2Memory::onVif1Worker() && (!s_busy || (window && window->settle)) &&
             memory.getVU1Data() &&
 #if TS_XBOX60_QA
-            !s_geometry.diffs && !g_nv2aTextureStats.ringDiffs &&
+            !s_geometry.diffs && !s_uploads.partDiffs && !g_nv2aTextureStats.ringDiffs &&
 #endif
             memory.vif1NativeActive(ts_geometry::program()))
         {
@@ -799,10 +965,46 @@ namespace
 
 namespace ts_record
 {
+#if !TS_VU1_DEBT_SITES
+    // The level builder uses header, XYZ, optional indices, STQ,
+    // colour, optional normals, then an optional material. Only XYZ,
+    // indices, colour and normals round up to a four-vertex boundary.
+    // Check complete commands, including signedness and TOP addressing.
+    static void compilePart(RecOp *first, const RecOp *call, const ts_native_xf::Layout &layout)
+    {
+        const unsigned arrays = 4u + unsigned(layout.lit) + unsigned(layout.skinned);
+        const unsigned length = unsigned(call - first);
+        if (layout.envMap || length < arrays + 1 || length > arrays + 2 ||
+            first->cmd != kPartCycle)
+            return;
+        const bool material = length == arrays + 2;
+        const auto *op = first + 1;
+        const unsigned headers = (op[0].cmd >> 16) & 255u;
+        const unsigned vertices = (op[2 + unsigned(layout.skinned)].cmd >> 16) & 255u;
+        const unsigned padded = (vertices + 3u) & ~3u;
+        if (!headers || headers > 24 || !vertices || padded > layout.rgba)
+            return;
+        const auto match = [&](unsigned code, unsigned offset, unsigned n) {
+            return (op++)->cmd == ((code << 24) | (n << 16) | 0x8000u | offset);
+        };
+        const unsigned base = layout.vertexBase;
+        if (!match(0x6c, 0, headers) || !match(0x68, base, padded) ||
+            (layout.skinned && !match(0x6e, base + layout.boneIndex, padded)) ||
+            !match(0x6c, base + layout.st, vertices) || !match(0x6e, base + layout.rgba, padded) ||
+            (layout.lit && !match(0x68, base + layout.normal, padded)) ||
+            (material && !match(0x6c, 216, 7)) || op != call)
+            return;
+        const unsigned flags = (layout.lit ? PartShape::Lit : 0) |
+                               (layout.skinned ? PartShape::Skin : 0) |
+                               (material ? PartShape::Material : 0);
+        first->part = {uint8_t(headers), uint8_t(vertices), uint8_t(padded), uint8_t(flags)};
+    }
+#endif
+
     // A linear chain has only data uploads, equal-cycle STCYCL and calls.
     // The low 24 bits hold three bits per upload. Check payload sizes and
     // formats once per descriptor.
-    uint32_t compileDraw(const RecOp *first, const RecOp *call)
+    uint32_t compileDraw(RecOp *first, const RecOp *call)
     {
 #if TS_VU1_DEBT_SITES
         (void)first;
@@ -816,9 +1018,10 @@ namespace ts_record
         uint32_t plan = uint32_t(layout - ts_native_xf::kLayouts + 1) << 24;
         unsigned shift = 0;
         bool aligned = true;
+        auto *const startOp = first;
         for (; first != call; ++first)
         {
-            if (!first->data) continue;
+            if (!(first->cmd & 0x40000000u)) continue;
             if (shift == 24) return 0;
             const uint32_t cmd = first->cmd;
             const unsigned start = cmd & 1023u;
@@ -843,7 +1046,12 @@ namespace ts_record
             plan |= route << shift;
             shift += 3;
         }
-        return aligned && shift ? plan | kAlignedArrays : plan;
+        if (aligned && shift)
+        {
+            compilePart(startOp, call, L);
+            plan |= kAlignedArrays;
+        }
+        return plan;
 #endif
     }
 

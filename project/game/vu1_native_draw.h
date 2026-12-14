@@ -264,15 +264,7 @@ namespace ts_native_draw
         uint32_t n, vi;
     };
 
-    // One live group, built during the only walk of its headers.
-    struct StripPlan
-    {
-        uint32_t tag;
-        uint16_t vertices;
-        uint8_t count;
-        uint8_t codes[24]; // low 7 bits length, high bit parity of all preceding vertices
-    };
-    static_assert(sizeof(StripPlan) == 32);
+    using ts_geometry::StripPlan;
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
     inline const StripPlan *planFor(StripPlan &p, const uint8_t *data, uint32_t top, const Layout &L)
@@ -286,7 +278,7 @@ namespace ts_native_draw
             std::memcpy(&v, headers + offset, 4);
             return v;
         };
-        constexpr uint32_t mask = 0xf3ffc000u; // NREG, PRE, PRIM
+        constexpr uint32_t mask = StripPlan::mask;
         const uint32_t tag = word(4) & mask;
         if ((tag & 0xf0004000u) != 0x30004000u ||
             (!L.lit && !L.envMap && (word(0) & 65535u) == 0x8003u))
@@ -306,9 +298,6 @@ namespace ts_native_draw
                 p.tag = tag;
                 p.vertices = uint16_t(total);
                 p.count = uint8_t(i + 1);
-#if TS_NATIVE_RING_SELFCHECK
-                ++g_stripTotals.uniform;
-#endif
                 return &p;
             }
         }
@@ -1492,7 +1481,15 @@ namespace ts_native_draw
         StripPlan localPlan;
         if constexpr (std::is_same_v<Source, VuSource> && std::is_same_v<Sink, ProductionSink>)
             if (gpuTransform && material && !sink.othersQueued(memory))
-                plan = planFor(localPlan, data, top, L);
+            {
+                // A part plan is local to this MSCAL. Material, program,
+                // TOP and GIF arbitration still have to allow a GPU draw.
+                plan = src.packed && src.packed->bank->layout == &L ? src.packed->plan : nullptr;
+                if (!plan) plan = planFor(localPlan, data, top, L);
+#if TS_NATIVE_RING_SELFCHECK
+                if (plan) ++g_stripTotals.uniform;
+#endif
+            }
 #endif
         ts_geometry::Draw *packed = nullptr;
         if constexpr (std::is_same_v<Source, VuSource>)

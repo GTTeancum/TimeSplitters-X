@@ -81,6 +81,20 @@ namespace ts_record
         kAssumesCycleGe = 8,  // an UNPACK before any STCYCL: sized for the live CL >= WL
     };
 
+    // A nonzero header count describes one complete partPrecalcVifData
+    // sequence. Only the descriptor's first STCYCL for that draw may
+    // carry it. Its payload pointers stay in the original UNPACK ops.
+    constexpr uint32_t kPartCycle = 0x01000404u;
+    struct PartShape
+    {
+        enum : uint8_t { Lit = 1, Skin = 2, Material = 4 };
+        uint8_t headers, vertices, padded, flags;
+        bool lit() const { return flags & Lit; }
+        bool skinned() const { return flags & Skin; }
+        bool material() const { return flags & Material; }
+    };
+    static_assert(sizeof(PartShape) == sizeof(uint32_t));
+
     // One command R1 runs: its VIFcode and where its data lies in guest
     // memory (UNPACK, STMASK, STROW, STCOL). Calls never need a pointer,
     // so their second word can describe the preceding uploads. NOP and
@@ -91,7 +105,8 @@ namespace ts_record
         union
         {
             const uint8_t *data;
-            uint32_t routes;
+            uint32_t routes; // MSCAL
+            PartShape part;  // linear STCYCL
         };
     };
 
@@ -102,7 +117,7 @@ namespace ts_record
     constexpr uint32_t kLayoutMask = 7u << 24;
     constexpr uint32_t kAlignedArrays = 1u << 31;
     constexpr unsigned kFoldedShift = 27;
-    uint32_t compileDraw(const RecOp *first, const RecOp *call);
+    uint32_t compileDraw(RecOp *first, const RecOp *call);
 
     // A chain's descriptor in the arena, followed by its pieces (the walk's,
     // merged where contiguous) and its ops. Relocatable: every pointer in it

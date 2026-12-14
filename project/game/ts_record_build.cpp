@@ -349,6 +349,7 @@ namespace ts_record
                     prior = cmd & 65535u;
                 }
                 *dst = ops[i];
+                if (code == kStcycl) dst->part = {};
                 if (code == kMscal || code == kMscalf)
                 {
                     const uint32_t plan = compileDraw(first, dst);
