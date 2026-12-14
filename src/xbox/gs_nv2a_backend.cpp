@@ -176,9 +176,8 @@ namespace
     // Below the texture index's own limit (kIndexFull, 768), so lookups stay
     // on the index.
     constexpr size_t kRecordLimit = 512u, kRecordTrimTo = 448u;
-    // pbkit's push buffer (pb_size; pb_init allocates 8 KB more). A heavy
-    // match frame writes about 280 KB: it fits whole, so the GPU is not
-    // drained mid-frame to restart the buffer (openCursor).
+    // pbkit allocates another 8 KiB. A long frame can cross the end
+    // of this allocation. Rewind after consuming the submitted words.
     constexpr uint32_t kPushBufferBytes = 512u * 1024u;
 
     // The prebuilt texture pack (xbox_texture_pack.h) and the GPU memory its
@@ -571,7 +570,7 @@ TsXfInputStats g_tsXfInputStats{};
 #endif
 std::atomic<uint32_t> g_nv2aReleaseRequests{0};
 #if TS_XBOX60_QA
-// Capture the completed Xbox color surface before the flip. Odd
+// Capture the completed Xbox colour surface after its fence. Odd
 // sequence means a copy is in progress. Never use QA frame times.
 extern "C" {
     alignas(32) uint16_t ts60_rgb565[480][640]{};
@@ -610,6 +609,9 @@ namespace
     struct ScreenCosts
     {
         uint32_t sprites, checked, diffs, reused, rangeChecks, rangeDiffs;
+        uint32_t keptPush, rewinds, midFrame, queued, rendering, late;
+        uint64_t rewindCycles, commandWords, captureCycles;
+        uint32_t captures, captureGame;
     } s_screenCosts{};
     void reportScreen(XboxReportLine &line)
     {
@@ -618,6 +620,12 @@ namespace
         line.add(" sprites=%u spriteDiff=%u/%u ranges=%u rangeDiff=%u/%u",
                  s.sprites - prev.sprites, s.diffs, s.checked,
                  s.reused - prev.reused, s.rangeDiffs, s.rangeChecks);
+        line.add(" pushKiB=%u kept=%u rewind=%u mid=%u queued=%u rendering=%u late=%u rewindK=%u",
+                 unsigned((s.commandWords - prev.commandWords) / 256u), s.keptPush - prev.keptPush,
+                 s.rewinds - prev.rewinds, s.midFrame - prev.midFrame, s.queued - prev.queued,
+                 s.rendering - prev.rendering, s.late, unsigned((s.rewindCycles - prev.rewindCycles) / 1000u));
+        line.add(" grabs=%u grabK=%u grabGame=%u", s.captures - prev.captures,
+                 unsigned((s.captureCycles - prev.captureCycles) / 1000u), s.captureGame);
         prev = s;
     }
     [[maybe_unused]] const bool s_screenReport = xboxRegisterReportLine("[TS:screen]", &reportScreen);
@@ -955,6 +963,38 @@ struct GSNv2aBackend::Impl
     // idle GPU themselves.
     uint32_t frameEndFence = 0;
     bool frameEndPending = false;
+#if TS_XBOX60_QA
+    // The fence follows both the last draw and pbkit's target switch.
+    // Keep the actual submitted pointer and pitch, since pb_back_buffer()
+    // has already advanced by the time this copy becomes safe.
+    struct PendingCapture
+    {
+        const uint8_t *pixels;
+        uint32_t pitch, frame, game;
+    } capture{};
+
+    void completeCapture()
+    {
+        if (!capture.pixels) return;
+        const uint64_t start = cycles();
+        const uint32_t seq = ts60_rgb_seq;
+        ts60_rgb_seq = seq + 1;
+        __asm__ volatile("" ::: "memory");
+        if (capture.pitch == sizeof(ts60_rgb565[0]))
+            std::memcpy(ts60_rgb565, capture.pixels, sizeof(ts60_rgb565));
+        else
+            for (uint32_t row = 0; row < kScreenHeight; ++row)
+                std::memcpy(ts60_rgb565[row], capture.pixels + row * capture.pitch, sizeof(ts60_rgb565[0]));
+        ts60_rgb_frame = capture.frame;
+        __asm__ volatile("" ::: "memory");
+        ts60_rgb_seq = seq + 2;
+        ++s_screenCosts.captures;
+        s_screenCosts.captureGame = capture.game;
+        s_screenCosts.captureCycles += cycles() - start;
+        capture = {};
+    }
+#endif
+
     void settleFrame()
     {
         if (!frameEndPending)
@@ -970,6 +1010,9 @@ struct GSNv2aBackend::Impl
             waitCycles += cycles() - start;
             g_nv2aTextureStats.kcycWait = uint32_t(waitCycles / 1000u);
         }
+#if TS_XBOX60_QA
+        completeCapture();
+#endif
         trimRecords();
         freeRetired();
 #if TS_NV2A_MP_TEXTURE_BUDGET
@@ -1071,10 +1114,10 @@ struct GSNv2aBackend::Impl
         diagFlipWait();
 #endif
         waitBackBufferOffScreen();
-        pb_reset();
+        beginPushFrame();
         // The frame's setup goes to the GPU as one block (each hand-over is
         // a write-combine flush and a DMA register write).
-        uint32_t *p = pushHead = pb_begin();
+        uint32_t *p = pb_begin();
         if (!programsLoaded)
         {
             p = uploadVertexProgram(p);
@@ -1110,8 +1153,6 @@ struct GSNv2aBackend::Impl
         *p++ = 0x03; // clear depth and stencil
 #endif
         pb_end(p);
-        lastPut = p;
-        framePushDwords = 0;
         stateValid = false;
         currentProgram = -1;
         xfConstantsOnly = false;
@@ -1142,8 +1183,6 @@ struct GSNv2aBackend::Impl
             return;
         flushBatch();
         closeBlock();
-        g_nv2aTextureStats.pushPeakKB = std::max<uint32_t>(g_nv2aTextureStats.pushPeakKB,
-            uint32_t((framePushDwords + size_t(lastPut - pushHead)) / 256u));
 #if TS_DIAG
         ++xdiag::g_count.frames;
         // DRN: the GPU finishes the frame before its flip is queued; the
@@ -1157,29 +1196,17 @@ struct GSNv2aBackend::Impl
             xdiag::drawOverlay(pb_back_buffer(), pb_back_buffer_pitch(), XVideoGetMode().bpp == 16);
         xdiag::maybeSummary();
 #endif
-#if TS_XBOX60_QA
-        // Keep transitions visible, then space out expensive readbacks
-        // after entering the four-player workload.
-        if (frameNumber % (frameNumber < 1300u ? 48u : 96u) == 0u && XVideoGetMode().bpp == 16)
-        {
-            while (pb_busy()) {}
-            const uint32_t seq = ts60_rgb_seq;
-            ts60_rgb_seq = seq + 1;
-            __asm__ volatile("" ::: "memory");
-            const auto *src = reinterpret_cast<const uint8_t *>(pb_back_buffer());
-            const uint32_t pitch = pb_back_buffer_pitch();
-            for (uint32_t row = 0; row < 480; ++row)
-                std::memcpy(ts60_rgb565[row], src + row * pitch, sizeof(ts60_rgb565[0]));
-            ts60_rgb_frame = g_nv2aTextureStats.gameFrames;
-            __asm__ volatile("" ::: "memory");
-            ts60_rgb_seq = seq + 2;
-        }
-#endif
         shownBuffer = pb_back_buffer(); // drawn into; on screen until the next flip
         g_nv2aStep = 31;
         // Discard ambiguous ownership if a buffer spans several slots.
         if (frameDraw.game != g_nv2aTextureStats.gameFrames)
             frameDraw = {};
+#if TS_XBOX60_QA
+        // Keep the capture cadence, but let the flip proceed immediately.
+        if (frameNumber % (frameNumber < 1300u ? 48u : 96u) == 0u && XVideoGetMode().bpp == 16)
+            capture = {reinterpret_cast<const uint8_t *>(shownBuffer), uint32_t(pb_back_buffer_pitch()),
+                       g_nv2aTextureStats.gameFrames, frameDraw.game};
+#endif
         while (pb_ts_finished(frameDraw.game, frameDraw.scriptRead))
         {
         }
@@ -1190,6 +1217,14 @@ struct GSNv2aBackend::Impl
         frameEndFence = ++fenceSerial;
         cursor = pushFence(openCursor(), frameEndFence);
         closeBlock();
+        // Include pbkit's back-buffer selection and the end fence, even
+        // when one of them was the last command before a restart.
+        previousPushWords = framePushDwords + size_t(pb_ts_put() - pushStart);
+        g_nv2aTextureStats.pushPeakKB = std::max<uint32_t>(g_nv2aTextureStats.pushPeakKB,
+            uint32_t(previousPushWords / 256u));
+#if TS_XBOX60_QA
+        s_screenCosts.commandWords += previousPushWords;
+#endif
         frameEndPending = true;
         frameOpen = false;
         screenGpuNewer = true;
@@ -1223,22 +1258,60 @@ struct GSNv2aBackend::Impl
     uint32_t frameEndPbEnds = 0;
 
 
-    // pbkit's push buffer is not a ring (and overflowing it corrupts
-    // memory): when most of it is used, let the GPU catch up and restart at
-    // its head. GPU state carries over. The last 32 KB are slack for what is
-    // written past the check (a batch's state and draws, pbkit's flip).
-    uint32_t *pushHead = nullptr;
+    // The allocation head is fixed. A frame can now start partway
+    // through the allocation. Keep the last 32 KiB for the largest
+    // batch, frame setup and flip commands past the last space check.
+    uint32_t *pushHead = nullptr, *pushStart = nullptr;
     static constexpr size_t kPushLimitDwords = (kPushBufferBytes - 32u * 1024u) / 4u;
 
     // Commands accumulate in an open block and go to the GPU in chunks of
     // kBlockDwords (closeBlock): each hand-over costs several emulated
     // register accesses, a sixth of a frame when done per batch.
     uint32_t *openBlock = nullptr, *cursor = nullptr;
-    // Push-buffer use of the open frame: dwords before the last restart,
-    // and the end of the last closed block.
-    size_t framePushDwords = 0;
-    uint32_t *lastPut = nullptr;
+    size_t framePushDwords = 0, previousPushWords = 0;
     static constexpr size_t kBlockDwords = (48u * 1024u) / 4u;
+
+    void rewindPush(bool midFrame)
+    {
+        const uint64_t start = cycles();
+#if TS_XBOX60_QA
+        const unsigned flags = pb_ts_rewind(1);
+#else
+        const unsigned flags = pb_ts_rewind(0);
+#endif
+        const uint64_t elapsed = cycles() - start;
+        waitCycles += elapsed;
+        g_nv2aTextureStats.kcycWait = uint32_t(waitCycles / 1000u);
+        if (flags & TS_PUSH_QUEUED) ++g_nv2aTextureStats.gpuWaits;
+        if (midFrame) ++g_nv2aTextureStats.waitPush;
+#if TS_XBOX60_QA
+        ++s_screenCosts.rewinds;
+        s_screenCosts.midFrame += midFrame;
+        s_screenCosts.queued += (flags & TS_PUSH_QUEUED) != 0;
+        s_screenCosts.rendering += (flags & TS_PUSH_RENDERING) != 0;
+        s_screenCosts.late += (flags & TS_PUSH_LATE) != 0;
+        s_screenCosts.rewindCycles += elapsed;
+#endif
+        pushStart = pushHead = pb_ts_put();
+    }
+
+    void beginPushFrame()
+    {
+        framePushDwords = 0;
+        // Prefer a restart after the previous frame fence to one in
+        // the middle of a busy scene. The estimate is just a hint.
+        // openCursor checks the physical limit before every batch.
+        uint32_t *const put = pb_ts_put();
+        if (!pushHead || size_t(put - pushHead) + previousPushWords + kBlockDwords >= kPushLimitDwords)
+            rewindPush(false);
+        else
+        {
+            pushStart = put;
+#if TS_XBOX60_QA
+            ++s_screenCosts.keptPush;
+#endif
+        }
+    }
 
     void closeBlock()
     {
@@ -1249,13 +1322,11 @@ struct GSNv2aBackend::Impl
             __asm__ __volatile__("sfence" ::: "memory"); // FNC: CPU writes to GPU memory out first
 #endif
         pb_end(cursor);
-        lastPut = cursor;
         openBlock = cursor = nullptr;
     }
 
-    // Where the next commands go; restarts the push buffer first when most
-    // of it is used (the GPU must have consumed it: a reset while it reads
-    // corrupts).
+    // A mid-frame wrap waits for command consumption only. GPU resource
+    // lifetimes and the current batch do not depend on the PUT position.
     uint32_t *openCursor()
     {
         if (openBlock)
@@ -1264,19 +1335,13 @@ struct GSNv2aBackend::Impl
                 return cursor;
             closeBlock();
         }
-        uint32_t *p = pb_begin();
-        if (!pushHead || size_t(p - pushHead) >= kPushLimitDwords)
+        uint32_t *const put = pb_ts_put();
+        if (!pushHead || size_t(put - pushHead) >= kPushLimitDwords)
         {
-            ++g_nv2aTextureStats.waitPush;
-            if (pushHead && lastPut)
-                framePushDwords += size_t(lastPut - pushHead);
-            while (pb_busy())
-            {
-            }
-            pb_reset();
-            p = pushHead = pb_begin();
+            if (pushStart) framePushDwords += size_t(put - pushStart);
+            rewindPush(true);
         }
-        openBlock = cursor = p;
+        openBlock = cursor = pb_begin();
         return cursor;
     }
 
@@ -1982,7 +2047,15 @@ PresentationFrame GSNv2aBackend::Present(const GSPresentationRequest &request)
         m->finishFrame();
     }
     else
+    {
         ++g_tsEmptyPresents; // nothing new: the last frame stays up, nothing queued
+#if TS_XBOX60_QA
+        // A static screen may not start a new frame for a long time.
+        // Collect its sample only if the end fence has already passed.
+        if (m->capture.pixels && m->frameEndPending && int32_t(*m->fence - m->frameEndFence) >= 0)
+            m->completeCapture();
+#endif
+    }
     // The picture is on screen already: the host gets no pixels (and keeps
     // drawing nothing; xboxGpuOwnsDisplay).
     return {};

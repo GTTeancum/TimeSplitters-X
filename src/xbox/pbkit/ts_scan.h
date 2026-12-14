@@ -17,6 +17,12 @@ extern volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];
 extern volatile uint32_t ts60_scan_next;
 int pb_ts_finished(uint32_t game, uint32_t scriptRead);
 
+// Only between closed command blocks. Returning the software PUT does
+// not open a block or access device registers.
+uint32_t *pb_ts_put(void);
+enum { TS_PUSH_QUEUED = 1, TS_PUSH_RENDERING = 2, TS_PUSH_LATE = 4 };
+unsigned pb_ts_rewind(int observe_graphics);
+
 #ifdef __cplusplus
 }
 #endif

@@ -8,6 +8,7 @@
 //  - tag the selected buffer with the game draw at submission;
 //  - pb_ts_back_buffer_on_screen(): the renderer's ownership guard;
 //  - pb_ts_end_count: pb_end calls so far (the renderer's status line);
+//  - pb_ts_rewind waits for the command reader independently of rendering;
 //  - pb_init's early failures (-2, -3) free the Dma buffers;
 //  - TS_PB_UNTILED_COLOUR: untiled frame buffers at the surface pitch.
 // clang-format off
@@ -1870,6 +1871,60 @@ void pb_size(DWORD size)
 void pb_reset(void)
 {
     pb_jump_to_head();
+}
+
+// TS: inspect the closed block without starting another pb_begin/pb_end
+// pair. This also includes commands pb_ts_finished emitted itself.
+uint32_t *pb_ts_put(void)
+{
+    return pb_Put;
+}
+
+// TS: a delayed command reader still owns its memory. Stop spinning
+// at the normal pbkit timeout and yield until the channel catches up.
+static unsigned pb_ts_wait_get(volatile DWORD *get, DWORD target)
+{
+    const DWORD start=KeTickCount;
+    while (*get!=target)
+    {
+        if (KeTickCount-start>TICKSTIMEOUT)
+        {
+            debugPrint("TS: slow command reader GET=%08lx target=%08lx\n", *get, target);
+            while (*get!=target) Sleep(1);
+            return TS_PUSH_LATE;
+        }
+    }
+    return 0;
+}
+
+// TS: only command storage is being recycled. A separate semaphore
+// protects each set of vertex records and the retired texture storage.
+// Wait for the last submitted word to leave the push buffer before
+// issuing the jump. GET cannot then refer to the head of an earlier
+// pass. Do not also drain PGRAPH while it works from the FIFO.
+unsigned pb_ts_rewind(int observe_graphics)
+{
+    unsigned flags=0;
+    const DWORD put=((DWORD)pb_Put)&0x03FFFFFF;
+    const DWORD head=((DWORD)pb_Head)&0x03FFFFFF;
+    volatile DWORD *const get=pb_DmaUserAddr+0x44/4;
+
+    assert(!pb_BeginEndPair);
+    if (pb_Put==pb_Head) return 0;
+    if (pb_disable_gpu)
+    {
+        pb_Put=pb_Head;
+        return 0;
+    }
+    if (*get!=put)
+        flags|=TS_PUSH_QUEUED | pb_ts_wait_get(get,put);
+    if (observe_graphics && VIDEOREG(NV_PGRAPH_STATUS)) flags|=TS_PUSH_RENDERING;
+    pb_jump_to_head();
+    // The standard reset can return after a diagnostic timeout. Never
+    // hand the head back to the writer until the jump really completed.
+    if (*get!=head)
+        flags|=TS_PUSH_LATE | pb_ts_wait_get(get,head);
+    return flags;
 }
 
 
