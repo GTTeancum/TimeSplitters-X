@@ -609,6 +609,7 @@ namespace
     struct ScreenCosts
     {
         uint32_t sprites, checked, diffs, reused, rangeChecks, rangeDiffs;
+        uint32_t continued, keyChecks, keyDiffs;
         uint32_t keptPush, rewinds, midFrame, queued, rendering, late;
         uint64_t rewindCycles, commandWords, captureCycles;
         uint32_t captures, captureGame;
@@ -620,6 +621,7 @@ namespace
         line.add(" sprites=%u spriteDiff=%u/%u ranges=%u rangeDiff=%u/%u",
                  s.sprites - prev.sprites, s.diffs, s.checked,
                  s.reused - prev.reused, s.rangeDiffs, s.rangeChecks);
+        line.add(" screenJoin=%u screenDiff=%u/%u", s.continued - prev.continued, s.keyDiffs, s.keyChecks);
         line.add(" pushKiB=%u kept=%u rewind=%u mid=%u queued=%u rendering=%u late=%u rewindK=%u",
                  unsigned((s.commandWords - prev.commandWords) / 256u), s.keptPush - prev.keptPush,
                  s.rewinds - prev.rewinds, s.midFrame - prev.midFrame, s.queued - prev.queued,
@@ -1156,7 +1158,7 @@ struct GSNv2aBackend::Impl
         stateValid = false;
         currentProgram = -1;
         xfConstantsOnly = false;
-        xfHasLiveKey = false;
+        xfHasLiveKey = screenHasLiveKey = false;
         verticesUsed = 0;
         resetScreenSegments();
         // The GPU is idle at a frame's start (settleFrame): every fence passed.
@@ -1447,7 +1449,7 @@ struct GSNv2aBackend::Impl
             closeBlock();
         batchFirst += batchCount;
         batchCount = 0;
-        xfHasLiveKey = false;
+        xfHasLiveKey = screenHasLiveKey = false;
 #if TS_XBOX60_QA
         ++s_xfCosts.draws;
         s_xfCosts.submit += __builtin_ia32_rdtsc() - submitStart;

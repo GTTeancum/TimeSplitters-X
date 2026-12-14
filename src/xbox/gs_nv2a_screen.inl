@@ -62,7 +62,10 @@
     // earlier vertices when the buffer is full).
     GpuVertex *reserve(const DrawKey &key, uint32_t count)
     {
-        if (!sameRun(key))
+        // A borrowed key stays valid through flush and segment changes.
+        // A local quad key has a different topology and must compare.
+        const bool borrowed = &key == &keyMemo.key;
+        if (!(borrowed && screenHasLiveKey) && !sameRun(key))
             flushBatch();
 #if TS_NV2A_SCREEN_SEGMENTS
         if (verticesUsed + count > (screenSegment + 1u) * kScreenSegment)
@@ -82,6 +85,7 @@
             batchKey = key;
             batchFirst = verticesUsed;
         }
+        screenHasLiveKey = borrowed;
         GpuVertex *out = vertices + verticesUsed;
         verticesUsed += count;
         batchCount += count;
@@ -138,11 +142,66 @@
 
     struct ScreenDraw
     {
-        DrawKey key;
         gs_nv2a_screen::Mapping map;
-        uint32_t rowLimit;
-    };
-    void openScreenDraw(const GSDrawState &state, const GSVertex *verts, uint32_t count, ScreenDraw &out)
+        uint32_t rowLimit, width, height;
+    } screenDraw{};
+
+    void mapScreen(const GSDrawState &state, const Texture *tex, ScreenDraw &out) const
+    {
+        const auto &ctx = state.context;
+        out.map.ofx = float(ctx.xyoffset.ofx >> 4);
+        out.map.ofy = float(ctx.xyoffset.ofy >> 4);
+        out.map.sx = screenScaleX;
+        out.map.sy = screenScaleY;
+        out.map.zpsm = ctx.zbuf.psm;
+        out.width = tex ? tex->width : 1u;
+        out.height = tex ? tex->height : 1u;
+        out.map.texW = float(out.width);
+        out.map.texH = float(out.height);
+        out.map.fst = state.prim.fst;
+        // The clear can cover all 512 rows, including palette storage.
+        // Only displayed rows can become newer on the GPU here.
+        out.rowLimit = std::min<uint32_t>(frameHeight, kDisplayRows);
+    }
+
+    bool continuesScreenDraw(const GSDrawState &state, const Texture *tex)
+    {
+#if TS_NV2A_KEY_CACHE && !TS_NV2A_KEY_SELFCHECK && !TS_DIAG && !TS_MEASURE_PUSHBC
+        // Texture lookup has already resolved feedback, page versions
+        // and pending uploads. Match the dimensions used for UV scaling
+        // as well as all the inputs to the existing draw key.
+        if (!screenHasLiveKey || !batchCount || !keyMatches(state, tex) ||
+            (tex && (tex->width != screenDraw.width || tex->height != screenDraw.height)))
+            return false;
+#if TS_XBOX60_QA
+        if (s_screenCosts.keyDiffs) return false;
+        if (!(s_screenCosts.continued++ & 255u))
+        {
+            ScreenDraw fresh;
+            mapScreen(state, tex, fresh);
+            const auto &a = fresh.map, &b = screenDraw.map;
+            ++s_screenCosts.keyChecks;
+            if (!(batchKey == buildKey(state, tex)) || !(batchKey == keyMemo.key) ||
+                fresh.rowLimit != screenDraw.rowLimit || a.sx != b.sx || a.sy != b.sy ||
+                a.ofx != b.ofx || a.ofy != b.ofy || a.zpsm != b.zpsm ||
+                a.texW != b.texW || a.texH != b.texH || a.fst != b.fst)
+            {
+                ++s_screenCosts.keyDiffs;
+                keyMemo.serial = 0;
+                return false;
+            }
+        }
+#endif
+        ++s_lookupStats.keyHits;
+        return true;
+#else
+        (void)state;
+        (void)tex;
+        return false;
+#endif
+    }
+
+    const DrawKey &openScreenDraw(const GSDrawState &state, const GSVertex *verts, uint32_t count)
     {
 #if TS_DIAG
         if (frameOpen && state.context.frame.fbp != frameFbp && diagFrameSwitch(state))
@@ -159,21 +218,13 @@
 #endif
 
         const Texture *tex = state.prim.tme ? texture(state) : nullptr;
-        out.key = keyFor(state, tex);
+        if (!continuesScreenDraw(state, tex))
+        {
+            keyFor(state, tex);
+            mapScreen(state, tex, screenDraw);
+        }
         const auto &ctx = state.context;
-        out.map.ofx = float(ctx.xyoffset.ofx >> 4);
-        out.map.ofy = float(ctx.xyoffset.ofy >> 4);
-        out.map.sx = screenScaleX;
-        out.map.sy = screenScaleY;
-        out.map.zpsm = ctx.zbuf.psm;
-        out.map.texW = tex ? float(tex->width) : 1.0f;
-        out.map.texH = tex ? float(tex->height) : 1.0f;
-        out.map.fst = state.prim.fst;
-        // Only the displayed rows count: the game clears all 512 rows of
-        // the frame region but keeps CLUTs below row 448 and uploads them
-        // after the clear, so local memory is the newer copy there.
-        out.rowLimit = std::min<uint32_t>(frameHeight, kDisplayRows);
-        g_nv2aTextureStats.zpsm = out.map.zpsm;
+        g_nv2aTextureStats.zpsm = screenDraw.map.zpsm;
         g_nv2aTextureStats.test = uint32_t(ctx.test >> 16) & 0xFu;
         g_nv2aTextureStats.zmask = ctx.zbuf.zmask ? 1u : 0u;
         if (((ctx.test >> 17) & 3u) >= 2u) // depth-compared draws only
@@ -183,6 +234,7 @@
                 if (g_nv2aTextureStats.zmax == 0u || z > g_nv2aTextureStats.zmax) g_nv2aTextureStats.zmax = z;
                 if (g_nv2aTextureStats.zmin == 0u || z < g_nv2aTextureStats.zmin) g_nv2aTextureStats.zmin = z;
             }
+        return keyMemo.key;
     }
     // Rows the GPU has drawn this frame (gpuRows), from a vertex's y.
     void noteRow(float y, const ScreenDraw &d)
@@ -240,8 +292,8 @@
     // triangle strip from the native vertex pipeline (SubmitStrip).
     void submitScreenVerts(const GSDrawState &state, const GSVertex *verts, uint32_t count)
     {
-        ScreenDraw d;
-        openScreenDraw(state, verts, count, d);
+        const DrawKey &key = openScreenDraw(state, verts, count);
+        const auto &d = screenDraw;
         auto emit = [&](GpuVertex &o, const GSVertex &v, const GSVertex &colorSource, float x, float y) {
             gs_nv2a_screen::emit(o, v, colorSource, x, y, d.map);
             noteRow(y, d);
@@ -257,7 +309,7 @@
                 return;
             if (count == 3)
             {
-                GpuVertex *out = reserve(d.key, 3);
+                GpuVertex *out = reserve(key, 3);
                 for (int i = 0; i < 3; ++i)
                 {
                     const GSVertex &v = verts[i];
@@ -271,7 +323,7 @@
             const uint32_t n = std::min<uint32_t>(count, 64u);
             for (uint32_t i = 0; i < n; ++i)
                 emit(strip[i], verts[i], verts[i], verts[i].x, verts[i].y);
-            GpuVertex *out = reserve(d.key, 3u * (n - 2u)); // one key check per strip
+            GpuVertex *out = reserve(key, 3u * (n - 2u)); // one key check per strip
             for (uint32_t i = 2; i < n; ++i, out += 3)
             {
                 out[0] = strip[i - 2];
@@ -286,7 +338,7 @@
         {
             if (count < 2)
                 return;
-            drawSprite<false>(reserve(d.key, 6), verts[0], verts[1], d);
+            drawSprite<false>(reserve(key, 6), verts[0], verts[1], d);
             break;
         }
         default:
@@ -327,8 +379,8 @@
             ++g_nv2aTextureStats.bulkDeclined;
             return false;
         }
-        ScreenDraw d;
-        openScreenDraw(state, verts, count, d);
+        const DrawKey &key = openScreenDraw(state, verts, count);
+        const auto &d = screenDraw;
         ++g_nv2aTextureStats.bulkCalls;
         g_nv2aTextureStats.bulkPrims += gpuCount / 3u;
         auto note = [&](const GSVertex &v) { noteRow(v.y, d); };
@@ -336,12 +388,17 @@
         {
             constexpr bool quads = TS_NV2A_SPRITE_QUADS != 0;
             constexpr unsigned stride = quads ? 4u : 6u;
-            if constexpr (quads) d.key.topology = 2u;
+#if TS_NV2A_SPRITE_QUADS
+            DrawKey spriteKey = key;
+            spriteKey.topology = 2u;
+#else
+            const DrawKey &spriteKey = key;
+#endif
             // Keep the original chunk boundaries, even for quads.
             for (uint32_t from = 0; from + 1u < count;)
             {
                 const uint32_t n = std::min<uint32_t>((count - from) & ~1u, (kChunkGpu / 6u) * 2u);
-                GpuVertex *out = reserve(d.key, (n / 2u) * stride);
+                GpuVertex *out = reserve(spriteKey, (n / 2u) * stride);
                 for (uint32_t i = from; i < from + n; i += 2, out += stride)
                     drawSprite<quads>(out, verts[i], verts[i + 1], d);
                 from += n;
@@ -363,7 +420,7 @@
             const uint32_t gpu = gs_nv2a_screen::gpuVertexCount(state.prim.type, n);
             if (gpu == 0u)
                 break;
-            GpuVertex *out = reserve(d.key, gpu);
+            GpuVertex *out = reserve(key, gpu);
             gs_nv2a_screen::convertRun(state.prim.type, state.prim.iip, verts + from, n, d.map, out, note);
             from += n - overlap;
         }

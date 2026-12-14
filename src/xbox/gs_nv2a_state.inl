@@ -2061,9 +2061,9 @@
         DrawKey key{};
     } keyMemo;
 
-    // Set only after the current key opened a direct transform run.
-    // A screen draw, another key lookup or a flush ends this association.
-    bool xfHasLiveKey = false;
+    // A direct transform run or a screen reservation can associate its
+    // open batch with keyMemo. A new lookup or flush clears both links.
+    bool xfHasLiveKey = false, screenHasLiveKey = false;
     bool keyMatches(const GSDrawState &state, const Texture *tex) const
     {
         const KeyMemo &m = keyMemo;
@@ -2072,11 +2072,11 @@
                (!tex || (m.unitAlpha == tex->unitAlpha && m.forceLinear == tex->forceLinear && m.levels == tex->levels));
     }
 
-    // The result lives until the next key lookup. The screen path
-    // takes a copy. Xf finishes borrowing it before opening the cursor.
+    // The result lives until the next key lookup. Screen reservations
+    // and transform cursor setup finish before another lookup can run.
     const DrawKey &keyFor(const GSDrawState &state, const Texture *tex)
     {
-        xfHasLiveKey = false;
+        xfHasLiveKey = screenHasLiveKey = false;
 #if TS_MEASURE_PUSHBC
         MeasureTimer measureKey(g_measure.keyForCycles, g_measure.keyFors);
 #endif
