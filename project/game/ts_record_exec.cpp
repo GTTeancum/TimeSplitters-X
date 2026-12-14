@@ -335,7 +335,7 @@ namespace
     struct GeometryStats
     {
         uint32_t groups, packed, rows, replaced, settled, declined, samples, diffs;
-        uint32_t continued, matrices, patched, bones;
+        uint32_t continued, matrices, patched, bones, superseded;
         uint32_t combined, matrixChecks, matrixDiffs;
         uint32_t folded, blocks, blockBytes, single;
         uint64_t restore;
@@ -350,6 +350,7 @@ namespace
                  g.rows - prev.rows, g.replaced - prev.replaced, g.settled - prev.settled,
                  g.declined - prev.declined, unsigned((g.restore - prev.restore) / 1000), g.diffs, g.samples);
         static Vif1Timing previous{};
+        line.add(" superseded=%u", g.superseded - prev.superseded);
         line.add(" dynamic=%u dynRows=%u dynCalls=%u",
                  g_vif1Timing.inlinePackets - previous.inlinePackets,
                  g_vif1Timing.inlineRows - previous.inlineRows,
@@ -372,20 +373,83 @@ namespace
     [[maybe_unused]] const bool s_reportGeometry = xboxRegisterReportLine("[TS:geometry]", &geometryReport);
 #endif
 
+    // Only a complete, accepted part can make rows of the outgoing
+    // layout dead. Its UNPACKs finish before the next program, with
+    // no guest calls or partial exits. The array ranges are disjoint,
+    // sorted by VU address (not necessarily by command order).
+    struct Cover
+    {
+        unsigned row, count;
+        bool xyz;
+    };
+    void settleGaps(PS2Memory &memory, const Bank &bank, const Cover (&ranges)[6],
+                    const Plane &plane, const uint8_t *src)
+    {
+        const unsigned first = plane.cmd & 1023u, end = first + plane.count();
+        const bool triple = ((plane.cmd >> 24) & 31u) == 8u;
+        unsigned cursor = first;
+        PS2Memory::Vif1UnpackCounts unused;
+        for (const auto range : ranges)
+        {
+            // XYZ and normals preserve W. They cannot supersede an
+            // old four-lane colour or bone index.
+            if (!range.count || (range.xyz && !triple)) continue;
+            const unsigned limit = std::min(end, range.row);
+            if (limit > cursor)
+            {
+                const unsigned n = limit - cursor;
+                const uint32_t cmd = (plane.cmd & ~0x00ff03ffu) | (n << 16) | cursor;
+                uploadRows<true, false>(memory, cmd, src + (cursor - first) * (triple ? 12u : 4u),
+                                        unused, bank.top);
+#if TS_XBOX60_QA
+                s_geometry.settled += n;
+#endif
+                cursor = limit;
+            }
+            if (cursor == end) break;
+            const unsigned past = std::min(end, range.row + range.count);
+            if (past > cursor)
+            {
+#if TS_XBOX60_QA
+                s_geometry.superseded += past - cursor;
+#endif
+                cursor = past;
+                if (cursor == end) break;
+            }
+        }
+    }
+
     // A layout switch at one TOP cannot invalidate the disjoint TOP.
     // Keep a plane only when its first row and capacity in the incoming
     // layout can represent the entire live prefix. Its untouched tail
     // must remain recoverable after a shorter replacement.
-    void settleBank(PS2Memory &memory, Bank &bank, const ts_native_xf::Layout *next = nullptr)
+    void settleBank(PS2Memory &memory, Bank &bank, const ts_native_xf::Layout *next = nullptr,
+                    const ts_record::PartShape *part = nullptr)
     {
         const auto &old = *bank.layout;
+        Cover ranges[6];
+        if (part)
+        {
+            const unsigned base = next->vertexBase, n = part->padded;
+            ranges[0] = {base, n, true};
+            ranges[1] = {base + next->rgba, n, false};
+            ranges[2] = {base + next->st, part->vertices, false};
+            ranges[3] = {base + next->boneIndex, part->skinned() ? n : 0u, false};
+            ranges[4] = {base + next->normal, part->lit() ? n : 0u, true};
+            ranges[5] = {216u, 1u, false}; // drain the final gap
+        }
         PS2Memory::Vif1UnpackCounts unused;
         auto expand = [&](Plane &plane, const uint8_t *src, bool keep) {
             if (!plane.cmd || (keep && next && plane.count() <= next->rgba)) return;
-            uploadRows<true, false>(memory, plane.cmd, src, unused, bank.top);
+            if (part)
+                settleGaps(memory, bank, ranges, plane, src);
+            else
+            {
+                uploadRows<true, false>(memory, plane.cmd, src, unused, bank.top);
 #if TS_XBOX60_QA
-            s_geometry.settled += plane.count();
+                s_geometry.settled += plane.count();
 #endif
+            }
             plane.cmd = 0;
         };
         const bool sameBase = next && next->vertexBase == old.vertexBase;
@@ -525,27 +589,13 @@ namespace
         return true;
     }
 
-    Bank *windowFor(PS2Memory &memory, uint32_t top, const ts_native_xf::Layout *layout)
+    Bank *windowFor(uint32_t top, const ts_native_xf::Layout *layout)
     {
         Bank *free = nullptr;
         for (auto &bank : s_banks)
         {
             if (!bank.layout) free = &bank;
-            else if (bank.top == top)
-            {
-                if (bank.layout != layout)
-                {
-#if TS_XBOX60_QA
-                    const uint64_t start = __builtin_ia32_rdtsc();
-                    ++s_geometry.single;
-#endif
-                    settleBank(memory, bank, layout);
-#if TS_XBOX60_QA
-                    s_geometry.restore += __builtin_ia32_rdtsc() - start;
-#endif
-                }
-                return &bank;
-            }
+            else if (bank.top == top) return &bank;
             // Only pending attributes must be disjoint from the other's
             // full window. Header/state overlap alone is harmless because
             // both are always immediate. Attributes span at most [24,216).
@@ -642,6 +692,25 @@ namespace
     }
 
 #if TS_XBOX60_QA
+    // Check the gaps against an eager image before the next group
+    // can hide a missing row. Derive coverage from the bank commands,
+    // independent of the ranges used to retire the preceding layout.
+    bool checkSurvivors(const Bank &bank, const uint8_t *topData)
+    {
+        const auto *expected = s_expected + bank.top * 16;
+        for (unsigned row = 24; row < 216; ++row)
+        {
+            auto pending = [row](const Plane &p) {
+                return row - (p.cmd & 1023u) < p.count();
+            };
+            if (pending(bank.color) || pending(bank.bone)) continue;
+            const unsigned skip = pending(bank.position) || pending(bank.normal) ? 12u : 0u;
+            const unsigned offset = row * 16 + skip;
+            if (std::memcmp(expected + offset, topData + offset, 16 - skip)) return false;
+        }
+        return true;
+    }
+
     // A later draw can overwrite all the rows before the end-of-window
     // image comparison. Check sampled uploads here as well, using only
     // the original command's destination, format and element count.
@@ -743,16 +812,18 @@ namespace
     // ownership at replay time. No cached payload or delayed guest read.
     // A shorter prefix keeps its previous tail. Mixed sign extension
     // must fall back before any word in the group is consumed.
-    inline bool copyPart(Bank &bank, uint8_t *topData, VIFRegisters &regs,
+    inline bool acceptsPart(const Bank &bank, ts_record::PartShape part)
+    {
+        const auto conflict = [&](const Plane &p) { return (p.cmd & 0x4000u) && p.count() > part.padded; };
+        return !conflict(bank.color) && !(part.skinned() && conflict(bank.bone));
+    }
+
+    inline void copyPart(Bank &bank, uint8_t *topData, VIFRegisters &regs,
                          const ts_record::RecOp *first, PS2Memory::Vif1UnpackCounts &counts,
                          ts_geometry::StripPlan &plan)
     {
         const auto part = first->part;
         const unsigned n = part.padded;
-        auto signConflict = [n](const Plane &p) { return (p.cmd & 0x4000u) && p.count() > n; };
-        if (signConflict(bank.color) || (part.skinned() && signConflict(bank.bone)))
-            return false;
-
         const auto *op = first + 1;
         const auto claim = [&](Plane &plane) {
             const auto &upload = *op++;
@@ -810,7 +881,6 @@ namespace
         ++s_uploads.parts;
         s_uploads.partArrays += arrays;
 #endif
-        return true;
     }
 
     // Only independent V3 and byte uploads need expansion here. Other
@@ -987,11 +1057,11 @@ namespace
             uint32_t routes = stop->routes;
             if (!routes) break;
             const auto *layout = &ts_native_xf::kLayouts[((routes & ts_record::kLayoutMask) >> 24) - 1];
-            Bank *bank = windowFor(memory, top, layout);
+            Bank *bank = windowFor(top, layout);
             if (!bank)
             {
                 restoreGeometry(memory);
-                bank = windowFor(memory, top, layout);
+                bank = windowFor(top, layout);
             }
 #if TS_XBOX60_QA
             s_geometry.folded += (routes >> ts_record::kFoldedShift) & 15u;
@@ -999,16 +1069,33 @@ namespace
             ts_geometry::StripPlan plan;
             plan.count = 0;
             uint8_t *const topData = memory.getVU1Data() + top * 16u;
-            if ((routes & ts_record::kAlignedArrays) && !(uintptr_t(topData) & 15u))
+            const bool aligned = (routes & ts_record::kAlignedArrays) && !(uintptr_t(topData) & 15u);
+            const bool whole = aligned && op->cmd == ts_record::kPartCycle && op->part.headers &&
+                               acceptsPart(*bank, op->part);
+            const bool changed = bank->layout != layout;
+            if (changed)
+            {
+#if TS_XBOX60_QA
+                const uint64_t start = __builtin_ia32_rdtsc();
+                ++s_geometry.single;
+#endif
+                settleBank(memory, *bank, layout, whole ? &op->part : nullptr);
+#if TS_XBOX60_QA
+                s_geometry.restore += __builtin_ia32_rdtsc() - start;
+#endif
+            }
+            if (aligned)
             {
 #if TS_XBOX60_QA
                 ++s_uploads.alignedGroups;
 #endif
-                if (op->cmd == ts_record::kPartCycle && op->part.headers &&
-                    copyPart(*bank, topData, regs, op, counts, plan))
+                if (whole)
                 {
+                    copyPart(*bank, topData, regs, op, counts, plan);
                     op = stop;
 #if TS_XBOX60_QA
+                    if (s_compare && changed && !checkSurvivors(*bank, topData))
+                        ++s_uploads.partDiffs;
                     if (s_uploads.partDiffs)
                     {
                         // Finish the pending banks from the eager image
