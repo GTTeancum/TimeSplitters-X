@@ -1628,7 +1628,7 @@ namespace ts_native_draw
                 // Only offer a complete, nonwrapping group. The backend
                 // decides the available room after state changes.
                 if (plan->vertices <= 64u && (L.lit || first + plan->vertices + 128u <= kDataQwords))
-                    cursor.group = {uint8_t(plan->vertices), plan->count, 0, 0};
+                    cursor.group = {uint8_t(plan->vertices), plan->count, uint8_t(plan->oddStarts), 0, 0};
 #if TS_NATIVE_RING_SELFCHECK
                 const uint64_t begin = __builtin_ia32_rdtsc();
                 g_stripTotals.setup += begin - setupStart;

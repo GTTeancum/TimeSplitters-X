@@ -110,7 +110,7 @@ struct GSXfCursor
     // growing the cursor. The GS lock protects it until endXfRun.
     struct Group
     {
-        uint8_t vertices, strips;
+        uint8_t vertices, strips, oddStarts; // relative to the group's first vertex
         uint8_t reserved : 7; // one physical slot per original vertex
         uint8_t finalOdd : 1;
     } group{};

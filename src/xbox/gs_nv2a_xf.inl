@@ -311,9 +311,13 @@
         uint32_t words = 0, split = 0, firstWords = 0;
     };
 
-    IndexPlan planXfIndices() const
+    // Reservations already know the logical count and all local strip
+    // parities. A staged writer can introduce stored duplicates, so any
+    // batch containing one still uses the physical range scan.
+    bool xfReservedOnly = false, xfNeedsIndices = false;
+
+    uint32_t scanXfIndexWords() const
     {
-        IndexPlan plan;
         uint32_t vertices = 0;
         bool needed = false;
         for (uint32_t i = 0; i < xfRangeCount; ++i)
@@ -322,8 +326,30 @@
             needed |= (vertices & 1u) != (code >> 7);
             vertices += code & 127u;
         }
-        if (!needed) return plan;
-        plan.words = (vertices + 1u) / 2u + xfRangeCount - 1u;
+        return needed ? (vertices + 1u) / 2u + xfRangeCount - 1u : 0u;
+    }
+
+    IndexPlan planXfIndices() const
+    {
+        IndexPlan plan;
+        if (xfReservedOnly)
+        {
+            if (xfNeedsIndices) plan.words = (batchCount + 1u) / 2u + xfRangeCount - 1u;
+#if TS_XBOX60_QA
+            if (s_xfCosts.planDiffs || !(s_xfCosts.planned++ & 255u))
+            {
+                const uint32_t expected = scanXfIndexWords();
+                ++s_xfCosts.planChecks;
+                if (plan.words != expected)
+                {
+                    ++s_xfCosts.planDiffs;
+                    noteDrawDiff("strip word count", plan.words, expected);
+                    plan.words = expected;
+                }
+            }
+#endif
+        }
+        else plan.words = scanXfIndexWords();
         plan.firstWords = plan.words;
         if (plan.words > kIndexMethodWords)
         {
@@ -369,10 +395,14 @@
                 *p++ = (odd ? first : slot - 1u) | (first << 16);
                 first += unsigned(odd);
             }
-            odd = ((end - first) & 1u) != 0;
-            for (; first + 1u < end; first += 2u)
-                *p++ = first | ((first + 1u) << 16);
-            if (odd) *p++ = first | (first << 16);
+            const unsigned n = end - first;
+            odd = (n & 1u) != 0;
+            // Each pair advances by two in both halves. Even at the end
+            // of the ring the low index stays well below the carry bit.
+            uint32_t pair = first | ((first + 1u) << 16);
+            for (unsigned pairs = n >> 1; pairs; --pairs, pair += 0x00020002u)
+                *p++ = pair;
+            if (odd) *p++ = (end - 1u) * 0x00010001u;
             slot = end;
         }
         return p;
@@ -1043,6 +1073,14 @@
         noteXfWrite(slots);
         xfUsed += slots;
         batchCount += slots;
+        if (!xfRangeCount)
+        {
+            xfReservedOnly = true;
+            xfNeedsIndices = false;
+        }
+        // An odd incoming winding makes the first strip itself odd.
+        // Otherwise the group's local odd-start count is authoritative.
+        xfNeedsIndices |= cursor.odd || g.oddStarts != 0;
         xfRangeCount += g.strips;
         xfOdd = cursor.odd ^ bool(g.vertices & 1u);
         g.finalOdd = xfOdd;
@@ -1175,6 +1213,9 @@
             stripLast = cursor.last;
 #endif
 #if TS_XF_RANGE_JOINS
+#if TS_XF_PLANES
+        if (cursor.strips) xfReservedOnly = false;
+#endif
         xfRangeCount += cursor.strips;
         xfOdd = cursor.odd;
 #endif
@@ -1250,6 +1291,7 @@
             ++s_bindStats.reserveDiffs;
             xfUsed -= g.reserved;
             batchCount -= g.reserved;
+            xfReservedOnly = false;
             xfRangeCount -= g.strips;
             xfHighByte = xfUsed * xfStride();
             g_nv2aTextureStats.xfStrips -= g.strips;

@@ -661,6 +661,7 @@ namespace
         uint64_t texture, constants, submit;
         uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows, exact, planar, staged, segments, planeSwitches;
         uint32_t indexBatches, indexWords, indexSplits, indexChecks, indexDiffs;
+        uint32_t planned, planChecks, planDiffs;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -688,12 +689,20 @@ namespace
         line.add(" partial=%u exact=%u", ts60StateDeltas - deltas, cur.exact - prev.exact);
         line.add(" planar=%u staged=%u wraps=%u switches=%u", cur.planar - prev.planar, cur.staged - prev.staged,
                  cur.segments - prev.segments, cur.planeSwitches - prev.planeSwitches);
-        line.add(" ixDiff=%u/%u ix=%u ixWords=%u ixSplit=%u", cur.indexDiffs, cur.indexChecks,
-                 cur.indexBatches - prev.indexBatches, cur.indexWords - prev.indexWords,
-                 cur.indexSplits - prev.indexSplits);
         deltas = ts60StateDeltas;
         prev = cur;
     }
+    void reportIndices(XboxReportLine &line)
+    {
+        static XfCosts prev{};
+        const auto &cur = s_xfCosts;
+        line.add(" ixDiff=%u/%u ix=%u ixWords=%u ixSplit=%u", cur.indexDiffs, cur.indexChecks,
+                 cur.indexBatches - prev.indexBatches, cur.indexWords - prev.indexWords,
+                 cur.indexSplits - prev.indexSplits);
+        line.add(" plans=%u planDiff=%u/%u", cur.planned - prev.planned, cur.planDiffs, cur.planChecks);
+        prev = cur;
+    }
+    [[maybe_unused]] const bool s_indexReport = xboxRegisterReportLine("[TS:indices]", &reportIndices);
     [[maybe_unused]] const bool s_xfReport = xboxRegisterReportLine("[TS:xf]", &reportXf);
     uint32_t s_continued = 0, s_continueChecks = 0, s_continueDiffs = 0;
 #endif
