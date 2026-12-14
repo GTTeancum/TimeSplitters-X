@@ -10920,6 +10920,8 @@ namespace
         {"obInstGfx", 0x262a60, &obInstGfx_0x262a60, &nativeObInstGfx, &setupInstanceDraw, false, kRoomGlobals, kRoomGlobalCount},
         {"propGfxRoom", 0x26fe08, &propGfxRoom_0x26fe08, &nativePropGfxRoom, &setupRoomDraw, false, kRoomGlobals, kRoomGlobalCount},
         {"propUpdate", 0x269d78, &propUpdate_0x269d78, &nativePropUpdate, &setupSingleProp, false, kTickGlobals, kTickGlobalCount},
+        {"propTickBefore", 0x26f500, &propTickBefore_0x26f500, &nativePropTickBefore, &setupBeforeTick, false,
+         kBeforeGlobals, kBeforeGlobalCount},
         {"propTickAfter", 0x26f9e8, &propTickAfter_0x26f9e8, &nativePropTickAfter, &setupPropTick, false, kTickGlobals, kTickGlobalCount},
     };
     constexpr unsigned kObjectCount = sizeof(kObjectFunctions) / sizeof(kObjectFunctions[0]);
@@ -10935,6 +10937,7 @@ namespace
         static_assert(regionBytes(kRoomGlobals, kRoomGlobalCount) <= kExtraBytesMax);
         static_assert(regionBytes(kBgGlobals, kBgGlobalCount) <= kExtraBytesMax);
         static_assert(regionBytes(kTickGlobals, kTickGlobalCount) <= kExtraBytesMax);
+        static_assert(regionBytes(kBeforeGlobals, kBeforeGlobalCount) <= kExtraBytesMax);
         std::memcpy(scratch, rdram + kScratch, kScratchBytes);
         {
             ClockHold hold(runtime);
