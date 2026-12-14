@@ -660,13 +660,29 @@
     bool tryMaterialTexture(const GSDrawState &state, const GSNativeRun &run, MaterialTexture &hint, Texture *&t)
     {
         t = hint.texture;
-        if (!t || hint.tex0 != run.tex0 || hint.epoch != pageEpoch) return false;
+        if (!t || hint.tex0 != run.tex0) return false;
         const uint32_t texa = uint32_t(state.texa.ta0) | (uint32_t(state.texa.ta1) << 8) |
                               (state.texa.aem ? 0x10000u : 0u);
         if (t->texa != texa || t->clutHash != (isIndexed(state.context.tex0.psm) ? clutHash : 0u) ||
             t->width != state.textureWidth || t->height != state.textureHeight ||
             packDue(*t) || (screenGpuNewer && overlaps(t->range, gpuRange())))
             return false;
+        // Another texture or palette upload can advance the clock
+        // between views. Revalidate only the pages of this material.
+        if (hint.epoch != pageEpoch)
+        {
+            if (rangeVersion(t->range) != t->versions)
+            {
+#if TS_XBOX60_QA
+                ++s_paletteStats.invalidated;
+#endif
+                return false;
+            }
+            hint.epoch = pageEpoch;
+#if TS_XBOX60_QA
+            ++s_paletteStats.renewed;
+#endif
+        }
 #if TS_XBOX60_QA
         if (s_bindStats.materialDiffs || s_bindStats.diffs) return false;
         if (!(s_bindStats.materialHits++ & 255u))
@@ -806,7 +822,7 @@
             // A runtime-path texture whose pack entry may be in the pool by now
             // takes the full lookup, which swaps the pack's copy in (the
             // self-check found the fast path keeping the fallback).
-            if (!packDue(t) && (set[way].epoch == pageEpoch || versionSum(t.range) == t.versions))
+            if (!packDue(t) && (set[way].epoch == pageEpoch || rangeVersion(t.range) == t.versions))
             {
                 RecentTexture &recent = way ? rememberRecent(set, way, set[way]) : set[0];
                 recent.epoch = pageEpoch;
@@ -859,7 +875,7 @@
         const bool indexed = isIndexed(tex.psm);
         const uint32_t texa = uint32_t(state.texa.ta0) | (uint32_t(state.texa.ta1) << 8) | (state.texa.aem ? 0x10000u : 0u);
         const uint64_t hash = indexed ? clutHash : 0u;
-        const uint64_t versions = versionSum(range);
+        const uint64_t versions = rangeVersion(range);
         // Consecutive draws mostly share a texture: remember the last hit.
         const uint64_t tex0Bits = uint64_t(tex.tbp0) | (uint64_t(tex.tbw) << 32) | (uint64_t(tex.psm) << 40) |
                                   (uint64_t(tex.cpsm) << 48) | (uint64_t(tex.csm) << 54) | (uint64_t(tex.csa & 0x1Fu) << 56);

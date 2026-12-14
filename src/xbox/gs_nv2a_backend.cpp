@@ -585,6 +585,7 @@ namespace
     struct PaletteStats
     {
         uint32_t batches, folded, checks, diffs;
+        uint32_t queries, blocks, blockQueries, checksFlat, diffsFlat, renewed, invalidated;
         uint32_t hot, hotChecks, hotDiffs, ranges, rangeChecks, rangeDiffs;
     } s_paletteStats{};
     void reportPalettes(XboxReportLine &line)
@@ -596,6 +597,9 @@ namespace
         line.add(" hot=%u hotDiff=%u/%u ranges=%u rangeDiff=%u/%u",
                  pal.hot - prior.hot, pal.hotDiffs, pal.hotChecks,
                  pal.ranges - prior.ranges, pal.rangeDiffs, pal.rangeChecks);
+        line.add(" pages=%u blocks=%u pageDiff=%u/%u renewed=%u invalidated=%u",
+                 pal.queries - prior.queries, pal.blocks - prior.blocks, pal.diffsFlat, pal.checksFlat,
+                 pal.renewed - prior.renewed, pal.invalidated - prior.invalidated);
         prior = pal;
     }
     [[maybe_unused]] const bool s_paletteReport = xboxRegisterReportLine("[TS:palette]", &reportPalettes);
@@ -751,43 +755,91 @@ struct GSNv2aBackend::Impl
     uint32_t vramSize = 0;
 
     // ------------------------------------------------------ page versions
+    // A write stamps every affected page with one increasing clock.
+    // For a fixed texture footprint the maximum changes exactly when a
+    // page in that footprint changes. Whole blocks need just one load.
+    static constexpr uint32_t kBlockPages = 16;
+    static_assert(kPageCount % kBlockPages == 0);
     std::array<uint32_t, kPageCount> pageVersion{};
-    uint32_t pageEpoch = 1; // moves with every bump: no page changed while it stands still
+    std::array<uint32_t, kPageCount / kBlockPages> blockVersion{};
+    uint32_t pageEpoch = 1, pageEra = 0;
+
+    struct PageSpan { uint32_t first, end; };
+    static PageSpan pageSpan(const GSCpuBackend::VramRange &range)
+    {
+        // Conservatively cover all VRAM for unknown or wrapping ranges.
+        if (range.end > kPageCount * kPageBytes || range.begin > range.end)
+            return {0, kPageCount};
+        return {uint32_t(range.begin / kPageBytes), uint32_t((range.end + kPageBytes - 1) / kPageBytes)};
+    }
 
     void bumpPages(const GSCpuBackend::VramRange &range)
     {
         if (!++pageEpoch)
         {
-#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+            // Texture records keep the era in their high word. Raw
+            // palette pairs and short-lived epoch hints need a reset.
+            ++pageEra;
+            pageEpoch = 1;
+            pageVersion.fill(0);
+            blockVersion.fill(0);
+#if TS_CLUT_IDENTITY
+            paletteIds.fill({});
+#if !TS_NV2A_SELFCHECK
             hotPalettes.fill({});
+#endif
 #endif
             materialTextures.fill({});
             recentTextures.fill({});
             binding = {};
             lastTexture = nullptr;
         }
-        if (range.end == UINT64_MAX || range.end > kPageCount * kPageBytes)
-        {
-            for (uint32_t &v : pageVersion)
-                ++v;
-            return;
-        }
-        for (uint64_t p = range.begin / kPageBytes; p < (range.end + kPageBytes - 1) / kPageBytes && p < kPageCount; ++p)
-            ++pageVersion[p];
+        const auto span = pageSpan(range);
+        if (span.first == span.end) return;
+        for (uint32_t p = span.first; p < span.end; ++p)
+            pageVersion[p] = pageEpoch;
+        for (uint32_t b = span.first / kBlockPages; b <= (span.end - 1) / kBlockPages; ++b)
+            blockVersion[b] = pageEpoch;
     }
 
-    uint64_t versionSum(const GSCpuBackend::VramRange &range) const
+    uint64_t rangeVersion(const GSCpuBackend::VramRange &range) const
     {
-        uint64_t sum = 0;
-        if (range.end == UINT64_MAX || range.end > kPageCount * kPageBytes)
+        const auto span = pageSpan(range);
+        uint32_t p = span.first, latest = 0;
+        if (span.end - p >= kBlockPages)
         {
-            for (uint32_t v : pageVersion)
-                sum = sum * 31u + v;
-            return sum;
+            while (p % kBlockPages)
+                latest = std::max(latest, pageVersion[p++]);
+            for (; p + kBlockPages <= span.end; p += kBlockPages)
+            {
+                latest = std::max(latest, blockVersion[p / kBlockPages]);
+#if TS_XBOX60_QA
+                ++s_paletteStats.blocks;
+#endif
+            }
         }
-        for (uint64_t p = range.begin / kPageBytes; p < (range.end + kPageBytes - 1) / kPageBytes && p < kPageCount; ++p)
-            sum = sum * 31u + pageVersion[p];
-        return sum;
+        for (; p < span.end; ++p)
+            latest = std::max(latest, pageVersion[p]);
+#if TS_XBOX60_QA
+        auto &stats = s_paletteStats;
+        ++stats.queries;
+        // Sample the queries that actually skipped pages. Short ranges
+        // already use the flat scan and cannot exercise the block cache.
+        const bool usedBlock = span.end / kBlockPages > (span.first + kBlockPages - 1) / kBlockPages;
+        if (usedBlock && (!(stats.blockQueries++ & 255u) || stats.diffsFlat))
+        {
+            ++stats.checksFlat;
+            uint32_t flat = 0;
+            for (uint32_t i = span.first; i < span.end; ++i)
+                flat = std::max(flat, pageVersion[i]);
+            if (flat != latest)
+            {
+                ++stats.diffsFlat;
+                latest = flat;
+            }
+        }
+#endif
+        return (uint64_t(pageEra) << 32) | latest;
     }
 
     // ------------------------------------------------------------ screen
@@ -2068,7 +2120,7 @@ void GSNv2aBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
             m->palettes.resize(Impl::kPalettes);
         const uint32_t cbp = tex0.cbp;
         Impl::Palette &e = m->palettes[(cbp ^ (cbp >> 7)) % Impl::kPalettes];
-        const uint64_t versions = m->versionSum(GSCpuBackend::ClutRange(tex0));
+        const uint64_t versions = m->rangeVersion(GSCpuBackend::ClutRange(tex0));
         if (e.cbp == cbp && e.cpsm == tex0.cpsm && e.versions == versions)
         {
             ++g_nv2aTextureStats.paletteHits;
