@@ -635,6 +635,15 @@
         return true;
     }
 
+#if !TS_DIAG
+    bool boundTextureCurrent(const GSDrawState &state, const Texture *t) const
+    {
+        return t && binding.serial == state.serial && binding.epoch == pageEpoch &&
+               binding.palette == clutHash && t->lastFrame == frameNumber &&
+               !packDue(*t) && !(screenGpuNewer && overlaps(t->range, gpuRange()));
+    }
+#endif
+
     const Texture *texture(const GSDrawState &state, [[maybe_unused]] const GSNativeRun *native = nullptr)
     {
 #if TS_MEASURE_PUSHBC
@@ -646,9 +655,7 @@
         // and TEXA. Palette contents and VRAM writes have separate clocks.
         // Never use this shortcut to skip a screen readback or a pack retry.
         Texture *const t = binding.texture;
-        const bool hit = t && binding.serial == state.serial && binding.epoch == pageEpoch &&
-                         binding.palette == clutHash && t->lastFrame == frameNumber &&
-                         !packDue(*t) && !(screenGpuNewer && overlaps(t->range, gpuRange()));
+        const bool hit = boundTextureCurrent(state, t);
 #if TS_XBOX60_QA
         const bool audit = hit && (!(s_bindStats.hits++ & 255u) || checkRun);
         if (hit && !audit && !s_bindStats.diffs)

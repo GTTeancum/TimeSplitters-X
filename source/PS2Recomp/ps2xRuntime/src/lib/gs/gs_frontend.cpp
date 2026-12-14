@@ -2177,6 +2177,41 @@ GS::StateBlockResult GS::beginMaterialRun(const StateBlock &block, uint32_t prim
         m_debugHistoryPaused && !m_bulkChecking)
         pending = &run;
 #endif
+#if TS_GS_NATIVE_RUN && TS_GS_DRAWSTATE_CACHE && !TS_GS_STATE_SELFCHECK && !TS_DET
+    // A repeat with unchanged PRE needs only the new packet's Q and
+    // primitive reset. The backend still owns TEXFLUSH, texture validity
+    // and every decision about reusing the current vertex buffer.
+    constexpr uint64_t required = (1ull << GS_REG_PRIM) | (1ull << GS_REG_TEX0_1);
+    if (pending && block.repeatable && block.serial == m_lastStateBlock &&
+        m_textureStateWrites == m_lastStateBlockWrites && !m_drawStateChanges &&
+        m_drawStateCacheSerial == m_stateSerial && (m_rawValid[0] & required) == required &&
+        m_rawReg[GS_REG_PRIM] == (prim & 0x7ffu) && m_rawReg[GS_REG_TEX0_1] == block.values[2])
+    {
+        m_curQ = 1.f;
+        m_vtxCount = m_vtxIndex = 0;
+        ++s_gsStats.blockRepeats;
+        ++s_gsStats.drawStateHits;
+#if TS_XBOX60_QA
+        ++ts60SamePrim;
+#endif
+        cursor.inPlace = nullptr;
+        cursor.inPlaceTaken = 0;
+        run.tex0 = block.values[2];
+        run.materialId = block.serial;
+        run.state = &m_drawStateCache;
+        run.constants = &constants;
+        const auto result = m_backend->BeginNativeRun(run, cursor);
+        if (result == GSNativeRunResult::Unsupported)
+        {
+            m_backend->TextureFlush();
+            opened = m_backend->BeginXfRun(m_drawStateCache, constants, cursor);
+        }
+        else
+            opened = result == GSNativeRunResult::Begun;
+        if (!opened) m_stateMutex.unlock();
+        return StateBlockResult::Repeated;
+    }
+#endif
     const StateBlockResult result = applyStateBlockUnlocked(block, true, pending);
     opened = beginXfLocked(prim, constants, cursor, false, run.materialId ? &run : nullptr);
     return result;

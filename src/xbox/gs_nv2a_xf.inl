@@ -721,10 +721,43 @@
         diagScreenDraw(state);
 #endif
 
+        // A native repeat already issued TEXFLUSH and has no palette load.
+        // The live batch pins the raster key. Reuse it only when the current
+        // binding also passes all texture lifetime and feedback checks.
+        [[maybe_unused]] bool auditRepeat = false;
+#if TS_XF_PLANES && TS_NV2A_KEY_CACHE && !TS_NV2A_KEY_SELFCHECK && !TS_DIAG && !TS_MEASURE_PUSHBC
+        if (native && !native->load && !c.check && c.serial && c.serial == xfBuiltSerial &&
+            xfHasLiveKey && batchCount && state.prim.iip && state.prim.tme &&
+            batchKey.vertexMode == 1u + c.variant && batchKey.constSerial == xfSerial &&
+            batchKey.texture == binding.texture && boundTextureCurrent(state, binding.texture) &&
+            keyMatches(state, binding.texture))
+        {
+#if TS_XBOX60_QA
+            auditRepeat = !(s_bindStats.repeatCandidates++ & 255u);
+            if (auditRepeat) ++s_bindStats.repeatChecks;
+            if (!auditRepeat && !s_bindStats.diffs && !s_bindStats.modelDiffs && !s_continueDiffs)
+#endif
+            {
+                binding.texture->lastUse = ++textureTick;
+                ++g_nv2aTextureStats.textureFast;
+                ++s_lookupStats.textures;
+                ++s_lookupStats.keyHits;
+#if TS_XBOX60_QA
+                ++s_bindStats.repeatGroups;
+                ++s_continued;
+#endif
+                cursor.direct = true;
+                cursor.compact = xfCompact;
+                cursor.strips = cursor.vertices = 0;
+                openXfCursor(cursor, true);
+                return true;
+            }
+        }
+#endif
 #if TS_XBOX60_QA
         const uint64_t texStart = __builtin_ia32_rdtsc();
 #endif
-        checkRun = c.check != 0u;
+        checkRun = c.check != 0u || auditRepeat;
         const Texture *tex = state.prim.tme ? texture(state, native) : nullptr;
         checkRun = false;
 #if TS_XBOX60_QA
@@ -741,7 +774,7 @@
             const bool model = !c.serial || c.serial != xfBuiltSerial;
 #if TS_XBOX60_QA
             if (model) ++s_bindStats.models;
-            if (c.check || (model && !(s_bindStats.models & 255u)))
+            if (c.check || auditRepeat || (model && !(s_bindStats.models & 255u)))
             {
                 DrawKey fresh = buildKey(state, tex);
                 fresh.vertexMode = 1u + c.variant;

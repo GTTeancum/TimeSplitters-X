@@ -601,6 +601,7 @@ namespace
         uint32_t reused, rasterSkips, rasterDiffs, retained, retainChecks;
         uint32_t materialRuns, materialLoads, materialHits, materialDiffs, materialChecks;
         uint32_t reservations, reserveDiffs;
+        uint32_t repeatCandidates, repeatChecks, repeatGroups;
     } s_bindStats{};
     void reportBindings(XboxReportLine &line)
     {
@@ -617,6 +618,7 @@ namespace
                  s.materialRuns - prev.materialRuns, s.materialLoads - prev.materialLoads,
                  s.materialHits - prev.materialHits, s.materialDiffs, s.materialChecks);
         line.add(" reserved=%u reserveDiff=%u", s.reservations - prev.reservations, s.reserveDiffs);
+        line.add(" repeat=%u audits=%u", s.repeatGroups - prev.repeatGroups, s.repeatChecks);
         sets = ts60TextureSets;
         prev = s;
     }
