@@ -822,6 +822,40 @@ namespace
         returnToCaller(ctx);
     }
 
+#include "ts_native_alloc.inl"
+
+    TS_INL bool callSpriteDepth(G_ARGS, uint32_t site)
+    {
+#if TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+        constexpr uint32_t slot = ps2SlotOf(0x2b7cd0u);
+        if constexpr (slot != PS2X_NO_FUNCTION_SLOT)
+            if (g_ps2RecompiledFunctionTable[slot] == &nativeDlSetZB)
+            {
+                SET_GPR_U32(ctx, 31, site + 8);
+                PS2X_CALL_ENTRY(nativeDlSetZB, 0x2b7cd0u, site + 8, return false);
+                return true;
+            }
+#endif
+        return guestCall(G_PASS, 0x2b7cd0u, site, site + 8);
+    }
+
+    // The original exits with a jump. There is no extra call charge,
+    // and the depth function returns directly to the sprite's caller.
+    TS_INL void restoreSpriteDepth(G_ARGS)
+    {
+        ctx->pc = 0x2b7cd0u;
+#if TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+        constexpr uint32_t slot = ps2SlotOf(0x2b7cd0u);
+        if constexpr (slot != PS2X_NO_FUNCTION_SLOT)
+        {
+            const auto entry = g_ps2RecompiledFunctionTable[slot];
+            if (entry == &nativeDlSetZB) return nativeDlSetZB(G_PASS);
+            if (entry) return entry(G_PASS);
+        }
+#endif
+        runtime->lookupFunction(ctx->pc)(G_PASS);
+    }
+
     void nativeDlSelectTextureKick(G_ARGS)
     {
         const uint32_t gp = GPR_U32(ctx, 28);
@@ -895,10 +929,10 @@ namespace
         }
         SET_GPR_U64(ctx, 4, 80);
         constexpr uint32_t alloc = fractional ? 0x2b8e4c : 0x2b8c58;
-        if (!guestCall(G_PASS, 0x201F78u, alloc, alloc + 8)) return;
+        if (!reserveFrameBlock(G_PASS, alloc)) return;
         SET_GPR_U64(ctx, 16, GPR_U64(ctx, 2));
         SET_GPR_U64(ctx, 4, 0);
-        if (!guestCall(G_PASS, 0x2B7CD0u, alloc + 12, alloc + 20)) return;
+        if (!callSpriteDepth(G_PASS, alloc + 12)) return;
 
         const uint32_t gp = GPR_U32(ctx, 28);
         const uint32_t list = READ32(gp - 0x6c60u);
@@ -971,8 +1005,7 @@ namespace
         else
             SET_GPR_U64(ctx, 30, READ64(sp + 0x90));
         SET_GPR_S32(ctx, 29, int32_t(sp + size));
-        ctx->pc = 0x2b7cd0u;
-        runtime->lookupFunction(ctx->pc)(G_PASS);
+        restoreSpriteDepth(G_PASS);
     }
 
     // ---- dlSetClip (0x2b8050), dlSetBlend (0x2b7ea8)
@@ -1005,7 +1038,7 @@ namespace
         SET_GPR_U64(ctx, 18, s2);
         SET_GPR_U64(ctx, 19, s3);
         SET_GPR_U64(ctx, 4, 0x30u);
-        if (!guestCall(G_PASS, 0x201F78u, 0x2B8078u, 0x2B8080u))
+        if (!reserveFrameBlock(G_PASS, 0x2B8078u))
             return;
         // 0x2b8080
         const uint32_t gp = GPR_U32(ctx, 28);
@@ -1186,7 +1219,7 @@ namespace
         {
             r.a0 = 0x50u;
             storeBlend(r, ctx);
-            if (!guestCall(G_PASS, 0x201F78u, 0x2B7F14u, 0x2B7F1Cu))
+            if (!reserveFrameBlock(G_PASS, 0x2B7F14u))
                 return;
             // 0x2b7f1c
             r.v0 = GPR_U64(ctx, 2);
@@ -2987,6 +3020,8 @@ namespace
         {kAnimationTable, 4u},
 #endif
         {kDepthMode, 4u}, {kTextureTable, 4u},
+        {kGameGp - 0x6564u, 4u}, {kGameGp - 0x654cu, 4u}, {kGameGp - 0x6cacu, 4u}, {kGameGp - 0x4b54u, 4u},
+        {0x319920u, 1u}, {0x3199a0u, 1u}, {0x319a48u, 4u},
         {kLibVersion, 4u},        {kDlListAddress, 4u},    {kMemdbPointerAddress, 4u}, {kMemdbUsedAddress, 4u},
         {kBlendModeAddress, 4u},  {kBlendTestAddress, 4u}, {kClipPoolAddress, 8u},    {kClipPlanesAddress, 16u},
         {kFloorStartAddress, 4u}, {kSlerpHalfPiAddress, 4u}, {kAnimScaleAddress, 4u},  {kRoomTableAddress, 8u},
@@ -3381,8 +3416,20 @@ namespace
         setFloat(c, 12, randomFloatBits(rng));
     }
 
-    constexpr uint32_t kShortChecks = TS_NATIVE_TRANSCRIBED_ANIM ? 7u : 5u;
+#include "ts_native_text.inl"
+
+    constexpr uint32_t kShortChecks = TS_NATIVE_TRANSCRIBED_ANIM ? 12u : 10u;
     const NativeEntry kNativeGame[] = {
+        {"dlSetDitherMatrix", 0x2b7df0u, &dlSetDitherMatrix_0x2b7df0, &nativeTextDither,
+         &setupText<TextEntry::Dither>, false, kTextExtra, 6u},
+        {"GetXOffset", 0x2022a8u, &GetXOffset_0x2022a8, &nativeTextOffset,
+         &setupText<TextEntry::Offset>, false, kTextExtra, 6u},
+        {"textSize", 0x202a88u, &textSize_0x202a88, &nativeTextSize,
+         &setupText<TextEntry::Size>, false, kTextExtra, 6u},
+        {"textPrint", 0x2024f0u, &textPrint_0x2024f0, &nativeTextPrint,
+         &setupText<TextEntry::Print>, false, kTextExtra, 6u},
+        {"textOutline", 0x2023b0u, &textOutline_0x2023b0, &nativeTextOutline,
+         &setupText<TextEntry::Outline>, false, kTextExtra, 6u},
         {"dlSetZB", 0x2b7cd0u, &dlSetZB_0x2b7cd0, &nativeDlSetZB, &setupSprite, false, kSpriteExtra, 4u},
         {"dlSelectTextureKick", 0x2b7ad0u, &dlSelectTextureKick_0x2b7ad0, &nativeDlSelectTextureKick,
          &setupSprite, false, kSpriteExtra, 4u},
@@ -3503,6 +3550,9 @@ void registerTsNativeGame(PS2Runtime &runtime)
     uint32_t enabled = (1u << kNativeGameCount) - 1u;
 #if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
     enabled = selfTest(runtime);
+#endif
+#if TS_XBOX60_QA
+    textWork = {};
 #endif
 #if TS_XBOX60_QA && TS_NATIVE_TRANSCRIBED_ANIM
     poseStats = {};

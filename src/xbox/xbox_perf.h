@@ -168,7 +168,7 @@ struct XboxReportLine
 // with tag; the registry writes it. At most kPerfReportLines, fixed storage;
 // false when full. Keep the module's counters plain and cumulative, as here:
 // fn is not called from the thread that counts.
-constexpr uint32_t kPerfReportLines = 32u;
+constexpr uint32_t kPerfReportLines = 36u;
 bool xboxRegisterReportLine(const char *tag, void (*fn)(XboxReportLine &line));
 
 // The renderer's installation (section 3.4 item 8): wraps the backend for
