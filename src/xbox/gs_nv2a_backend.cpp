@@ -13,6 +13,15 @@
 #include "runtime/gs/gs_texture_hash.h"
 #include "xbox_diag.h"           // TS_DIAG: the picture diagnostics' switches (src/xbox/DIAG.md)
 
+// Packed draws use separate position, normal, colour and texture
+// streams in the existing allocation. The deterministic backend reads
+// complete interleaved records, so it keeps the original representation.
+#if TS_XF_COMPACT_INPUT && TS_XF_RANGE_JOINS && !TS_DET && !TS_NATIVE_INPLACE && !TS_RECORD_DIRECT
+#define TS_XF_PLANES 1
+#else
+#define TS_XF_PLANES 0
+#endif
+
 // Split screen (REWRITE-PLAN.md M2.3). Each switch at 0 restores the old path.
 // TS_NV2A_DISPLAY_HEIGHT 1: the GS frame's height (its mapping onto the
 // 640x480 screen) comes from the display registers of the last presentation
@@ -592,7 +601,7 @@ namespace
     struct XfCosts
     {
         uint64_t texture, constants, submit;
-        uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows, exact;
+        uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows, exact, planar, staged, segments, planeSwitches;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -618,6 +627,8 @@ namespace
         line.add(" decoded=%u texDiff=%u/%u", ts60DecodedTexture - decoded, ts60TextureDiffs, ts60TextureChecks);
         decoded = ts60DecodedTexture;
         line.add(" partial=%u exact=%u", ts60StateDeltas - deltas, cur.exact - prev.exact);
+        line.add(" planar=%u staged=%u wraps=%u switches=%u", cur.planar - prev.planar, cur.staged - prev.staged,
+                 cur.segments - prev.segments, cur.planeSwitches - prev.planeSwitches);
         deltas = ts60StateDeltas;
         prev = cur;
     }

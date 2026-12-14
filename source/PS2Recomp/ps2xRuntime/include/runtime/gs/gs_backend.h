@@ -3,6 +3,7 @@
 #include "runtime/gs/gs_types.h"
 #if defined(PLATFORM_XBOX)
 #include "runtime/gs/gs_xf_inplace.h"
+#include "runtime/gs/gs_xf_planes.h"
 #endif
 
 #include <cstdint>
@@ -86,6 +87,9 @@ struct GSXfCursor
     // One byte per source strip, owned by the open batch. The high bit
     // marks a repeated first vertex stored to preserve odd winding.
     uint8_t *ranges = nullptr;
+#if TS_XF_COMPACT_INPUT
+    GSXfPlanes planes{}; // null for recording, legacy and deterministic backends
+#endif
 #endif
 };
 

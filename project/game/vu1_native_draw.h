@@ -355,6 +355,160 @@ namespace ts_native_draw
     };
 
 #if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT && TS_NATIVE_XF_SSE && !TS_DET
+    // Emit one array at a time so each write-combining line fills
+    // before moving to the next array. A span boundary duplicates its
+    // last record at the start of the following span for odd winding.
+    struct PlaneSpans
+    {
+        uint8_t ends[25]; // one per strip plus the end of the group
+        unsigned count = 0;
+
+        template<class Emit>
+        inline void each(Emit emit) const
+        {
+            unsigned first = 0;
+            for (unsigned k = 0; k < count; ++k)
+            {
+                const unsigned end = ends[k];
+                emit(first, end, k);
+                first = end - 1u;
+            }
+        }
+    };
+
+    inline void copyTriples(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    {
+        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 12);
+            const auto *src = reinterpret_cast<const float *>(in + first * 12);
+            unsigned words = 3u * (end - first);
+            while (words >= 12)
+            {
+                const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4), c = _mm_loadu_ps(src + 8);
+                _mm_storeu_ps(dst, a);
+                _mm_storeu_ps(dst + 4, b);
+                _mm_storeu_ps(dst + 8, c);
+                src += 12;
+                dst += 12;
+                words -= 12;
+            }
+            for (; words >= 4; words -= 4, src += 4, dst += 4)
+                _mm_storeu_ps(dst, _mm_loadu_ps(src));
+            if (words & 2u)
+            {
+                _mm_storel_pi(reinterpret_cast<__m64 *>(dst),
+                              _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(src)));
+                dst += 2;
+                src += 2;
+            }
+            if (words & 1u) std::memcpy(dst, src, 4);
+        });
+    }
+
+    // Commands outside a registered chain already have canonical
+    // 16-byte VU rows. Drop W while copying four rows into three blocks.
+    inline void copyVuTriples(uint8_t *out, const uint8_t *in, const PlaneSpans &runs)
+    {
+        runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+            auto *dst = reinterpret_cast<float *>(out + (first + repeats) * 12);
+            const auto *src = reinterpret_cast<const float *>(in + first * 16);
+            for (; first + 4 <= end; first += 4, src += 16, dst += 12)
+            {
+                const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4);
+                const auto c = _mm_loadu_ps(src + 8), d = _mm_loadu_ps(src + 12);
+                const auto ab = _mm_shuffle_ps(a, b, _MM_SHUFFLE(0, 0, 2, 2));
+                const auto cd = _mm_shuffle_ps(c, d, _MM_SHUFFLE(0, 0, 2, 2));
+                _mm_storeu_ps(dst, _mm_shuffle_ps(a, ab, _MM_SHUFFLE(2, 0, 1, 0)));
+                _mm_storeu_ps(dst + 4, _mm_shuffle_ps(b, c, _MM_SHUFFLE(1, 0, 2, 1)));
+                _mm_storeu_ps(dst + 8, _mm_shuffle_ps(cd, d, _MM_SHUFFLE(2, 1, 2, 0)));
+            }
+            for (; first < end; ++first, src += 4, dst += 3) std::memcpy(dst, src, 12);
+        });
+    }
+
+    template <uint32_t kind>
+    inline void writePlanes(GSXfCursor &c, const ts_geometry::Bank *bank,
+                            const uint8_t *data, const StripPlan &plan, unsigned base)
+    {
+        constexpr auto L = ts_native_xf::kLayouts[kind];
+        auto &dst = c.planes;
+        PlaneSpans runs;
+        unsigned vertex = 0;
+        const unsigned flip = c.odd ? 0x80u : 0u;
+        for (unsigned k = 0; k < plan.count; ++k)
+        {
+            const unsigned code = plan.codes[k] ^ flip;
+            c.ranges[k] = uint8_t(code);
+            if (code & 128u) runs.ends[runs.count++] = uint8_t(vertex + 1u);
+            vertex += code & 127u;
+        }
+        dst.written = vertex + runs.count;
+        runs.ends[runs.count++] = uint8_t(vertex);
+
+        const auto *rows = data + base * 16;
+        if (bank)
+        {
+            copyTriples(dst.xyz, bank->xyz, runs);
+            if constexpr (L.lit || L.envMap) copyTriples(dst.normal, bank->normals, runs);
+            runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+                for (unsigned i = first; i < end; ++i)
+                {
+                    uint32_t rgba;
+                    std::memcpy(&rgba, bank->rgba + 4 * i, 4);
+                    const uint32_t reversed = __builtin_bswap32(rgba);
+                    const uint32_t argb = (reversed >> 8) | (reversed << 24);
+                    std::memcpy(dst.color + 4 * (i + repeats), &argb, 4);
+                }
+            });
+        }
+        else
+        {
+            copyVuTriples(dst.xyz, rows + L.pos * 16, runs);
+            if constexpr (L.lit || L.envMap) copyVuTriples(dst.normal, rows + L.normal * 16, runs);
+            runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+                for (unsigned i = first; i < end; ++i)
+                {
+                    const uint8_t *rgba = rows + 16 * (L.rgba + i);
+                    const uint32_t argb = uint32_t(rgba[8]) | (uint32_t(rgba[4]) << 8) |
+                                          (uint32_t(rgba[0]) << 16) | (uint32_t(rgba[12]) << 24);
+                    std::memcpy(dst.color + 4 * (i + repeats), &argb, 4);
+                }
+            });
+        }
+        if constexpr (!L.envMap)
+        {
+            const uint8_t *tex = data + (base + L.st) * 16;
+            runs.each([&](unsigned first, unsigned end, unsigned repeats) {
+                for (unsigned i = first; i < end; ++i)
+                {
+                    uint8_t *to = dst.tex + 16 * (i + repeats);
+                    const uint8_t *from = tex + 16 * i;
+                    uint32_t q, bone = 0;
+                    std::memcpy(&q, from + 8, 4);
+                    if (!(q & 0x7fffffffu)) q = 0x3f800000u;
+                    if constexpr (L.skinned)
+                    {
+                        uint16_t index;
+                        if (bank) index = bank->indices[i * 4];
+                        else std::memcpy(&index, rows + (L.boneIndex + i) * 16, 2);
+                        bone = index == 0 ? 0 : index == 1 ? 0x40800000u : 0x41000000u;
+                    }
+                    _mm_storel_pi(reinterpret_cast<__m64 *>(to),
+                                  _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(from)));
+                    std::memcpy(to + 8, &q, 4);
+                    std::memcpy(to + 12, &bone, 4);
+                }
+            });
+        }
+        // Advance the reservation in the same units as a staged group.
+        if constexpr (L.lit) c.next += dst.written;
+        else c.compactNext += dst.written * sizeof(ts_native_xf::CompactVertex);
+        c.join = true;
+        c.odd ^= (vertex & 1u) != 0;
+        c.strips = plan.count;
+        c.vertices = vertex;
+    }
+
     // A packed group starts at vertex zero in the owned bank. The plan
     // already knows each strip's parity relative to that first vertex.
     // Fold in the incoming winding once. A repeated vertex is decoded
@@ -462,6 +616,8 @@ namespace ts_native_draw
     inline void writeRanges(GSXfCursor &c, const uint8_t *data, const Strip *first, uint32_t count,
                             const StripPlan *plan, uint32_t base, const ts_geometry::Bank *packed)
     {
+        if (plan && c.planes.xyz && !c.strips && !c.vertices)
+            return writePlanes<kind>(c, packed, data, *plan, base);
         if (packed && plan)
             return writePackedGroup<kind>(c, *packed, data, *plan, base);
         uint32_t start = base;
@@ -583,7 +739,8 @@ namespace ts_native_draw
 #if TS_NATIVE_RING_SELFCHECK
         const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
         const uint32_t bytes = uint32_t(end - begin);
-        g_stripTotals.bytes += bytes;
+        // Plain uses a four-float texture stride in the planar ring.
+        g_stripTotals.bytes += bytes + (kind == ts_native_xf::Plain ? cursor.planes.written * 4u : 0u);
         if (packed && plan)
         {
             const unsigned records = cursor.compact ? bytes / sizeof(ts_native_xf::CompactVertex)
@@ -1156,7 +1313,7 @@ namespace ts_native_draw
                         {
                             // All source rows are bounded by the VU memory
                             // size. The shadow never reads GPU ring memory.
-                            static GSXfVertex shadow[kDataQwords + 64];
+                            alignas(16) static GSXfVertex shadow[kDataQwords + 64];
                             static uint8_t codes[64];
                             auto *base = reinterpret_cast<uint8_t *>(shadow);
                             GSXfCursor tmp{};
@@ -1165,8 +1322,39 @@ namespace ts_native_draw
                             tmp.compact = cursor.compact;
                             if (tmp.compact) tmp.compactNext = base;
                             else tmp.next = shadow;
+                            // Use a disjoint tail of the existing CPU shadow.
+                            // Reconstruct records from the GPU's attribute offsets
+                            // independently of the writer's plane pointers.
+                            constexpr uint32_t planeCapacity = 128;
+                            auto *const testRing = reinterpret_cast<uint8_t *>(shadow + 128);
+                            // Match the alignment of the live position array.
+                            const uint32_t startSlot = (uintptr_t(cursor.planes.color) >> 2) & 31u;
+                            if (cursor.planes.xyz && plan)
+                                tmp.planes.bind(testRing, planeCapacity, startSlot);
                             writeGroup(kind, tmp, src.data, strips + i, j - i, plan, firstVi,
                                        packed ? packed->bank : nullptr);
+                            if (tmp.planes.xyz)
+                            {
+                                const unsigned physical = std::min(tmp.planes.written, planeCapacity - startSlot);
+                                ringDiffered |= physical != tmp.planes.written;
+                                for (unsigned r = 0; r < physical; ++r)
+                                {
+                                    const unsigned slot = startSlot + r;
+                                    GSXfVertex rec{};
+                                    std::memcpy(&rec.x, testRing + 12 * slot, 12);
+                                    if (L.lit || L.envMap)
+                                        std::memcpy(&rec.nx, testRing + 12 * planeCapacity + 12 * slot, 12);
+                                    std::memcpy(&rec.color, testRing + 40 * planeCapacity + 4 * slot, 4);
+                                    if (L.envMap) rec.q = 1.f;
+                                    else std::memcpy(&rec.s, testRing + 24 * planeCapacity + 16 * slot, 16);
+                                    if (tmp.compact)
+                                    {
+                                        const auto narrow = gs_xf_compact::compactFromFull(L.envMap, rec);
+                                        std::memcpy(base + r * sizeof(narrow), &narrow, sizeof(narrow));
+                                    }
+                                    else shadow[r] = rec;
+                                }
+                            }
                             // Expand before the independent reference reads.
                             // The snapshot's payload is immutable until return.
                             if (packed) packed->restore(*memory);
@@ -1197,6 +1385,7 @@ namespace ts_native_draw
                                 offset += s.n;
                                 odd ^= (s.n & 1u) != 0;
                             }
+                            if (tmp.planes.xyz) ringDiffered |= offset != tmp.planes.written;
                             ringDiffered |= !tmp.join || tmp.odd != odd || tmp.vertices != n || tmp.strips != j - i ||
                                 (tmp.compact ? tmp.compactNext != base + offset * stride : tmp.next != shadow + offset);
                             ++g_stripTotals.checked;

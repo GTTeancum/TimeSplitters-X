@@ -54,10 +54,62 @@
         return p;
     }
 
+#if TS_XF_PLANES
+    static uint32_t planeFormat(unsigned slot, uint32_t mode)
+    {
+        constexpr uint32_t off = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+        constexpr uint32_t xyz = off | (3u << 4) | (12u << 8);
+        switch (slot)
+        {
+        case 0: return xyz;
+        case 2: return mode == 1u + GSXfConstants::Plain ? off : xyz;
+        case 3: return NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_D3D | (4u << 4) | (4u << 8);
+        case 9:
+            if (mode == 1u + GSXfConstants::EnvMap) return off;
+            return off | ((mode == 1u + GSXfConstants::Plain ? 3u : 4u) << 4) | (16u << 8);
+        default: return off;
+        }
+    }
+
+    uint32_t *setPlaneAttributes(uint32_t *p, uint32_t mode, uint32_t previous)
+    {
+        if (previous && previous <= 4u)
+        {
+            // All four pointers survive shader changes. Only the normal
+            // enable and the texture width can change between modes.
+            const auto normal = planeFormat(2, mode), tex = planeFormat(9, mode);
+            if (normal != planeFormat(2, previous))
+                p = push1(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT + 2u * 4, normal);
+            if (tex != planeFormat(9, previous))
+                p = push1(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT + 9u * 4, tex);
+#if TS_XBOX60_QA
+            ++s_xfCosts.planeSwitches;
+#endif
+            return p;
+        }
+        // Bind even the disabled arrays. The segment changes only the
+        // index in DRAW_ARRAYS, never an array base.
+        const uint32_t start = physical(xfVertices);
+        p = pushMethod(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT, 16);
+        for (unsigned slot = 0; slot < 16; ++slot)
+            *p++ = planeFormat(slot, mode);
+        p = push1(p, NV097_SET_VERTEX_DATA_ARRAY_OFFSET, start);
+        p = pushMethod(p, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 2u * 4, 2);
+        *p++ = start + GSXfPlanes::normalOffset * kMaxXfVertices;
+        *p++ = start + GSXfPlanes::colorOffset * kMaxXfVertices;
+        return push1(p, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 9u * 4,
+                     start + GSXfPlanes::texOffset * kMaxXfVertices);
+    }
+#endif
+
     // Vertex array formats for a vertex mode (0: GpuVertex, 1-4: GSXfVertex;
     // 5-8, in place: every array off here, each strip sets its own).
-    uint32_t *setAttributes(uint32_t *p, uint32_t mode)
+    uint32_t *setAttributes(uint32_t *p, uint32_t mode, [[maybe_unused]] uint32_t previous = 0)
     {
+#if TS_XF_PLANES
+        if (mode && mode <= 4u)
+            return setPlaneAttributes(p, mode, previous);
+#endif
         p = pushMethod(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT, 16);
         for (int i = 0; i < 16; ++i)
             *p++ = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F; // size 0: disabled
@@ -289,15 +341,15 @@
     static bool compactMode(uint32_t mode) { return gs_xf_compact::mode(mode); }
     bool xfCompact = false;
     uint32_t xfLimit = kXfSegment, xfHighByte = 0;
-    uint32_t xfStride() const { return gs_xf_compact::stride(xfCompact); }
+    uint32_t xfStride() const { return gs_xf_compact::stride(xfCompact && !TS_XF_PLANES); }
     uint32_t xfCeilIndex(uint32_t bytes) const
     {
-        return gs_xf_compact::ceilIndex(xfCompact, bytes);
+        return gs_xf_compact::ceilIndex(xfCompact && !TS_XF_PLANES, bytes);
     }
     void xfSetEnd()
     {
         const uint32_t endBytes = (xfSegment + 1u) * kXfSegment * sizeof(GSXfVertex);
-        xfLimit = gs_xf_compact::floorIndex(xfCompact, endBytes);
+        xfLimit = gs_xf_compact::floorIndex(xfCompact && !TS_XF_PLANES, endBytes);
     }
     void setXfPacking(bool next)
     {
@@ -305,6 +357,9 @@
         // switching coordinates. Round UP; never alias a record still in use.
         if (next == xfCompact) return;
         xfCompact = next;
+#if TS_XF_PLANES
+        return; // staging format changes, the GPU index stays in the same units
+#endif
         xfUsed = xfCeilIndex(xfHighByte);
         xfSetEnd();
         // An empty texture-select run must not consume padding or a fence.
@@ -325,6 +380,9 @@
 #endif
     void nextXfSegment()
     {
+#if TS_XBOX60_QA
+        ++s_xfCosts.segments;
+#endif
         flushBatch(); // the segment's last draws, then its fence
         segmentFence[xfSegment] = ++fenceSerial;
         cursor = pushFence(openCursor(), fenceSerial);
@@ -748,6 +806,50 @@
         return true;
     }
 
+#if TS_XF_PLANES
+    // At most 64 vertices and 24 physical repeats for a packed group.
+    // Other sources fill this bounded staging span and grow normally.
+    // The packed writer advances over the slots it wrote directly.
+    static constexpr uint32_t kStageSlots = 96;
+    alignas(16) GSXfVertex xfStage[kStageSlots];
+    static_assert(GSXfPlanes::bytes == sizeof(GSXfVertex));
+
+    void putXfVertex(const GSXfPlanes &dst, unsigned i, const GSXfVertex &v)
+    {
+        std::memcpy(dst.xyz + 12u * i, &v.x, 12);
+        if (batchKey.vertexMode != 1u + GSXfConstants::Plain)
+            std::memcpy(dst.normal + 12u * i, &v.nx, 12);
+        std::memcpy(dst.color + 4u * i, &v.color, 4);
+        if (batchKey.vertexMode != 1u + GSXfConstants::EnvMap)
+            std::memcpy(dst.tex + 16u * i, &v.s, 16);
+    }
+    uint32_t takePlanes(const GSXfCursor &c)
+    {
+        const auto *bytes = reinterpret_cast<const uint8_t *>(xfStage);
+        const uint32_t n = xfCompact ? uint32_t(c.compactNext - bytes) / kCompactStride
+                                     : uint32_t(c.next - xfStage);
+        // An admitted packed group is always the first writer. Any
+        // subsequent scalar records are appended after that prefix.
+        for (unsigned i = c.planes.written; i < n; ++i)
+        {
+            if (xfCompact)
+            {
+                gs_xf_compact::CompactVertex tmp;
+                std::memcpy(&tmp, bytes + i * kCompactStride, kCompactStride);
+                GSXfVertex v;
+                gs_xf_compact::fullFromCompact(batchKey.vertexMode == 1u + GSXfConstants::EnvMap, v, tmp);
+                putXfVertex(c.planes, i, v);
+            }
+            else putXfVertex(c.planes, i, xfStage[i]);
+        }
+#if TS_XBOX60_QA
+        s_xfCosts.planar += c.planes.written;
+        s_xfCosts.staged += n - c.planes.written;
+#endif
+        return n;
+    }
+#endif
+
     // The joined strips of a direct run are written by the caller (cursor):
     // the ring from xfUsed to the segment's end is the open batch's, and
     // what the caller wrote is taken into the batch when the cursor comes
@@ -761,6 +863,20 @@
         cursor.ranges = xfRanges + xfRangeCount;
         cursor.odd = xfRangeCount != 0u && xfOdd;
 #endif
+#if TS_XF_PLANES
+        cursor.planes.bind(reinterpret_cast<uint8_t *>(xfVertices), kMaxXfVertices, xfUsed);
+        const uint32_t room = std::min(kStageSlots, xfEndIndex() - xfUsed);
+        if (xfCompact)
+        {
+            cursor.compactNext = reinterpret_cast<uint8_t *>(xfStage);
+            cursor.compactEnd = cursor.compactNext + room * kCompactStride;
+        }
+        else
+        {
+            cursor.next = xfStage;
+            cursor.end = xfStage + room;
+        }
+#else
 #if TS_XF_COMPACT_INPUT
         if (xfCompact)
         {
@@ -774,6 +890,7 @@
             cursor.next = xfVertices + std::min(xfUsed, xfEndIndex());
             cursor.end = xfVertices + xfEndIndex();
         }
+#endif
         cursor.join = batchCount != 0u;
 #if !TS_XF_RANGE_JOINS || TS_DET
         if (cursor.join)
@@ -782,7 +899,10 @@
     }
     void takeXfCursor(GSXfCursor &cursor)
     {
-#if TS_XF_COMPACT_INPUT
+#if TS_XF_PLANES
+        const uint32_t written = takePlanes(cursor);
+        noteXfWrite(written);
+#elif TS_XF_COMPACT_INPUT
         const uint32_t written = xfUsed > xfEndIndex() ? 0u : xfCompact ? uint32_t(cursor.compactNext -
             (reinterpret_cast<uint8_t *>(xfVertices) + xfUsed*kCompactStride)) / kCompactStride :
             uint32_t(cursor.next - (xfVertices + xfUsed));
@@ -832,6 +952,18 @@
         g_nv2aTextureStats.xfVertices += n;
         // Each triangle's last vertex first: the GS flat-shades with the
         // last vertex, the NV2A with the first.
+#if TS_XF_PLANES
+        const unsigned count = 3u * (n - 2u);
+        reserveXf(count);
+        GSXfPlanes dst;
+        dst.bind(reinterpret_cast<uint8_t *>(xfVertices), kMaxXfVertices, xfUsed - count);
+        for (unsigned i = 2, j = 0; i < n; ++i)
+        {
+            putXfVertex(dst, j++, v[i]);
+            putXfVertex(dst, j++, v[i - 2]);
+            putXfVertex(dst, j++, v[i - 1]);
+        }
+#else
         uint8_t *bytes = reserveXf(3u * (n - 2u));
 #if TS_XF_COMPACT_INPUT
         if (xfCompact)
@@ -848,6 +980,7 @@
             out[1] = v[i - 2];
             out[2] = v[i - 1];
         }
+#endif
     }
 
     void endXfRun(GSXfCursor &cursor)

@@ -2177,7 +2177,7 @@
             // Lit and skinned bind exactly the same raw vertex stream.
             if (all || !((o.vertexMode == 2u && k.vertexMode == 4u) ||
                          (o.vertexMode == 4u && k.vertexMode == 2u)))
-                p = setAttributes(p, k.vertexMode);
+                p = setAttributes(p, k.vertexMode, all ? 0u : o.vertexMode);
             p = push1(p, NV097_SET_TRANSFORM_PROGRAM_START, programStart[k.vertexMode]);
         }
         if (k.vertexMode && (all || o.constSerial != k.constSerial || !o.vertexMode))
