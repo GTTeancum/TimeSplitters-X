@@ -585,6 +585,7 @@ namespace
     struct PaletteStats
     {
         uint32_t batches, folded, checks, diffs;
+        uint32_t hot, hotChecks, hotDiffs, ranges, rangeChecks, rangeDiffs;
     } s_paletteStats{};
     void reportPalettes(XboxReportLine &line)
     {
@@ -592,6 +593,9 @@ namespace
         const auto &pal = s_paletteStats;
         line.add(" batches=%u folded=%u diff=%u/%u", pal.batches - prior.batches,
                  pal.folded - prior.folded, pal.diffs, pal.checks);
+        line.add(" hot=%u hotDiff=%u/%u ranges=%u rangeDiff=%u/%u",
+                 pal.hot - prior.hot, pal.hotDiffs, pal.hotChecks,
+                 pal.ranges - prior.ranges, pal.rangeDiffs, pal.rangeChecks);
         prior = pal;
     }
     [[maybe_unused]] const bool s_paletteReport = xboxRegisterReportLine("[TS:palette]", &reportPalettes);
@@ -745,6 +749,9 @@ struct GSNv2aBackend::Impl
     {
         if (!++pageEpoch)
         {
+#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+            hotPalettes.fill({});
+#endif
             materialTextures.fill({});
             recentTextures.fill({});
             binding = {};
@@ -803,28 +810,38 @@ struct GSNv2aBackend::Impl
     // 512-row frame region) need no read-back of the GPU's pixels.
     uint32_t gpuRows = 0;
 #if TS_GPU_RANGE_MEMO
-    // The range and what it was worked out from (rows 0: none yet).
+    // Only beginFrame changes the frame mapping. Cache the range by
+    // the number of live rows within that frame. Return it by reference
+    // so a texture or palette hit need not copy two 64-bit offsets.
     GSCpuBackend::VramRange gpuRangeMemo{};
-    uint32_t gpuRangeRows = 0, gpuRangeFbp = 0, gpuRangeFbw = 0, gpuRangePsm = 0;
-    GSCpuBackend::VramRange gpuRange()
+    uint32_t gpuRangeRows = UINT32_MAX;
+    const GSCpuBackend::VramRange &gpuRange()
     {
 #if TS_DIAG
-        // RBA: every displayed row counts as drawn; RGM 0: no memo.
         const uint32_t rows = dv[xdiag::kReadbackAll] ? std::min<uint32_t>(frameHeight, kDisplayRows)
                                                        : std::max<uint32_t>(gpuRows, 1u);
-        if (!dv[xdiag::kRangeMemo])
-            return frameRangeExact(framePsm, frameFbp, frameFbw, rows);
+        if (!dv[xdiag::kRangeMemo]) gpuRangeRows = UINT32_MAX;
 #else
         const uint32_t rows = std::max<uint32_t>(gpuRows, 1u);
 #endif
-        if (rows != gpuRangeRows || frameFbp != gpuRangeFbp || frameFbw != gpuRangeFbw || framePsm != gpuRangePsm)
+        if (rows != gpuRangeRows)
         {
             gpuRangeRows = rows;
-            gpuRangeFbp = frameFbp;
-            gpuRangeFbw = frameFbw;
-            gpuRangePsm = framePsm;
             gpuRangeMemo = frameRangeExact(framePsm, frameFbp, frameFbw, rows);
         }
+#if TS_XBOX60_QA
+        else if (!(s_paletteStats.ranges++ & 1023u))
+        {
+            ++s_paletteStats.rangeChecks;
+            const auto fresh = frameRangeExact(framePsm, frameFbp, frameFbw, rows);
+            if (fresh.begin != gpuRangeMemo.begin || fresh.end != gpuRangeMemo.end)
+            {
+                ++s_paletteStats.rangeDiffs;
+                gpuRangeMemo = fresh;
+            }
+        }
+        if (s_paletteStats.rangeDiffs) gpuRangeRows = UINT32_MAX;
+#endif
         return gpuRangeMemo;
     }
 #else
@@ -950,7 +967,7 @@ struct GSNv2aBackend::Impl
         stateValid = false;
         lastTexture = nullptr;
         clutIdentity = diagClutSelfTest && dv[xdiag::kClutId] != 0;
-        gpuRangeRows = 0;
+        gpuRangeRows = UINT32_MAX;
     }
 #endif
 
@@ -1112,6 +1129,9 @@ struct GSNv2aBackend::Impl
         frameFbp = state.context.frame.fbp;
         frameFbw = state.context.frame.fbw;
         framePsm = state.context.frame.psm;
+#if TS_GPU_RANGE_MEMO
+        gpuRangeRows = UINT32_MAX;
+#endif
 #if TS_NV2A_DISPLAY_HEIGHT
         // The buffer shown at the last presentation (the game draws the same
         // size into both buffers).
@@ -1979,7 +1999,7 @@ GSNativeRunResult GSNv2aBackend::BeginNativeRun(const GSNativeRun &run, GSXfCurs
     // either the flush or the palette request. Off-screen rendering
     // resumes in the caller using the newly committed GS state.
     m->textureFlushPending = true;
-    if (run.load) LoadClut(*run.load, *run.texclut);
+    if (run.load) GSNv2aBackend::LoadClut(*run.load, *run.texclut);
 #if TS_XBOX60_QA
     ++s_bindStats.materialRuns;
     s_bindStats.materialLoads += run.load != nullptr;
@@ -1995,9 +2015,12 @@ GSNativeRunResult GSNv2aBackend::BeginNativeRun(const GSNativeRun &run, GSXfCurs
 
 void GSNv2aBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
 {
-    if (!m->clutLoads(tex0))
+#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+    if (m->tryFullClut(tex0, texclut)) return;
+#endif
+    if (!isIndexed(tex0.psm) || !m->indexedClutLoads(tex0))
         return;
-#if TS_CLUT_IDENTITY
+#if TS_CLUT_IDENTITY && TS_NV2A_SELFCHECK
     // (No CPU renderer call: its pending TEXFLUSH waits for the next one
     // that reads through its page cache, which this load does not.)
     const bool identity = m->identityLoad(tex0);
@@ -2014,11 +2037,13 @@ void GSNv2aBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
         m->writeBackScreen();
     }
 #if TS_CLUT_IDENTITY
+#if TS_NV2A_SELFCHECK
     if (identity)
     {
         m->loadFullClut(tex0, texclut);
         return;
     }
+#endif
     if (m->clutIdentity)
     {
         // Not a full load, or its source wraps the end of GS memory.

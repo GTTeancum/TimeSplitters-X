@@ -222,7 +222,7 @@
         ++pendingClut.count;
         pendingClut.cbp = t.cbp;
         pendingClut.cpsm = t.cpsm;
-        // clutLoads has already resolved conditional loads and rejected
+        // indexedClutLoads resolved conditional loads and rejected
         // CLD outside 1..5. CLD 1 replaces neither mirror.
         if (t.cld >= 2) pendingClut.mirror[t.cld & 1u] = t.cbp;
         if (pendingClut.count == UINT32_MAX) commitClut();
@@ -412,15 +412,71 @@
 #endif
         (void)texclut;
     }
+#if !TS_NV2A_SELFCHECK
+    // A full indexed palette depends only on the source blocks and
+    // format. A global epoch match proves neither page has changed
+    // after checking for a pending GPU write. Keep the two-page table
+    // for unrelated VRAM edits and collisions.
+    struct HotPalette
+    {
+        uint32_t key = UINT32_MAX, epoch = 0;
+        uint64_t hash = 0;
+    };
+    std::array<HotPalette, 128> hotPalettes{};
+
+    bool tryFullClut(const GSTex0Reg &t, const GSTexClutReg &tc)
+    {
+        if (!identityLoad(t)) return false;
+        // Full palettes are indexed. Consume CLD and its mirrors once
+        // even when the contents are already known.
+        if (!indexedClutLoads(t)) return true;
+        ++g_nv2aTextureStats.clutLoads;
+        ++s_lookupStats.clutLoads;
+        if (screenGpuNewer && overlaps(GSCpuBackend::ClutRange(t), gpuRange()))
+        {
+            ++g_nv2aTextureStats.wbClut;
+            writeBackScreen();
+        }
+
+        const uint32_t key = t.cbp | (uint32_t(t.cpsm) << 16);
+        auto &item = hotPalettes[(t.cbp * 0x9e3779b1u) >> 25];
+        if (item.key == key && item.epoch == pageEpoch)
+        {
+#if TS_XBOX60_QA
+            if (!(s_paletteStats.hot++ & 1023u))
+            {
+                ++s_paletteStats.hotChecks;
+                const uint64_t expected = readPaletteHash(t);
+                if (item.hash != expected)
+                {
+                    ++s_paletteStats.hotDiffs;
+                    noteDrawDiff("palette epoch", item.hash, expected);
+                    item.hash = expected;
+                    clutIdentity = false;
+                }
+            }
+#endif
+            ++s_lookupStats.clutHits;
+            ++s_lookupStats.clutDirect;
+            ++g_nv2aTextureStats.paletteHits;
+            clutHash = item.hash;
+            queueClut(t);
+        }
+        else
+        {
+            loadFullClut(t, tc);
+            item = {key, pageEpoch, clutHash};
+        }
+        return true;
+    }
+#endif
 #endif
 
     // The GS's CLUT-load decision (TEX0/TEX2 CLD), mirrored so that only
     // real loads cost a read-back check, a lock and a rehash.
     uint32_t clutCbp[2] = {UINT32_MAX, UINT32_MAX};
-    bool clutLoads(const GSTex0Reg &t)
+    bool indexedClutLoads(const GSTex0Reg &t)
     {
-        if (!isIndexed(t.psm))
-            return false;
         switch (t.cld)
         {
         case 1u: return true;
@@ -636,7 +692,7 @@
     }
 
 #if !TS_DIAG
-    bool boundTextureCurrent(const GSDrawState &state, const Texture *t) const
+    bool boundTextureCurrent(const GSDrawState &state, const Texture *t)
     {
         return t && binding.serial == state.serial && binding.epoch == pageEpoch &&
                binding.palette == clutHash && t->lastFrame == frameNumber &&

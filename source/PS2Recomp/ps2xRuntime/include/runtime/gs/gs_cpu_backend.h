@@ -200,7 +200,13 @@ public:
     static VramRange TextureRange(const GSDrawState &state);
     static VramRange FrameRange(const GSDrawState &state);
     static VramRange DepthRange(const GSDrawState &state);
-    static VramRange ClutRange(const GSTex0Reg &tex0);
+    static VramRange ClutRange(const GSTex0Reg &tex0)
+    {
+        // A CLUT is at most 256 32-bit entries (1 KiB) from block cbp; cover the
+        // following page as well for layouts that cross a page boundary.
+        const uint64_t begin = uint64_t(tex0.cbp / 32u) * 8192u;
+        return {begin, begin + 2u * 8192u};
+    }
     // True when the primitive cannot observe its own frame/depth writes
     // through texture sampling.
     static bool TextureReadOnlyDuringDraw(const GSDrawState &state);

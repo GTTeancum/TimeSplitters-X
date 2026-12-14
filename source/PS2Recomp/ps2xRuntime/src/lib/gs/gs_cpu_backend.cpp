@@ -88,14 +88,6 @@ GSCpuBackend::VramRange GSCpuBackend::DepthRange(const GSDrawState &state)
     return pageRange(ctx.zbuf.psm, ctx.zbuf.zbp * 32u, bw, ctx.scissor.x1, ctx.scissor.y1);
 }
 
-GSCpuBackend::VramRange GSCpuBackend::ClutRange(const GSTex0Reg &tex0)
-{
-    // A CLUT is at most 256 32-bit entries (1 KiB) from block cbp; cover the
-    // following page as well for layouts that cross a page boundary.
-    const uint64_t begin = uint64_t(tex0.cbp / 32u) * 8192u;
-    return {begin, begin + 2u * 8192u};
-}
-
 bool GSCpuBackend::TextureReadOnlyDuringDraw(const GSDrawState &state)
 {
     if (!state.prim.tme) return false;
