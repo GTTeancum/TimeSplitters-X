@@ -181,8 +181,9 @@ namespace
 #endif
     }
 
-    // A loop back-edge's scheduler checkpoint: pc is the loop head, where
-    // the original resumes if the checkpoint is due (the state is stored).
+    // The scheduler charges cycles and decides whether to yield. Keep
+    // local registers live across a continuing back edge. Publish them
+    // before returning to the dispatcher at the saved loop head.
     TS_INL bool loopCheckpoint(R5900Context *ctx, PS2Runtime *runtime, uint32_t head)
     {
         ctx->pc = head;
@@ -736,9 +737,11 @@ namespace
                         if ((r.fcr31 & kCondition) != 0u)
                         {
                             // Outside: the backward branch to the "no hit" exit is a checkpoint.
-                            storeLinePoly(r, ctx);
                             if (loopCheckpoint(ctx, runtime, 0x209BC0u))
+                            {
+                                storeLinePoly(r, ctx);
                                 return;
+                            }
                             r.v0 = 0u;
                             inside = false;
                             break;
@@ -751,9 +754,11 @@ namespace
                         SWC1(sp + 0x38u, r.f2);
                         if (r.v0 == 0u)
                             break;
-                        storeLinePoly(r, ctx);
                         if (loopCheckpoint(ctx, runtime, 0x209CA0u))
+                        {
+                            storeLinePoly(r, ctx);
                             return;
+                        }
                     }
                 }
                 if (inside)
@@ -1510,9 +1515,11 @@ namespace
                     r.v0 = sll32(r.v1, 2);
                     if (!more)
                         break;
-                    storeClip(r, ctx);
                     if (loopCheckpoint(ctx, runtime, 0x257F80u))
+                    {
+                        storeClip(r, ctx);
                         return;
+                    }
                 }
             }
             // 0x2580c4: the list wraps: its first vertex is repeated after the last.
@@ -1733,9 +1740,11 @@ namespace
                             r.a2 = r.a1;
                             if (!more)
                                 break;
-                            storeFloor(r, ctx);
                             if (loopCheckpoint(ctx, runtime, 0x27C650u))
+                            {
+                                storeFloor(r, ctx);
                                 return;
+                            }
                         }
                     }
                     else
@@ -1800,9 +1809,11 @@ namespace
                 if (r.s0 == 0u)
                     break;
                 r.v0 = LHU(lo32(r.s0) + 4u);
-                storeFloor(r, ctx);
                 if (loopCheckpoint(ctx, runtime, 0x27C5D8u))
+                {
+                    storeFloor(r, ctx);
                     return;
+                }
             }
         }
         // 0x27c75c
@@ -2774,9 +2785,11 @@ namespace
                                             r.v0 = mult(r.a1, r.fp, r.lo, r.hi);
                                             if (outside)
                                                 break;
-                                            storeCrossed(r, ctx);
                                             if (loopCheckpoint(ctx, runtime, 0x258EF0u))
+                                            {
+                                                storeCrossed(r, ctx);
                                                 return;
+                                            }
                                         }
                                     }
                                     // 0x258fec
@@ -2802,9 +2815,11 @@ namespace
                         r.v0 = r.s4;
                         break;
                     }
-                    storeCrossed(r, ctx);
                     if (loopCheckpoint(ctx, runtime, 0x258D98u))
+                    {
+                        storeCrossed(r, ctx);
                         return;
+                    }
                 }
             }
             else
@@ -2978,9 +2993,11 @@ namespace
             if (neg64(r.a1))
                 break;
             r.v1 = LW(skeleton);
-            storeFillet(r, ctx);
             if (loopCheckpoint(ctx, runtime, 0x214AA8u))
+            {
+                storeFillet(r, ctx);
                 return false;
+            }
         }
         r.ra = READ64(frame + 0x20u);
         r.s1 = READ64(frame + 0x10u);
