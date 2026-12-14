@@ -582,6 +582,19 @@ namespace
 {
     GSNv2aLookupStats s_lookupStats{};
 #if TS_XBOX60_QA
+    struct PaletteStats
+    {
+        uint32_t batches, folded, checks, diffs;
+    } s_paletteStats{};
+    void reportPalettes(XboxReportLine &line)
+    {
+        static PaletteStats prior{};
+        const auto &pal = s_paletteStats;
+        line.add(" batches=%u folded=%u diff=%u/%u", pal.batches - prior.batches,
+                 pal.folded - prior.folded, pal.diffs, pal.checks);
+        prior = pal;
+    }
+    [[maybe_unused]] const bool s_paletteReport = xboxRegisterReportLine("[TS:palette]", &reportPalettes);
     struct BindingStats
     {
         uint32_t hits, checks, diffs, models, modelChecks, modelDiffs, submits, submitChecks, submitDiffs;
@@ -1710,6 +1723,9 @@ void GSNv2aBackend::Initialize(uint8_t *vram, uint32_t vramSize)
 {
     m->vram = vram;
     m->vramSize = vramSize;
+#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+    m->pendingClut = {};
+#endif
     m->cpu.Initialize(vram, vramSize);
 #if TS_CLUT_IDENTITY
     // Boot self-test: the full-load order against the row reads it
@@ -1731,6 +1747,9 @@ void GSNv2aBackend::Initialize(uint8_t *vram, uint32_t vramSize)
 
 void GSNv2aBackend::Reset()
 {
+#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+    m->pendingClut = {};
+#endif
     m->cpu.Reset();
     m->textureFlushPending = false; // the reset invalidated the page cache
     m->bumpPages({0, UINT64_MAX});
@@ -1936,7 +1955,7 @@ uint64_t GSNv2aBackend::DebugClutState()
 {
     std::array<uint16_t, 512> clut;
     std::array<uint32_t, 2> cpuCbp;
-    m->cpu.GetClutState(clut, cpuCbp);
+    m->cpuWithClut().GetClutState(clut, cpuCbp);
     uint64_t state = m->cpu.ClutHash();
     for (const uint64_t v : {uint64_t(cpuCbp[0]), uint64_t(cpuCbp[1]), uint64_t(m->clutCbp[0]), uint64_t(m->clutCbp[1]), m->clutHash})
         state = state * 0x100000001B3ull + v;

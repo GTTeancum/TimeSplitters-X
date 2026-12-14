@@ -169,7 +169,88 @@
     alignas(16) uint8_t texStage[kStageBytes];
 #endif
 
-    void refreshClutHash() { clutHash = cpu.ClutHash(); }
+    // The renderer owns this CPU backend. Until a texture decode, CPU
+    // draw, partial load, CLUT inspection or VRAM write, only the GPU
+    // texture key observes a full load. Update that hash immediately.
+#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+    GSCpuBackend::FullClutBatch pendingClut{};
+#if TS_XBOX60_QA
+    GSCpuBackend::FullClutBatch referenceClut{};
+    bool checkClutBatch = false;
+
+    __attribute__((noinline)) void inspectClutBatch()
+    {
+        ++s_paletteStats.checks;
+        const auto actual = cpu.DebugClutBatch();
+        const auto &ref = referenceClut;
+        if (actual.cbp == ref.cbp && actual.cpsm == ref.cpsm && actual.count == ref.count &&
+            actual.mirror[0] == ref.mirror[0] && actual.mirror[1] == ref.mirror[1] &&
+            cpu.ClutHash() == clutHash)
+            return;
+
+        ++s_paletteStats.diffs;
+        noteDrawDiff("CLUT batch", ref.cbp, actual.cbp);
+        // Reinstall the reference source and both original mirrors.
+        auto repair = ref;
+        repair.count -= actual.count;
+        cpu.DeferClutBatch(repair, clutHash);
+    }
+#endif
+
+    void queueClut(const GSTex0Reg &t)
+    {
+#if TS_XBOX60_QA
+        if (s_paletteStats.diffs)
+        {
+            cpu.DeferClutLoad(t, clutHash);
+            return;
+        }
+        if (!pendingClut.count)
+        {
+            checkClutBatch = !(s_paletteStats.batches & 255u);
+            if (checkClutBatch) referenceClut = cpu.DebugClutBatch();
+        }
+        if (checkClutBatch)
+        {
+            ++referenceClut.count;
+            referenceClut.cbp = t.cbp;
+            referenceClut.cpsm = t.cpsm;
+            if (t.cld == 2 || t.cld == 4) referenceClut.mirror[0] = t.cbp;
+            if (t.cld == 3 || t.cld == 5) referenceClut.mirror[1] = t.cbp;
+        }
+#endif
+        ++pendingClut.count;
+        pendingClut.cbp = t.cbp;
+        pendingClut.cpsm = t.cpsm;
+        // clutLoads has already resolved conditional loads and rejected
+        // CLD outside 1..5. CLD 1 replaces neither mirror.
+        if (t.cld >= 2) pendingClut.mirror[t.cld & 1u] = t.cbp;
+        if (pendingClut.count == UINT32_MAX) commitClut();
+    }
+
+    __attribute__((noinline)) void commitClut()
+    {
+        cpu.DeferClutBatch(pendingClut, clutHash);
+#if TS_XBOX60_QA
+        ++s_paletteStats.batches;
+        s_paletteStats.folded += pendingClut.count - 1;
+        if (checkClutBatch) inspectClutBatch();
+#endif
+        pendingClut = {};
+    }
+#endif
+
+    // Raw texture decoding may precede the emulated TEXFLUSH. Commit
+    // palette state independently so the page cache keeps its ordering.
+    GSCpuBackend &cpuWithClut()
+    {
+#if TS_CLUT_IDENTITY && !TS_NV2A_SELFCHECK
+        if (pendingClut.count) commitClut();
+#endif
+        return cpu;
+    }
+
+    void refreshClutHash() { clutHash = cpuWithClut().ClutHash(); }
 
     // TEXFLUSH reaches the CPU renderer (its texture page cache) just before
     // the renderer is next used, not at once: every native draw run's
@@ -178,6 +259,7 @@
     bool textureFlushPending = false;
     GSCpuBackend &cpuFlushed()
     {
+        (void)cpuWithClut();
         if (textureFlushPending)
         {
             textureFlushPending = false;
@@ -307,9 +389,11 @@
             }
         }
 #endif
-        cpu.DeferClutLoad(tex0, entry->hash);
         clutHash = entry->hash;
-#if TS_NV2A_SELFCHECK
+#if !TS_NV2A_SELFCHECK
+        queueClut(tex0);
+#else
+        cpu.DeferClutLoad(tex0, entry->hash);
         // The CPU renderer's own load over the deferred one: the same buffer
         // and hash (DebugClutState's parts; the CLD mirrors are shared).
         std::array<uint16_t, 512> fast, full;
@@ -325,9 +409,8 @@
             noteDrawDiff("CLUT identity", clutHash, fullHash);
             clutHash = entry->hash = fullHash;
         }
-#else
-        (void)texclut;
 #endif
+        (void)texclut;
     }
 #endif
 
@@ -985,7 +1068,7 @@
         }
         else
         {
-            cpu.DecodeTexture(state, decoded);
+            cpuWithClut().DecodeTexture(state, decoded);
             const bool whole = decoded.size() >= size_t(w) * h;
             if (!whole)
                 decoded.assign(size_t(w) * h, 0u);
@@ -1008,7 +1091,7 @@
         (void)cpuFlushed();
         planTexels(t, state, plan); // sets format and bytes; the texels are written once allocated
 #else
-        cpu.DecodeTexture(state, decoded);
+        cpuWithClut().DecodeTexture(state, decoded);
         const bool whole = decoded.size() >= size_t(w) * h;
         if (!whole)
             decoded.assign(size_t(w) * h, 0u);
@@ -1475,7 +1558,7 @@
         plan.keyed = keyed;
         if (plan.whole)
         {
-            cpu.DecodeTextureRows(state, 0u, h, texScratch);
+            cpuWithClut().DecodeTextureRows(state, 0u, h, texScratch);
             if (keyed)
                 plan.key = gs_texture_hash::hash(texScratch, w, h);
             return;
@@ -1493,7 +1576,7 @@
         for (uint32_t y = 0; y < h; y += band)
         {
             const uint32_t rows = std::min(band, h - y);
-            cpu.DecodeTextureRows(state, y, rows, texScratch);
+            cpuWithClut().DecodeTextureRows(state, y, rows, texScratch);
             hasher.add(texScratch, size_t(rows) * w);
         }
         plan.key = hasher.value();
@@ -1507,7 +1590,7 @@
         for (uint32_t y = 0; y < h; y += band)
         {
             const uint32_t rows = std::min(band, h - y);
-            cpu.DecodeTextureRows(state, y, rows, texScratch);
+            cpuWithClut().DecodeTextureRows(state, y, rows, texScratch);
             if (plan.halve)
             {
                 halveRows(texScratch, w, rows / 2u, texScratch);
@@ -1584,7 +1667,7 @@
                 for (uint32_t y = 0; y < t.height; y += band)
                 {
                     const uint32_t rows = std::min(band, t.height - y);
-                    cpu.DecodeTextureRows(state, y, rows, texScratch);
+                    cpuWithClut().DecodeTextureRows(state, y, rows, texScratch);
                     if (plan.halve)
                         halveRows(texScratch, t.width, rows / 2u, texScratch);
                     encodeRows(texScratch, plan.halve ? rows / 2u : rows);
@@ -1640,7 +1723,7 @@
     void checkTexels(const Texture &t, const GSDrawState &state, const TexelPlan &plan)
     {
         Texture ref = t;
-        cpu.DecodeTexture(state, decoded);
+        cpuWithClut().DecodeTexture(state, decoded);
         if (plan.keyed && plan.key != gs_texture_hash::hash(decoded.data(), t.width, t.height))
             noteDrawDiff("texkey", plan.key, gs_texture_hash::hash(decoded.data(), t.width, t.height));
         encodeTexture(ref, state);

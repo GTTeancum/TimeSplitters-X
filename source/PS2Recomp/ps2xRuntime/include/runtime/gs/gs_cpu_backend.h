@@ -124,6 +124,39 @@ public:
         m_clutHash = hash;
         m_clutHashGeneration = m_clutGeneration;
     }
+#if defined(PLATFORM_XBOX)
+    // Between CPU observations every full load replaces all 512 entries.
+    // CLD can independently replace either address mirror. UINT32_MAX
+    // leaves that mirror unchanged, including its value after Reset.
+    struct FullClutBatch
+    {
+        uint32_t count = 0;
+        uint32_t cbp = 0, cpsm = 0;
+        uint32_t mirror[2] = {UINT32_MAX, UINT32_MAX};
+    };
+
+    void DeferClutBatch(const FullClutBatch &batch, uint64_t hash)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (unsigned i = 0; i < 2; ++i)
+            if (batch.mirror[i] != UINT32_MAX) m_clutCbp[i] = batch.mirror[i];
+        m_clutDeferred = true;
+        m_deferredCbp = batch.cbp;
+        m_deferredCpsm = batch.cpsm;
+        m_clutGeneration += batch.count;
+        m_clutHash = hash;
+        m_clutHashGeneration = m_clutGeneration;
+    }
+
+    // Inspect metadata without materialising the deferred pixels. The
+    // returned count is the absolute CPU generation at this boundary.
+    FullClutBatch DebugClutBatch() const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return {m_clutGeneration, m_clutDeferred ? m_deferredCbp : UINT32_MAX, m_deferredCpsm,
+                {m_clutCbp[0], m_clutCbp[1]}};
+    }
+#endif
     // Deferred loads whose buffer was filled in (statistics).
     uint32_t ClutFills() const { return m_clutFills; }
     // Development (self-checks): a load done again with the row reads,
