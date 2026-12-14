@@ -21,8 +21,8 @@ namespace ts_geometry
         uint16_t vertices;
         uint8_t count;
         uint8_t oddStarts : 7 = 0; // count before applying the incoming winding
-        uint8_t nonzeroQ : 1 = 0; // live rigid texture rows in this MSCAL only
-        uint8_t codes[24]; // low 7 bits length, high bit parity of all preceding vertices
+        uint8_t nonzeroQ : 1 = 0; // live texture rows in this MSCAL only
+        uint8_t lengths[24]; // planar range bytes, one per strip
     };
     static_assert(sizeof(StripPlan) == 32);
 

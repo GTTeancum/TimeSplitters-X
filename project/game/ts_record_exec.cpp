@@ -693,7 +693,7 @@ namespace
             diff |= unsigned(n < 3);
             diff |= (header & 0x8000u) ^ (i + 1u == part.headers ? 0x8000u : 0u);
             oddStarts += total & 1u;
-            plan.codes[i] = uint8_t(n | ((total & 1u) << 7));
+            plan.lengths[i] = uint8_t(n);
             total += n;
             _mm_store_ps(reinterpret_cast<float *>(dst), _mm_load_ps(reinterpret_cast<const float *>(src)));
         }
@@ -738,8 +738,8 @@ namespace
         const auto &layout = *bank.layout;
         if (nonzeroQ)
         {
-            if (layout.skinned || layout.envMap) return false;
-            const auto &tex = first[3];
+            if (layout.envMap) return false;
+            const auto &tex = first[3 + unsigned(layout.skinned)];
             if ((tex.cmd & 1023u) != layout.vertexBase + layout.st) return false;
             for (unsigned i = 0; i < payloadBytes(tex.cmd); i += 16)
             {
@@ -796,7 +796,7 @@ namespace
     // shared by every Q proves neither sign of zero occurs. A zero AND
     // is inconclusive and leaves per-row handling enabled. No floating
     // comparison, no mutation of the VU image, no reads into padding.
-    inline bool copyRigidTexture(uint8_t *dst, const uint8_t *src, unsigned vertices)
+    inline bool copyPartTexture(uint8_t *dst, const uint8_t *src, unsigned vertices)
     {
         auto *out = reinterpret_cast<float *>(dst);
         const auto *in = reinterpret_cast<const float *>(src);
@@ -867,8 +867,8 @@ namespace
             copyPartPlanes<false, false>(bank, n, xyz, color, nullptr, nullptr);
 
         auto *tex = topData + (bank.layout->vertexBase + bank.layout->st) * 16u;
-        if (!part.skinned() && plan.count)
-            plan.nonzeroQ = copyRigidTexture(tex, stq, part.vertices);
+        if (plan.count)
+            plan.nonzeroQ = copyPartTexture(tex, stq, part.vertices);
         else
             transferArray<true>(tex, stq, part.vertices * 16u);
         if (part.material()) transferArray<true>(topData + 216u * 16u, op++->data, 112u);

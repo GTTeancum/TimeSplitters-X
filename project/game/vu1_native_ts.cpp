@@ -95,17 +95,22 @@ namespace
         line.add(" fetchJoins=%u", now.fetchJoins - old.fetchJoins);
         line.add(" reused=%u texVec=%u colorCopy=%u texBulk=%u", now.prefixes - old.prefixes, now.texVec - old.texVec,
                  now.colorCopy - old.colorCopy, now.texBulk - old.texBulk);
+        line.add(" skinBulk=%u", now.skinBulk - old.skinBulk);
         old = now;
 #endif
+    }
+    [[maybe_unused]] const bool s_costReport = xboxRegisterReportLine("[TS:native]", &reportNativeCost);
 #if TS_GS_MATERIAL_TABLE
+    void reportMaterials(XboxReportLine &line)
+    {
         static ts_native_draw::MaterialLookups prev;
         const auto &m = ts_native_draw::g_materialLookups;
         line.add(" repeat=%u cached=%u decoded=%u", m.repeat - prev.repeat, m.cached - prev.cached, m.decoded - prev.decoded);
         line.add(" sets=%u setDiff=%u/%u", m.sets - prev.sets, m.diffs, m.checks);
         prev = m;
-#endif
     }
-    [[maybe_unused]] const bool s_costReport = xboxRegisterReportLine("[TS:native]", &reportNativeCost);
+    [[maybe_unused]] const bool s_materialReport = xboxRegisterReportLine("[TS:materials]", &reportMaterials);
+#endif
 #if TS_XF_DIRTY_ROWS
     void reportSourceRows(XboxReportLine &line)
     {

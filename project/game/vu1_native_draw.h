@@ -127,7 +127,7 @@ namespace ts_native_draw
         uint32_t batches = 0, fallback = 0, checked = 0, bytes = 0;
         uint32_t uniform = 0, streamed = 0, fused = 0, fusedRepeat = 0, planChecks = 0;
         uint64_t setup = 0, begin = 0;
-        uint32_t prefixes = 0, fetchJoins = 0, texVec = 0, colorCopy = 0, texBulk = 0;
+        uint32_t prefixes = 0, fetchJoins = 0, texVec = 0, colorCopy = 0, texBulk = 0, skinBulk = 0;
     };
     inline StripTotals g_stripTotals;
 #endif
@@ -285,14 +285,14 @@ namespace ts_native_draw
             return nullptr;
         const uint32_t available = kDataQwords - top - L.vertexBase - (L.lit ? 144u : 128u);
         unsigned total = 0, oddStarts = 0;
-        for (unsigned i = 0; i < sizeof(p.codes); ++i)
+        for (unsigned i = 0; i < sizeof(p.lengths); ++i)
         {
             const uint32_t header = word(i * 16u);
             const uint32_t n = header & 0x7fffu;
             if (n < 3 || n > 64 || (word(i * 16u + 4) & mask) != tag || total + n > available)
                 return nullptr;
             oddStarts += total & 1u;
-            p.codes[i] = uint8_t(n | ((total & 1u) << 7));
+            p.lengths[i] = uint8_t(n);
             total += n;
             if (header & 0x8000u)
             {
@@ -420,7 +420,7 @@ namespace ts_native_draw
         for (; i < vertices; ++i, src += 4, dst += 3) std::memcpy(dst, src, 12);
     }
 
-    // Only the current part's aligned, rigid STQ rows can carry the
+    // Only the current part's aligned STQ rows can carry the
     // nonzero proof. Plain fetches three components. Lit also fetches
     // the fourth, so leave the original zero bone slot in that stream.
     template<bool lit>
@@ -451,7 +451,7 @@ namespace ts_native_draw
     // Both arrays have a 16-byte stride. Replace W in the register so
     // each write-combined row is written exactly once. The integer test
     // preserves every nonzero Q bit pattern, including subnormal values.
-    template<bool aligned, bool skinned>
+    template<bool aligned, bool skinned, bool nonzeroQ = false>
     inline void copyTextureRows(uint8_t *out, const uint8_t *in, unsigned vertices,
                                 const ts_geometry::Bank *bank, const uint8_t *bones)
     {
@@ -465,14 +465,20 @@ namespace ts_native_draw
         auto *dst = reinterpret_cast<float *>(out);
         for (unsigned i = 0; i < vertices; ++i, src += 4, dst += 4)
         {
-            uint32_t q;
-            std::memcpy(&q, src + 2, 4);
             auto row = aligned ? _mm_load_ps(src) : _mm_loadu_ps(src);
-            row = (q & 0x7fffffffu) ? _mm_and_ps(row, xyz) : _mm_movelh_ps(row, _mm_set_ss(1.0f));
+            if constexpr (nonzeroQ)
+                row = _mm_and_ps(row, xyz);
+            else
+            {
+                uint32_t q;
+                std::memcpy(&q, src + 2, 4);
+                row = (q & 0x7fffffffu) ? _mm_and_ps(row, xyz) : _mm_movelh_ps(row, _mm_set_ss(1.0f));
+            }
             if constexpr (skinned)
             {
                 uint16_t index;
-                if (bank) index = bank->indices[i * 4];
+                if constexpr (nonzeroQ) index = bank->indices[i * 4];
+                else if (bank) index = bank->indices[i * 4];
                 else std::memcpy(&index, bones + i * 16, 2);
                 row = _mm_or_ps(row, _mm_load_ps(offsets[std::min<unsigned>(index, 2u)]));
             }
@@ -488,8 +494,7 @@ namespace ts_native_draw
         constexpr auto L = ts_native_xf::kLayouts[kind];
         auto &dst = c.planes;
         const unsigned vertices = plan.vertices;
-        for (unsigned k = 0; k < plan.count; ++k)
-            c.ranges[k] = plan.codes[k] & 127u;
+        std::memcpy(c.ranges, plan.lengths, plan.count);
         dst.written = vertices;
 
         const auto *rows = data + base * 16;
@@ -517,10 +522,12 @@ namespace ts_native_draw
             const uint8_t *bones = rows + L.boneIndex * 16;
             if (((uintptr_t(tex) | uintptr_t(dst.tex)) & 15u) == 0)
             {
-                if (!L.skinned && plan.nonzeroQ)
-                    copyRigidRows<L.lit>(dst.tex, tex, vertices);
-                else
+                if (!plan.nonzeroQ || !bank)
                     copyTextureRows<true, L.skinned>(dst.tex, tex, vertices, bank, bones);
+                else if constexpr (L.skinned)
+                    copyTextureRows<true, true, true>(dst.tex, tex, vertices, bank, bones);
+                else
+                    copyRigidRows<L.lit>(dst.tex, tex, vertices);
             }
             else
                 copyTextureRows<false, L.skinned>(dst.tex, tex, vertices, bank, bones);
@@ -537,10 +544,9 @@ namespace ts_native_draw
         c.vertices = vertices;
     }
 
-    // A packed group starts at vertex zero in the owned bank. The plan
-    // already knows each strip's parity relative to that first vertex.
-    // Fold in the incoming winding once. A repeated vertex is decoded
-    // once and stored twice, without reading write-combined memory.
+    // Only interleaved output stores a physical duplicate at an odd
+    // boundary. Derive the flag from the incoming winding and the
+    // original vertex count, excluding any duplicates already written.
     template <uint32_t kind>
     inline void writePackedGroup(GSXfCursor &c, const ts_geometry::Bank &bank,
                                  const uint8_t *data, const StripPlan &plan, unsigned base)
@@ -606,7 +612,7 @@ namespace ts_native_draw
             out += twice ? 2 * stride : stride;
         };
 
-        const uint8_t flip = c.odd ? 0x80u : 0u;
+        const unsigned incoming = unsigned(c.odd);
         uint8_t *codes = c.ranges + c.strips;
         unsigned vertex = 0, limit = 0, k = 0;
         for (;;)
@@ -615,11 +621,12 @@ namespace ts_native_draw
             unsigned stop = plan.vertices;
             while (k < plan.count)
             {
-                const unsigned code = plan.codes[k] ^ flip;
-                codes[k++] = uint8_t(code);
+                const unsigned n = plan.lengths[k];
                 const unsigned first = limit;
-                limit += code & 127u;
-                if (code & 128u)
+                const unsigned duplicate = incoming ^ (first & 1u);
+                codes[k++] = uint8_t(n | (duplicate << 7));
+                limit += n;
+                if (duplicate)
                 {
                     stop = first;
                     break;
@@ -663,7 +670,7 @@ namespace ts_native_draw
         uint32_t limit = base;
         for (uint32_t k = 0; k < count; ++k)
         {
-            const uint32_t n = plan ? plan->codes[k] & 127u : first[k].n;
+            const uint32_t n = plan ? plan->lengths[k] : first[k].n;
             *codes++ = uint8_t(n | (unsigned(odd) << 7));
             if (odd)
             {
@@ -779,7 +786,11 @@ namespace ts_native_draw
             ((uintptr_t(data) | uintptr_t(cursor.planes.tex)) & 15u) == 0)
         {
             g_stripTotals.texVec += cursor.planes.written;
-            if (plan->nonzeroQ) g_stripTotals.texBulk += cursor.planes.written;
+            if (plan->nonzeroQ && packed)
+            {
+                g_stripTotals.texBulk += cursor.planes.written;
+                if (kind == ts_native_xf::Skinned) g_stripTotals.skinBulk += cursor.planes.written;
+            }
         }
         // Plain uses a four-float texture stride in the planar ring.
         g_stripTotals.bytes += bytes + (kind == ts_native_xf::Plain ? cursor.planes.written * 4u : 0u);
@@ -1079,7 +1090,7 @@ namespace ts_native_draw
             {
                 const unsigned parity = (strips[k].vi - top - L.vertexBase) & 1u;
                 oddStarts += parity;
-                diff = (strips[k].n | (parity << 7)) != plan->codes[k] ||
+                diff = strips[k].n != plan->lengths[k] ||
                        ((strips[k].tag[1] >> 14) & 4095u) != ((plan->tag >> 14) & 4095u);
             }
             if (diff || oddStarts != plan->oddStarts || !count ||
