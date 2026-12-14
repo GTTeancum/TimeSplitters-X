@@ -235,7 +235,7 @@ namespace
 #if TS_XBOX60_QA
     struct PoseStats
     {
-        uint32_t blocks, ordered, searches, visited, skipped;
+        uint32_t blocks, ordered, searches, visited, skipped, bones, blends;
     } poseStats{};
     void reportPoses(XboxReportLine &line)
     {
@@ -244,6 +244,7 @@ namespace
         line.add(" blocks=%u ordered=%u searches=%u visited=%u skippedDiv=%u",
                  s.blocks - prev.blocks, s.ordered - prev.ordered, s.searches - prev.searches,
                  s.visited - prev.visited, s.skipped - prev.skipped);
+        line.add(" bones=%u blended=%u", s.bones - prev.bones, s.blends - prev.blends);
         prev = s;
     }
     [[maybe_unused]] const bool poseReport = xboxRegisterReportLine("[TS:poses]", &reportPoses);
@@ -474,6 +475,53 @@ namespace
     }
 
 #endif // TS_NATIVE_TRANSCRIBED_ANIM
+
+    // The first call's arguments and return address are already live.
+    // These two sequences are the per-bone calls in calMatrices. The root
+    // motion code uses different buffers and still calls the sampler singly.
+    template <bool Direct>
+    static bool sampleBoneSequence(G_ARGS, bool blend)
+    {
+        auto sample = [&](uint32_t site) __attribute__((always_inline)) {
+#if TS_NATIVE_TRANSCRIBED_ANIM && TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+            if constexpr (Direct)
+            {
+                SET_GPR_U32(ctx, 31, site + 8u);
+                PS2X_CALL_ENTRY(nativeExtractAnimData, 0x215280u, site + 8u, return false);
+                return true;
+            }
+#endif
+            return guestCall(G_PASS, 0x215280u, site, site + 8u);
+        };
+        auto args = [&](uint64_t animation, uint64_t frame, uint64_t out) __attribute__((always_inline)) {
+            SET_GPR_U64(ctx, 4, GPR_U64(ctx, 17));
+            SET_GPR_U64(ctx, 5, animation);
+            if constexpr (!Direct) SET_GPR_U64(ctx, 6, GPR_U64(ctx, 19));
+            SET_GPR_U64(ctx, 7, frame);
+            SET_GPR_U64(ctx, 8, out);
+            ctx->f[12] = ctx->f[22];
+        };
+        if (!sample(blend ? 0x21372cu : 0x21345cu)) return false;
+        // All stack inputs stay live. In particular, the first call can
+        // write through its output before the next frame index is loaded.
+        const uint64_t second = LW(GPR_U32(ctx, 29) + 0x204u);
+        args(GPR_U64(ctx, 23), second, GPR_U64(ctx, 21));
+        if (!sample(blend ? 0x213748u : 0x213478u)) return false;
+        if (!blend) return true;
+
+        SET_GPR_U64(ctx, 16, sll32(GPR_U64(ctx, 16), 6));
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            const uint32_t sp = GPR_U32(ctx, 29);
+            const uint64_t frame = LW(sp + 0x208u + i * 4u);
+            const uint64_t anim = LW(sp + 0x210u);
+            const uint64_t out = LW(sp + 0x224u + i * 4u);
+            args(anim, frame, out);
+            if (!sample(i ? 0x213784u : 0x213768u)) return false;
+        }
+        return true;
+    }
+
 #if TS_NATIVE_TRANSCRIBED_COLLISION
     // ---- hittestLinePoly (0x209b08)
     //
@@ -3449,6 +3497,27 @@ namespace
         return passed;
     }
 #endif
+}
+
+bool tsSampleBone(G_ARGS, bool blend)
+{
+#if TS_NATIVE_TRANSCRIBED_ANIM && TS_NATIVE_CALL_SLOTS && !TS_CALL_SLOT_CHECK && !PS2X_STRICT_RETURN_DIAGNOSTICS
+    constexpr uint32_t slot = ps2SlotOf(0x215280u);
+    if constexpr (slot != PS2X_NO_FUNCTION_SLOT)
+    {
+        // During an uninterrupted sequence the native sampler never
+        // changes the function table, a2, the saved registers or sp.
+        if (g_ps2RecompiledFunctionTable[slot] == &nativeExtractAnimData)
+        {
+#if TS_XBOX60_QA
+            ++poseStats.bones;
+            poseStats.blends += blend;
+#endif
+            return sampleBoneSequence<true>(G_PASS, blend);
+        }
+    }
+#endif
+    return sampleBoneSequence<false>(G_PASS, blend);
 }
 
 void registerTsNativeGame(PS2Runtime &runtime)

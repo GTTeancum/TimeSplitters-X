@@ -38,6 +38,7 @@
 // on the same random inputs (ts_native_selftest.h), laid out as the game
 // lays out its structures; one that differs is put back to the original.
 #include "ts_native_game2.h"
+#include "ts_native_game.h"
 #if defined(PLATFORM_XBOX) && TS_XBOX60_QA
 #include "../../src/xbox/xbox_perf.h"
 #include "../../src/xbox/gs_nv2a_backend.h"
@@ -85,6 +86,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #ifndef TS_NATIVE_MATH_SELFTEST
@@ -5717,18 +5719,7 @@ namespace
         r.ra = 0x213464u;                                        // 21345c jal func_215280
         r.s0 = LW(lo32(r.v0));                                   // 213460 lw $s0, 0x0($v0)
         STORE_GPR(at, 1); STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(t1, 9); STORE_GPR(s0, 16); STORE_GPR(s2, 18); STORE_GPR(s3, 19); STORE_GPR(s4, 20); STORE_GPR(s5, 21); STORE_GPR(s6, 22); STORE_GPR(fp, 30); STORE_GPR(ra, 31); STORE_F(0); STORE_F(1); STORE_F(2); STORE_F(3); STORE_F(4); STORE_F(5); STORE_F(12); STORE_F(20); ctx->fcr31 = r.fcr31;
-        if (!guestCall(G_PASS, 0x215280u, 0x21345cu, 0x213464u)) return;
-        LOAD_GPR(s1, 17); LOAD_GPR(s3, 19); LOAD_GPR(s5, 21); LOAD_GPR(s7, 23); LOAD_GPR(sp, 29); LOAD_F(22);
-    L_213464:
-        r.a3 = LW(lo32(r.sp) + 0x204u);                          // 213464 lw $a3, 0x204($sp)
-        r.a0 = r.s1;                                             // 213468 daddu $a0, $s1, $zero
-        r.a1 = r.s7;                                             // 21346c daddu $a1, $s7, $zero
-        r.a2 = r.s3;                                             // 213470 daddu $a2, $s3, $zero
-        r.t0 = r.s5;                                             // 213474 daddu $t0, $s5, $zero
-        r.ra = 0x213480u;                                        // 213478 jal func_215280
-        r.f12 = FPU_MOV_S(r.f22);                                // 21347c mov.s $f12, $f22
-        STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(ra, 31); STORE_F(12);
-        if (!guestCall(G_PASS, 0x215280u, 0x213478u, 0x213480u)) return;
+        if (!tsSampleBone(G_PASS, false)) return;
         LOAD_GPR(s0, 16); LOAD_GPR(s2, 18); LOAD_GPR(s4, 20); LOAD_GPR(sp, 29); LOAD_F(20);
     L_213480:
         r.s0 = sll32(r.s0, 6);                                   // 213480 sll $s0, $s0, 6
@@ -5927,41 +5918,7 @@ namespace
         r.ra = 0x213734u;                                        // 21372c jal func_215280
         r.s0 = LW(lo32(r.v0));                                   // 213730 lw $s0, 0x0($v0)
         STORE_GPR(at, 1); STORE_GPR(v0, 2); STORE_GPR(v1, 3); STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(t1, 9); STORE_GPR(s0, 16); STORE_GPR(s2, 18); STORE_GPR(s3, 19); STORE_GPR(s4, 20); STORE_GPR(s5, 21); STORE_GPR(s6, 22); STORE_GPR(fp, 30); STORE_GPR(ra, 31); STORE_F(0); STORE_F(1); STORE_F(2); STORE_F(3); STORE_F(4); STORE_F(5); STORE_F(6); STORE_F(7); STORE_F(8); STORE_F(9); STORE_F(10); STORE_F(11); STORE_F(12); STORE_F(20); STORE_F(21); ctx->fcr31 = r.fcr31;
-        if (!guestCall(G_PASS, 0x215280u, 0x21372cu, 0x213734u)) return;
-        LOAD_GPR(s1, 17); LOAD_GPR(s3, 19); LOAD_GPR(s5, 21); LOAD_GPR(s7, 23); LOAD_GPR(sp, 29); LOAD_F(22);
-    L_213734:
-        r.a3 = LW(lo32(r.sp) + 0x204u);                          // 213734 lw $a3, 0x204($sp)
-        r.a0 = r.s1;                                             // 213738 daddu $a0, $s1, $zero
-        r.a1 = r.s7;                                             // 21373c daddu $a1, $s7, $zero
-        r.a2 = r.s3;                                             // 213740 daddu $a2, $s3, $zero
-        r.t0 = r.s5;                                             // 213744 daddu $t0, $s5, $zero
-        r.ra = 0x213750u;                                        // 213748 jal func_215280
-        r.f12 = FPU_MOV_S(r.f22);                                // 21374c mov.s $f12, $f22
-        STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(ra, 31); STORE_F(12);
-        if (!guestCall(G_PASS, 0x215280u, 0x213748u, 0x213750u)) return;
-        LOAD_GPR(s0, 16); LOAD_GPR(s1, 17); LOAD_GPR(s3, 19); LOAD_GPR(sp, 29); LOAD_F(22);
-    L_213750:
-        r.s0 = sll32(r.s0, 6);                                   // 213750 sll $s0, $s0, 6
-        r.a3 = LW(lo32(r.sp) + 0x208u);                          // 213754 lw $a3, 0x208($sp)
-        r.a0 = r.s1;                                             // 213758 daddu $a0, $s1, $zero
-        r.a1 = LW(lo32(r.sp) + 0x210u);                          // 21375c lw $a1, 0x210($sp)
-        r.a2 = r.s3;                                             // 213760 daddu $a2, $s3, $zero
-        r.t0 = LW(lo32(r.sp) + 0x224u);                          // 213764 lw $t0, 0x224($sp)
-        r.ra = 0x213770u;                                        // 213768 jal func_215280
-        r.f12 = FPU_MOV_S(r.f22);                                // 21376c mov.s $f12, $f22
-        STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(s0, 16); STORE_GPR(ra, 31); STORE_F(12);
-        if (!guestCall(G_PASS, 0x215280u, 0x213768u, 0x213770u)) return;
-        LOAD_GPR(s1, 17); LOAD_GPR(s3, 19); LOAD_GPR(sp, 29); LOAD_F(22);
-    L_213770:
-        r.a3 = LW(lo32(r.sp) + 0x20cu);                          // 213770 lw $a3, 0x20C($sp)
-        r.a0 = r.s1;                                             // 213774 daddu $a0, $s1, $zero
-        r.a1 = LW(lo32(r.sp) + 0x210u);                          // 213778 lw $a1, 0x210($sp)
-        r.a2 = r.s3;                                             // 21377c daddu $a2, $s3, $zero
-        r.t0 = LW(lo32(r.sp) + 0x228u);                          // 213780 lw $t0, 0x228($sp)
-        r.ra = 0x21378cu;                                        // 213784 jal func_215280
-        r.f12 = FPU_MOV_S(r.f22);                                // 213788 mov.s $f12, $f22
-        STORE_GPR(a0, 4); STORE_GPR(a1, 5); STORE_GPR(a2, 6); STORE_GPR(a3, 7); STORE_GPR(t0, 8); STORE_GPR(ra, 31); STORE_F(12);
-        if (!guestCall(G_PASS, 0x215280u, 0x213784u, 0x21378cu)) return;
+        if (!tsSampleBone(G_PASS, true)) return;
         LOAD_GPR(s2, 18); LOAD_GPR(s4, 20); LOAD_GPR(sp, 29); LOAD_F(20);
     L_21378c:
         r.f16 = LWC1(lo32(r.sp) + 0x7cu);                        // 21378c lwc1 $f16, 0x7C($sp)
@@ -10979,19 +10936,26 @@ namespace
     // ts_native_selftest.h's testFunction with the heap: the scratch, the
     // heap and the function's static regions are restored before the
     // native run and compared after it.
+#if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
+    // Release the memory and heap snapshots before starting the game.
+    constexpr int kMatrixCases = TS_NATIVE_MATH_SELFTEST ? kTestCases : 64;
+    constexpr uint32_t kImageBytes = kScratchBytes + kHeapBytes;
     TestOutcome testFunction2(PS2Runtime &runtime, uint8_t *rdram, const NativeEntry &fn, const char *tag,
-                              uint32_t seed = 0u)
+                              uint8_t *before)
     {
         static R5900Context base, want, got;
-        static uint8_t before[kScratchBytes], wantMemory[kScratchBytes];
-        static uint8_t heapBefore[kHeapBytes], heapWant[kHeapBytes];
-        static uint8_t beforeExtra[kExtra2BytesMax], wantExtra[kExtra2BytesMax], gotExtra[kExtra2BytesMax];
-        TestRng rng{0x2545F491u ^ fn.address ^ seed};
+        auto *heapBefore = before + kScratchBytes;
+        auto *wantMemory = before + kImageBytes;
+        auto *heapWant = wantMemory + kScratchBytes;
+        auto *beforeExtra = wantMemory + kImageBytes;
+        auto *wantExtra = beforeExtra + kExtra2BytesMax;
+        auto *gotExtra = wantExtra + kExtra2BytesMax;
+        TestRng rng{0x2545F491u ^ fn.address};
         TestOutcome outcome;
         for (uint32_t offset = 0; offset < kScratchBytes; offset += 4u)
             writeTestWord(rdram, kScratch + offset, rng.next());
         randomContext(rng, base);
-        for (int i = 0; i < kTestCases; ++i)
+        for (int i = 0; i < kMatrixCases; ++i)
         {
             randomInputs(rng, base);
             for (uint32_t offset = 0; offset < kOperandBytes; offset += 4u)
@@ -11040,15 +11004,24 @@ namespace
         return outcome;
     }
 
-#if TS_NATIVE_MATH_SELFTEST
-    // Tests every function against its original before any replacement
-    // (the originals call one another through the function table).
+    // QA checks the complete matrix loop. The extended check includes
+    // the other replacements in this file.
     // Returns the set of functions that passed.
     uint32_t selfTest(PS2Runtime &runtime)
     {
         uint8_t *rdram = runtime.memory().getRDRAM();
         const auto start = std::chrono::steady_clock::now();
-        static uint8_t saved[kScratchBytes], savedHeap[kHeapBytes], savedGlobals[kTestGlobalBytes];
+        constexpr uint32_t bytes = 3u * kImageBytes + kTestGlobalBytes + 3u * kExtra2BytesMax;
+        auto *saved = static_cast<uint8_t *>(std::malloc(bytes));
+        if (!saved)
+        {
+            std::fprintf(stderr, "[TS:game2] no memory for comparison, keeping original routines\n");
+            ++g_tsNativeMath.failed;
+            return 0;
+        }
+        auto *savedHeap = saved + kScratchBytes;
+        auto *savedGlobals = saved + kImageBytes;
+        auto *work = savedGlobals + kTestGlobalBytes;
         constexpr uint32_t kGlobalCount = sizeof(kTestGlobals) / sizeof(kTestGlobals[0]);
         std::memcpy(saved, rdram + kScratch, kScratchBytes);
         std::memcpy(savedHeap, rdram + kHeap, kHeapBytes);
@@ -11059,7 +11032,12 @@ namespace
             for (uint32_t i = 0; i < kNativeGame2Count; ++i)
             {
                 const NativeEntry &fn = kNativeGame2[i];
-                const TestOutcome outcome = testFunction2(runtime, rdram, fn, "game2");
+                if (!TS_NATIVE_MATH_SELFTEST && fn.address != 0x212e08u)
+                {
+                    passed |= 1u << i;
+                    continue;
+                }
+                const TestOutcome outcome = testFunction2(runtime, rdram, fn, "game2", work);
                 mismatches += outcome.mismatches;
                 nanOnly += outcome.nanOnly;
                 if (outcome.mismatches == 0u)
@@ -11073,19 +11051,21 @@ namespace
                         g_tsNativeMath.firstFailed = fn.name;
                 }
                 std::fprintf(stderr, "[TS:game2] %-22s %s: %d cases, %u differ, %u only in NaN payloads\n", fn.name,
-                             outcome.mismatches != 0u ? "ORIGINAL" : "native", kTestCases, outcome.mismatches,
+                             outcome.mismatches != 0u ? "ORIGINAL" : "native", kMatrixCases, outcome.mismatches,
                              outcome.nanOnly);
             }
         }
         std::memcpy(rdram + kScratch, saved, kScratchBytes);
         std::memcpy(rdram + kHeap, savedHeap, kHeapBytes);
         scatterRegions(kTestGlobals, kGlobalCount, rdram, savedGlobals);
+        std::free(saved);
         g_tsNativeMath.mismatches += mismatches;
         g_tsNativeMath.nanPayloads += nanOnly;
         g_tsNativeMath.failed += failed;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
         std::fprintf(stderr, "[TS:game2] self-test: %u of %u native, %u cases differ, %u NaN-only, %u ms\n",
-                     kNativeGame2Count - failed, kNativeGame2Count, mismatches, nanOnly, static_cast<uint32_t>(ms.count()));
+                     (TS_NATIVE_MATH_SELFTEST ? kNativeGame2Count : 1u) - failed,
+                     TS_NATIVE_MATH_SELFTEST ? kNativeGame2Count : 1u, mismatches, nanOnly, static_cast<uint32_t>(ms.count()));
         return passed;
     }
 #endif
@@ -11094,7 +11074,7 @@ namespace
 void registerTsNativeGame2(PS2Runtime &runtime)
 {
     uint32_t enabled = (1u << kNativeGame2Count) - 1u;
-#if TS_NATIVE_MATH_SELFTEST
+#if TS_NATIVE_MATH_SELFTEST || TS_XBOX60_QA
     enabled = selfTest(runtime);
 #endif
     const bool treeOk = registerObjectFunctions(runtime);
