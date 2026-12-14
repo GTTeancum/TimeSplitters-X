@@ -616,7 +616,7 @@ namespace
         };
         const uint32_t tag = word(src + 4) & ts_geometry::StripPlan::mask;
         unsigned diff = (tag & 0xf0004000u) ^ 0x30004000u;
-        unsigned total = 0;
+        unsigned total = 0, oddStarts = 0;
         for (unsigned i = 0; i < part.headers; ++i, src += 16, dst += 16)
         {
             const uint32_t header = word(src);
@@ -624,6 +624,7 @@ namespace
             diff |= (word(src + 4) ^ tag) & ts_geometry::StripPlan::mask;
             diff |= unsigned(n < 3);
             diff |= (header & 0x8000u) ^ (i + 1u == part.headers ? 0x8000u : 0u);
+            oddStarts += total & 1u;
             plan.codes[i] = uint8_t(n | ((total & 1u) << 7));
             total += n;
             _mm_store_ps(reinterpret_cast<float *>(dst), _mm_load_ps(reinterpret_cast<const float *>(src)));
@@ -636,6 +637,7 @@ namespace
             plan.tag = tag;
             plan.vertices = uint16_t(total);
             plan.count = part.headers;
+            plan.oddStarts = oddStarts;
         }
     }
 

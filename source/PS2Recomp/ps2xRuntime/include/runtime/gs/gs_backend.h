@@ -89,6 +89,15 @@ struct GSXfCursor
     uint8_t *ranges = nullptr;
 #if TS_XF_COMPACT_INPUT
     GSXfPlanes planes{}; // null for recording, legacy and deterministic backends
+    // Only the complete native material path may offer one group.
+    // A nonzero reservation guarantees a planar writer can finish without
+    // growing the cursor. The GS lock protects it until endXfRun.
+    struct Group
+    {
+        uint8_t vertices, strips, oddStarts;
+        uint8_t reserved : 7; // at most 64 original vertices plus 24 duplicates
+        uint8_t finalOdd : 1;
+    } group{};
 #endif
 #endif
 };

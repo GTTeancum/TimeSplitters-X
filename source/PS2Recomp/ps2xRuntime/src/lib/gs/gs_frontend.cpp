@@ -2236,7 +2236,21 @@ bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GS
 
 void GS::endXfRun(GSXfCursor &cursor)
 {
-    m_backend->EndXfRun(cursor);
+#if defined(PLATFORM_XBOX) && TS_XF_RANGE_JOINS && TS_XF_COMPACT_INPUT
+    if (cursor.group.reserved)
+    {
+        // The planar writer has filled an already counted reservation.
+        // The lock prevents submission or another writer until now.
+#if TS_XBOX60_QA
+        if (cursor.planes.written != cursor.group.reserved || cursor.strips != cursor.group.strips ||
+            cursor.vertices != cursor.group.vertices || cursor.odd != cursor.group.finalOdd)
+            m_backend->EndXfRun(cursor); // reconcile against actual output
+#endif
+        cursor.group = {};
+    }
+    else
+#endif
+        m_backend->EndXfRun(cursor);
     m_stateMutex.unlock();
 }
 

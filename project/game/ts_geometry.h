@@ -17,7 +17,8 @@ namespace ts_geometry
         uint32_t tag;
         uint16_t vertices;
         uint8_t count;
-        bool nonzeroQ = false; // live rigid texture rows in this MSCAL only
+        uint8_t oddStarts : 7 = 0; // count before applying the incoming winding
+        uint8_t nonzeroQ : 1 = 0; // live rigid texture rows in this MSCAL only
         uint8_t codes[24]; // low 7 bits length, high bit parity of all preceding vertices
     };
     static_assert(sizeof(StripPlan) == 32);

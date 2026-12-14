@@ -284,13 +284,14 @@ namespace ts_native_draw
             (!L.lit && !L.envMap && (word(0) & 65535u) == 0x8003u))
             return nullptr;
         const uint32_t available = kDataQwords - top - L.vertexBase - (L.lit ? 144u : 128u);
-        unsigned total = 0;
+        unsigned total = 0, oddStarts = 0;
         for (unsigned i = 0; i < sizeof(p.codes); ++i)
         {
             const uint32_t header = word(i * 16u);
             const uint32_t n = header & 0x7fffu;
             if (n < 3 || n > 64 || (word(i * 16u + 4) & mask) != tag || total + n > available)
                 return nullptr;
+            oddStarts += total & 1u;
             p.codes[i] = uint8_t(n | ((total & 1u) << 7));
             total += n;
             if (header & 0x8000u)
@@ -298,6 +299,7 @@ namespace ts_native_draw
                 p.tag = tag;
                 p.vertices = uint16_t(total);
                 p.count = uint8_t(i + 1);
+                p.oddStarts = oddStarts;
                 return &p;
             }
         }
@@ -495,7 +497,11 @@ namespace ts_native_draw
         {
             const unsigned code = plan.codes[k] ^ flip;
             c.ranges[k] = uint8_t(code);
-            if (code & 128u) runs.ends[runs.count++] = uint8_t(vertex + 1u);
+            // Write the next possible boundary without a branch on
+            // winding. An even start leaves it for the next strip or
+            // the final sentinel to overwrite.
+            runs.ends[runs.count] = uint8_t(vertex + 1u);
+            runs.count += code >> 7;
             vertex += code & 127u;
         }
         dst.written = vertex + runs.count;
@@ -536,9 +542,12 @@ namespace ts_native_draw
             else
                 copyTextureRows<false, L.skinned>(dst.tex, tex, runs, bank, bones);
         }
-        // Advance the reservation in the same units as a staged group.
-        if constexpr (L.lit) c.next += dst.written;
-        else c.compactNext += dst.written * sizeof(ts_native_xf::CompactVertex);
+        // A pre-counted group never enters the staging buffer.
+        if (!c.group.reserved)
+        {
+            if constexpr (L.lit) c.next += dst.written;
+            else c.compactNext += dst.written * sizeof(ts_native_xf::CompactVertex);
+        }
         c.join = true;
         c.odd ^= (vertex & 1u) != 0;
         c.strips = plan.count;
@@ -767,14 +776,17 @@ namespace ts_native_draw
                           uint32_t count, const StripPlan *plan, uint32_t firstVi, ts_geometry::Draw *packed)
     {
 #if TS_NATIVE_RING_SELFCHECK
-        const auto *begin = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
+        const auto *begin = cursor.group.reserved ? nullptr :
+            (cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next));
 #endif
         writeGroup(kind, cursor, data, first, count, plan, firstVi,
                    packed ? packed->bank : nullptr);
         if (packed) packed->emitted = true;
 #if TS_NATIVE_RING_SELFCHECK
-        const auto *end = cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next);
-        const uint32_t bytes = uint32_t(end - begin);
+        const auto *end = cursor.group.reserved ? nullptr :
+            (cursor.compact ? cursor.compactNext : reinterpret_cast<uint8_t *>(cursor.next));
+        const uint32_t stride = cursor.compact ? sizeof(ts_native_xf::CompactVertex) : sizeof(GSXfVertex);
+        const uint32_t bytes = cursor.group.reserved ? cursor.planes.written * stride : uint32_t(end - begin);
         // Count the real output only, excluding the QA shadow.
         if (plan && cursor.planes.tex && kind != ts_native_xf::EnvMap &&
             ((uintptr_t(data) | uintptr_t(cursor.planes.tex)) & 15u) == 0)
@@ -786,8 +798,7 @@ namespace ts_native_draw
         g_stripTotals.bytes += bytes + (kind == ts_native_xf::Plain ? cursor.planes.written * 4u : 0u);
         if (packed && plan)
         {
-            const unsigned records = cursor.compact ? bytes / sizeof(ts_native_xf::CompactVertex)
-                                                    : bytes / sizeof(GSXfVertex);
+            const unsigned records = bytes / stride;
             g_stripTotals.prefixes += records - plan->vertices;
             if (cursor.planes.color) g_stripTotals.colorCopy += cursor.planes.written;
         }
@@ -1076,13 +1087,16 @@ namespace ts_native_draw
             ++g_stripTotals.planChecks;
             const uint32_t count = readHeaders();
             bool diff = count != plan->count;
+            unsigned oddStarts = 0;
             for (uint32_t k = 0; !diff && k < count; ++k)
             {
                 const unsigned parity = (strips[k].vi - top - L.vertexBase) & 1u;
+                oddStarts += parity;
                 diff = (strips[k].n | (parity << 7)) != plan->codes[k] ||
                        ((strips[k].tag[1] >> 14) & 4095u) != ((plan->tag >> 14) & 4095u);
             }
-            if (diff || !count || strips[count - 1].vi + strips[count - 1].n != top + L.vertexBase + plan->vertices)
+            if (diff || oddStarts != plan->oddStarts || !count ||
+                strips[count - 1].vi + strips[count - 1].n != top + L.vertexBase + plan->vertices)
             {
                 ++g_nv2aTextureStats.ringDiffs;
                 plan = nullptr;
@@ -1580,6 +1594,11 @@ namespace ts_native_draw
             {
                 const uint32_t prim = (plan->tag >> 15) & 0x7ffu;
                 GSXfCursor &cursor = prepared.cursor;
+                const uint32_t first = top + L.vertexBase;
+                // Only offer a complete, nonwrapping group. The backend
+                // decides the winding and available room after state changes.
+                if (plan->vertices <= 64u && (L.lit || first + plan->vertices + 128u <= kDataQwords))
+                    cursor.group = {uint8_t(plan->vertices), plan->count, uint8_t(plan->oddStarts), 0, 0};
 #if TS_NATIVE_RING_SELFCHECK
                 const uint64_t begin = __builtin_ia32_rdtsc();
                 g_stripTotals.setup += begin - setupStart;
@@ -1596,9 +1615,9 @@ namespace ts_native_draw
                 {
                     TS_NATIVE_STAT(result == GS::StateBlockResult::Repeated ? ++g_nv2aTextureStats.materialRepeats
                                    : materialFound ? ++g_nv2aTextureStats.materialHits : ++g_nv2aTextureStats.materialMisses);
-                    const uint32_t first = top + L.vertexBase;
-                    if (prepared.opened && cursor.direct && cursor.ranges && cursor.compact == (!L.lit && !L.skinned) &&
-                        groupFits(cursor, first, first + plan->vertices, plan->count))
+                    if (cursor.group.reserved ||
+                        (prepared.opened && cursor.direct && cursor.ranges && cursor.compact == (!L.lit && !L.skinned) &&
+                         groupFits(cursor, first, first + plan->vertices, plan->count)))
                     {
                         TS_RENDER_COUNT(++g_renderCounters.draws);
                         TS_RENDER_COUNT(g_renderCounters.drawStrips += plan->count);

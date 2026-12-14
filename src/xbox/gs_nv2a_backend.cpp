@@ -587,6 +587,7 @@ namespace
         uint32_t hits, checks, diffs, models, modelChecks, modelDiffs, submits, submitChecks, submitDiffs;
         uint32_t reused, rasterSkips, rasterDiffs, retained, retainChecks;
         uint32_t materialRuns, materialLoads, materialHits, materialDiffs, materialChecks;
+        uint32_t reservations, reserveDiffs;
     } s_bindStats{};
     void reportBindings(XboxReportLine &line)
     {
@@ -602,6 +603,7 @@ namespace
         line.add(" bound=%u loads=%u returns=%u returnDiff=%u/%u",
                  s.materialRuns - prev.materialRuns, s.materialLoads - prev.materialLoads,
                  s.materialHits - prev.materialHits, s.materialDiffs, s.materialChecks);
+        line.add(" reserved=%u reserveDiff=%u", s.reservations - prev.reservations, s.reserveDiffs);
         sets = ts60TextureSets;
         prev = s;
     }

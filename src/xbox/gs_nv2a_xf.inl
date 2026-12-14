@@ -782,7 +782,7 @@
 #if TS_XF_COMPACT_INPUT
                 cursor.compact = xfCompact;
 #endif
-                openXfCursor(cursor);
+                openXfCursor(cursor, native != nullptr);
                 return true;
             }
         }
@@ -832,7 +832,7 @@
         cursor.strips = cursor.vertices = 0u;
         if (cursor.direct)
         {
-            openXfCursor(cursor);
+            openXfCursor(cursor, native != nullptr);
             xfHasLiveKey = true;
         }
         else
@@ -848,6 +848,40 @@
     alignas(16) GSXfVertex xfStage[kStageSlots];
     static_assert(GSXfPlanes::bytes == sizeof(GSXfVertex));
 
+    // The caller has one complete strip plan and will write directly
+    // under the GS lock. No command is published here. In particular,
+    // leave an undersized segment to the normal grow/flush path.
+    bool reserveXfGroup(GSXfCursor &cursor, uint32_t room)
+    {
+        auto &g = cursor.group;
+        if (!g.strips || g.strips > 24u || g.vertices > 64u || g.vertices < 3u * g.strips ||
+            g.oddStarts > g.strips || g.vertices + g.strips + 1u > room)
+            return false;
+#if TS_XBOX60_QA
+        if (s_bindStats.reserveDiffs) return false;
+#endif
+        // Odd incoming winding inverts every local prefix decision.
+        const uint32_t slots = g.vertices + (cursor.odd ? g.strips - g.oddStarts : g.oddStarts);
+        g.reserved = uint8_t(slots);
+        noteXfWrite(slots);
+        xfUsed += slots;
+        batchCount += slots;
+        xfRangeCount += g.strips;
+        xfOdd = cursor.odd ^ bool(g.vertices & 1u);
+        g.finalOdd = xfOdd;
+        g_nv2aTextureStats.xfStrips += g.strips;
+        g_nv2aTextureStats.xfVertices += g.vertices;
+#if TS_XF_COMPACT_TRACE
+        g_tsXfInputStats.records[batchKey.vertexMode - 1u] += slots;
+#endif
+#if TS_XBOX60_QA
+        ++s_bindStats.reservations;
+        s_xfCosts.planar += slots;
+#endif
+        markXfTarget();
+        return true;
+    }
+
     void putXfVertex(const GSXfPlanes &dst, unsigned i, const GSXfVertex &v)
     {
         std::memcpy(dst.xyz + 12u * i, &v.x, 12);
@@ -862,6 +896,14 @@
     }
     uint32_t takePlanes(const GSXfCursor &c)
     {
+#if TS_XBOX60_QA
+        if (c.group.reserved)
+        {
+            // Reconciliation uses the writer's count, never staging.
+            s_xfCosts.planar += c.planes.written;
+            return c.planes.written;
+        }
+#endif
         const auto *bytes = reinterpret_cast<const uint8_t *>(xfStage);
         const uint32_t n = xfCompact ? uint32_t(c.compactNext - bytes) / kCompactStride
                                      : uint32_t(c.next - xfStage);
@@ -888,14 +930,13 @@
 #endif
 
     // The joined strips of a direct run are written by the caller (cursor):
-    // the ring from xfUsed to the segment's end is the open batch's, and
-    // what the caller wrote is taken into the batch when the cursor comes
-    // back (growXfCursor, endXfRun). No call per strip, one key comparison
-    // per run (beginXfRun), the segment check once per cursor.
-    void openXfCursor(GSXfCursor &cursor)
+    // complete material groups reserve all slots here. Other writes are
+    // taken into the batch on growXfCursor or endXfRun. Neither route
+    // reads back from the GPU ring.
+    void openXfCursor(GSXfCursor &cursor, [[maybe_unused]] bool material = false)
     {
-        if (batchCount == 0)
-            batchFirst = xfUsed;
+        cursor.join = batchCount != 0u;
+        if (!cursor.join) batchFirst = xfUsed;
 #if TS_XF_RANGE_JOINS
         cursor.ranges = xfRanges + xfRangeCount;
         cursor.odd = xfRangeCount != 0u && xfOdd;
@@ -903,6 +944,7 @@
 #if TS_XF_PLANES
         cursor.planes.bind(reinterpret_cast<uint8_t *>(xfVertices), kMaxXfVertices, xfUsed);
         const uint32_t room = std::min(kStageSlots, xfEndIndex() - xfUsed);
+        if (material && reserveXfGroup(cursor, room)) return;
         if (xfCompact)
         {
             cursor.compactNext = reinterpret_cast<uint8_t *>(xfStage);
@@ -928,7 +970,6 @@
             cursor.end = xfVertices + xfEndIndex();
         }
 #endif
-        cursor.join = batchCount != 0u;
 #if !TS_XF_RANGE_JOINS || TS_DET
         if (cursor.join)
             cursor.last = stripLast;
@@ -1022,6 +1063,26 @@
 
     void endXfRun(GSXfCursor &cursor)
     {
+#if TS_XF_PLANES && TS_XBOX60_QA
+        if (cursor.group.reserved)
+        {
+            // The writer disagreed with the reservation. No flush or
+            // growth is possible during that write. Undo the prediction
+            // and take the actual cursor before any draw can be queued.
+            const auto &g = cursor.group;
+            ++s_bindStats.reserveDiffs;
+            xfUsed -= g.reserved;
+            batchCount -= g.reserved;
+            xfRangeCount -= g.strips;
+            xfHighByte = xfUsed * xfStride();
+            g_nv2aTextureStats.xfStrips -= g.strips;
+            g_nv2aTextureStats.xfVertices -= g.vertices;
+            s_xfCosts.planar -= g.reserved;
+#if TS_XF_COMPACT_TRACE
+            g_tsXfInputStats.records[batchKey.vertexMode - 1u] -= g.reserved;
+#endif
+        }
+#endif
         if (cursor.direct)
             takeXfCursor(cursor);
         markXfTarget();
