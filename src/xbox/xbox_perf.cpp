@@ -629,6 +629,11 @@ namespace
             Timed t(kBeXf);
             return m_inner->BeginXfRun(state, constants, cursor);
         }
+        bool SubmitEmptyXf(const GSDrawState &state, const GSXfConstants &constants, GSXfCursor &cursor) override
+        {
+            Timed t(kBeXf);
+            return m_inner->SubmitEmptyXf(state, constants, cursor);
+        }
         void GrowXfCursor(GSXfCursor &cursor, uint32_t count) override
         {
             Timed t(kBeXf);

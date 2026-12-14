@@ -351,7 +351,8 @@ private:
 #endif
     GSPrimitiveBatch buildDrawBatch(int vertexCount) const;
 #if defined(PLATFORM_XBOX)
-    bool beginXfLocked(uint32_t prim, const GSXfConstants &constants, GSXfCursor &cursor, bool empty = false);
+    bool beginXfLocked(uint32_t prim, const GSXfConstants &constants, GSXfCursor &cursor, bool empty = false,
+                       GSNativeRun *pending = nullptr);
     void buildDrawState(GSDrawState &out) const;
     const GSDrawState &drawStateUnlocked() const; // drawState under the lock
     // A drawing-state register written (writeRegisterUnlocked): the serial
@@ -376,9 +377,9 @@ private:
     static bool displayCopySprite(const GSDrawState &state, const GSVertex &v0, const GSVertex &v1);
     static bool displayCopyState(const GSDrawState &state);
     // applyStateBlock / checkStateBlock under the lock.
-    StateBlockResult applyStateBlockUnlocked(const StateBlock &block, bool recordTag);
-    void applyTextureSet(const StateBlock &block);
-    bool checkTextureSet(const StateBlock &block);
+    StateBlockResult applyStateBlockUnlocked(const StateBlock &block, bool recordTag, GSNativeRun *pending = nullptr);
+    void applyTextureSet(const StateBlock &block, GSNativeRun *pending = nullptr);
+    bool checkTextureSet(const StateBlock &block, bool combined);
     bool checkStateBlockUnlocked(const uint8_t *data, uint32_t sizeBytes);
     // Primitives handed to the backend whole (submitPrimitives, the bulk
     // path's vertex tags): the kicks' draws gathered into a run of one PRIM

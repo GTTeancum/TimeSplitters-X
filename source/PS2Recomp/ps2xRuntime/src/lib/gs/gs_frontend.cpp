@@ -2151,8 +2151,17 @@ GS::StateBlockResult GS::beginMaterialRun(const StateBlock &block, uint32_t prim
         m_stateMutex.unlock();
         return StateBlockResult::NotApplied;
     }
-    const StateBlockResult result = applyStateBlockUnlocked(block, true);
-    opened = beginXfLocked(prim, constants, cursor);
+    GSNativeRun run;
+    GSNativeRun *pending = nullptr;
+#if TS_GS_NATIVE_RUN && !TS_DET && !TS_GS_STATE_SELFCHECK
+    // No GS readers can intervene between TEX0 and PRE here. Apply
+    // state immediately and keep backend effects in their packet order.
+    if (block.textureSet && block.serial && block.flushes && !constants.check &&
+        m_debugHistoryPaused && !m_bulkChecking)
+        pending = &run;
+#endif
+    const StateBlockResult result = applyStateBlockUnlocked(block, true, pending);
+    opened = beginXfLocked(prim, constants, cursor, false, run.materialId ? &run : nullptr);
     return result;
 }
 
@@ -2167,7 +2176,8 @@ bool GS::submitEmptyXf(uint32_t prim, const GSXfConstants &constants)
 }
 
 // On success the caller owns the lock until it closes the run.
-bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GSXfCursor &cursor, bool empty)
+bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GSXfCursor &cursor, bool empty,
+                       GSNativeRun *pending)
 {
     // Even an identical PRE starts a new primitive. PRMODE and PRMODECONT
     // already keep the active attributes in sync when they change.
@@ -2191,8 +2201,26 @@ bool GS::beginXfLocked(uint32_t primRegister, const GSXfConstants &constants, GS
 #if defined(PLATFORM_XBOX)
         // The state by reference (the cached one: no copy per run).
         const auto &state = drawStateUnlocked();
-        if (empty ? m_backend->SubmitEmptyXf(state, constants, cursor)
-                  : m_backend->BeginXfRun(state, constants, cursor))
+        GSNativeRunResult native = GSNativeRunResult::Unsupported;
+        if (pending)
+        {
+            pending->state = &state;
+            pending->constants = &constants;
+            // A repeated packet can use the material hint only while
+            // the shadow still names the live TEX0 register.
+            if ((m_rawValid[0] & (1ull << GS_REG_TEX0_1)) &&
+                m_rawReg[GS_REG_TEX0_1] == pending->tex0)
+                native = m_backend->BeginNativeRun(*pending, cursor);
+            if (native == GSNativeRunResult::Unsupported)
+            {
+                m_backend->TextureFlush();
+                if (pending->load) m_backend->LoadClut(*pending->load, *pending->texclut);
+            }
+        }
+        if (native == GSNativeRunResult::Begun ||
+            (native == GSNativeRunResult::Unsupported &&
+             (empty ? m_backend->SubmitEmptyXf(state, constants, cursor)
+                    : m_backend->BeginXfRun(state, constants, cursor))))
 #else
         const GSPrimitiveBatch batch = buildDrawBatch(0);
         if (m_backend->BeginXfRun(batch.state, constants, cursor))
@@ -3376,7 +3404,7 @@ GS::StateBlockResult GS::applyStateBlock(const StateBlock &block)
 // The game's emLoadTexture packet. Keep TEXFLUSH first and issue the
 // CLUT request at TEX0, even when every texture value is unchanged.
 // Other packets, including partial TEX2 updates, retain register dispatch.
-inline void GS::applyTextureSet(const StateBlock &block)
+inline void GS::applyTextureSet(const StateBlock &block, GSNativeRun *pending)
 {
     const auto *v = block.values;
     auto &ctx = m_ctx[0];
@@ -3389,7 +3417,12 @@ inline void GS::applyTextureSet(const StateBlock &block)
         return true;
     };
 
-    m_backend->TextureFlush();
+    if (pending)
+    {
+        pending->tex0 = v[2];
+        pending->materialId = block.serial;
+    }
+    else m_backend->TextureFlush();
     if (changed(GS_REG_TEX1_1, v[1])) ctx.tex1 = v[1];
     if (changed(GS_REG_TEX0_1, v[2]))
     {
@@ -3397,7 +3430,12 @@ inline void GS::applyTextureSet(const StateBlock &block)
         ctx.tex0 = block.texture;
     }
     m_textureStateWrites += 2;
-    m_backend->LoadClut(ctx.tex0, m_texclut);
+    if (pending)
+    {
+        pending->load = &ctx.tex0;
+        pending->texclut = &m_texclut;
+    }
+    else m_backend->LoadClut(ctx.tex0, m_texclut);
     if (changed(GS_REG_MIPTBP1_1, v[3])) ctx.miptbp1 = v[3];
     if (changed(GS_REG_MIPTBP2_1, v[4])) ctx.miptbp2 = v[4];
     if (changed(GS_REG_CLAMP_1, v[5])) ctx.clamp = v[5];
@@ -3407,7 +3445,7 @@ inline void GS::applyTextureSet(const StateBlock &block)
 #if TS_XBOX60_QA && TS_GS_BULK_SELFCHECK
 // Each path uses a recorder, never the live palette. Restoring the
 // shadow as well as the values exercises warm and partially valid sets.
-__attribute__((noinline)) bool GS::checkTextureSet(const StateBlock &block)
+__attribute__((noinline)) bool GS::checkTextureSet(const StateBlock &block, bool combined)
 {
     if (!gs_material::textureSetBlock(block) || !validateMaterialTexture(block.texture, block.values[2]))
         return false;
@@ -3450,8 +3488,20 @@ __attribute__((noinline)) bool GS::checkTextureSet(const StateBlock &block)
     const uint32_t calls = rec->calls, hash = rec->hash.h;
     restore();
     rec->start(false);
-    applyTextureSet(block);
-    const bool ok = rec->calls == calls && rec->hash.h == hash && sameContext(m_ctx[0], want.ctx) &&
+    GSNativeRun run;
+    applyTextureSet(block, combined ? &run : nullptr);
+    bool valid = true;
+    if (combined)
+    {
+        valid = run.materialId == block.serial && run.tex0 == block.values[2] &&
+                run.load == &m_ctx[0].tex0 && run.texclut == &m_texclut && !rec->calls;
+        if (valid)
+        {
+            m_backend->TextureFlush();
+            m_backend->LoadClut(*run.load, *run.texclut);
+        }
+    }
+    const bool ok = valid && rec->calls == calls && rec->hash.h == hash && sameContext(m_ctx[0], want.ctx) &&
         m_rawValid[0] == want.valid && !std::memcmp(m_rawReg, want.raw, sizeof(want.raw)) &&
         m_textureStateWrites == want.writes && m_stateSerial == want.serial &&
         m_stateSerialCounter == want.counter && s_gsStats.serialBumps == want.bumps &&
@@ -3464,7 +3514,7 @@ __attribute__((noinline)) bool GS::checkTextureSet(const StateBlock &block)
 
 // applyStateBlock's body (the PATH1 stream is between tags). recordTag: the
 // debugger's tag event is this block's (the bulk path records the packet's).
-GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool recordTag)
+GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool recordTag, GSNativeRun *pending)
 {
 #endif
     // Each PACKED register write starts from the tag's Q (1.0).
@@ -3479,6 +3529,14 @@ GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool r
         m_textureStateWrites == m_lastStateBlockWrites && m_debugHistoryPaused)
 #endif
     {
+#if defined(PLATFORM_XBOX)
+        if (pending)
+        {
+            pending->tex0 = block.values[2];
+            pending->materialId = block.serial;
+        }
+        else
+#endif
         if (block.flushes)
             m_backend->TextureFlush();
 #if defined(PLATFORM_XBOX)
@@ -3500,14 +3558,14 @@ GS::StateBlockResult GS::applyStateBlockUnlocked(const StateBlock &block, bool r
         if (useSet && !m_outerCheck && !ts60SetDiffs && !(ts60TextureSets & 255u))
         {
             ++ts60SetChecks;
-            if (!checkTextureSet(block)) ++ts60SetDiffs;
+            if (!checkTextureSet(block, pending != nullptr)) ++ts60SetDiffs;
         }
 #endif
         useSet = useSet && !ts60SetDiffs && !ts60TextureDiffs;
         ts60TextureSets += useSet;
 #endif
         if (useSet)
-            applyTextureSet(block);
+            applyTextureSet(block, pending);
         else for (uint32_t i = 0; i < block.count; ++i)
         {
             const uint8_t reg = block.regs[i];

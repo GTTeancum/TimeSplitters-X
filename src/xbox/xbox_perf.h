@@ -35,7 +35,11 @@ class PS2Runtime;
 #define TS_NATIVE_INPLACE 0
 #endif
 #ifndef TS_GS_NATIVE_RUN // B-GS phase 2: native runs with bound materials (backend BeginNativeRun)
+#if TS_DET
 #define TS_GS_NATIVE_RUN 0
+#else
+#define TS_GS_NATIVE_RUN 1
+#endif
 #endif
 // Sub-brackets inside the tick phases (section 3.6 item 10; animMtxTick,
 // playerTick, bgPortalTick, camTick), reported per player in [TS:sub].

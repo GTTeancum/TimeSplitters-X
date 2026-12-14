@@ -16,14 +16,7 @@
 #define TS_NV2A_KEY_SELFCHECK 0
 #endif
 
-    // The draw paths this half implements (GSNv2aBackend::DrawPaths):
-    // kGSDrawPathNativeRun once phase 2 lands (TS_GS_NATIVE_RUN).
-    static constexpr uint32_t kStateDrawPaths = 0u;
-
-    // A native run with a bound material (GSRasterBackend::BeginNativeRun,
-    // B-GS phase 2). Not implemented yet: Unsupported, and the caller opens
-    // the run with BeginXfRun as before.
-    GSNativeRunResult beginNativeRun(const GSNativeRun &, GSXfCursor &) { return GSNativeRunResult::Unsupported; }
+    static constexpr uint32_t kStateDrawPaths = TS_GS_NATIVE_RUN ? kGSDrawPathNativeRun : 0u;
 
     // ---------------------------------------------------------- textures
     struct Texture
@@ -408,7 +401,10 @@
         if (batchCount)
             flushBatch(); // a one-frame texture may be the batch's
         if (!retired.empty())
-            recentTextures.fill({}); // may point at them
+        {
+            recentTextures.fill({});
+            materialTextures.fill({});
+        }
         for (Texture &t : retired)
             if (!t.pooled) // pool memory is the pack's
                 MmFreeContiguousMemory(t.texels);
@@ -504,12 +500,59 @@
     }
     void forgetRecent(const Texture *t)
     {
+        for (auto &hint : materialTextures)
+            if (hint.texture == t) hint = {};
         for (RecentTexture &recent : recentTextures)
             if (recent.texture == t)
                 recent = {};
     }
 
-    const Texture *texture(const GSDrawState &state)
+    // Each entry is a hint for a previously resolved texture. A material
+    // ID alone proves neither the palette nor the current texture pages.
+    // Compare the full TEX0 so an ID collision or wrap is harmless.
+    struct MaterialTexture
+    {
+        uint64_t tex0 = 0;
+        Texture *texture = nullptr;
+        uint32_t epoch = 0;
+    };
+    std::array<MaterialTexture, 256> materialTextures{};
+
+    bool tryMaterialTexture(const GSDrawState &state, const GSNativeRun &run, MaterialTexture &hint, Texture *&t)
+    {
+        t = hint.texture;
+        if (!t || hint.tex0 != run.tex0 || hint.epoch != pageEpoch) return false;
+        const uint32_t texa = uint32_t(state.texa.ta0) | (uint32_t(state.texa.ta1) << 8) |
+                              (state.texa.aem ? 0x10000u : 0u);
+        if (t->texa != texa || t->clutHash != (isIndexed(state.context.tex0.psm) ? clutHash : 0u) ||
+            t->width != state.textureWidth || t->height != state.textureHeight ||
+            packDue(*t) || (screenGpuNewer && overlaps(t->range, gpuRange())))
+            return false;
+#if TS_XBOX60_QA
+        if (s_bindStats.materialDiffs || s_bindStats.diffs) return false;
+        if (!(s_bindStats.materialHits++ & 255u))
+        {
+            // Take the full lookup once. It may retire the candidate, so
+            // preserve only its address and use the full answer afterward.
+            const auto expected = uintptr_t(t);
+            t = textureLookup(state);
+            ++s_bindStats.materialChecks;
+            if (uintptr_t(t) != expected)
+            {
+                ++s_bindStats.materialDiffs;
+                noteDrawDiff("material texture", expected, uintptr_t(t));
+            }
+            hint = {run.tex0, t, pageEpoch};
+            return true;
+        }
+#endif
+        t->lastUse = ++textureTick;
+        noteUse(*t);
+        ++g_nv2aTextureStats.textureFast;
+        return true;
+    }
+
+    const Texture *texture(const GSDrawState &state, [[maybe_unused]] const GSNativeRun *native = nullptr)
     {
 #if TS_MEASURE_PUSHBC
         MeasureTimer measureTexture(g_measure.textureCycles, g_measure.textures);
@@ -541,6 +584,17 @@
         const uintptr_t expected = uintptr_t(t);
         if (audit) checkRun = true;
 #endif
+        // Repeated consecutive draws already hit the serial binding.
+        // This covers the return to a material after a different model,
+        // texture or window. A failed serial audit must reach the full path.
+        MaterialTexture *hint = native && !state.prim.ctxt && !checkRun
+            ? &materialTextures[native->materialId & 255u] : nullptr;
+        Texture *resolved;
+        if (hint && tryMaterialTexture(state, *native, *hint, resolved))
+        {
+            binding = {state.serial ? resolved : nullptr, state.serial, pageEpoch, clutHash};
+            return resolved;
+        }
 #endif
         Texture *found = resolveTexture(state);
 #if !TS_DIAG
@@ -556,6 +610,7 @@
             }
         }
 #endif
+        if (hint) *hint = {native->tex0, found, pageEpoch};
         binding = {state.serial ? found : nullptr, state.serial, pageEpoch, clutHash};
 #endif
         return found;

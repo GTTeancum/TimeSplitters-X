@@ -669,7 +669,8 @@
     // or a triangle list with each triangle's last vertex first (the GS
     // flat-shades with the last vertex, the NV2A with the first). The caller
     // sends no strip of fewer than three vertices.
-    bool beginXfRun(const GSDrawState &state, const GSXfConstants &c, GSXfCursor &cursor)
+    bool beginXfRun(const GSDrawState &state, const GSXfConstants &c, GSXfCursor &cursor,
+                    const GSNativeRun *native = nullptr)
     {
 #if TS_MEASURE_PUSHBC
         MeasureTimer measureXf(g_measure.implBeginXfCycles, g_measure.implBeginXf); // texture() and keyFor included
@@ -694,7 +695,7 @@
         const uint64_t texStart = __builtin_ia32_rdtsc();
 #endif
         checkRun = c.check != 0u;
-        const Texture *tex = state.prim.tme ? texture(state) : nullptr;
+        const Texture *tex = state.prim.tme ? texture(state, native) : nullptr;
         checkRun = false;
 #if TS_XBOX60_QA
         s_xfCosts.texture += __builtin_ia32_rdtsc() - texStart;

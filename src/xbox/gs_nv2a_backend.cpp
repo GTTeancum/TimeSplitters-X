@@ -582,6 +582,7 @@ namespace
     {
         uint32_t hits, checks, diffs, models, modelChecks, modelDiffs, submits, submitChecks, submitDiffs;
         uint32_t reused, rasterSkips, rasterDiffs;
+        uint32_t materialRuns, materialLoads, materialHits, materialDiffs, materialChecks;
     } s_bindStats{};
     void reportBindings(XboxReportLine &line)
     {
@@ -594,6 +595,9 @@ namespace
         line.add(" sets=%u setDiff=%u/%u", ts60TextureSets - sets, ts60SetDiffs, ts60SetChecks);
         line.add(" raster=%u kept=%u rasterDiff=%u", s.reused - prev.reused,
                  s.rasterSkips - prev.rasterSkips, s.rasterDiffs);
+        line.add(" bound=%u loads=%u returns=%u returnDiff=%u/%u",
+                 s.materialRuns - prev.materialRuns, s.materialLoads - prev.materialLoads,
+                 s.materialHits - prev.materialHits, s.materialDiffs, s.materialChecks);
         sets = ts60TextureSets;
         prev = s;
     }
@@ -685,7 +689,13 @@ struct GSNv2aBackend::Impl
 
     void bumpPages(const GSCpuBackend::VramRange &range)
     {
-        ++pageEpoch;
+        if (!++pageEpoch)
+        {
+            materialTextures.fill({});
+            recentTextures.fill({});
+            binding = {};
+            lastTexture = nullptr;
+        }
         if (range.end == UINT64_MAX || range.end > kPageCount * kPageBytes)
         {
             for (uint32_t &v : pageVersion)
@@ -1722,8 +1732,6 @@ bool GSNv2aBackend::SubmitStrip(const GSDrawState &state, const GSVertex *vertic
     return true;
 }
 
-// The Push B/C draw paths: each fragment's member answers the old path until
-// its track lands it (gs_nv2a_backend.h).
 uint32_t GSNv2aBackend::DrawPaths() const
 {
     return Impl::kStateDrawPaths | Impl::kScreenDrawPaths | Impl::kXfDrawPaths;
@@ -1741,7 +1749,25 @@ void GSNv2aBackend::XfInPlace(GSXfCursor &cursor, const GSXfInPlaceStrip *strips
 
 GSNativeRunResult GSNv2aBackend::BeginNativeRun(const GSNativeRun &run, GSXfCursor &cursor)
 {
-    return m->beginNativeRun(run, cursor);
+#if TS_GS_NATIVE_RUN && !TS_DET
+    if (!run.materialId || !run.state || !run.constants || (run.load && !run.texclut))
+        return GSNativeRunResult::Unsupported;
+    // After these effects a declined drawing request must not replay
+    // either the flush or the palette request. Off-screen rendering
+    // resumes in the caller using the newly committed GS state.
+    m->textureFlushPending = true;
+    if (run.load) LoadClut(*run.load, *run.texclut);
+#if TS_XBOX60_QA
+    ++s_bindStats.materialRuns;
+    s_bindStats.materialLoads += run.load != nullptr;
+#endif
+    return m->beginXfRun(*run.state, *run.constants, cursor, &run)
+        ? GSNativeRunResult::Begun : GSNativeRunResult::Declined;
+#else
+    (void)run;
+    (void)cursor;
+    return GSNativeRunResult::Unsupported;
+#endif
 }
 
 void GSNv2aBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)

@@ -93,20 +93,30 @@ struct GSXfCursor
 #endif
 };
 
-// A native run with a bound material (BeginNativeRun; B-GS phase 2, gated on
-// the post-phase-1 console measurement). B-GS may add fields.
+// The six-register packet has no backend effects after TEX0. Forward
+// its TEXFLUSH and optional palette load with the draw, under the GS
+// lock. Pointers are valid only until BeginNativeRun returns.
+#ifndef TS_GS_NATIVE_RUN
+#if TS_DET
+#define TS_GS_NATIVE_RUN 0
+#else
+#define TS_GS_NATIVE_RUN 1
+#endif
+#endif
 struct GSNativeRun
 {
     const GSDrawState *state = nullptr;
     const GSXfConstants *constants = nullptr;
-    uint32_t runId = 0;      // the front end's run serial
-    uint32_t materialId = 0; // GSMaterialTable id, 0: none
+    const GSTex0Reg *load = nullptr; // null for a repeat
+    const GSTexClutReg *texclut = nullptr;
+    uint64_t tex0 = 0;
+    uint32_t materialId = 0; // nonzero requires a texture flush
 };
 enum class GSNativeRunResult : uint8_t
 {
-    Unsupported = 0, // the backend has no native-run path: BeginXfRun as before
+    Unsupported = 0, // no effects consumed, replay flush, load and BeginXfRun
     Begun = 1,       // the run is open (EndXfRun closes it)
-    Declined = 2,    // this run cannot take it: BeginXfRun as before
+    Declined = 2,    // flush and load consumed, draw declined
 };
 
 // The draw paths a backend implements beyond the old ones (DrawPaths), so
