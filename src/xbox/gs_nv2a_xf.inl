@@ -309,8 +309,167 @@
     uint32_t xfRangeCount = 0;
     bool xfOdd = false;
 
+#if TS_XF_PLANES
+    // A strip that starts odd needs a leading duplicate if DRAW_ARRAYS
+    // restarts primitive assembly. Planar groups store no such duplicate.
+    // For those batches encode the joined stream explicitly in index pairs.
+    // Each strip contributes its own vertices and each join adds two.
+    static constexpr uint32_t kIndexMethodWords = 2047;
+    static constexpr uint32_t kMaxIndexWords = kXfSegment / 2u + kXfSegment / 3u;
+    static_assert(kMaxXfVertices <= 65536 && kMaxIndexWords + 33u <= 2u * kIndexMethodWords);
+
+    struct IndexPlan
+    {
+        uint32_t words = 0, split = 0, firstWords = 0;
+    };
+
+    IndexPlan planXfIndices() const
+    {
+        IndexPlan plan;
+        uint32_t vertices = 0;
+        bool needed = false;
+        for (uint32_t i = 0; i < xfRangeCount; ++i)
+        {
+            const unsigned code = xfRanges[i];
+            needed |= (vertices & 1u) != (code >> 7);
+            vertices += code & 127u;
+        }
+        if (!needed) return plan;
+        plan.words = (vertices + 1u) / 2u + xfRangeCount - 1u;
+        plan.firstWords = plan.words;
+        if (plan.words > kIndexMethodWords)
+        {
+            // Finish a complete strip. The preceding last index is
+            // already paired with itself if it ended on an odd count.
+            // The new header will start on the next two-index bridge.
+            uint32_t total = 0;
+            for (uint32_t i = 0; i < xfRangeCount; ++i)
+            {
+                total += xfRanges[i] & 127u;
+                const uint32_t words = (total + 1u) / 2u + i;
+                if (words > kIndexMethodWords)
+                {
+                    plan.split = i;
+                    break;
+                }
+                plan.firstWords = words;
+            }
+        }
+        return plan;
+    }
+
+    uint32_t *writeXfIndices(uint32_t *p, const IndexPlan &plan) const
+    {
+        constexpr uint32_t method = 0x40000000u | NV097_ARRAY_ELEMENT16;
+        p = pushMethod(p, method, plan.firstWords);
+        uint32_t slot = batchFirst;
+        bool odd = false;
+        for (uint32_t i = 0; i < xfRangeCount; ++i)
+        {
+            const unsigned code = xfRanges[i];
+            // A mixed batch can include a staged strip with a stored
+            // duplicate. Skip it and reference the real vertex twice.
+            uint32_t first = slot + (code >> 7);
+            const uint32_t end = first + (code & 127u);
+            if (i)
+            {
+                if (i == plan.split)
+                    p = pushMethod(p, method, plan.words - plan.firstWords);
+                // Even: [last, first] [first, second] ...
+                // Odd:  [last, last] was already sent. [first, first]
+                // starts the next range, preserving winding on restart.
+                *p++ = (odd ? first : slot - 1u) | (first << 16);
+                first += unsigned(odd);
+            }
+            odd = ((end - first) & 1u) != 0;
+            for (; first + 1u < end; first += 2u)
+                *p++ = first | ((first + 1u) << 16);
+            if (odd) *p++ = first | (first << 16);
+            slot = end;
+        }
+        return p;
+    }
+
+#if TS_XBOX60_QA
+    // Consume the encoded commands as a strip assembler. Ignore only
+    // degenerate triangles. Check the ordered triples against the source
+    // strips with independent winding, including a possible header reset.
+    bool checkXfIndices(const uint32_t *p, const uint32_t *end, bool restart) const
+    {
+        uint32_t source = 0, slot = batchFirst, vertex = 2, parity = 0;
+        uint32_t a = 0, b = 0, taken = 0;
+        while (p != end)
+        {
+            const uint32_t header = *p++;
+            const unsigned count = (header >> 18) & 2047u;
+            if (!count || count > unsigned(end - p) ||
+                header != methodHeader(0x40000000u | NV097_ARRAY_ELEMENT16, count)) return false;
+            if (restart) taken = 0;
+            for (unsigned j = 0; j < count * 2u; ++j)
+            {
+                const unsigned v = (p[j / 2u] >> ((j & 1u) * 16u)) & 65535u;
+                if (v < batchFirst || v >= batchFirst + batchCount) return false;
+                if (taken >= 2 && a != b && a != v && b != v)
+                {
+                    if (source == xfRangeCount) return false;
+                    const unsigned code = xfRanges[source];
+                    const unsigned expected = slot + (code >> 7) + vertex;
+                    if (v != expected || a != expected - 2u || b != expected - 1u ||
+                        (taken & 1u) != ((parity + vertex) & 1u)) return false;
+                    if (++vertex == (code & 127u))
+                    {
+                        ++source;
+                        parity ^= code & 1u;
+                        slot = expected + 1u;
+                        vertex = 2;
+                    }
+                }
+                ++taken;
+                a = b;
+                b = v;
+            }
+            p += count;
+        }
+        return source == xfRangeCount && slot == batchFirst + batchCount;
+    }
+#endif
+#endif
+
     uint32_t *submitXfRanges(uint32_t *p)
     {
+#if TS_XF_PLANES
+        if (xfRangeCount > 1u)
+        {
+            const auto plan = planXfIndices();
+            if (plan.words)
+            {
+#if TS_XBOX60_QA
+                ++s_xfCosts.indexBatches;
+                s_xfCosts.indexWords += plan.words + 1u + unsigned(plan.split != 0);
+                s_xfCosts.indexSplits += plan.split != 0;
+                if (plan.split || !(s_xfCosts.indexBatches & 255u) || s_xfCosts.indexBatches == 1u)
+                {
+                    // Never read back from the write-combined push buffer.
+                    static uint32_t shadow[kMaxIndexWords + 2u];
+                    const auto *end = writeXfIndices(shadow, plan);
+                    ++s_xfCosts.indexChecks;
+                    if (!checkXfIndices(shadow, end, false) || !checkXfIndices(shadow, end, true))
+                    {
+                        ++s_xfCosts.indexDiffs;
+                        ++g_nv2aTextureStats.ringDiffs;
+                        noteDrawDiff("strip indices", batchFirst, batchCount);
+                    }
+                }
+                if (!s_xfCosts.indexDiffs)
+#endif
+                {
+                    p = writeXfIndices(p, plan);
+                    xfRangeCount = 0;
+                    return p;
+                }
+            }
+        }
+#endif
         // The original stream between strips was ...A, A, B, B, C...
         // Reuse the physical records through DRAW_ARRAYS ranges. The
         // bridge alone cannot produce a triangle even if the hardware
@@ -889,8 +1048,8 @@
 #if TS_XBOX60_QA
         if (s_bindStats.reserveDiffs) return false;
 #endif
-        // The bridge references both endpoints. No stored prefix is needed,
-        // including when the previous group ended on an odd vertex.
+        // The GPU references both endpoints by range or explicit index.
+        // Odd boundaries also require just one physical slot per vertex.
         const uint32_t slots = g.vertices;
         g.reserved = uint8_t(slots);
         noteXfWrite(slots);

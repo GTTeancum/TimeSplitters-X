@@ -1440,9 +1440,9 @@ namespace ts_native_draw
                                 ringDiffered |= codes[k-i] != (s.n | (unsigned(stored) << 7));
                                 if (tmp.planes.xyz)
                                 {
-                                    // Decode the actual DRAW_ARRAYS words on
-                                    // the shadow. The join must fetch last,
-                                    // first, then start again at first.
+                                    // Check the range representation. The
+                                    // backend separately checks batches that
+                                    // need explicit indices for odd starts.
                                     const unsigned slot = offset + unsigned(cursor.join);
                                     const GSXfRange range(slot, codes[k-i]);
                                     const uint32_t strip = range.strip();

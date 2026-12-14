@@ -86,7 +86,7 @@ struct GSXfCursor
 #if TS_XF_RANGE_JOINS
     // One byte per source strip, owned by the open batch. The high bit
     // marks a stored duplicate in the interleaved path. Planar groups
-    // leave it clear and include the first vertex in the GPU bridge.
+    // leave it clear and fetch duplicates by range or index.
     uint8_t *ranges = nullptr;
 #if TS_XF_COMPACT_INPUT
     GSXfPlanes planes{}; // null for recording, legacy and deterministic backends

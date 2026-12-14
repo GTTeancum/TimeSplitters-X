@@ -656,6 +656,7 @@ namespace
     {
         uint64_t texture, constants, submit;
         uint32_t deferred, resumed, compared, checks, diffs, draws, empty, specialRows, exact, planar, staged, segments, planeSwitches;
+        uint32_t indexBatches, indexWords, indexSplits, indexChecks, indexDiffs;
     };
     XfCosts s_xfCosts{};
     void reportXf(XboxReportLine &line)
@@ -683,6 +684,9 @@ namespace
         line.add(" partial=%u exact=%u", ts60StateDeltas - deltas, cur.exact - prev.exact);
         line.add(" planar=%u staged=%u wraps=%u switches=%u", cur.planar - prev.planar, cur.staged - prev.staged,
                  cur.segments - prev.segments, cur.planeSwitches - prev.planeSwitches);
+        line.add(" ixDiff=%u/%u ix=%u ixWords=%u ixSplit=%u", cur.indexDiffs, cur.indexChecks,
+                 cur.indexBatches - prev.indexBatches, cur.indexWords - prev.indexWords,
+                 cur.indexSplits - prev.indexSplits);
         deltas = ts60StateDeltas;
         prev = cur;
     }
@@ -1386,9 +1390,17 @@ struct GSNv2aBackend::Impl
         // Reserve the complete draw before BEGIN. Allow an extra 1024 words
         // for all state, constants and method headers. Never reset mid-strip.
         static_assert(2 * kMaxRanges + 1024 < 32 * 1024 / sizeof(uint32_t));
-        if (xfRangeCount && openBlock &&
-            size_t(cursor - openBlock) + 2 * xfRangeCount + 1024 > kBlockDwords)
-            closeBlock();
+        if (xfRangeCount && openBlock)
+        {
+            uint32_t words = 2u * xfRangeCount;
+#if TS_XF_PLANES
+            static_assert(kMaxIndexWords + 2u + 1024u < 32u * 1024u / sizeof(uint32_t));
+            // At most two method headers, two indices per join, one
+            // trailing pad index. Physical slots include any duplicates.
+            words = std::max(words, (batchCount + 1u) / 2u + xfRangeCount + 1u);
+#endif
+            if (size_t(cursor - openBlock) + words + 1024u > kBlockDwords) closeBlock();
+        }
 #endif
         uint32_t *p = openCursor();
         bool constantsOnly = xfConstantsOnly && stateValid;

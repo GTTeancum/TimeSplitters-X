@@ -6,9 +6,9 @@
 #include <cstdint>
 
 // A range begins at a physical vertex index. A high bit in the code
-// means the interleaved writer stored the first vertex twice. Planar
-// groups instead fetch it once in the bridge and once in the strip.
-// Both streams at a join are ...last, last, first, first, second...
+// means the interleaved writer stored the first vertex twice. When a
+// planar group needs that duplicate on an odd start, the backend uses
+// an explicit index stream for the batch instead of these range words.
 struct GSXfRange
 {
     uint32_t first, prefix, count;
