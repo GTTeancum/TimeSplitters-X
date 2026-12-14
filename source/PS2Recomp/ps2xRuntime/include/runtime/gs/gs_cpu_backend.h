@@ -125,6 +125,22 @@ public:
         m_clutHashGeneration = m_clutGeneration;
     }
 #if defined(PLATFORM_XBOX)
+    // A display row with precomputed nearest-neighbour source columns.
+    // ReadVramUnlocked uses the same dispatch table and null VRAM rule.
+    void ReadVramSamples(uint32_t psm, uint32_t base, uint32_t bw, uint32_t y,
+                         const uint16_t *columns, uint32_t count, uint32_t *out) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_vram)
+        {
+            for (uint32_t x = 0; x < count; ++x) out[x] = 0;
+            return;
+        }
+        const auto read = m_readVramFuncs[psm & 0x3fu];
+        for (uint32_t x = 0; x < count; ++x)
+            out[x] = read(m_vram, base, bw, columns[x], y);
+    }
+
     // Between CPU observations every full load replaces all 512 entries.
     // CLD can independently replace either address mirror. UINT32_MAX
     // leaves that mirror unchanged, including its value after Reset.

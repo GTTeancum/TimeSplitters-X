@@ -628,6 +628,8 @@ namespace
         uint32_t keptPush, rewinds, midFrame, queued, rendering, late;
         uint64_t rewindCycles, commandWords, captureCycles;
         uint32_t captures, captureGame;
+        uint32_t loads, loadRows, loadChecks, loadDiffs;
+        uint64_t loadCycles;
     } s_screenCosts{};
     void reportScreen(XboxReportLine &line)
     {
@@ -643,6 +645,8 @@ namespace
                  s.rendering - prev.rendering, s.late, unsigned((s.rewindCycles - prev.rewindCycles) / 1000u));
         line.add(" grabs=%u grabK=%u grabGame=%u", s.captures - prev.captures,
                  unsigned((s.captureCycles - prev.captureCycles) / 1000u), s.captureGame);
+        line.add(" loads=%u rows=%u loadK=%u loadDiff=%u/%u", s.loads - prev.loads, s.loadRows - prev.loadRows,
+                 unsigned((s.loadCycles - prev.loadCycles) / 1000u), s.loadDiffs, s.loadChecks);
         prev = s;
     }
     [[maybe_unused]] const bool s_screenReport = xboxRegisterReportLine("[TS:screen]", &reportScreen);
@@ -1547,9 +1551,79 @@ struct GSNv2aBackend::Impl
         g_nv2aTextureStats.kcycReadback = uint32_t(readbackCycles / 1000u);
     }
 
+    // Convert in cached memory. A 16-bit result only overwrites input
+    // pixels already consumed. Copy the completed row to the surface
+    // without reading back through the write-combined mapping.
+    template<bool src16, bool dst16>
+    static void convertScreenRow(uint32_t *pixels)
+    {
+        for (unsigned x = 0; x < kScreenWidth; ++x)
+        {
+            const uint32_t v = pixels[x];
+            if constexpr (dst16)
+            {
+                const uint16_t out = src16 ?
+                    uint16_t(((v & 31u) << 11) | ((v & 0x03e0u) << 1) | ((v >> 10) & 31u)) :
+                    uint16_t(((v & 0xf8u) << 8) | ((v >> 5) & 0x07e0u) | ((v >> 19) & 31u));
+                std::memcpy(reinterpret_cast<uint8_t *>(pixels) + x * 2, &out, 2);
+            }
+            else if constexpr (src16)
+                pixels[x] = ((v & 31u) << 19) | ((v & 0x03e0u) << 6) | ((v & 0x7c00u) >> 7) |
+                            ((v & 0x8000u) ? 0xff000000u : 0u);
+            else
+                pixels[x] = ((v & 255u) << 16) | (v & 0xff00u) | ((v >> 16) & 255u) |
+                            (std::min((v >> 24) * 2u, 255u) << 24);
+        }
+    }
+
+#if TS_XBOX60_QA
+    // Use the original pixel sampler and channel equations independently
+    // of both the x map and the row converter. Also covers repeated rows.
+    __attribute__((noinline)) void referenceScreenRow(uint32_t *pixels, uint32_t y, bool fb16, bool compare)
+    {
+        const uint32_t sy = y * frameHeight / kScreenHeight;
+        const bool sixteen = framePsm == GS_PSM_CT16 || framePsm == GS_PSM_CT16S;
+        const unsigned stride = fb16 ? 2u : 4u;
+        for (uint32_t x = 0; x < kScreenWidth; ++x)
+        {
+            const uint32_t v = cpu.ReadVram(framePsm, frameFbp * 32u, frameFbw,
+                                            x * (frameFbw * 64u) / kScreenWidth, sy);
+            uint32_t r, g, b, a;
+            if (sixteen)
+            {
+                r = (v & 0x1fu) << 3;
+                g = ((v >> 5) & 0x1fu) << 3;
+                b = ((v >> 10) & 0x1fu) << 3;
+                a = v & 0x8000u ? 255u : 0u;
+            }
+            else
+            {
+                r = v & 255u;
+                g = (v >> 8) & 255u;
+                b = (v >> 16) & 255u;
+                a = std::min<uint32_t>((v >> 24) * 2u, 255u);
+            }
+            const uint32_t expected = fb16 ? ((r & 0xf8u) << 8) | ((g & 0xfcu) << 3) | (b >> 3)
+                                           : (a << 24) | (r << 16) | (g << 8) | b;
+            auto *dst = reinterpret_cast<uint8_t *>(pixels) + x * stride;
+            if (compare)
+            {
+                uint32_t actual = 0;
+                std::memcpy(&actual, dst, stride);
+                if (actual != expected && !s_screenCosts.loadDiffs)
+                {
+                    ++s_screenCosts.loadDiffs;
+                    noteDrawDiff("screen restore", actual, expected);
+                }
+            }
+            std::memcpy(dst, &expected, stride);
+        }
+    }
+#endif
+
     // Local memory's frame buffer into the back buffer (the CPU drew or
     // uploaded into it: loading screens, movies, CPU-side draws).
-    void loadScreenFromVram()
+    __attribute__((noinline)) void loadScreenFromVram()
     {
 #if TS_DIAG
         if (!dv[xdiag::kScreenLoad])
@@ -1568,33 +1642,57 @@ struct GSNv2aBackend::Impl
         const uint32_t width = frameFbw * 64u, height = frameHeight;
         const bool sixteen = framePsm == GS_PSM_CT16 || framePsm == GS_PSM_CT16S;
         const bool fb16 = XVideoGetMode().bpp == 16;
+        // The GS state lock spans this restore. No source write can
+        // intervene between two samples of the same row.
+        alignas(16) uint32_t pixels[kScreenWidth];
+        uint16_t columns[kScreenWidth];
+        for (uint32_t x = 0; x < kScreenWidth; ++x)
+            columns[x] = uint16_t(x * width / kScreenWidth);
+        const unsigned rowBytes = kScreenWidth * (fb16 ? 2u : 4u);
+        uint32_t previous = UINT32_MAX;
+#if TS_XBOX60_QA
+        const uint64_t start = cycles();
+        ++s_screenCosts.loads;
+#endif
         for (uint32_t y = 0; y < kScreenHeight; ++y)
         {
-            uint32_t *row = reinterpret_cast<uint32_t *>(fb + size_t(y) * pitch);
             const uint32_t sy = y * height / kScreenHeight;
-            for (uint32_t x = 0; x < kScreenWidth; ++x)
+#if TS_XBOX60_QA
+            if (s_screenCosts.loadDiffs)
+                referenceScreenRow(pixels, y, fb16, false);
+            else
+#endif
+            if (sy != previous)
             {
-                const uint32_t v = cpu.ReadVram(framePsm, frameFbp * 32u, frameFbw, x * width / kScreenWidth, sy);
-                uint32_t r, g, b, a;
-                if (sixteen)
-                {
-                    r = (v & 0x1Fu) << 3; g = ((v >> 5) & 0x1Fu) << 3; b = ((v >> 10) & 0x1Fu) << 3;
-                    a = (v & 0x8000u) ? 0xFFu : 0u;
-                }
-                else
-                {
-                    r = v & 0xFFu; g = (v >> 8) & 0xFFu; b = (v >> 16) & 0xFFu;
-                    a = std::min<uint32_t>((v >> 24) * 2u, 255u);
-                }
+                cpu.ReadVramSamples(framePsm, frameFbp * 32u, frameFbw, sy, columns, kScreenWidth, pixels);
                 if (fb16)
                 {
-                    const uint16_t out = uint16_t(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
-                    std::memcpy(reinterpret_cast<uint8_t *>(row) + x * 2u, &out, 2);
+                    if (sixteen) convertScreenRow<true, true>(pixels);
+                    else convertScreenRow<false, true>(pixels);
                 }
                 else
-                    row[x] = (a << 24) | (r << 16) | (g << 8) | b;
+                {
+                    if (sixteen) convertScreenRow<true, false>(pixels);
+                    else convertScreenRow<false, false>(pixels);
+                }
+                previous = sy;
+#if TS_XBOX60_QA
+                ++s_screenCosts.loadRows;
+#endif
             }
+#if TS_XBOX60_QA
+            // Move the checked row from frame to frame.
+            if (!s_screenCosts.loadDiffs && y == ((s_screenCosts.loads - 1u) * 137u) % kScreenHeight)
+            {
+                ++s_screenCosts.loadChecks;
+                referenceScreenRow(pixels, y, fb16, true);
+            }
+#endif
+            std::memcpy(fb + size_t(y) * pitch, pixels, rowBytes);
         }
+#if TS_XBOX60_QA
+        s_screenCosts.loadCycles += cycles() - start;
+#endif
 #if TS_DIAG
         if (dv[xdiag::kFence])
             __asm__ __volatile__("sfence" ::: "memory");
