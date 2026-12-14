@@ -10883,10 +10883,17 @@ namespace
 #include "ts_native_visibility.inl"
 #if TS_NATIVE_TRANSCRIBED_COLLISION
 #include "ts_native_walls.inl"
+#include "ts_native_bounds.inl"
 #endif
 
     constexpr NativeEntry kObjectFunctions[] = {
 #if TS_NATIVE_TRANSCRIBED_COLLISION
+        {"bgFloorBBIntersection", 0x2570d0u, &bgFloorBBIntersection_0x2570d0,
+         &nativeRoomBounds<RoomBounds::Floor>, &setupRoomBounds, false, kBoundsGlobals, 2u},
+        {"bgFloorBBIntersectionXZ", 0x2571c8u, &bgFloorBBIntersectionXZ_0x2571c8,
+         &nativeRoomBounds<RoomBounds::FloorXZ>, &setupRoomBounds, false, kBoundsGlobals, 2u},
+        {"bgWallBBIntersection", 0x2572b0u, &bgWallBBIntersection_0x2572b0,
+         &nativeRoomBounds<RoomBounds::Wall>, &setupRoomBounds, false, kBoundsGlobals, 2u},
         {"DistFromWallSq", 0x27cb68u, &DistFromWallSq_0x27cb68, &nativeWallDistance, &setupWallDistance,
          true, kErrnoExtra, 1u},
         {"MoveTestWall", 0x27cce0u, &MoveTestWall_0x27cce0, &nativeTestWalls, &setupWallList,
@@ -10949,6 +10956,7 @@ namespace
 #if TS_XBOX60_QA
 #if TS_NATIVE_TRANSCRIBED_COLLISION
         wallWork = {};
+        boundsWork = {};
 #endif
         roomWork = {};
         propWork = {};
