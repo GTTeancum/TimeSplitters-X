@@ -2666,14 +2666,14 @@ void GS::vertexKickRun(bool drawing, PrimitiveRun &run)
 // Whether a run of the current state may go to the backend whole: it says
 // it takes them, and no draw of the state would be narrowed for widescreen,
 // be a display copy, or be recorded for a debugger.
-bool GS::takeRun() const
+const GSDrawState *GS::takeRun() const
 {
     if (!m_backend || (m_backend->DrawPaths() & kGSDrawPathSubmitPrimitives) == 0u || !m_debugHistoryPaused)
-        return false;
+        return nullptr;
     const GSDrawState &state = drawStateUnlocked();
     if (widescreenActive() && widescreenOverlayState(state))
-        return false;
-    return !displayCopyState(state);
+        return nullptr;
+    return displayCopyState(state) ? nullptr : &state;
 }
 
 void GS::beginPrimitiveRun(PrimitiveRun &run, uint32_t primRegister) const
@@ -2849,16 +2849,15 @@ void GS::bulkRectangle(uint32_t prim, const uint8_t *payload)
     };
     corner(0, payload + 16);
     corner(1, payload + 48);
-    if (takeRun())
+    if (const auto *state = takeRun())
     {
         ++s_gsStats.bulkSubmits;
         TS_MEASURE(++g_measure.prims);
         TS_MEASURE(g_measure.primsTextured += m_prim.tme ? 1u : 0u);
-        const GSDrawState &state = drawStateUnlocked();
         m_vtxIndex = 2;
-        if (m_backend->SubmitPrimitives(state, prim, m_vtxQueue, 2))
+        if (m_backend->SubmitPrimitives(*state, prim, m_vtxQueue, 2))
         {
-            acceptedPrimitives(state, 2, 1);
+            acceptedPrimitives(*state, 2, 1);
             return;
         }
         ++s_gsStats.bulkDeclined;
@@ -3017,6 +3016,32 @@ void GS::bulkPath1Unlocked(const uint8_t *data, uint32_t sizeBytes)
         ++s_gsStats.bulkFallbackPackets;
         processGIFStreamUnlocked(data, sizeBytes, GifPathId::Path1, false);
         return;
+    }
+    // One complete rectangle packet. Verify the entire tag and both
+    // drawing kicks before touching PRIM. Partial streams and active
+    // history capture still take the ordinary tag walk.
+    if (sizeBytes == 96u && m_debugHistoryPaused && !s_gsStats.bulkDiffs)
+    {
+        const uint64_t lo = loadLE64(data), hi = loadLE64(data + 8);
+        const uint32_t prim = (lo >> 47) & 0x7ffu;
+        if ((lo & 0xffffu) == 0x8001u && (lo >> 58) == ((5u << 2) | GIF_FMT_PACKED) &&
+            ((lo >> 46) & 1u) &&
+            (prim & 7u) == GS_PRIM_SPRITE && (hi & 0xfffffu) == 0x53531u &&
+            !((data[61] | data[93]) & 0x80u))
+        {
+            ++s_gsStats.bulkPackets;
+            ++s_gsStats.bulkTags;
+            ++s_gsStats.bulkVertexTags;
+            if (!m_bulkChecking) ++s_gsStats.rectangleTags;
+            if ((m_rawValid[0] & (1ull << GS_REG_PRIM)) && m_rawReg[GS_REG_PRIM] == prim)
+                m_vtxCount = m_vtxIndex = 0;
+            else
+                writeRegisterUnlocked(GS_REG_PRIM, prim);
+            m_curQ = 1.0f;
+            bulkRectangle(prim, data + 16);
+            endBulkTag(hi, 5u, true);
+            return;
+        }
     }
     if (tryProcessNativeImageUploadPacket(data, sizeBytes))
         return;

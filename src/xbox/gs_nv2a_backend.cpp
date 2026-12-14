@@ -311,20 +311,9 @@ namespace
         return n;
     }
 
-    struct GpuVertex
-    {
-        float x, y, z, w;
-        uint32_t color; // D3DCOLOR: B, G, R, A bytes
-        float s, t, r, q;
-    };
-    static_assert(sizeof(GpuVertex) == 36, "vertex layout");
-    // The screen half writes these through gs_nv2a_screen::Vertex (the same
-    // layout; gs_nv2a_screen_math.h).
-    static_assert(sizeof(GpuVertex) == sizeof(gs_nv2a_screen::Vertex) &&
-                      offsetof(GpuVertex, color) == offsetof(gs_nv2a_screen::Vertex, color) &&
-                      offsetof(GpuVertex, s) == offsetof(gs_nv2a_screen::Vertex, s) &&
-                      offsetof(GpuVertex, q) == offsetof(gs_nv2a_screen::Vertex, q),
-                  "GpuVertex and gs_nv2a_screen::Vertex layouts");
+    using GpuVertex = gs_nv2a_screen::Vertex;
+    static_assert(offsetof(GpuVertex, color) == 16 && offsetof(GpuVertex, s) == 20 &&
+                  offsetof(GpuVertex, q) == 32, "screen attribute offsets");
 
     // ----------------------------------------------------------- shaders
     const uint32_t kVertexProgram[] = {
@@ -602,6 +591,20 @@ namespace
         prev = s;
     }
     [[maybe_unused]] const bool s_bindingReport = xboxRegisterReportLine("[TS:bindings]", &reportBindings);
+    struct ScreenCosts
+    {
+        uint32_t sprites, checked, diffs, reused, rangeChecks, rangeDiffs;
+    } s_screenCosts{};
+    void reportScreen(XboxReportLine &line)
+    {
+        static ScreenCosts prev{};
+        const auto &s = s_screenCosts;
+        line.add(" sprites=%u spriteDiff=%u/%u ranges=%u rangeDiff=%u/%u",
+                 s.sprites - prev.sprites, s.diffs, s.checked,
+                 s.reused - prev.reused, s.rangeDiffs, s.rangeChecks);
+        prev = s;
+    }
+    [[maybe_unused]] const bool s_screenReport = xboxRegisterReportLine("[TS:screen]", &reportScreen);
     struct XfCosts
     {
         uint64_t texture, constants, submit;
@@ -1041,6 +1044,10 @@ struct GSNv2aBackend::Impl
 #if TS_NV2A_SCISSOR
         clipScissor = UINT64_MAX; // the mapping may have changed (clipFor)
 #endif
+        // The display mapping stays fixed until the next beginFrame.
+        screenScaleX = float(kScreenWidth) / float(frameFbw * 64u);
+        screenScaleY = float(kScreenHeight) / float(frameHeight);
+        screenRead.serial = 0;
         gpuRows = 0;
         settleFrame();
         releaseIfAsked();

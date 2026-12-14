@@ -15,8 +15,7 @@
 
 namespace gs_nv2a_screen
 {
-    // The GPU vertex of the pass-through program (gs_nv2a_backend.cpp's
-    // GpuVertex has this layout; the backend checks that).
+    // The pass-through program reads this layout directly from the GPU ring.
     struct Vertex
     {
         float x, y, z, w;
@@ -96,6 +95,47 @@ namespace gs_nv2a_screen
         }
     }
     constexpr int kSpriteOrder[6] = {0, 1, 2, 0, 2, 3};
+
+    // A HUD rectangle has two distinct values per axis. Keep the same
+    // operation order as emit, including the two divisions for fixed UV.
+    // Never read a corner back from the write-combined vertex buffer.
+    template<bool quads>
+    inline void writeSprite(Vertex *out, const GSVertex &a, const GSVertex &b, const Mapping &m)
+    {
+        const float x0 = (a.x - m.ofx) * m.sx, x1 = (b.x - m.ofx) * m.sx;
+        const float y0 = (a.y - m.ofy) * m.sy, y1 = (b.y - m.ofy) * m.sy;
+        const float z = depth24(b.z, m.zpsm);
+        const uint32_t color = d3dColor(b.r, b.g, b.b, b.a);
+        float s0, t0, s1, t1, q;
+        if (m.fst)
+        {
+            s0 = float(a.u) / 16.0f / m.texW;
+            t0 = float(a.v) / 16.0f / m.texH;
+            s1 = float(b.u) / 16.0f / m.texW;
+            t1 = float(b.v) / 16.0f / m.texH;
+            q = 1.0f;
+        }
+        else
+        {
+            s0 = a.s;
+            t0 = a.t;
+            s1 = b.s;
+            t1 = b.t;
+            q = b.q != 0.0f ? b.q : 1.0f;
+        }
+        auto corner = [&](unsigned i, float x, float y, float s, float t) {
+            out[i] = {x, y, z, 1.0f, color, s, t, 0.0f, q};
+        };
+        corner(0, x0, y0, s0, t0);
+        corner(1, x1, y0, s1, t0);
+        corner(2, x1, y1, s1, t1);
+        if constexpr (!quads)
+        {
+            corner(3, x0, y0, s0, t0);
+            corner(4, x1, y1, s1, t1);
+        }
+        corner(quads ? 3 : 5, x0, y1, s0, t1);
+    }
 
     // Sprites as QUADS (TS_NV2A_SPRITE_QUADS, gs_nv2a_screen.inl; probe T9):
     // each sprite's four corners in order 0 1 2 3, colour (and fog) from its

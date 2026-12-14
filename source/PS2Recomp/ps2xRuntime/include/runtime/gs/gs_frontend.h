@@ -390,7 +390,7 @@ private:
     // a debugger's history).
     struct PrimitiveRun;
     void beginPrimitiveRun(PrimitiveRun &run, uint32_t primRegister) const;
-    bool takeRun() const;
+    const GSDrawState *takeRun() const;
     void vertexKickRun(bool drawing, PrimitiveRun &run);
     void flushPrimitiveRun(PrimitiveRun &run);
     void acceptedPrimitives(const GSDrawState &state, uint32_t count, uint32_t prims);
