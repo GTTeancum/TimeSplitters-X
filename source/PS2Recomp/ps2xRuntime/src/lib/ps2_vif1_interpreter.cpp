@@ -1605,16 +1605,12 @@ void PS2Memory::vif1MscalState(uint32_t &runTop, uint32_t &runItop)
     vif1_regs.stat ^= (1u << 7); // toggle DBF
 }
 
-PS2Memory::Vu1NativeFn PS2Memory::vif1NativeEnter(uint32_t startPC)
+PS2Memory::Vu1NativeFn PS2Memory::vif1NativeEnter(uint32_t startPC, Vu1NativeFn expected)
 {
 #if TS_MSCAL_FAST
+    if (!vif1NativeActive(expected))
+        return nullptr;
     Vu1MscalFast &fast = m_vu1MscalFast;
-    if (!fast.owner)
-        return nullptr;
-    if (!fast.fbrst || fast.generation != getVU1CodeGeneration())
-        fast.lookup(fast.owner, fast);
-    if (!fast.native)
-        return nullptr;
 #if TS_MSCAL_FAST_CHECK
     ++g_renderCounters.mscalChecked;
     if (!fast.check(fast.owner, fast) && ++g_renderCounters.mscalCheckDiffs <= 8u)
@@ -1632,8 +1628,18 @@ PS2Memory::Vu1NativeFn PS2Memory::vif1NativeEnter(uint32_t startPC)
     return fast.native;
 #else
     (void)startPC;
+    (void)expected;
     return nullptr;
 #endif
+}
+
+bool PS2Memory::vif1BeginKnownMscal(uint32_t startPC, Vu1NativeFn expected, uint32_t &top, uint32_t &itop)
+{
+    if (!expected || !vif1NativeEnter(startPC, expected))
+        return false;
+    vif1MscalState(top, itop);
+    renderCountMscal(startPC);
+    return true;
 }
 
 void PS2Memory::vif1NativeExit(uint32_t runTop, uint32_t runItop)

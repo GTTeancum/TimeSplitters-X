@@ -556,7 +556,10 @@ public:
     //              the entry (the fast path's `interpret`);
     //   gs         the GS the native program draws into.
     using Vu1NativeFn = bool (*)(uint32_t pc, uint8_t *vuData, uint32_t dataSize, uint32_t top, PS2Memory *memory, GS &gs);
-    Vu1NativeFn vif1NativeEnter(uint32_t startPC);
+    Vu1NativeFn vif1NativeEnter(uint32_t startPC, Vu1NativeFn expected = nullptr);
+    // A direct entry must prove its program before changing any run state.
+    // On success the caller owns one run through native exit or interpret.
+    bool vif1BeginKnownMscal(uint32_t startPC, Vu1NativeFn expected, uint32_t &top, uint32_t &itop);
     void vif1NativeExit(uint32_t runTop, uint32_t runItop);
     void vif1Interpret(uint32_t startPC, uint32_t runTop, uint32_t runItop);
     GS *vif1NativeGs() const { return m_vu1MscalFast.gs; }

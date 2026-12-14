@@ -11,7 +11,6 @@
 #if defined(PLATFORM_XBOX)
 #include "ts_record_desc.h"
 #include "ts_geometry.h"
-#include "runtime/ps2_render_counters.h"
 
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_vif1_reader.h"
@@ -489,6 +488,22 @@ namespace
         s_busy = false;
     }
 
+    // In the registered layout the model and its product occupy the first
+    // eight bits together. Bone products start at bits 8 and 12, lights
+    // at 18, 22, 26 and 30. Preserve the original number of store events.
+    inline void noteMatrix(unsigned offset)
+    {
+        auto &w = g_vu1WatchedRows;
+        if (w.ranges == 2 && w.first[0] == 4 && w.end[0] == 22 && w.first[1] == 106 && w.end[1] == 122)
+        {
+            w.writes += 1u + unsigned(offset == 4);
+            w.dirty |= offset == 4 ? 255ull : 15ull << (offset >= 22 ? offset - 4 : offset);
+            return;
+        }
+        if (offset == 4) w.note(4, 4);
+        w.note(offset >= 22 ? offset + 84 : offset + 4, 4);
+    }
+
     // For a recognised four-row upload, both the original TOP data and
     // the program results must be visible afterwards. The source is
     // disjoint from VU memory, and the TOP rows cannot alias constants.
@@ -506,7 +521,7 @@ namespace
                 _mm_store_ps(input + i, v);
                 _mm_store_ps(base + dest * 4 + i, v);
             }
-            g_vu1WatchedRows.note(dest, 4);
+            noteMatrix(offset);
             return;
         }
 
@@ -525,8 +540,7 @@ namespace
             result = _mm_add_ps(result, _mm_mul_ps(d, _mm_shuffle_ps(m, m, 0xff)));
             _mm_store_ps(base + (offset + 4u) * 4u + i, result);
         }
-        if (offset == 4) g_vu1WatchedRows.note(4, 4);
-        g_vu1WatchedRows.note(offset + 4u, 4);
+        noteMatrix(offset);
     }
 
 #if TS_XBOX60_QA
@@ -558,12 +572,17 @@ namespace
     }
 #endif
 
-    bool bridgeMatrix(unsigned top, unsigned offset, const uint8_t *rows)
+    bool canBridgeMatrix(unsigned top)
     {
         for (const auto &bank : s_banks)
             if (bank.layout && bank.top != top && top < bank.top + 224u && bank.top < top + 224u)
                 return false;
 
+        return true;
+    }
+
+    void bridgeMatrix(unsigned top, unsigned offset, const uint8_t *rows)
+    {
         // Light uploads can intersect the previous position array. Mirror
         // only those XYZ lanes. The real V4 write maintains every W, even
         // if the next draw replaces only a prefix or uses another layout.
@@ -586,7 +605,6 @@ namespace
 #if TS_XBOX60_QA
         ++s_geometry.matrices;
 #endif
-        return true;
     }
 
     Bank *windowFor(uint32_t top, const ts_native_xf::Layout *layout)
@@ -989,35 +1007,22 @@ namespace
                            const ts_geometry::StripPlan *plan, GSMaterialSequence &sequence, bool following)
     {
         const uint32_t pc = (cmd & 65535u) * 8u;
-        const auto native = memory.vif1NativeEnter(pc);
-        if (!native)
+        uint32_t top, itop;
+        if (memory.vif1_regs.tops != bank.top || !memory.vif1BeginKnownMscal(pc, ts_geometry::program, top, itop))
         {
             sequence.finish();
             restoreGeometry(memory);
             memory.vif1Mscal(cmd);
             return;
         }
-        uint32_t top, itop;
-        memory.vif1MscalState(top, itop);
-        renderCountMscal(pc);
-        bool handled;
-        if (native == ts_geometry::program() && top == bank.top)
-        {
-            ts_geometry::Draw draw{&bank, &restoreGeometry, plan};
-            draw.sequence = &sequence;
-            draw.following = following;
-            handled = ts_geometry::submit(pc, top, memory, draw);
+        ts_geometry::Draw draw{&bank, &restoreGeometry, plan};
+        draw.sequence = &sequence;
+        draw.following = following;
+        const bool handled = ts_geometry::submit(pc, top, memory, draw);
 #if TS_XBOX60_QA
-            ++s_geometry.groups;
-            s_geometry.packed += draw.emitted;
+        ++s_geometry.groups;
+        s_geometry.packed += draw.emitted;
 #endif
-        }
-        else
-        {
-            sequence.finish();
-            restoreGeometry(memory);
-            handled = native(pc, memory.getVU1Data(), 16384u, top, &memory, *memory.vif1NativeGs());
-        }
         if (handled)
             memory.vif1NativeExit(top, itop);
         else
@@ -1143,7 +1148,7 @@ namespace
 #if TS_XBOX60_QA
             !s_geometry.diffs && !s_uploads.partDiffs && !g_nv2aTextureStats.ringDiffs &&
 #endif
-            memory.vif1NativeActive(ts_geometry::program()))
+            memory.vif1NativeActive(ts_geometry::program))
         {
             runPacked(memory, extent, op, end, counts, window);
             if (op == end) return;
@@ -1217,18 +1222,37 @@ namespace ts_record
 #if TS_XBOX60_QA
         if (s_geometry.matrixDiffs || s_geometry.diffs) return false;
 #endif
-        if (!memory.vif1NativeActive(ts_geometry::program())) return false;
-        if (window.settle && !bridgeMatrix(top, offset, rows)) return false;
-        regs.cycle = 0x0404;
+        if (window.settle && !canBridgeMatrix(top)) return false;
 #if TS_XBOX60_QA
-        if (!(s_geometry.combined++ & 255u) || s_compare)
-            inspectMatrix(vu, rows, top, offset, upload, pc);
+        const uint32_t oldStat = regs.stat;
+#endif
+        // Latch the current TOP once. From here to native exit the stores
+        // use that TOP directly and cannot dispatch or change VU code.
+        uint32_t runTop, itop;
+        if (!memory.vif1BeginKnownMscal(pc, ts_geometry::program, runTop, itop)) return false;
+        if (window.settle) bridgeMatrix(runTop, offset, rows);
+        regs.cycle = 0x0404;
+        regs.code = call;
+        regs.num = (call >> 16) & 255u;
+        if (call & 0x80000000u) regs.stat |= 1u << 11;
+#if TS_XBOX60_QA
+        const bool sample = !(s_geometry.combined++ & 255u) || s_compare;
+        if (sample)
+            inspectMatrix(vu, rows, runTop, offset, upload, pc);
         else
 #endif
-            writeMatrix(vu, rows, top + offset, offset);
-        // Preserve TOP/ITOP, DBF, CODE/NUM, D/T enables and VPU_STAT
-        // at each individual call, before the decoder reads the next REF.
-        memory.noteNativeMscal(pc, 1u, call);
+            writeMatrix(vu, rows, runTop + offset, offset);
+        memory.vif1NativeExit(runTop, itop);
+#if TS_XBOX60_QA
+        if (sample)
+        {
+            const unsigned next = (regs.base + ((oldStat & 128u) ? 0u : regs.ofst)) & 1023u;
+            const uint32_t status = (oldStat ^ 128u) | ((call >> 31) << 11);
+            if (regs.top != top || regs.tops != next || regs.itop != (regs.itops & 1023u) ||
+                regs.stat != status || regs.code != call || regs.num != ((call >> 16) & 255u) || regs.cycle != 0x0404)
+                ++s_geometry.matrixDiffs;
+        }
+#endif
         return true;
     }
 

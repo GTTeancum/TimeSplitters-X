@@ -337,7 +337,7 @@ bool vu1NativeConstantEntry(uint32_t pc, uint8_t *vuData, uint32_t top)
     }
 }
 
-PS2Memory::Vu1NativeFn ts_geometry::program() { return &run; }
+const PS2Memory::Vu1NativeFn ts_geometry::program = &run;
 
 bool ts_geometry::submit(uint32_t pc, uint32_t top, PS2Memory &memory, Draw &draw)
 {

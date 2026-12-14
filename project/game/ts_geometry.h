@@ -64,7 +64,7 @@ namespace ts_geometry
 
     // Only the registered program may consume a snapshot.
 #if defined(PLATFORM_XBOX)
-    PS2Memory::Vu1NativeFn program();
+    extern const PS2Memory::Vu1NativeFn program;
     bool submit(uint32_t pc, uint32_t top, PS2Memory &memory, Draw &draw);
 #endif
 }
