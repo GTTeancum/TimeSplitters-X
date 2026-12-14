@@ -376,15 +376,39 @@ namespace ts_native_draw
             auto *dst = reinterpret_cast<float *>(out + (first + repeats) * stride * 4u);
             const auto *src = reinterpret_cast<const float *>(in + first * stride * 4u);
             unsigned words = stride * (end - first);
-            while (words >= 12)
+            // A winding prefix can shift this span by a word even if
+            // the bank and ring both started aligned. Peel at most three
+            // words once. All long writes then stay inside a cache line.
+            if (words >= 16 && !(uintptr_t(dst) & 3u))
             {
-                const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4), c = _mm_loadu_ps(src + 8);
-                _mm_storeu_ps(dst, a);
-                _mm_storeu_ps(dst + 4, b);
-                _mm_storeu_ps(dst + 8, c);
-                src += 12;
-                dst += 12;
-                words -= 12;
+                const unsigned head = unsigned((-uintptr_t(dst) & 15u) >> 2);
+                if (head & 1u)
+                {
+                    std::memcpy(dst, src, 4);
+                    ++src;
+                    ++dst;
+                }
+                if (head & 2u)
+                {
+                    _mm_storel_pi(reinterpret_cast<__m64 *>(dst),
+                                  _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(src)));
+                    src += 2;
+                    dst += 2;
+                }
+                words -= head;
+                do
+                {
+                    const auto a = _mm_loadu_ps(src), b = _mm_loadu_ps(src + 4);
+                    const auto c = _mm_loadu_ps(src + 8);
+                    _mm_store_ps(dst, a);
+                    _mm_store_ps(dst + 4, b);
+                    _mm_store_ps(dst + 8, c);
+                    src += 12;
+                    dst += 12;
+                    words -= 12;
+                } while (words >= 12);
+                for (; words >= 4; words -= 4, src += 4, dst += 4)
+                    _mm_store_ps(dst, _mm_loadu_ps(src));
             }
             for (; words >= 4; words -= 4, src += 4, dst += 4)
                 _mm_storeu_ps(dst, _mm_loadu_ps(src));
@@ -1388,13 +1412,36 @@ namespace ts_native_draw
                             // Match the alignment of the live position array.
                             const uint32_t startSlot = (uintptr_t(cursor.planes.color) >> 2) & 31u;
                             if (cursor.planes.xyz && plan)
+                            {
+                                // Exercise each live alignment. The private shadow
+                                // has room on both sides of every written span.
+                                // Include 16 bytes per slot of spare shadow as
+                                // the reference for the widest plane's margins.
+                                static_assert(sizeof(shadow) >= 128 * sizeof(GSXfVertex) +
+                                              planeCapacity * (GSXfPlanes::bytes + 16u));
+                                std::memset(testRing, 0xa5, planeCapacity * (GSXfPlanes::bytes + 16u));
                                 tmp.planes.bind(testRing, planeCapacity, startSlot);
+                            }
                             writeGroup(kind, tmp, src.data, strips + i, j - i, plan, firstVi,
                                        packed ? packed->bank : nullptr);
                             if (tmp.planes.xyz)
                             {
                                 const unsigned physical = std::min(tmp.planes.written, planeCapacity - startSlot);
                                 ringDiffered |= physical != tmp.planes.written;
+                                // Check the storage outside the intended records,
+                                // including planes disabled by this shader.
+                                auto checkMargins = [&](unsigned plane, unsigned stride, bool active) {
+                                    const auto *p = testRing + plane * planeCapacity;
+                                    const unsigned begin = startSlot * stride;
+                                    const unsigned end = begin + (active ? physical * stride : 0);
+                                    const auto *fill = testRing + planeCapacity * GSXfPlanes::bytes;
+                                    ringDiffered |= std::memcmp(p, fill, begin) != 0;
+                                    ringDiffered |= std::memcmp(p + end, fill, planeCapacity * stride - end) != 0;
+                                };
+                                checkMargins(0, 12, true);
+                                checkMargins(12, 12, L.lit || L.envMap);
+                                checkMargins(24, 16, !L.envMap);
+                                checkMargins(40, 4, true);
                                 for (unsigned r = 0; r < physical; ++r)
                                 {
                                     const unsigned slot = startSlot + r;
