@@ -2321,16 +2321,16 @@ namespace
         SET_GPR_U64(ctx, 17, s1);
         SET_GPR_U64(ctx, 18, s2);
 #if TS_XBOX60_QA
-        const uint64_t boneStart = __builtin_ia32_rdtsc();
+        const BoneTimer timer{skeletonCosts.lightCycles};
+        skeletonCosts.lit += lo32(s3);
 #endif
-        LightBatch batch;
-        if (batch.prepare(rdram, ctx, runtime, frame, object, lo32(fp), lo32(s3)))
-        {
-            s2 = (s3 - 1) * 64;
-            s3 = 1;
-            SET_GPR_U64(ctx, 18, s2);
-            SET_GPR_U64(ctx, 19, s3);
-        }
+#if TS_FUSED_LIGHT_TAIL
+#if TS_XBOX60_QA
+        if (!tailDiffs && !skeletonCosts.lightDiffs)
+#endif
+            if (tryLightTail(rdram, ctx, runtime))
+                return;
+#endif
         for (;;)
         {
             // 0x25cf10: the three directions, copied for this matrix.
@@ -2483,11 +2483,6 @@ namespace
             if (runtime->eeCheckpointDue())
                 return;
         }
-        batch.finish();
-#if TS_XBOX60_QA
-        batch.verify(rdram);
-        skeletonCosts.lightCycles += __builtin_ia32_rdtsc() - boneStart;
-#endif
         // The colours: first, second and bullet light, then the ambient one
         // from obinstCalcAmbientLight, each (r, g, b, 0) but the last (r, g, b, 1).
         f0 = floatOf(READ32(frame + 0x60u));
@@ -2539,23 +2534,7 @@ namespace
         SET_GPR_U64(ctx, 2, v0);
         SET_GPR_U64(ctx, 1, at);
         ctx->f[1] = f1;
-        // 0x25d144: the epilogue.
-        SET_GPR_U64(ctx, 31, READ64(frame + 0x290u));
-        SET_GPR_U64(ctx, 30, READ64(frame + 0x280u));
-        SET_GPR_U64(ctx, 23, READ64(frame + 0x270u));
-        SET_GPR_U64(ctx, 22, READ64(frame + 0x260u));
-        SET_GPR_U64(ctx, 21, READ64(frame + 0x250u));
-        SET_GPR_U64(ctx, 20, READ64(frame + 0x240u));
-        SET_GPR_U64(ctx, 19, READ64(frame + 0x230u));
-        SET_GPR_U64(ctx, 18, READ64(frame + 0x220u));
-        SET_GPR_U64(ctx, 17, READ64(frame + 0x210u));
-        SET_GPR_U64(ctx, 16, READ64(frame + 0x200u));
-        ctx->f[23] = floatOf(READ32(frame + 0x2B8u));
-        ctx->f[22] = floatOf(READ32(frame + 0x2B0u));
-        ctx->f[21] = floatOf(READ32(frame + 0x2A8u));
-        ctx->f[20] = floatOf(READ32(frame + 0x2A0u));
-        SET_GPR_S32(ctx, 29, static_cast<int32_t>(frame + 0x2C0u));
-        returnToCaller(ctx);
+        restoreLightFrame(rdram, ctx, runtime, frame);
     }
 
 #endif // TS_NATIVE_TRANSCRIBED_LIGHT
