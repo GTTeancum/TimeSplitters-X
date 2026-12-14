@@ -274,6 +274,9 @@ $(SHADERS)/gs_ps_%.inl: $(XBOX)/shaders/gs.ps.cg
 	@$(CGC) -profile fp20 $(PS_DEFINES_$*) -o $@.fp $< > /dev/null && $(FP20) $@.fp > $@ && rm -f $@.fp
 
 $(OBJ)/src/xbox/gs_nv2a_backend.obj: $(SHADER_INLS)
+# FAST_OBJS replaces RUNTIME_FLAGS above. Apply the game switches here
+# so optimized and size-optimized callers agree on native implementations.
+$(B_LOGIC_GAME_OBJS): RUNTIME_FLAGS += $(B_LOGIC_DEFINES)
 $(OBJ)/src/xbox/gs_nv2a_backend.obj: RUNTIME_FLAGS += -I$(SHADERS)
 
 # make TS_HWPROF=1: the sampling profiler for real consoles (xbox_hwprof.cpp),
@@ -297,7 +300,7 @@ TS_RENDER_COUNTERS ?= 1
 RENDER_COUNTERS_STAMP := $(OUT)/gen/render_counters.flags
 RENDER_COUNTERS_OBJS := $(OBJ)/source/PS2Recomp/ps2xRuntime/src/lib/ps2_memory.obj \
     $(OBJ)/source/PS2Recomp/ps2xRuntime/src/lib/ps2_vif1_interpreter.obj $(OBJ)/project/game/vu1_native_ts.obj \
-    $(OBJ)/project/game/ts_native_game2.obj $(OBJ)/project/game/ts_render_counters.obj
+    $(OBJ)/project/game/ts_record_direct.obj $(OBJ)/project/game/ts_native_game2.obj $(OBJ)/project/game/ts_render_counters.obj
 $(RENDER_COUNTERS_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@[ -f $@ ] && [ "$$(cat $@)" = '$(TS_RENDER_COUNTERS)' ] || echo '$(TS_RENDER_COUNTERS)' > $@
@@ -313,11 +316,14 @@ $(RENDER_COUNTERS_OBJS): RUNTIME_FLAGS += -DTS_RENDER_COUNTERS=$(TS_RENDER_COUNT
 # stamp rebuilds them when it changes. The lock census is in sync_ts.c,
 # built by the C rule below: PBKIT_CFLAGS carries its switch.
 TS_MEASURE_PUSHBC ?= 0
-TS_PERF_BACKEND ?= $(TS_MEASURE_PUSHBC)
-TS_PERF_SUBBRACKETS ?= $(TS_MEASURE_PUSHBC)
+TS_XBOX60_QA ?= 0
+# QA replay timing needs the native cycle counter, and the simulation
+# breakdown needs the matching phase enum in both producers and reporters.
+PERF_DETAIL_DEFAULT := $(if $(filter 1,$(TS_XBOX60_QA) $(TS_MEASURE_PUSHBC)),1,0)
+TS_PERF_BACKEND ?= $(PERF_DETAIL_DEFAULT)
+TS_PERF_SUBBRACKETS ?= $(PERF_DETAIL_DEFAULT)
 # Passive full-frame evidence for an emulator or hardware debugger. No asset or gameplay changes.
 TS_BENCH_WALL ?= 1
-TS_XBOX60_QA ?= 0
 TS_XBOX60_HDD ?= 0
 MEASURE_FLAGS := -DTS_BENCH_WALL=$(TS_BENCH_WALL) -DTS_MEASURE_PUSHBC=$(TS_MEASURE_PUSHBC) -DTS_PERF_BACKEND=$(TS_PERF_BACKEND) -DTS_PERF_SUBBRACKETS=$(TS_PERF_SUBBRACKETS)
 MEASURE_STAMP := $(OUT)/gen/measure.flags
@@ -330,13 +336,15 @@ XFORM_CHECK_FLAGS := -DTS_NATIVE_DRAW_SELFCHECK=1 -DTS_NATIVE_DRAW_SELFCHECK_EVE
     -DTS_NATIVE_RING_SELFCHECK=1 -DTS_NATIVE_RING_SELFCHECK_EVERY=256
 $(OBJ)/project/game/vu1_native_ts.obj $(OBJ)/project/game/ts_record_direct.obj: RUNTIME_FLAGS += $(XFORM_CHECK_FLAGS)
 endif
-$(OBJ)/project/game/ts_record_direct.obj: $(MEASURE_STAMP)
+# Both translation units instantiate the same inline draw and material
+# helpers. Keep counters and the source-row validation policy identical.
 MEASURE_OBJS := $(OBJ)/project/game/ts_native_game.obj $(OBJ)/project/game/ts_native_game2.obj \
     $(OBJ)/project/game/ts_native_game3.obj $(OBJ)/project/game/ts_native_math.obj \
     $(OBJ)/src/xbox/xbox_measure.obj $(OBJ)/src/xbox/xbox_perf.obj $(OBJ)/src/xbox/xbox_main.obj \
     $(OBJ)/src/xbox/xbox_shims.obj $(OBJ)/src/xbox/xbox_string.obj $(OBJ)/src/xbox/gs_nv2a_backend.obj \
     $(OBJ)/src/xbox/xbox_saves.obj $(OBJ)/src/xbox/xbox_filesystem.obj \
     $(OBJ)/project/game/ts_overrides.obj $(OBJ)/project/game/ts_pacing.obj $(OBJ)/project/game/vu1_native_ts.obj \
+    $(OBJ)/project/game/ts_record_direct.obj \
     $(OBJ)/source/PS2Recomp/ps2xRuntime/src/lib/ps2_memory.obj \
     $(OBJ)/source/PS2Recomp/ps2xRuntime/src/lib/ps2_vif1_interpreter.obj \
     $(OBJ)/source/PS2Recomp/ps2xRuntime/src/lib/gs/gs_frontend.obj \

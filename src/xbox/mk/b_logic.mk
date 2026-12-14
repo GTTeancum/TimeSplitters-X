@@ -85,8 +85,9 @@ B_LOGIC_DEFINES += $(foreach m,ANIM LIGHT COLLISION PORTAL,$(if $(filter 0,$(TS_
 # Those objects (and, for the journal, every object that stores to guest
 # memory through the inline write paths) rebuild when a switch changes.
 B_LOGIC_STAMP := $(OUT)/gen/b_logic.flags
-B_LOGIC_FLAGS_TEXT := $(B_LOGIC_DEFINES) journal=$(PS2X_WRITE_JOURNAL)
-B_LOGIC_OBJS := $(patsubst $(ROOT)/%.cpp,$(OBJ)/%.obj,$(wildcard $(GAME)/*.cpp $(GAME)/native/*.cpp))
+B_LOGIC_FLAGS_TEXT := $(B_LOGIC_DEFINES) journal=$(PS2X_WRITE_JOURNAL) fast_logic=1
+B_LOGIC_GAME_OBJS := $(patsubst $(ROOT)/%.cpp,$(OBJ)/%.obj,$(wildcard $(GAME)/*.cpp $(GAME)/native/*.cpp))
+B_LOGIC_OBJS := $(B_LOGIC_GAME_OBJS)
 ifeq ($(PS2X_WRITE_JOURNAL),1)
 B_LOGIC_OBJS += $(patsubst $(ROOT)/%.cpp,$(OBJ)/%.obj,$(wildcard $(RUNTIME)/src/lib/*.cpp $(RUNTIME)/src/lib/*/*.cpp \
     $(RUNTIME)/src/lib/*/*/*.cpp $(XBOX)/*.cpp))
@@ -95,7 +96,7 @@ $(B_LOGIC_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@[ -f $@ ] && [ "$$(cat $@)" = '$(B_LOGIC_FLAGS_TEXT)' ] || echo '$(B_LOGIC_FLAGS_TEXT)' > $@
 $(B_LOGIC_OBJS): $(B_LOGIC_STAMP)
-$(patsubst $(ROOT)/%.cpp,$(OBJ)/%.obj,$(wildcard $(GAME)/*.cpp $(GAME)/native/*.cpp)): RUNTIME_FLAGS += $(B_LOGIC_DEFINES)
+# The main Makefile appends B_LOGIC_DEFINES after selecting optimization levels.
 
 # Host tests: the x87 kernels (3M cases per routine against IEEE double)
 # and the journal (record, undo, compare).
