@@ -10884,10 +10884,17 @@ namespace
 #if TS_NATIVE_TRANSCRIBED_COLLISION
 #include "ts_native_walls.inl"
 #include "ts_native_bounds.inl"
+#include "ts_native_floors.inl"
 #endif
 
     constexpr NativeEntry kObjectFunctions[] = {
 #if TS_NATIVE_TRANSCRIBED_COLLISION
+        {"propFindFloorHeightRoom", 0x2714e0u, &propFindFloorHeightRoom_0x2714e0,
+         &nativePropFloor, &setupFloorSearch<false>, true, kFloorGlobals, kFloorRegions},
+        {"moveFindFloorRoom", 0x27c798u, &moveFindFloorRoom_0x27c798,
+         &nativeRoomFloor, &setupFloorSearch<false>, true, kFloorGlobals, kFloorRegions},
+        {"moveFindFloor", 0x27c9f0u, &moveFindFloor_0x27c9f0,
+         &nativeFindFloor, &setupFloorSearch<true>, true, kFloorGlobals, kFloorRegions},
         {"bgFloorBBIntersection", 0x2570d0u, &bgFloorBBIntersection_0x2570d0,
          &nativeRoomBounds<RoomBounds::Floor>, &setupRoomBounds, false, kBoundsGlobals, 2u},
         {"bgFloorBBIntersectionXZ", 0x2571c8u, &bgFloorBBIntersectionXZ_0x2571c8,
@@ -10918,6 +10925,7 @@ namespace
         {"propTickAfter", 0x26f9e8, &propTickAfter_0x26f9e8, &nativePropTickAfter, &setupPropTick, false, kTickGlobals, kTickGlobalCount},
     };
     constexpr unsigned kObjectCount = sizeof(kObjectFunctions) / sizeof(kObjectFunctions[0]);
+    static_assert(kObjectCount < 32, "The last comparison bit is reserved for partTree");
 
     bool registerObjectFunctions(PS2Runtime &runtime)
     {
@@ -10957,6 +10965,7 @@ namespace
 #if TS_NATIVE_TRANSCRIBED_COLLISION
         wallWork = {};
         boundsWork = {};
+        floorWork = {};
 #endif
         roomWork = {};
         propWork = {};
