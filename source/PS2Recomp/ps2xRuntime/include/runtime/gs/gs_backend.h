@@ -39,6 +39,21 @@ static_assert(sizeof(GSXfVertex) == 44, "GSXfVertex layout");
 struct GSXfConstants
 {
     enum Variant : uint32_t { Plain = 0, Lit = 1, EnvMap = 2, Skinned = 3 };
+    // Raw rows 0..32 correspond to the retained VU image. The backend
+    // builds row 33 locally for lighting. Both stages use the same mask.
+    static constexpr uint64_t viewportRows = 3ull << 28;
+    static constexpr uint64_t shaderRows(uint32_t shader)
+    {
+        constexpr uint64_t base = 15ull | viewportRows;
+        switch (shader)
+        {
+        case Plain: return base;
+        case EnvMap: return base | (7ull << 30);
+        case Lit: return base | (15ull << 12) | (15ull << 24) | (1ull << 33);
+        case Skinned: return ((1ull << 30) - 1) | (1ull << 33);
+        default: return (1ull << 34) - 1;
+        }
+    }
     float mvp[3][4][4];        // bones 0..2
     float lightDir[3][4][4];   // normal -> four light intensities (row 3: ambient)
     float lightColour[4][4];   // intensities -> RGB

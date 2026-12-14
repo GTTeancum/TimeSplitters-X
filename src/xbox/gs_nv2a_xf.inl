@@ -173,19 +173,7 @@
     // A pending row has newer source data. xfK and the open batch still
     // agree until a shader actually needs that row.
     uint64_t xfPending = kAllXfRows;
-    static constexpr uint64_t kViewportRows = 3ull << 28;
-    static constexpr uint64_t usedXfRows(uint32_t variant)
-    {
-        constexpr uint64_t base = 15ull | kViewportRows;
-        switch (variant)
-        {
-        case GSXfConstants::Plain: return base;
-        case GSXfConstants::EnvMap: return base | (7ull << 30);
-        case GSXfConstants::Lit: return base | (15ull << 12) | (15ull << 24) | (1ull << 33);
-        case GSXfConstants::Skinned: return ((1ull << 30) - 1) | (1ull << 33);
-        default: return kAllXfRows;
-        }
-    }
+    static_assert(GSXfConstants::shaderRows(UINT32_MAX) == kAllXfRows);
 #endif
 #if !TS_XF_DIRTY_ROWS || TS_NV2A_SELFCHECK
     float gpuK[kXfConstantRegs - 1][4]; // (with TS_XF_DIRTY_ROWS: the self-check's copy)
@@ -691,7 +679,7 @@
                             ctx.xyoffset.ofy == xfBuiltOfy && ctx.zbuf.psm == xfBuiltZpsm;
         const bool built = c.serial != 0u && c.serial == xfBuiltSerial && mapped;
 #if TS_XF_DIRTY_ROWS
-        const uint64_t needed = usedXfRows(c.variant);
+        const uint64_t needed = GSXfConstants::shaderRows(c.variant);
         if (!built || c.check || (xfPending & needed))
 #else
         if (!built || c.check)
@@ -715,7 +703,7 @@
                 exactRaw = s_xfExactRows && !(uint32_t(xfPending & needed) & 0x0fffffffu) && !c.check;
             }
             if (!mapped)
-                rows |= kViewportRows;
+                rows |= GSXfConstants::viewportRows;
 #if TS_XBOX60_QA
             s_xfCosts.deferred += std::popcount(rows & ~needed);
             s_xfCosts.resumed += std::popcount(xfPending & needed & ~rows);

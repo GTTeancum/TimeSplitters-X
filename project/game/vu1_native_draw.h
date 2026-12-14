@@ -1567,11 +1567,12 @@ namespace ts_native_draw
         GSXfConstants *xc = nullptr;
         if (gpuTransform)
         {
-            xc = &transformConstants(data, check);
-            xc->variant = L.envMap ? GSXfConstants::EnvMap
-                          : L.skinned ? GSXfConstants::Skinned
-                          : L.lit     ? GSXfConstants::Lit
-                                      : GSXfConstants::Plain;
+            const auto variant = L.envMap ? GSXfConstants::EnvMap
+                               : L.skinned ? GSXfConstants::Skinned
+                               : L.lit     ? GSXfConstants::Lit
+                                           : GSXfConstants::Plain;
+            xc = &transformConstants(data, check, variant);
+            xc->variant = variant;
             xc->check = check ? 1u : 0u;
         }
 

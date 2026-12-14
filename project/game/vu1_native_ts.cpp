@@ -106,6 +106,18 @@ namespace
 #endif
     }
     [[maybe_unused]] const bool s_costReport = xboxRegisterReportLine("[TS:native]", &reportNativeCost);
+#if TS_XF_DIRTY_ROWS
+    void reportSourceRows(XboxReportLine &line)
+    {
+        static ts_native_draw::SourceRows prior{};
+        const auto &s = ts_native_draw::g_sourceRows;
+        line.add(" deferred=%u overwritten=%u resumed=%u skipped=%u diff=%u/%u",
+                 s.deferred - prior.deferred, s.overwritten - prior.overwritten,
+                 s.resumed - prior.resumed, s.skipped - prior.skipped, s.diffs, s.audits);
+        prior = s;
+    }
+    [[maybe_unused]] const bool s_sourceReport = xboxRegisterReportLine("[TS:xfSource]", &reportSourceRows);
+#endif
 #endif
     using ts_native_xf::kDataQwords;
     using ts_native_xf::Layout;
