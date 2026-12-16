@@ -22,20 +22,34 @@ Design memory residency and streaming for shared 64 MiB RAM across all seven are
 
 ## Mandatory priority order
 
-Choose work by severity and expected impact on displayed frame time. The seven replacements above define scope. Use the following order to schedule them.
+**Priority 1 is rendering submission in busy four-player gameplay.** Use the measured subsystems below in table order to schedule the rewrite. The seven replacements above define its scope. The indented rows break down the rendering work.
 
-1. **Resolve blockers.** Address concrete risks that prevent the native game from running correctly on a stock 64 MiB Xbox, including memory exhaustion, corruption, hangs, and missing dependencies of the highest-impact rewrite.
-2. **Protect the 30 FPS floor.** First address the largest remaining causes of frames exceeding 33.33 ms, including spikes. Start with busy four-player split screen. A faster average cannot excuse a floor violation in any mode.
-3. **Reach sustained 60 FPS.** Close the remaining gap to 16.67 ms per displayed frame. Rank architectural replacements by recoverable milliseconds on the critical path, worst-frame impact, and how many modes and views benefit.
-4. **Complete remaining fidelity and coverage work.** Finish mode-specific scripts, animation variants, menus, audio details, and other outstanding behavior before testing. Bring a detail forward only when it blocks higher-priority work or its absence would hide a significant part of the actual workload. Preserve visuals, audio, gameplay, controls, progression, and speed throughout.
+| Measured subsystem | Average | Inventory coverage |
+|---|---:|---|
+| Rendering submission | 47.92 ms | Missing |
+| ↳ Command traversal | 20.61 ms | Missing |
+| ↳ CPU preparation | 14.10 ms | Missing |
+| ↳ NV2A backend | 13.21 ms | Missing |
+| ↳ Transform processing | 11.44 ms | Missing |
+| Prop processing, combined | 11.11 ms | Missing |
+| Graphics preparation | 8.66 ms | Missing |
+| Player processing | 4.76 ms | Missing |
+| Audio | 3.87 ms | Partial |
+| GPU waiting | 0.003 ms | Overprioritized |
+
+The third column records coverage in the earlier proposed blocker inventory only. It says nothing about which native systems are implemented. Use the first two columns for priorities.
+
+The source is the local Xbox capture `work/bench/hw10/report.txt`. Its 1,118 distinct displayed intervals averaged 80.823 ms (12.373 FPS), with a worst interval of 400.419 ms. All 1,118 exceeded 33.33 ms. The measured average would need to fall by 47.49 ms to reach 30 FPS and 64.16 ms to reach 60 FPS. The 30 FPS floor applies to every gameplay frame in every mode, including spikes.
+
+Timings overlap. Traversal, CPU preparation and the NV2A backend are inside submission. Transform processing is inside the backend. Combined prop time is 6.638 ms before plus 4.467 ms after. Never sum the table or claim these costs as savings. This capture cannot establish current native performance.
 
 ### Current focus and decision rule
 
-The existing busy four-player capture puts rendering first. Its 1,118 full-report intervals averaged 80.82 ms. Rendering submission occupied 47.92 ms, including 20.61 ms of traversal, 14.10 ms of CPU preparation, and 13.21 ms in the graphics backend. Transform work accounted for 11.44 ms inside that backend. These timings overlap. They describe the measured build and cannot establish savings or current native performance.
+Read this file at the start of each cycle, after a context reset and **at the end of every turn**. Review current source and measurements. Identify the highest table row with remaining architectural work. Trace what still repeats per camera, part or draw after shared scene preparation. State the evidence, expected recovery or uncertainty, and the architectural replacement. Before advancing, identify what the native code has already replaced and what remains unverified. Never credit removed work twice.
 
-Start with the remaining native four-view transform and submission work. Trace what still repeats per camera, part, or draw after shared scene preparation. Then reassess shared simulation, visibility, memory traffic, streaming, and audio against the remaining risks. Do not credit work already removed a second time.
+Do not invent a competing priority list. An exception requires a specific failure demonstrated by source, asset data or an existing capture that prevents the current table work from running on the stock 64 MiB Xbox. Record the failure, evidence, affected path and resolution here, then return to that row. Speculative hangs, budget ceilings and unverified compatibility alone do not qualify. No such exception is currently established.
 
-At the start of every cycle and after any context reset, read this section and review the current source and existing measurements. State the highest remaining risk, the evidence, the expected recovery or uncertainty, and the architectural change that addresses it. If changing focus, explain what closed or displaced the previous priority. Do not continue a subsystem merely because it was edited last. Defer isolated fidelity work with no demonstrated frame-time benefit while higher priorities remain open.
+Protect the 30 FPS floor first and target sustained 60 FPS throughout. Defer isolated mode scripts, individual animation variants, menus and other fidelity details until the measured architectural work is written. Complete all remaining behavior before testing.
 
 Report progress by subsystem, distinguishing written code from verified results. Use existing evidence and source inspection until the entire rewrite is written. Uncertainty does not authorize a profiling run.
 
