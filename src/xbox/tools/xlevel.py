@@ -70,6 +70,29 @@ def navigation(data):
     return ids, pads, arcs
 
 
+def pickup_catalog(image, number):
+    # Resolve the authored equipment sets and both item variants on the host.
+    era = image.read("I", 0x3a1560+4*(number-2))[0] if 2 <= number <= 27 else 0x227ed0
+    armour = {0x227ea0: 354, 0x227eb8: 356, 0x227ed0: 358}[era]
+    catalog = bytearray(struct.pack("<I", armour))
+    for i in range(18):
+        catalog.extend(struct.pack("<5B", *image.read("5I", 0x3340f8+20*i)))
+    catalog.extend(bytes(2))
+    for i in range(33):
+        left, right = image.read("hh", 0x3690f8+8*i+2)
+        if right < 0:
+            catalog.extend(bytes(20))
+            continue
+        model, box, group, amount = image.read("III4xI", 0x366218+400*right+8)
+        single = amount
+        if left >= 0 and image.read("I", 0x366218+400*left+16)[0] == group:
+            amount *= 2
+        catalog.extend(struct.pack("<5I", model, box, group, amount, single))
+    for i in range(320, 385):
+        catalog.extend(struct.pack("<48s", image.model(i)[2]))
+    return catalog
+
+
 def level_file(image, number, story, setup, data, path):
     title, code, tune, sky, glow, color = image.read("IIIiII", 0x333920+24*(number-1))
     if code != number:
@@ -88,11 +111,11 @@ def level_file(image, number, story, setup, data, path):
         row = list(image.read("Ii9I", setup[4]+48*i))
         row[6] = ids[row[6]]
         pickups.extend(struct.pack("<Ii9I", *row))
-    header = struct.pack("<4s5Ii8I", b"XLV1", number, int(story), title, tune, color,
+    header = struct.pack("<4s5Ii8I", b"XLV2", number, int(story), title, tune, color,
                          sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//84, len(pickups)//44)
     with path.open("xb") as out:
-        out.write(header+pads+arcs+starts+props+pickups)
+        out.write(header+pads+arcs+starts+props+pickups+pickup_catalog(image, number))
 
 
 def build(source, target):

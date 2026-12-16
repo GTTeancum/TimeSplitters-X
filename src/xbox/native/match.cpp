@@ -5,42 +5,65 @@
 
 namespace tsx {
 namespace {
-Bounds rotatedBounds(const LocalBounds &b, Point p, float c, float s)
+Bounds rotatedBounds(const LocalBounds &b, const Matrix &m)
 {
-    const float x = (b.minX+b.maxX)*0.5f, z = (b.minZ+b.maxZ)*0.5f;
-    const float cx = p.x+c*x+s*z, cz = p.z-s*x+c*z;
-    const float dx = (b.maxX-b.minX)*0.5f, dz = (b.maxZ-b.minZ)*0.5f;
-    const float rx = std::abs(c)*dx+std::abs(s)*dz, rz = std::abs(s)*dx+std::abs(c)*dz;
-    return {{cx-rx,p.y+b.minY,cz-rz,1},{cx+rx,p.y+b.maxY,cz+rz,1}};
+    Bounds result{m.rows[3],m.rows[3]};
+    auto extend = [](float &lo, float &hi, float a, float b, float factor) {
+        lo += (factor<0 ? b : a)*factor;
+        hi += (factor<0 ? a : b)*factor;
+    };
+    auto axis = [&](float a, float b, Float4 r) {
+        extend(result.lower.x,result.upper.x,a,b,r.x);
+        extend(result.lower.y,result.upper.y,a,b,r.y);
+        extend(result.lower.z,result.upper.z,a,b,r.z);
+    };
+    axis(b.minX,b.maxX,m.rows[0]);
+    axis(b.minY,b.maxY,m.rows[1]);
+    axis(b.minZ,b.maxZ,m.rows[2]);
+    return result;
 }
 
-Matrix objectLights(Matrix directions, float c, float s)
+Matrix objectLights(const Matrix &directions, const Matrix &root)
 {
-    const auto x = directions.rows[0], z = directions.rows[2];
-    directions.rows[0] = {c*x.x-s*z.x,c*x.y-s*z.y,c*x.z-s*z.z,c*x.w-s*z.w};
-    directions.rows[2] = {s*x.x+c*z.x,s*x.y+c*z.y,s*x.z+c*z.z,s*x.w+c*z.w};
-    return directions;
+    Matrix local = directions;
+    const auto x = directions.rows[0], y = directions.rows[1], z = directions.rows[2];
+    for (unsigned i=0; i<3; ++i) {
+        const auto v = root.rows[i];
+        local.rows[i] = {v.x*x.x+v.y*y.x+v.z*z.x,v.x*x.y+v.y*y.y+v.z*z.y,
+                         v.x*x.z+v.y*y.z+v.z*z.z,v.x*x.w+v.y*y.w+v.z*z.w};
+    }
+    return local;
 }
 }
 
 bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
 {
     auto &entry = props[index];
-    const auto &source = *entry.source;
+    const Pickup *pickup = entry.pickup;
     auto &item = items[index];
     const Mesh *mesh = world.model(item.model);
     if (!mesh) return false;
-    const auto p = source.position;
-    const float angle = source.yaw*0.017453292519943295f;
+    Point p = pickup ? level.waypoint(pickup->location->waypoint).position : entry.source->position;
+    if (pickup) p.y += pickup->height;
+    const float angle = (pickup ? pickup->location->transform[0] : entry.source->yaw)*0.017453292519943295f;
     const float c = std::cos(angle), s = std::sin(angle);
-    const Matrix root{{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
+    const float roll = pickup ? pickup->roll*0.017453292519943295f : 0;
+    const float a = std::cos(roll), bRoll = std::sin(roll);
+    Matrix root{{{a*c,bRoll,-a*s,0},{-bRoll*c,a,bRoll*s,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
+    const Matrix light = objectLights(setup.lightDirections,root);
+    if (pickup) for (unsigned i=0; i<3; ++i) {
+        auto &v = root.rows[i];
+        v.x *= pickup->scale;
+        v.y *= pickup->scale;
+        v.z *= pickup->scale;
+    }
     entry.pose = pose;
     auto *lights = mesh->lighting ? pose+mesh->jointCount : nullptr;
     for (unsigned i=0; i<mesh->jointCount; ++i) {
         pose[i] = root;
-        if (lights) lights[i] = objectLights(setup.lightDirections,c,s);
+        if (lights) lights[i] = light;
     }
-    const Bounds b = rotatedBounds(mesh->bounds(),p,c,s);
+    const Bounds b = rotatedBounds(mesh->bounds(),root);
     item.object = {mesh,b,pose,lights,setup.lightColors,mesh->jointCount,15};
     item.rooms = entry.rooms;
     item.roomCount = 0;
@@ -66,10 +89,16 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     display.drain();
     players = {};
     props.reset();
+    pickups.reset();
     items.reset();
     transforms.reset();
-    propCount = capacity = 0;
+    propCount = pickupCount = capacity = 0;
     if (!level.open(setup.number,setup.rules,setup.levelBudget)) return false;
+    Random sequence = rng;
+    const unsigned maxItems = level.pickupCount()*2;
+    pickups.reset(new(std::nothrow) Pickup[maxItems]);
+    if (!level.selectItems(setup.selection,pickups.get(),maxItems,pickupCount,sequence)) return false;
+    propCount = pickupCount;
     for (unsigned i=0; i<level.propCount(); ++i) if (level.prop(i)) ++propCount;
     World::Limits limits = setup.dynamic;
     if (propCount>6553 || limits.instances>65535-propCount ||
@@ -90,19 +119,22 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         list[i] = {setup.models[i].name,setup.models[i].room};
     }
     unsigned slot = 0;
-    for (unsigned i=0; i<level.propCount(); ++i) {
-        const auto *p = level.prop(i);
-        if (!p) continue;
+    auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
         unsigned id = 0;
-        while (id<models && (list[id].room || std::strcmp(list[id].name,p->asset))) ++id;
-        if (id==models) list[models++] = {p->asset,0};
+        while (id<models && (list[id].room || std::strcmp(list[id].name,asset))) ++id;
+        if (id==models) list[models++] = {asset,0};
         ++list[id].placed;
         props[slot].source = p;
+        props[slot].pickup = pickup;
         items[slot++].model = id;
-    }
+    };
+    for (unsigned i=0; i<level.propCount(); ++i)
+        if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
+    for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
                               setup.effectCount,limits)) return false;
     list.reset();
+    if (!level.locate(world)) return false;
     unsigned matrices = 0;
     for (unsigned i=0; i<propCount; ++i) {
         const Mesh *mesh = world.model(items[i].model);
@@ -117,7 +149,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         const auto &obj = items[i].object;
         pose += obj.jointCount*(obj.lightDirections ? 2u : 1u);
     }
-    return level.startLocal(world,setup.local,setup.players,rng,players);
+    if (!level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
+    rng = sequence;
+    return true;
 }
 
 bool Match::render(Display &display, const Placement *dynamic, unsigned count,

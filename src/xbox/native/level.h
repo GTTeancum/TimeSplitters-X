@@ -43,6 +43,17 @@ struct PickupLocation {
     uint32_t settings[2], waypoint;
     float transform[4];
 };
+struct ItemSelection {
+    unsigned preset = ~0u; // Use the level set unless a preset or custom set was selected.
+    const uint8_t *custom = nullptr;
+    unsigned teamMask = 0;
+};
+struct Pickup {
+    const PickupLocation *location;
+    const char *asset;
+    unsigned model, category, value, group, amount;
+    float height, roll, phase, scale;
+};
 struct SpawnRequest {
     unsigned slot, team;
     bool ai;
@@ -59,6 +70,13 @@ struct LocalPlayers {
 };
 
 class Level {
+    struct Catalog {
+        struct Choice { uint32_t model, box, group, amount, single; };
+        uint32_t armour;
+        uint8_t sets[18][5], padding[2];
+        Choice choices[33];
+        char names[65][48];
+    };
     struct Header {
         char magic[4];
         uint32_t level, story, title, track, color;
@@ -72,6 +90,7 @@ class Level {
     const Start *starts = nullptr;
     const PropLocation *props = nullptr;
     const PickupLocation *pickups = nullptr;
+    const Catalog *catalog = nullptr;
     Rules rules{};
     char geometry[48]{};
     bool located = false;
@@ -96,5 +115,7 @@ public:
     const PropLocation *prop(unsigned i) const;
     unsigned pickupCount() const { return header ? header->pickups : 0; }
     const PickupLocation *pickup(unsigned i) const;
+    bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
+                     unsigned &count, Random &rng) const;
 };
 }

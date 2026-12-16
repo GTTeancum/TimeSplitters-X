@@ -44,9 +44,10 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    if (std::memcmp(h->magic,"XLV1",4) || h->level!=number || h->story!=story ||
-        h->nodes>65535 || h->starts>256 ||
-        sizeof(Header)+uint64_t(h->nodes)*sizeof(Waypoint)+uint64_t(h->arcs)*sizeof(Connection)+
+    static_assert(sizeof(Catalog)==3876);
+    if (std::memcmp(h->magic,"XLV2",4) || h->level!=number || h->story!=story ||
+        h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
+        sizeof(Header)+sizeof(Catalog)+uint64_t(h->nodes)*sizeof(Waypoint)+uint64_t(h->arcs)*sizeof(Connection)+
         uint64_t(h->starts)*sizeof(Start)+uint64_t(h->props)*sizeof(PropLocation)+
         uint64_t(h->pickups)*sizeof(PickupLocation)!=unsigned(size)) return false;
     auto *points = reinterpret_cast<Waypoint *>(h+1);
@@ -54,6 +55,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     auto *places = reinterpret_cast<Start *>(links+h->arcs);
     auto *objects = reinterpret_cast<PropLocation *>(places+h->starts);
     auto *items = reinterpret_cast<PickupLocation *>(objects+h->props);
+    const auto *table = reinterpret_cast<const Catalog *>(items+h->pickups);
+    for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (unsigned i=0; i<h->nodes; ++i)
         if (points[i].first>h->arcs || points[i].neighbors>h->arcs-points[i].first) return false;
     for (unsigned i=0; i<h->arcs; ++i) if (links[i].to>=h->nodes) return false;
@@ -68,6 +71,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     starts=places;
     props=objects;
     pickups=items;
+    catalog=table;
     rules=settings;
     bytes=unsigned(size);
     return true;
@@ -197,5 +201,77 @@ const PropLocation *Level::prop(unsigned i) const
 const PickupLocation *Level::pickup(unsigned i) const
 {
     return i<pickupCount() && (pickups[i].modes&rules.creationMask()) ? pickups+i : nullptr;
+}
+
+bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
+                        unsigned &count, Random &rng) const
+{
+    count = 0;
+    if (!header || (capacity && !out)) return false;
+    unsigned preset = selection.preset==~0u ? header->set : selection.preset;
+    if (rules.mode==6) {
+        switch (header->level) {
+        case 5: preset=4; break;
+        case 8: preset=2; break;
+        case 9: case 12: preset=7; break;
+        default: preset=12; break;
+        }
+    }
+    if (preset>=18) return false;
+    const auto *set = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
+    Random sequence = rng;
+    for (unsigned i=0; i<pickupCount(); ++i) {
+        const auto *p = pickup(i);
+        if (!p || (rules.mode==5 && p->category==1)) continue;
+        const int code = p->model;
+        unsigned id = 0, value = 0, group = p->settings[1], amount = 0;
+        bool paired = false;
+        if (code>=0) {
+            id = (rules.flags&32) && rules.challenge==7 && code==324 ? 334 : code;
+            value = code;
+        } else if ((code>=-5) || (code<=-21 && code>=-25)) {
+            const bool box = code<=-21;
+            const unsigned choice = set[(box ? -21 : -1)-code];
+            if (choice>=33) return false;
+            const auto &row = catalog->choices[choice];
+            if (!row.model) continue;
+            id = box ? row.box : row.model;
+            value = box ? row.single : choice;
+            group = row.group;
+            amount = box ? 0 : row.amount;
+        } else if (code>=-9) {
+            const unsigned team = -5-code;
+            if (!(selection.teamMask & (1u<<team))) continue;
+            id = 337+team;
+            paired = rules.mode==2;
+        } else if (code==-30 || code==-31) id=353;
+        else if (code==-32 || code==-33) id=catalog->armour+unsigned(code==-33);
+        else return false;
+        if (id<320 || id>384 || count>=capacity || (paired && capacity-count<2)) return false;
+        const bool small = id>=342 && id<=352;
+        float height = p->transform[3], scale = 1;
+        if (rules.mode==7 && small) height -= 0.15f;
+        else if (p->category==8) height += 0.12f;
+        else if (rules.mode!=7 && p->category==2 && !small)
+            height += id==360 || id==381 || id==364 ? 0.3f : 0.2f;
+        if (rules.mode!=7 && p->category!=16) {
+            switch (id) {
+            case 360: case 369: case 383: scale=2; break;
+            case 365: scale=1.3f; break;
+            case 378: scale=1.4f; break;
+            case 364: case 381: scale=1.6f; break;
+            }
+        }
+        const float roll = (rules.mode==7 || p->category==16) && !small ? p->transform[2] : 0;
+        auto phase = [&]() { return float(sequence.next()) * (1.f/4294967296.f); };
+        out[count++] = {p,catalog->names[id-320],id,p->category,value,group,amount,
+                        height,roll,phase(),scale};
+        if (paired) {
+            const unsigned bag = 314-code;
+            out[count++] = {p,catalog->names[bag-320],bag,1,0,p->settings[1],0,0.5f,0,phase(),1};
+        }
+    }
+    rng = sequence;
+    return true;
 }
 }

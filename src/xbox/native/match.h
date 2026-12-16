@@ -6,6 +6,7 @@ namespace tsx {
 struct MatchSetup {
     unsigned number;
     Rules rules;
+    ItemSelection selection;
     SpawnRequest local[4];
     unsigned players;
     const ModelRequest *models;
@@ -20,6 +21,7 @@ struct MatchSetup {
 class Match {
     struct Prop {
         const PropLocation *source;
+        const Pickup *pickup;
         Matrix *pose;
         uint16_t rooms[10];
     };
@@ -27,14 +29,17 @@ class Match {
     Level level;
     LocalPlayers players{};
     std::unique_ptr<Prop[]> props;
+    std::unique_ptr<Pickup[]> pickups;
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
-    unsigned propCount = 0, capacity = 0;
+    unsigned propCount = 0, pickupCount = 0, capacity = 0;
     bool place(unsigned index, Matrix *pose, const MatchSetup &setup);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     LocalPlayers &local() { return players; }
     const Level &map() const { return level; }
+    unsigned itemCount() const { return pickupCount; }
+    const Pickup &item(unsigned i) const { return pickups[i]; }
     World &environment() { return world; }
     bool render(Display &display, const Placement *dynamic, unsigned count,
                 const Pass &solid, const Pass &transparent, uint32_t clearColor,
