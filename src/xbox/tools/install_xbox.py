@@ -65,8 +65,9 @@ def main():
         raise ValueError("Build the Xbox HDD executable first")
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
-                                                b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan")):
-        raise ValueError("This executable lacks native mesh, animation, texture or audio support")
+                                                b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
+                                                b"D:\\levels\\")):
+        raise ValueError("The executable lacks support for the native Xbox asset set")
     if "-DTS_XBOX60_QA=1" in flags:
         print("This executable includes Xbox diagnostics.", flush=True)
     if not args.image.is_file():
@@ -104,6 +105,8 @@ def main():
                         str(source), str(stage)], cwd=ROOT, env=env, check=True)
         subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xanim.py"),
                         str(source), str(stage / "motion.xan")], cwd=ROOT, env=env, check=True)
+        subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xlevel.py"),
+                        str(source), str(stage / "levels")], cwd=ROOT, env=env, check=True)
         for src in [xbe, *(ROOT / "src/xbox/assets" / name for name in
                            ("TitleMeta.xbx", "TitleImage.xbx", "SaveImage.xbx"))]:
             dst = stage / src.name

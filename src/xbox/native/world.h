@@ -44,6 +44,7 @@ public:
                  const Placement *items, unsigned count);
     bool draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
     Rooms &graph() { return rooms; }
+    const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }
     Ground groundAt(Point p, uint16_t mask) const;
     unsigned roomAt(Point feet, float height, uint16_t mask) const;

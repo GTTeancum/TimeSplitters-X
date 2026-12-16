@@ -1,0 +1,122 @@
+"""Resolve fixed-level setup and navigation records from the verified USA disc."""
+from pathlib import Path
+import struct
+import sys
+
+
+class Image:
+    def __init__(self, path):
+        self.data = path.read_bytes()
+        start, = struct.unpack_from("<I", self.data, 28)
+        width, n = struct.unpack_from("<HH", self.data, 42)
+        self.segments = [struct.unpack_from("<5I", self.data, start+i*width) for i in range(n)]
+
+    def offset(self, address):
+        for kind, start, base, _, size in self.segments:
+            if kind == 1 and base <= address < base+size:
+                return start+address-base
+        raise ValueError("Level record outside disc image")
+
+    def read(self, fmt, address):
+        return struct.unpack_from("<"+fmt, self.data, self.offset(address))
+
+    def model(self, number):
+        kind, _, _, name, _, _, flags = self.read("7I", 0x3590c0+28*number)
+        pos = self.offset(name)
+        key = self.data[pos:self.data.index(b"\0", pos)].removeprefix(b"host0:")
+        if not key.startswith(b"ob/") or len(key)>47:
+            raise ValueError("Bad prop model")
+        return kind, flags, key
+
+    def setup(self, level, story):
+        # Extract the addresses selected by the two authored level tables.
+        first, table, sentinel = ((2, 0x3a12d0, 0x227b84) if story else
+                                  (1, 0x3a1120, 0x227ae8))
+        if level < first:
+            return None
+        entry, = self.read("I", table+4*(level-first))
+        if entry == sentinel:
+            return None
+        upper, a, b = self.read("3I", entry)
+        lower = a if a >> 16 == 0x2445 else b
+        if upper >> 16 != 0x3c02 or lower >> 16 != 0x2445:
+            raise ValueError("Unknown level setup address")
+        ptr = (upper & 65535)*65536 + ((lower & 65535) ^ 32768) - 32768
+        return self.read("24I", ptr)
+
+
+def navigation(data):
+    version, n, edges = struct.unpack_from("<3I", data)
+    if version != 1 or len(data)!=12+28*n+20*edges or n>65535 or edges>65535:
+        raise ValueError("Bad navigation table")
+    ids, nodes, links = {}, [], []
+    for i in range(n):
+        ref, flags, group, x, y, z, yaw = struct.unpack_from("<IIh2x4f", data, 12+28*i)
+        if ref in ids:
+            raise ValueError("Ambiguous waypoint")
+        ids[ref] = i
+        nodes.append((ref, flags, group, x, y, z, yaw))
+        links.append([])
+    for flags, a, b, _, _ in struct.iter_unpack("<5I", data[12+28*n:]):
+        left, right = ids[a], ids[b]
+        links[left].append((right, flags))
+        links[right].append((left, flags))
+    pads, arcs = bytearray(), bytearray()
+    for row, adjacent in zip(nodes, links):
+        ref, flags, group, *pose = row
+        pads.extend(struct.pack("<IIhH4fI", ref, flags, group, len(adjacent), *pose, len(arcs)//8))
+        for neighbor, flags in adjacent:
+            arcs.extend(struct.pack("<II", neighbor, flags))
+    return ids, pads, arcs
+
+
+def level_file(image, number, story, setup, data, path):
+    title, code, tune, sky, glow, color = image.read("IIIiII", 0x333920+24*(number-1))
+    if code != number:
+        raise ValueError("Unexpected level metadata")
+    ids, pads, arcs = navigation(data)
+    starts, props, pickups = bytearray(), bytearray(), bytearray()
+    for i in range(setup[9]):
+        modes, ref, roles = image.read("3I", setup[8]+16*i)
+        starts.extend(struct.pack("<III", modes, ids[ref], roles))
+    for field in (2, 22):
+        for i in range(setup[field+1]):
+            modes, model, x, y, z, yaw, extra = image.read("II4fi", setup[field]+28*i)
+            kind, flags, name = image.model(model)
+            props.extend(struct.pack("<4I4fi48s", modes, model, kind, flags, x, y, z, yaw, extra, name))
+    for i in range(setup[5]):
+        row = list(image.read("Ii9I", setup[4]+48*i))
+        row[6] = ids[row[6]]
+        pickups.extend(struct.pack("<Ii9I", *row))
+    header = struct.pack("<4s5Ii8I", b"XLV1", number, int(story), title, tune, color,
+                         sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
+                         len(starts)//12, len(props)//84, len(pickups)//44)
+    with path.open("xb") as out:
+        out.write(header+pads+arcs+starts+props+pickups)
+
+
+def build(source, target):
+    image = Image(source / "SLUS_200.90")
+    target.mkdir()
+    with (source / "PAK/MISC.PAK").open("rb") as f:
+        magic, table, size = struct.unpack("<4sII", f.read(12))
+        if magic != b"P4CK" or size%60:
+            raise ValueError("Invalid waypoint archive")
+        f.seek(table)
+        files = {raw.partition(b"\0")[0].decode("ascii"): (start, length, flags)
+                 for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size))}
+        for number in range(1, 29):
+            for story in (False, True):
+                setup = image.setup(number, story)
+                if setup is None:
+                    continue
+                pos, length, flags = files[f"pad/data/level{number}.raw"]
+                if flags:
+                    raise ValueError("Unsupported waypoint format")
+                f.seek(pos)
+                path = target / f"{'s' if story else 'a'}{number}.xlv"
+                level_file(image, number, story, setup, f.read(length), path)
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]), Path(sys.argv[2]))

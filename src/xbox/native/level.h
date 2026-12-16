@@ -1,0 +1,100 @@
+#pragma once
+#include "camera.h"
+#include "world.h"
+
+namespace tsx {
+class Random {
+    uint64_t state = 558189139;
+    unsigned calls = 0;
+public:
+    void seed(uint32_t value) { state = uint64_t(value)+1; calls = 0; }
+    uint32_t next();
+    unsigned draws() const { return calls; }
+};
+
+struct Rules {
+    unsigned mode, difficulty, challenge;
+    uint32_t flags;
+    uint32_t creationMask() const;
+    uint32_t spawnMask() const;
+};
+struct Waypoint {
+    uint32_t reference, flags;
+    int16_t group;
+    uint16_t neighbors;
+    Point position;
+    float yaw;
+    uint32_t first;
+};
+struct Connection { uint32_t to, flags; };
+struct Start { uint32_t modes, waypoint, roles; };
+struct PropLocation {
+    uint32_t modes, model, kind, flags;
+    Point position;
+    float yaw;
+    int32_t extra;
+    char asset[48];
+};
+struct PickupLocation {
+    uint32_t modes;
+    int32_t model;
+    uint32_t category;
+    float delay;
+    uint32_t settings[2], waypoint;
+    float transform[4];
+};
+struct SpawnRequest {
+    unsigned slot, team;
+    bool ai;
+    int challengeRef = -1;
+};
+struct PlayerStart {
+    PlayerView view;
+    int waypoint;
+};
+struct LocalPlayers {
+    PlayerView views[4];
+    int occupied[4];
+    unsigned count = 0;
+};
+
+class Level {
+    struct Header {
+        char magic[4];
+        uint32_t level, story, title, track, color;
+        int32_t sky;
+        uint32_t glow, flags, set, nodes, arcs, starts, props, pickups;
+    };
+    std::unique_ptr<uint8_t[]> memory;
+    const Header *header = nullptr;
+    Waypoint *nodes = nullptr;
+    const Connection *arcs = nullptr;
+    const Start *starts = nullptr;
+    const PropLocation *props = nullptr;
+    const PickupLocation *pickups = nullptr;
+    Rules rules{};
+    char geometry[48]{};
+    bool located = false;
+    unsigned bytes = 0;
+public:
+    bool open(unsigned number, Rules settings, unsigned budget);
+    bool locate(const World &world);
+    unsigned residentBytes() const { return bytes; }
+    const char *background() const { return geometry; }
+    unsigned tune() const { return header && header->track ? 1000+header->track : 0; }
+    unsigned title() const { return header ? header->title : 0; }
+    unsigned waypointCount() const { return header ? header->nodes : 0; }
+    const Waypoint &waypoint(unsigned id) const { return nodes[id]; }
+    const Connection *connections(unsigned id) const { return arcs+nodes[id].first; }
+    int lookup(unsigned reference) const;
+    int nearest(Point point, float exclusionRadius = 0) const;
+    int choose(const SpawnRequest &request, const int *occupied, unsigned count, Random &rng) const;
+    bool playerStart(const World &world, int index, float height, float eyeInset, PlayerStart &out) const;
+    bool startLocal(const World &world, const SpawnRequest *requests, unsigned number,
+                    Random &rng, LocalPlayers &players);
+    unsigned propCount() const { return header ? header->props : 0; }
+    const PropLocation *prop(unsigned i) const;
+    unsigned pickupCount() const { return header ? header->pickups : 0; }
+    const PickupLocation *pickup(unsigned i) const;
+};
+}
