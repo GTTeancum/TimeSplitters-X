@@ -256,6 +256,18 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     return true;
 }
 
+bool Display::menu(Overlay paint, void *context, unsigned tick)
+{
+    Camera camera{};
+    camera.viewport = {0,0,640,480};
+    if (!active || !paint || !begin(0xff000000) || !Geometry::overlay(commands) ||
+        !paint(commands,camera,0,context)) {
+        ++submits.errors;
+        return false;
+    }
+    return finish(nextFrame(),tick);
+}
+
 bool Display::renderPlayers(World &world, const PlayerView *players, unsigned number,
                             const Placement *items, unsigned count, const Pass &solid,
                             const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,

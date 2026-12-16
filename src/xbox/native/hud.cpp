@@ -144,6 +144,28 @@ struct Canvas {
 };
 }
 
+bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
+{
+    Menu &m=*static_cast<Menu *>(context);
+    Canvas b{out,*m.art,*m.fonts,camera.viewport};
+    if (!m.rows) {
+        for (unsigned i=0;i<3;++i) {
+            Surface s{};
+            if (!m.art->surface(m.logo[i],s)) return false;
+            b.rect(256*i,0,s.width,224,white,white,m.logo[i],0,0,
+                   float(s.width)/s.pitchWidth,float(s.height)/s.pitchHeight);
+        }
+        b.text(0,"PRESS START",320,188,1);
+    } else {
+        int top=112-int(m.rows)*10;
+        b.rect(112,top-8,416,m.rows*20+16,0x70102038,0x70000814);
+        b.rect(116,top+20*m.row,408,19,0x683080c0,0x680c3050);
+        for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*20+4,1);
+    }
+    b.flush();
+    return b.ok;
+}
+
 bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
 {
     if (slot>=r.local || !Geometry::overlay(out)) return false;
@@ -222,6 +244,11 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
                 b.text(sy,buf,x-20,y+2,2);
             }
         }
+    }
+    if (!r.time.elapsed) {
+        b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
+        b.text(0,"PAUSED",(win.left+win.right)/2,(win.top+win.bottom)/2-10,1);
+        b.text(1,"START  RESUME    BACK  QUIT",(win.left+win.right)/2,(win.top+win.bottom)/2+4,1);
     }
     b.flush();
     if (b.ok) ++views;

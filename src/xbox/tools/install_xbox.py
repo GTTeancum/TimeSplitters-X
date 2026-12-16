@@ -59,20 +59,19 @@ def main():
     args = parser.parse_args()
     if not BUILD.resolve().is_relative_to(ROOT):
         raise ValueError("Build directory outside repository")
-    xbe = BUILD / "iso/default.xbe"
-    flags = (BUILD / "gen/measure.flags").read_text().split()
-    if "-DTS_XBOX60_HDD=1" not in flags or not xbe.is_file():
-        raise ValueError("Build the Xbox HDD executable first")
+    xbe = BUILD / "native/default.xbe"
+    if not xbe.is_file():
+        raise ValueError("Build the Xbox title with make -f src/xbox/native/Makefile first")
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\", b"D:\\roster.xrc")):
+                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
+                                                b"D:\\roster.xrc",
+                                                b"TSX-NATIVE-1")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
-    if "-DTS_XBOX60_QA=1" in flags:
-        print("This executable includes Xbox diagnostics.", flush=True)
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
-    destination = BUILD / "install/TimeSplitters60"
+    destination = BUILD / "install/TimeSplitters-X"
     if not destination.parent.resolve().is_relative_to(BUILD.resolve()):
         raise ValueError("Install folder outside build directory")
     if os.path.lexists(destination):

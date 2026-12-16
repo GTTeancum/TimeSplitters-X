@@ -1,0 +1,234 @@
+#ifdef TSX_TITLE
+#include "roster.h"
+#include "../xbox_log.h"
+#include <cstdio>
+#include <cstring>
+
+extern "C" unsigned int pb_vbl_count(void);
+
+namespace tsx {
+namespace {
+struct Arena { uint32_t number, modes; char name[32]; };
+struct Arcade {
+    Arena maps[28];
+    unsigned count=0, map=0, mode=3, players=1, bots=6, minutes=10, limit=10;
+    unsigned ports[4]{}, character[4]{0,1,2,3};
+    bool radar=true;
+    bool read()
+    {
+        static_assert(sizeof(Arena)==40);
+        auto f=std::fopen("D:\\levels\\arcade.xar","rb");
+        if (!f) return false;
+        char magic[4];
+        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR1",4) &&
+                std::fread(&count,4,1,f)==1 && count && count<=28 &&
+                std::fread(maps,sizeof(Arena),count,f)==count;
+        std::fclose(f);
+        if (!ok) return false;
+        for (unsigned i=0;i<count;++i) {
+            if (!maps[i].number || maps[i].number>28 || maps[i].name[31]) return false;
+            for (unsigned char c : maps[i].name) if (c && (c<32 || c>126)) return false;
+        }
+        return cycleMap(1,count-1);
+    }
+    bool cycleMap(int step,unsigned from)
+    {
+        for (unsigned i=0;i<count;++i) {
+            from=(from+count+step)%count;
+            if (maps[from].modes&(1u<<(mode-1))) { map=from; return true; }
+        }
+        return false;
+    }
+    void change(unsigned row,int step)
+    {
+        auto move=[step](unsigned &n,unsigned low,unsigned high) {
+            if (step>0) n=n>=high ? low : n+1;
+            else n=n<=low ? high : n-1;
+        };
+        switch (row) {
+        case 0:
+            for (unsigned i=0;i<6;++i) {
+                move(mode,1,6);
+                if ((maps[map].modes&(1u<<(mode-1))) || cycleMap(step,map)) break;
+            }
+            if (mode==4 && !bots) bots=1;
+            break;
+        case 1: cycleMap(step,map); break;
+        case 2: move(players,1,4); break;
+        case 3: move(bots,mode==4 ? 1 : 0,10); break;
+        case 4: move(minutes,0,60); break;
+        case 5: move(limit,0,99); break;
+        case 6: radar=!radar; break;
+        }
+    }
+};
+
+// Keep the front end's GPU pages alive through its last flip. Destroy its
+// controller handles and textures before allocating the level and sample bank.
+struct Fence {
+    Display &screen;
+    ~Fence() { screen.drain(); }
+};
+bool configure(Display &video,Arcade &game,bool title,const char *notice)
+{
+    Textures art;
+    Hud fonts{};
+    Menu menu{&art,&fonts};
+    Controllers pads;
+    if (!pads.open() || !art.open() || !fonts.open(art)) return false;
+    art.beginSelection();
+    for (unsigned i=0;i<3;++i) {
+        char name[48];
+        std::snprintf(name,sizeof name,"textures/misc/splitters_logo_%u.qpm",i+1);
+        menu.logo[i]=art.find(name);
+        if (!art.select(menu.logo[i])) return false;
+    }
+    if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
+    Fence fence{video};
+    const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand"};
+    unsigned owner=game.ports[0];
+    pads.poll();
+    bool waiting=false;
+    for (;;) {
+        pads.poll();
+        if (title || !pads.get(owner).attached) {
+            for (unsigned i=0;i<4;++i) if (pads.get(i).pressed&StartButton) {
+                owner=i;
+                title=false;
+                break;
+            }
+        } else {
+            unsigned key=pads.get(owner).pressed;
+            if (key&BackButton || key&B) { title=true; waiting=false; }
+            if (key&Up) menu.row=(menu.row+7)%8;
+            if (key&Down) menu.row=(menu.row+1)%8;
+            if (key&(Left|Right)) { game.change(menu.row,key&Left ? -1 : 1); waiting=false; }
+            if ((key&StartButton) || ((key&A) && menu.row==7)) {
+                game.ports[0]=owner;
+                unsigned joined=1;
+                for (unsigned i=0;i<4;++i)
+                    if (i!=owner && pads.get(i).attached) game.ports[joined++]=i;
+                if (joined>=game.players) {
+                    constexpr char line[]="[TS:segment] frontend\n";
+                    xboxLogWrite(line,sizeof line-1);
+                    video.resetMeasurements();
+                    return true;
+                }
+                waiting=true;
+            }
+        }
+        menu.rows=title ? 0 : 8;
+        auto &label=menu.labels;
+        std::snprintf(label[0],32,"%s",names[game.mode]);
+        std::snprintf(label[1],32,"%s",game.maps[game.map].name);
+        std::snprintf(label[2],32,"Players     %u",game.players);
+        std::snprintf(label[3],32,"Bots     %u",game.bots);
+        std::snprintf(label[4],32,"Minutes     %u",game.minutes);
+        std::snprintf(label[5],32,"Score Limit     %u",game.limit);
+        std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
+        std::snprintf(label[7],32,"%s",waiting ? "Connect Controllers" : notice);
+        if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
+    }
+}
+
+struct Events {
+    unsigned lastActor=0,lastItem=0,deliveries=0;
+    static void pickup(const ItemEvent &e,void *context)
+    {
+        auto &s=*static_cast<Events *>(context);
+        s.lastActor=e.actor;
+        s.lastItem=e.item;
+        if (e.kind==ItemEvent::BagDelivered) ++s.deliveries;
+    }
+};
+
+bool play(Display &video,Audio &audio,const Arcade &game)
+{
+    MatchSetup setup{};
+    const bool teams=game.mode==2 || game.mode==4 || game.mode==5 || game.mode==6;
+    setup.number=game.maps[game.map].number;
+    setup.rules={game.mode,1,0,(teams ? 1u : 0u)|(game.radar ? 2u : 0u)};
+    setup.selection.teamMask=teams ? 6 : 0;
+    setup.players=game.players;
+    setup.timeLimitTicks=game.minutes*3600;
+    setup.scoreLimit=game.limit;
+    setup.levelBudget=2u<<20;
+    setup.dynamic.geometryAndTextures=36u<<20;
+    setup.lightDirections={{{.6f,-.8f,0,0},{.8f,.6f,0,0},{0,0,-1,0},{0,0,0,1}}};
+    setup.lightColors={{{.5f,.5f,.5f,0},{.25f,.25f,.25f,0},{.2f,.2f,.2f,0},{.5f,.5f,.5f,0}}};
+    ControlProfile controls[4]{};
+    Participant actors[14]{};
+    unsigned size=game.players+game.bots;
+    for (unsigned i=0;i<size;++i) {
+        auto &p=actors[i];
+        p.autonomous=i>=game.players;
+        p.character=p.autonomous ? i : game.character[i];
+        if (teams) p.team=1+i%2;
+        if (game.mode==4) p.team=i<=game.players ? 1 : 2;
+        if (game.mode==6) p.team=p.autonomous ? 2 : 1;
+        if (!p.autonomous) {
+            controls[i].port=game.ports[i];
+            setup.local[i]={i,p.team,false};
+        }
+    }
+    Session session(video,audio);
+    Roster roster(session);
+    Events events{};
+    Fence fence{video};
+    SessionSound sound{nullptr,0,4u<<20,1,1};
+    char line[160];
+    int n=std::snprintf(line,sizeof line,"[TS:load] level=%u mode=%u players=%u bots=%u\n",
+                        setup.number,game.mode,game.players,game.bots);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    if (!roster.start(setup,sound,pb_vbl_count(),Events::pickup,&events,
+                      controls,actors,size,6u<<20)) {
+        constexpr char failure[]="[TS:load] failed during roster start\n";
+        xboxLogWrite(failure,sizeof failure-1);
+        return false;
+    }
+    Pass solid{},transparent{};
+    transparent.blend=Blend::Alpha;
+    transparent.depthWrite=false;
+    bool paused=false;
+    while (roster.objectives().outcome==ObjectiveState::Playing) {
+        auto time=roster.begin();
+        if (!time.interfaceTicks) return false;
+        unsigned key=0;
+        for (unsigned i=0;i<game.players;++i) key|=session.input(i).pressed;
+        if (!roster.submit(nullptr,0,solid,transparent,0xff000000,nullptr,nullptr)) {
+            n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",time.level);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+            return false;
+        }
+        if (paused && (key&BackButton)) break;
+        if (key&StartButton) session.pause(paused=!paused);
+    }
+    n=std::snprintf(line,sizeof line,"[TS:round] level=%u mode=%u outcome=%u lastActor=%u lastItem=%u delivered=%u\n",
+                        setup.number,game.mode,unsigned(roster.objectives().outcome),
+                        events.lastActor,events.lastItem,events.deliveries);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    return true;
+}
+}
+
+int title()
+{
+    xboxLogInit();
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-1\n";
+    xboxLogWrite(banner,sizeof banner-1);
+    Arcade game{};
+    Display video;
+    Audio mixer;
+    if (!video.open() || !game.read()) return 1;
+    bool first=true;
+    const char *notice="Start Game";
+    while (configure(video,game,first,notice)) {
+        first=false;
+        notice=play(video,mixer,game) ? "Start Game" : "Match failed - retry";
+    }
+    return 1;
+}
+}
+
+int main() { return tsx::title(); }
+#endif

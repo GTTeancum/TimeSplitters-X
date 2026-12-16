@@ -3,6 +3,15 @@
 
 namespace tsx {
 class Roster;
+struct Hud;
+struct Menu {
+    const Textures *art;
+    Hud *fonts;
+    uint32_t logo[3];
+    unsigned row, rows;
+    char labels[10][32];
+    static bool paint(Commands &out, const Camera &camera, unsigned, void *context);
+};
 struct Hud {
     struct Glyph { uint8_t x,y,w,h; int8_t top,left,right,spacing; };
     struct Font { Glyph glyphs[96]; int8_t pairs[121]; };

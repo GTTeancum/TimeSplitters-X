@@ -181,6 +181,7 @@ def build(source, target):
     image = Image(source / "SLUS_200.90")
     target.mkdir()
     hud_fonts(image, target / "hud.xhf")
+    arenas = []
     with (source / "PAK/MISC.PAK").open("rb") as f:
         magic, table, size = struct.unpack("<4sII", f.read(12))
         if magic != b"P4CK" or size%60:
@@ -199,6 +200,26 @@ def build(source, target):
                 f.seek(pos)
                 path = target / f"{'s' if story else 'a'}{number}.xlv"
                 level_file(image, number, story, setup, f.read(length), path)
+                if story:
+                    continue
+                modes = 0
+                for j in range(setup[9]):
+                    flags, _, roles = image.read("3I", setup[8]+16*j)
+                    if roles & 2:
+                        modes |= flags & 63
+                if not setup[13]:
+                    modes &= ~8
+                if modes:
+                    title, = image.read("I", 0x333920+24*(number-1))
+                    pointer, = image.read("I", 0x313750+4*title)
+                    pos = image.offset(pointer)
+                    label = image.data[pos:image.data.index(b"\0", pos)]
+                    if not 0 < len(label) < 32 or not all(32 <= b < 127 for b in label):
+                        raise ValueError("Invalid arcade arena name")
+                    arenas.append(struct.pack("<II32s", number, modes, label))
+    with (target / "arcade.xar").open("xb") as out:
+        out.write(struct.pack("<4sI", b"XAR1", len(arenas)))
+        out.writelines(arenas)
 
 
 if __name__ == "__main__":
