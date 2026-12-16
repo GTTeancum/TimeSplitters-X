@@ -141,6 +141,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     routes = {};
     pickups.reset();
     states.reset();
+    pickupIndex={};
     items.reset();
     baseCount = propCount = pickupCount = capacity = 0;
     bagCount = bagDelay = 0;
@@ -239,6 +240,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
                                     obj.mesh->bounds(),props[i].pose.root.world,defense)) return false;
         }
     }
+    // Prepend in reverse so destination queries preserve authored ties.
+    if (!pickupIndex.open(pickupCount)) return false;
+    for (unsigned i=pickupCount;i--;) pickupIndex.add(i,pickups[i],states[i].anchor);
     collision.finishScenery();
     if (!initDoors() || !level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
     rng = sequence;

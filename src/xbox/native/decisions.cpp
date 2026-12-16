@@ -41,10 +41,11 @@ Destination Roster::choose(unsigned slot, Destination rejected)
     auto roll = [&]() { return float(session.sequence().next())*0x1p-32f; };
     Destination result{};
     float best = FLT_MAX;
+    const auto &targets=game.itemIndex();
 
     if (rules.mode==1) {
-        for (unsigned i=0; i<game.itemCount(); ++i)
-            if (game.item(i).category==1 && game.available(i) && !avoid(Destination::Item,i))
+        for (unsigned i:targets.bagItems())
+            if (game.available(i) && !avoid(Destination::Item,i))
                 return {Destination::Item,i};
         unsigned carrier = count;
         for (unsigned i=0; i<count; ++i)
@@ -67,16 +68,16 @@ Destination Roster::choose(unsigned slot, Destination rejected)
     }
     if (rules.mode==2 || rules.mode==5) {
         if (inv.bag<game.itemCount()) {
-            for (unsigned i=0; i<game.itemCount(); ++i) {
+            for (unsigned i:targets.deliveryPoints()) {
                 const auto &p = game.item(i);
-                if (p.category==16 && p.group==team && game.available(i) && !avoid(Destination::Item,i))
+                if (p.group==team && game.available(i) && !avoid(Destination::Item,i))
                     result = {Destination::Item,i};
             }
             return result;
         }
-        for (unsigned i=0; i<game.itemCount(); ++i) {
+        for (unsigned i:targets.bagItems()) {
             const auto &p = game.item(i);
-            if (p.category!=1 || p.group==team || !game.available(i) || avoid(Destination::Item,i))
+            if (p.group==team || !game.available(i) || avoid(Destination::Item,i))
                 continue;
             const float d = itemDistance(i);
             if (d<best) { best=d; result={Destination::Item,i}; }
@@ -94,10 +95,10 @@ Destination Roster::choose(unsigned slot, Destination rejected)
     if (!inv.selected) {
         unsigned candidates[5], n = 0;
         const int here = session.waypoint(slot);
-        for (int code=-5; code<=-1; ++code) {
-            for (unsigned i=0; i<game.itemCount(); ++i) {
+        for (unsigned group=0;group<5;++group) {
+            for (unsigned i:targets.equipmentSlot(group)) {
                 const auto &p = game.item(i);
-                if (p.category!=2 || p.location->model!=code || !game.available(i) ||
+                if (!game.available(i) ||
                     int(p.location->waypoint)==here || avoid(Destination::Item,i)) continue;
                 candidates[n++] = i;
                 break;
@@ -108,10 +109,9 @@ Destination Roster::choose(unsigned slot, Destination rejected)
     const float effective = inv.health*(1+inv.armour);
     if (effective<=0.9f && roll()>=a.recoveryThreshold) {
         float benefit = 0;
-        for (unsigned i=0; i<game.itemCount(); ++i) {
+        for (unsigned i:targets.supplies()) {
             const unsigned category = game.item(i).category;
-            if ((category!=4 && category!=8) || !useful(inv,category) ||
-                !game.available(i) || avoid(Destination::Item,i))
+            if (!useful(inv,category) || !game.available(i) || avoid(Destination::Item,i))
                 continue;
             const bool prefer = category==4 ? inv.health<=0.6f : inv.health>=0.6f;
             const float score = (prefer ? 2.f : 1.f)/std::sqrt(itemDistance(i)+1e-12f);

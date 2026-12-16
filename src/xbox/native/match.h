@@ -1,6 +1,7 @@
 #pragma once
 #include "display.h"
 #include "level.h"
+#include "pickup_index.h"
 #include "navigation.h"
 #include "challenge.h"
 
@@ -70,6 +71,7 @@ class Match {
     std::unique_ptr<Prop[]> props;
     std::unique_ptr<Pickup[]> pickups;
     std::unique_ptr<ItemState[]> states;
+    PickupIndex pickupIndex;
     Inventory inventory[4]{};
     unsigned viewModels[33]{};
     uint32_t playerChoices = 0;
@@ -125,6 +127,7 @@ public:
     const Level &map() const { return level; }
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
+    const PickupIndex &itemIndex() const { return pickupIndex; }
     uint32_t foregroundChoices() const { return playerChoices; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
     Point itemPosition(unsigned i) const { return states[i].anchor; }

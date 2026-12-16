@@ -125,17 +125,22 @@ void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
 bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors,
                       unsigned count, Random &rng, ItemNotify notify, void *context)
 {
-    if (!players.count || !actors || count<players.count || !notify) return false;
+    if (!players.count || !actors || count<players.count || count>108 || !notify) return false;
     if (!(gameTicks>0)) return gameTicks==0;
     for (unsigned a=players.count; a<count; ++a)
         if (actors[a].active && !actors[a].inventory) return false;
     const unsigned first = propCount-pickupCount;
     if (mode==5) spawnBag(rng,notify,context);
-    for (unsigned i=0; i<pickupCount; ++i) {
+    pickupIndex.beginTick();
+    // Drain all expired timers before resolving any touches. Emit in item
+    // order to preserve sound and the shared random stream on tied returns.
+    for (;;) {
+        const unsigned i=pickupIndex.nextReturn();
+        if (i>=pickupCount || levelTicks-states[i].takenAt<900u) break;
+        pickupIndex.due();
+    }
+    for (unsigned i=pickupIndex.nextItem();i<pickupCount;i=pickupIndex.nextItem()) {
         auto &placement = items[first+i];
-        auto &state = states[i];
-        if (placement.object.playerMask || story || pickups[i].category==1 ||
-            levelTicks-state.takenAt<900u) continue;
         placement.object.playerMask = 15;
         const Pickup &p = pickups[i];
         Point pos = level.waypoint(p.location->waypoint).position;
@@ -147,15 +152,20 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
         notify({ItemEvent::Returned,i,~0u,0,views ? rng.next()&3u : ~0u,pos,false},context);
     }
     advanceItems(gameTicks,levelTicks);
-    for (unsigned i=0; i<pickupCount; ++i) {
+    const unsigned eligible=(story || mode==6) ? players.count : count;
+    for (unsigned a=0;a<eligible;++a) {
+        const auto &actor=actors[a];
+        if (!actor.active || actor.excluded) continue;
+        pickupIndex.gather(a,a<players.count ? players.views[a].feet : actor.feet);
+    }
+    for (unsigned i=pickupIndex.nextItem();i<pickupCount;i=pickupIndex.nextItem()) {
         if (!available(i)) continue;
         const Pickup &p = pickups[i];
         const auto &state = states[i];
         const Point anchor = itemPosition(i);
-        for (unsigned a=0; a<count; ++a) {
+        for (unsigned a=pickupIndex.nextActor(i);a<count;a=pickupIndex.nextActor(i)) {
             const auto &actor = actors[a];
             const bool local = a<players.count;
-            if (!actor.active || actor.excluded || (!local && (story || mode==6))) continue;
             const Point feet = local ? players.views[a].feet : actor.feet;
             const float y = feet.y-(local || actor.useFeetHeight ? 0.f : 0.35f);
             if (y<state.low || y>state.high) continue;
@@ -193,6 +203,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
             if (!take(level,p,inv,local,event)) continue;
             items[first+i].object.playerMask = 0;
             states[i].takenAt = levelTicks;
+            if (!story && !pickupIndex.schedule(i)) return false;
             notify(event,context);
             break;
         }

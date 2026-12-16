@@ -10,6 +10,7 @@ struct FrameTime {
 struct SessionStats {
     unsigned updates, catchupTicks, lateUpdates, longestUpdate, peakDebt;
     unsigned taken, returned, carried, delivered, missedCues;
+    uint64_t collectionCycles, peakCollectionCycles;
     AudioStats audio;
 };
 struct SessionSound {
