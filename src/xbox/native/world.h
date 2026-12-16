@@ -43,7 +43,14 @@ class World {
     std::unique_ptr<Prepared[]> prepared;
     std::unique_ptr<Joint[]> poses;
     std::unique_ptr<Member[]> members;
-    std::unique_ptr<unsigned[]> heads;
+    std::unique_ptr<unsigned[]> heads, tails;
+    const Placement *residentProps = nullptr;
+    unsigned propCount = 0, propLinks = 0;
+    Scene::Animate animateProp = nullptr;
+    void *propContext = nullptr;
+    unsigned &dynamicHead(unsigned room) {
+        return tails[room]==~0u ? heads[room] : members[tails[room]].next;
+    }
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
     unsigned geometryBytes = 0, packetBytes = 0, indexPayload = 0;
     unsigned sampled = 0;
@@ -57,6 +64,7 @@ public:
     bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                         const char *const *effects, unsigned effectCount, Limits limits,
                         const char *skyName);
+    bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
     void beginSampling() { sampled = 0; }

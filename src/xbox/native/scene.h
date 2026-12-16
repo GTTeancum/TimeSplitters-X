@@ -28,6 +28,7 @@ struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords;
     unsigned roomRuns, compiledDraws;
+    unsigned residentProps, visibleProps, animatedProps;
 };
 
 // The first draw sets camera-dependent state. The tail contains only
@@ -48,6 +49,7 @@ struct RoomLayer {
 struct Prepared {
     const Joint *pose;
     uint8_t views;
+    bool considered;
 };
 struct Visit {
     const Instance *object;
@@ -87,7 +89,9 @@ public:
     // Room traversal supplies the union of potential player masks per
     // instance. Only visible instances need a pose. Intersect each portal
     // separately when submitting so a second clip never loses geometry.
-    bool include(unsigned object, unsigned views);
+    using Animate = bool (*)(void *,unsigned);
+    bool include(unsigned object, unsigned views, Animate animate=nullptr,
+                 void *context=nullptr, unsigned slot=0);
     bool visit(unsigned camera, unsigned object, Clip portal, Visit &out);
     bool room(Commands &commands, const Textures &textures, const Pass &pass,
               const Visit &visit, const RoomLayer &layer);

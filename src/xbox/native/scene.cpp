@@ -97,7 +97,7 @@ bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, un
     return true;
 }
 
-bool Scene::include(unsigned id, unsigned views)
+bool Scene::include(unsigned id, unsigned views, Animate animate, void *context, unsigned slot)
 {
     if (id >= objectCount) return false;
     auto &object = objects[id];
@@ -111,6 +111,10 @@ bool Scene::include(unsigned id, unsigned views)
     }
     if (!mask) return true;
     if (!entry.pose) {
+        if (animate) {
+            ++stats.visibleProps;
+            if (animate(context,slot)) ++stats.animatedProps;
+        }
         if (!object.mesh || (!object.world && !object.motion) || !object.jointCount ||
             (!object.sampled && object.jointCount > capacity - stats.poseJoints) ||
             (object.mesh->lighting && !object.lightDirections)) return false;

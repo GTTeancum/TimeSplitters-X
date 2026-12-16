@@ -72,6 +72,9 @@ class Match {
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
     float spin = 0;
+    float spinCos=1, spinSin=0, bobTime=0;
+    bool propsDirty=true, spinStarted=false;
+    bool animateProp(unsigned index);
     unsigned mode = 0, number = 0;
     bool story = false;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;

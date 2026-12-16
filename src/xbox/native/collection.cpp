@@ -78,6 +78,7 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 
 void Match::moveBag(unsigned i, const Point *drop)
 {
+    propsDirty=true;
     const unsigned index = propCount-pickupCount+i;
     if (!place(index,props[index].pose,drop) && drop)
         place(index,props[index].pose);

@@ -34,6 +34,9 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     poses.reset();
     members.reset();
     heads.reset();
+    tails.reset();
+    residentProps=nullptr;
+    propCount=propLinks=0;
     geometryBytes = packetBytes = indexPayload = 0;
     if (!surfaces.load(archive,level,n,limits.geometryAndTextures)) return false;
     geometryBytes = surfaces.residentBytes();
@@ -92,8 +95,12 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     poses.reset(new (std::nothrow) Joint[poseLimit]);
     members.reset(new (std::nothrow) Member[linkLimit]);
     heads.reset(new (std::nothrow) unsigned[n]);
-    if (!objects || !prepared || !poses || !members || !heads) return false;
+    tails.reset(new (std::nothrow) unsigned[n]);
+    if (!objects || !prepared || !poses || !members || !heads || !tails) return false;
     for (unsigned i = 0; i < n; ++i) {
+        tails[i]=end;
+        heads[i]=i;
+        members[i]={i,end};
         const auto &r = rooms.get(i+1);
         Bounds box{{r.lower.x,r.lower.y,r.lower.z,1}, {r.upper.x,r.upper.y,r.upper.z,1}};
         objects[i] = {assets[i].mesh, box, &identity, &identity, identity, 1, 15};
@@ -111,14 +118,43 @@ Joint *World::sample(const MotionPose &pose, const Mesh &mesh)
     return out;
 }
 
+// Keep authored placements ahead of dynamic actors and the room mesh.
+// Only a relocation (such as dropping a bag) changes these memberships.
+bool World::bindProps(const Placement *items,unsigned count,Scene::Animate animate,void *context)
+{
+    const unsigned n=rooms.size();
+    if (!loaded || count>objectLimit-n || (count && (!items || !animate))) return false;
+    std::fill_n(tails.get(),n,end);
+    for (unsigned i=0;i<n;++i) heads[i]=i;
+    unsigned used=n;
+    for (unsigned i=count;i--;) {
+        const auto &p=items[i];
+        if (p.model>=modelCount || (p.roomCount && !p.rooms)) return false;
+        for (unsigned j=0;j<p.roomCount;++j) {
+            const unsigned room=p.rooms[j]-1u;
+            if (room>=n || used==linkLimit) return false;
+            if (tails[room]==end) tails[room]=used;
+            members[used]={n+i,heads[room]};
+            heads[room]=used++;
+        }
+    }
+    residentProps=items;
+    propCount=count;
+    propLinks=used-n;
+    animateProp=animate;
+    propContext=context;
+    return true;
+}
+
 bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                     const Placement *items, unsigned count)
 {
     frameReady = false;
     const unsigned n = rooms.size();
-    if (!loaded || (count && !items) || count > objectLimit-n ||
+    const unsigned base=n+propCount;
+    if (!loaded || (count && !items) || count > objectLimit-base ||
         !rooms.update(cameras, origins, players)) return false;
-    if (!scene.prepare(cameras, players, objects.get(), n+count, prepared.get(), poses.get(), poseLimit))
+    if (!scene.prepare(cameras, players, objects.get(), base+count, prepared.get(), poses.get(), poseLimit))
         return false;
     viewCount = players;
     for (unsigned i=0;i<players;++i) {
@@ -127,20 +163,35 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
     }
     // Collision has already populated the first part of the same frame arena.
     scene.stats.poseJoints = sampled;
+    scene.stats.residentProps=propCount;
     sampled = 0;
     for (unsigned i = 0; i < n; ++i) {
-        heads[i] = i;
-        members[i] = {i, end};
-        if (!scene.include(i, rooms.viewMask(i+1))) return false;
+        dynamicHead(i)=i;
+        const unsigned views=rooms.viewMask(i+1);
+        if (!views) continue;
+        if (!scene.include(i,views)) return false;
+        for (unsigned k=heads[i];k!=i;k=members[k].next) {
+            const unsigned id=members[k].object;
+            if (prepared[id].considered) continue;
+            prepared[id].considered=true;
+            const auto &p=residentProps[id-n];
+            if (!p.object.playerMask) continue;
+            unsigned mask=views;
+            for (unsigned j=0;j<p.roomCount;++j)
+                if (p.rooms[j]!=i+1) mask|=rooms.viewMask(p.rooms[j]);
+            objects[id]=p.object;
+            objects[id].mesh=assets[n+p.model].mesh;
+            if (!scene.include(id,mask,animateProp,propContext,id-n)) return false;
+        }
     }
     // Prepend in reverse so room lists keep the game's instance order.
-    unsigned used = n;
+    unsigned used = n+propLinks;
     for (unsigned i = count; i--;) {
         const Placement &item = items[i];
         if (item.model >= modelCount || (item.roomCount && !item.rooms)) return false;
         unsigned mask = 0;
-        objects[n+i] = item.object;
-        objects[n+i].mesh = assets[n+item.model].mesh;
+        objects[base+i] = item.object;
+        objects[base+i].mesh = assets[n+item.model].mesh;
         for (unsigned j = 0; j < item.roomCount; ++j) {
             const unsigned id = item.rooms[j];
             if (!id || id > n) return false;
@@ -148,10 +199,11 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
             if (!views) continue;
             mask |= views;
             if (used == linkLimit) return false;
-            members[used] = {n+i, heads[id-1]};
-            heads[id-1] = used++;
+            auto &head=dynamicHead(id-1);
+            members[used] = {base+i, head};
+            head = used++;
         }
-        if (!scene.include(n+i, mask)) return false;
+        if (!scene.include(base+i, mask)) return false;
     }
     frameReady = true;
     return true;

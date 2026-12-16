@@ -134,6 +134,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         (setup.modelCount && !setup.models)) return false;
     display.drain();
     spin = 0;
+    propsDirty=true;
+    spinStarted=false;
     mode = setup.rules.mode;
     difficulty = setup.rules.difficulty;
     number = setup.number;
@@ -164,9 +166,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     limits.instances += propCount;
     limits.links += 10*propCount;
     props.reset(new(std::nothrow) Prop[propCount]);
-    items.reset(new(std::nothrow) Placement[limits.instances]);
+    items.reset(new(std::nothrow) Placement[propCount]);
     std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount]);
-    if ((propCount && !props) || (limits.instances && !items) ||
+    if ((propCount && (!props || !items)) ||
         ((setup.modelCount || propCount) && !list)) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -253,29 +255,35 @@ void Match::advanceItems(float gameTicks, uint32_t levelTicks)
     if (!players.count || !(gameTicks>0)) return;
     spin = std::fmod(spin+2.f*gameTicks,360.f);
     const float angle = spin*0.017453292519943295f;
-    const float c = std::cos(angle), s = std::sin(angle);
+    spinCos=std::cos(angle);
+    spinSin=std::sin(angle);
+    bobTime=float(levelTicks)*0.035f;
+    spinStarted=true;
+}
+
+bool Match::animateProp(unsigned i)
+{
+    const auto &entry=props[i];
+    if (!spinStarted || !entry.pickup || !spins(*entry.pickup,story)) return false;
+    const auto &pickup=*entry.pickup;
+    const auto &obj=items[i].object;
+    const float c=spinCos,s=spinSin;
     const Matrix rotation{{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{0,0,0,1}}};
-    const float time = float(levelTicks)*0.035f;
-    for (unsigned i=propCount-pickupCount; i<propCount; ++i) {
-        const auto &entry = props[i];
-        const auto &pickup = *entry.pickup;
-        const auto &obj = items[i].object;
-        if (!obj.playerMask || !spins(pickup,story)) continue;
-        Point p = itemPosition(i-(propCount-pickupCount));
-        p.y += pickup.height;
-        if (bobs(pickup)) {
-            const unsigned sample = unsigned((time+pickup.phase*6.283185307179586)*
-                                              325.9493103027344+0.5) & 2047;
-            p.y += 0.075f*std::sin(sample*0.0030679615757712823f);
-        }
-        const float k = pickup.scale;
-        const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,1}}};
-        const Matrix lights = obj.lightDirections ? objectLights(entry.directions,rotation) : Matrix{};
-        for (unsigned j=0; j<obj.jointCount; ++j) {
-            entry.pose[j] = root;
-            if (obj.lightDirections) entry.pose[obj.jointCount+j] = lights;
-        }
+    Point p=itemPosition(i-(propCount-pickupCount));
+    p.y+=pickup.height;
+    if (bobs(pickup)) {
+        const unsigned sample=unsigned((bobTime+pickup.phase*6.283185307179586)*
+                                        325.9493103027344+0.5) & 2047;
+        p.y+=0.075f*std::sin(sample*0.0030679615757712823f);
     }
+    const float k=pickup.scale;
+    const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,1}}};
+    const Matrix lights=obj.lightDirections ? objectLights(entry.directions,rotation) : Matrix{};
+    for (unsigned j=0;j<obj.jointCount;++j) {
+        entry.pose[j]=root;
+        if (obj.lightDirections) entry.pose[obj.jointCount+j]=lights;
+    }
+    return true;
 }
 
 bool Match::render(Display &display, const Placement *dynamic, unsigned count,
@@ -283,8 +291,12 @@ bool Match::render(Display &display, const Placement *dynamic, unsigned count,
                    uint32_t gameFrame, uint32_t tick, Display::Overlay overlay, void *context)
 {
     if (!players.count || count>capacity || (count && !dynamic)) return false;
-    for (unsigned i=0; i<count; ++i) items[propCount+i] = dynamic[i];
-    return display.renderPlayers(world,players.views,players.count,items.get(),propCount+count,
+    if (propsDirty) {
+        auto animate=[](void *ctx,unsigned i) { return static_cast<Match *>(ctx)->animateProp(i); };
+        if (!world.bindProps(items.get(),propCount,animate,this)) return false;
+        propsDirty=false;
+    }
+    return display.renderPlayers(world,players.views,players.count,dynamic,count,
                                  solid,transparent,clearColor,gameFrame,tick,overlay,context);
 }
 }
