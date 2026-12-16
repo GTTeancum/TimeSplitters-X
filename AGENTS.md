@@ -20,6 +20,8 @@ Design memory residency and streaming for shared 64 MiB RAM across all seven are
 
 ## Mandatory priority order
 
+This priority order and the decision rule below apply only to TimeSplitters-X. Do not carry them into other projects.
+
 Choose work by severity and expected impact on displayed frame time. The seven replacements above define scope. Use the following order to schedule them.
 
 1. **Resolve blockers.** Address concrete risks that prevent the native game from running correctly on a stock 64 MiB Xbox, including memory exhaustion, corruption, hangs, and missing dependencies of the highest-impact rewrite.
