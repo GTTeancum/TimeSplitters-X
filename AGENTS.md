@@ -18,6 +18,25 @@ The following seven replacements are required.
 
 Design memory residency and streaming for shared 64 MiB RAM across all seven areas. Include any required format conversions in the installer. Only the installer and offline tools may target the host.
 
+## Mandatory priority order
+
+Choose work by severity and expected impact on displayed frame time. The seven replacements above define scope. Use the following order to schedule them.
+
+1. **Resolve blockers.** Address concrete risks that prevent the native game from running correctly on a stock 64 MiB Xbox, including memory exhaustion, corruption, hangs, and missing dependencies of the highest-impact rewrite.
+2. **Protect the 30 FPS floor.** First address the largest remaining causes of frames exceeding 33.33 ms, including spikes. Start with busy four-player split screen. A faster average cannot excuse a floor violation in any mode.
+3. **Reach sustained 60 FPS.** Close the remaining gap to 16.67 ms per displayed frame. Rank architectural replacements by recoverable milliseconds on the critical path, worst-frame impact, and how many modes and views benefit.
+4. **Complete remaining fidelity and coverage work.** Finish mode-specific scripts, animation variants, menus, audio details, and other outstanding behavior before testing. Bring a detail forward only when it blocks higher-priority work or its absence would hide a significant part of the actual workload. Preserve visuals, audio, gameplay, controls, progression, and speed throughout.
+
+### Current focus and decision rule
+
+The existing busy four-player capture puts rendering first. Its 1,118 full-report intervals averaged 80.82 ms. Rendering submission occupied 47.92 ms, including 20.61 ms of traversal, 14.10 ms of CPU preparation, and 13.21 ms in the graphics backend. Transform work accounted for 11.44 ms inside that backend. These timings overlap. They describe the measured build and cannot establish savings or current native performance.
+
+Start with the remaining native four-view transform and submission work. Trace what still repeats per camera, part, or draw after shared scene preparation. Then reassess shared simulation, visibility, memory traffic, streaming, and audio against the remaining risks. Do not credit work already removed a second time.
+
+At the start of every cycle and after any context reset, read this section and review the current source and existing measurements. State the highest remaining risk, the evidence, the expected recovery or uncertainty, and the architectural change that addresses it. If changing focus, explain what closed or displaced the previous priority. Do not continue a subsystem merely because it was edited last. Defer isolated fidelity work with no demonstrated frame-time benefit while higher priorities remain open.
+
+Report progress by subsystem, distinguishing written code from verified results. Use existing evidence and source inspection until the entire rewrite is written. Uncertainty does not authorize a profiling run.
+
 ## Scope and verification
 
 Before each rewrite cycle, use existing evidence to identify the subsystem being replaced, estimate the frame time it can recover and explain how its PS2 dependency will be removed. If a proposed change only makes the old path faster, do not pursue it. Do not substitute incremental optimization cycles for the rewrite.
