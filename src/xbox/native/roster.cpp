@@ -164,6 +164,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     objective.deadline = setup.timeLimitTicks;
     standings = {};
     actions = {};
+    bursts.reset(new(std::nothrow) BurstTick[burstHistory]{});
+    if (!bursts) { session.end(); return false; }
+    burstCursor=0;
     flying = 0;
     standings.scoreLimit = setup.scoreLimit;
     standings.remainingTicks = setup.timeLimitTicks;
@@ -291,6 +294,10 @@ void Roster::report() const
         "specialRequests=%u reloads=%u\n",actions.emitted,actions.peak,actions.exhausted,
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const int burstsLength=std::snprintf(line,sizeof line,
+        "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u\n",
+        actions.bursts,actions.rebounds,actions.pulses,actions.affected,actions.obstructed);
+    if (burstsLength>0 && unsigned(burstsLength)<sizeof line) xboxLogWrite(line,unsigned(burstsLength));
     const int traces = std::snprintf(line,sizeof line,
         "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);

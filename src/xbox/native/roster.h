@@ -85,11 +85,13 @@ struct Flight {
     Point origin, velocity;
     unsigned source, kind, age;
     float power;
+    unsigned rebounds=0;
 };
 
 struct ActionStats {
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
+    unsigned bursts, rebounds, pulses, affected, obstructed;
 };
 
 struct Character {
@@ -156,7 +158,19 @@ class Roster {
     Rules rules{};
     ObjectiveState objective{};
     Standings standings{};
-    Flight flights[50]{};
+    static constexpr unsigned flightLimit=50;
+    Flight flights[flightLimit]{};
+    struct Burst {
+        Point center;
+        unsigned source, kind;
+    };
+    struct BurstTick { Burst events[flightLimit]; unsigned count; };
+    static constexpr unsigned burstHistory=67;
+    std::unique_ptr<BurstTick[]> bursts;
+    unsigned burstCursor=0;
+    bool advanceBurstFlight(Flight &f);
+    void advanceBursts();
+    void hitBase(unsigned base,float power);
     unsigned flying = 0;
     ActionStats actions{};
     bool updateActions();

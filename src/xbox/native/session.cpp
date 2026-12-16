@@ -40,8 +40,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
-    // Two actions per choice, eight defense sounds and two story cues.
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+32*2+8+2]);
+    // Two actions per choice, defense, shared burst, rebound and story cues.
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+32*2+2+6+4+2]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
@@ -49,7 +49,6 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (match.defenseCount()) {
         cues[total++]=24;
         cues[total++]=25;
-        for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     }
     if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
     if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
@@ -62,9 +61,16 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         const auto &p = match.item(i);
         if (p.category==2 && p.value<33) present[p.value] = true;
     }
+    bool burst=match.defenseCount()!=0, rebound=false;
     for (unsigned i=1; i<=32; ++i) if (present[i])
-        for (const auto &a : match.map().equipment(i).actions)
-            if (a.kind>=2 && a.kind<=7) cues[total++] = a.cue;
+        for (const auto &a : match.map().equipment(i).actions) {
+            if (a.kind<2 || a.kind>12) continue;
+            cues[total++]=a.cue;
+            burst|=a.kind>=8;
+            rebound|=a.kind==10;
+        }
+    if (burst) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
+    if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;

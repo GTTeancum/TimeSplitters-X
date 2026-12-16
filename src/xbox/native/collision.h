@@ -4,6 +4,7 @@
 
 namespace tsx {
 struct XZ { float x, z; };
+struct SegmentHit { float fraction=1; Point normal{}; };
 struct Ground {
     float height = -FLT_MAX;
     unsigned room = 0, polygon = 0;
@@ -73,7 +74,7 @@ public:
     unsigned traversals() const { return queries; }
     unsigned visitedSurfaces() const { return candidates; }
     unsigned peakSurfaces() const { return peak; }
-    bool blocked(Point from, Point to, uint16_t mask) const;
+    bool blocked(Point from, Point to, uint16_t mask, SegmentHit *closest=nullptr) const;
     void clearPanels() { panelCount=0; }
     void panel(Point center, Point extent, float cosine, float sine);
     void sweepPanels(const Sweep &query, Contact &best) const;

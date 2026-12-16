@@ -161,9 +161,25 @@ void Collision::sweepPanels(const Sweep &q, Contact &best) const
     for (unsigned i=0;i<panelCount;++i) collide(panels[i],~0u,i,q,best);
 }
 
-bool Collision::blocked(Point a, Point b, uint16_t mask) const
+bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) const
 {
     const Point d{b.x-a.x,b.y-a.y,b.z-a.z};
+    if (closest) *closest={};
+    bool found=false;
+    // A visibility ray can end on a surface. A moving object must also
+    // register a contact exactly at the end of its current tick.
+    auto inRange=[&](float t) { return t>0 && (closest ? t<=1 : t<1); };
+    auto record=[&](float t,Point normal) {
+        if (!closest) return true;
+        if (!found || t<closest->fraction) {
+            found=true;
+            const float side=d.x*normal.x+d.y*normal.y+d.z*normal.z;
+            const float k=(side>0 ? -1.f : 1.f)/std::sqrt(
+                normal.x*normal.x+normal.y*normal.y+normal.z*normal.z);
+            *closest={t,{normal.x*k,normal.y*k,normal.z*k}};
+        }
+        return false;
+    };
     const Point low{std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};
     const Point high{std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};
     auto crosses = [&](const Barrier &w) {
@@ -172,10 +188,10 @@ bool Collision::blocked(Point a, Point b, uint16_t mask) const
         const float det=d.x*edge.z-d.z*edge.x;
         if (!det) return false;
         const float t=(offset.x*edge.z-offset.z*edge.x)/det;
-        if (t<=0 || t>=1) return false;
+        if (!inRange(t)) return false;
         const float u=(offset.x*d.z-offset.z*d.x)/det;
         const float y=a.y+t*d.y;
-        return u>=0 && u<=1 && y>=w.low && y<=w.high;
+        return u>=0 && u<=1 && y>=w.low && y<=w.high && record(t,{edge.z,0,-edge.x});
     };
     for (unsigned i=0;i<panelCount;++i)
         if (crosses(panels[i])) return true;
@@ -188,8 +204,9 @@ bool Collision::blocked(Point a, Point b, uint16_t mask) const
         const float det = n.x*d.x+n.y*d.y+n.z*d.z;
         if (!det) return false;
         const float t = (f.constant-(n.x*a.x+n.y*a.y+n.z*a.z))/det;
-        return t>0 && t<1 && inside(points+f.first,f.count,{a.x+t*d.x,0,a.z+t*d.z});
-    });
+        return inRange(t) && inside(points+f.first,f.count,{a.x+t*d.x,0,a.z+t*d.z}) &&
+               record(t,n);
+    }) || found;
 }
 
 void Collision::collide(const Barrier &w, unsigned room, unsigned id,

@@ -44,7 +44,7 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
                    -side.x*direction.y};
     auto &rng = session.sequence();
     for (unsigned i=0; i<n; ++i) {
-        if (flying==50) { actions.exhausted += n-i; break; }
+        if (flying==flightLimit) { actions.exhausted += n-i; break; }
         Point v = add(direction,side,spread*(2*unit(rng)-1));
         v = add(v,up,spread*(2*unit(rng)-1));
         flights[flying++] = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
@@ -174,7 +174,7 @@ void Roster::act(unsigned slot)
     const unsigned hand = state.hand%hands;
     if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
     state.age[hand] = 0;
-    if (rule.kind<2 || rule.kind>7) { ++actions.specialRequests; return; }
+    if (rule.kind<2 || rule.kind>12) { ++actions.specialRequests; return; }
     stock -= rule.cost;
     state.hand = (hand+1)%hands;
     emit(slot,p,dir,rule);
@@ -182,6 +182,7 @@ void Roster::act(unsigned slot)
 
 bool Roster::advanceFlight(Flight &f)
 {
+    if (f.kind>=8) return advanceBurstFlight(f);
     const unsigned ticks = std::min(time.elapsed,120u-f.age);
     const Point d = add({},f.velocity,float(ticks));
     float nearest = 2;
@@ -226,16 +227,7 @@ bool Roster::advanceFlight(Flight &f)
         return false;
     }
     if (target!=~0u) {
-        const unsigned base=target-count;
-        game.damageDefense(base,f.power);
-        if (game.defenseDamage(base)>=1) {
-            const bool blue=game.defenseModel(base)==201;
-            if (blue) {
-                session.effect(24,1,1);
-                delayedCues[base]=10;
-            } else session.effect(98+session.sequence().next()%6,1,1);
-            effects.explode(game.defenseCenter(base),blue ? 2 : 5,local,session.sequence());
-        }
+        hitBase(target-count,f.power);
         return false;
     }
     f.origin = end;
@@ -252,6 +244,7 @@ bool Roster::updateActions()
     for (unsigned i=0; i<flying; ++i)
         if (advanceFlight(flights[i])) flights[out++] = flights[i];
     flying = out;
+    advanceBursts();
     if (sampleFailed) return false;
     for (unsigned i=0; i<count; ++i) {
         if (!collectors[i].active || actors[i].active) continue;
