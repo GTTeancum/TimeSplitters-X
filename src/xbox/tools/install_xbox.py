@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSA")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSB")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -116,6 +116,7 @@ def check_install(stage):
             if entry not in maps:
                 maps.append(entry)
         checked_models = set()
+        checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
             n, mode, _, tune = header(path, "<4s4I", b"XLV9")
@@ -149,6 +150,23 @@ def check_install(stage):
                 src.seek(entries[asset, room])
                 if src.read(4) != magic:
                     raise ValueError(f"Incompatible geometry for {path.name}")
+            if asset not in checked_levels:
+                src.seek(entries[asset, 0]+4)
+                rooms, = struct.unpack("<I", src.read(4))
+                if not 0 < rooms <= 65535:
+                    raise ValueError(f"Invalid room count for {path.name}")
+                for room in range(1, rooms+1):
+                    if (asset, room) not in entries:
+                        raise ValueError(f"Missing room {room} for {path.name}")
+                    src.seek(entries[asset, room])
+                    parts, joints, lighting, draws = struct.unpack("<4I", src.read(16))
+                    if not 0 < parts <= 65535 or joints or lighting or draws > 65535:
+                        raise ValueError(f"Invalid static room {room} for {path.name}")
+                    src.seek(entries[asset, room]+32+16*parts)
+                    data = src.read(32*draws)
+                    if len(data) != 32*draws or any(shader != 1 for shader in data[28::32]):
+                        raise ValueError(f"Invalid room shader in {path.name} room {room}")
+                checked_levels.add(asset)
     print(f"Checked {arenas} arenas, 9 missions and {clips} motion entries", flush=True)
 
 
@@ -170,7 +188,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-11")):
+                                                b"TSX-NATIVE-12")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

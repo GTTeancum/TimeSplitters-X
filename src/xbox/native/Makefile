@@ -56,7 +56,7 @@ XF_DEFINES_skin := -DXF_LIT -DXF_SKIN
 XF_DEFINES_plain :=
 XF_DEFINES_lit   := -DXF_LIT
 XF_DEFINES_env   := -DXF_ENV
-$(SHADERS)/actor.inl: $(XBOX)/native/actor.vs.cg
+$(SHADERS)/actor.inl $(SHADERS)/room.inl: $(SHADERS)/%.inl: $(XBOX)/native/%.vs.cg
 	@mkdir -p $(dir $@)
 	@$(CGC) -profile vp20 -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
 
@@ -70,7 +70,7 @@ $(SHADERS)/gs_ps_%.inl: $(XBOX)/shaders/gs.ps.cg
 	@echo "[ CG      ] $(notdir $@)"
 	@$(CGC) -profile fp20 $(PS_DEFINES_$*) -o $@.fp $< > /dev/null && $(FP20) $@.fp > $@ && rm -f $@.fp
 
-VERTEX := $(foreach v,plain env lit skin,$(SHADERS)/gs_xf_$(v).inl) $(SHADERS)/actor.inl
+VERTEX := $(foreach v,plain env lit skin,$(SHADERS)/gs_xf_$(v).inl) $(SHADERS)/actor.inl $(SHADERS)/room.inl
 PIXEL := $(foreach v,$(PS_VARIANTS),$(SHADERS)/gs_ps_$(v).inl)
 $(VERTEX) $(PIXEL): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)

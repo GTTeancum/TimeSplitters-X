@@ -39,13 +39,18 @@ def objects(data):
         yield room, textures, obj
 
 
-def vertex(data, streams, i, mode, palette):
+def vertex(data, streams, i, mode, palette, world_space):
     _, xyz, tex, rgba, bone, normal = streams
     pos = data[xyz + 12*i:xyz + 12*i + 12]
     r, g, b, a = struct.unpack_from("<4B", data, rgba + 4*i)
     color = bytes((b, g, r, a))
     uv = tex + 16*i
     if mode == 2:  # reflection vector in place of texture coordinates
+        if world_space:
+            # Static room normals are already in world space. Bake the
+            # sphere map with the same unit divisor as the reflection shader.
+            x, z = struct.unpack_from("<f4xf", data, uv)
+            return pos + struct.pack("<3f", (x+1)*0.5, (z+1)*0.5, 1.0) + color
         return pos + data[uv:uv+12] + color
     stq = data[uv:uv+12]
     if not (struct.unpack_from("<I", stq, 8)[0] & 0x7fffffff):
@@ -204,7 +209,7 @@ def ambient_index(draws, vertices, indices):
         vb, ib, _, count, mode, layer = struct.unpack_from("<IIHHBB", draws, pos+16)
         if layer:
             continue
-        stride = {0: 28, 2: 28, 3: 40, 4: 44, 5: 44}[mode]
+        stride = {0: 28, 1: 28, 2: 28, 3: 40, 4: 44, 5: 44}[mode]
         for first in range(0, count, 3):
             tri = struct.unpack_from("<3H", indices, ib+2*first)
             a, b, c = [struct.unpack_from("<f4xf", vertices, vb+i*stride) for i in tri]
@@ -262,8 +267,10 @@ def draw_packets(draws, indices):
     return packets
 
 
-def mesh(data, textures, obj, character=None, room=False):
+def mesh(data, textures, obj, character=None, room=False, world_space=False):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
+    if world_space and (joints or lighting):
+        raise ValueError("Room requires a model transform or dynamic lighting")
     base = obj - parts * 80
     if base < 0 or not parts:
         raise ValueError("Invalid part table")
@@ -303,7 +310,9 @@ def mesh(data, textures, obj, character=None, room=False):
                     raise ValueError("Invalid texture slot")
                 texture = (struct.unpack_from("<4I", data, textures + material*16)
                            if material >= 0 else (0xffffffff, 0, 0, 0))
-                shader = 5 if pose and mode in (3, 4) else mode
+                if world_space and mode not in (0, 2):
+                    raise ValueError("Invalid world-space room draw")
+                shader = 1 if world_space else 5 if pose and mode in (3, 4) else mode
                 key = (texture, mode)
                 added = 3 * (sum(lengths) - 2 * len(lengths))
                 if added > 65535:
@@ -315,11 +324,11 @@ def mesh(data, textures, obj, character=None, room=False):
                     vb = align(vertices, 16)
                     ib = align(indices, 4)
                     draws.extend(struct.pack("<4I2I2H2BH", *texture, vb, ib, 0, 0, shader, layer, part))
-                stride = {0: 28, 2: 28, 3: 40, 4: 44, 5: 44}[shader]
+                stride = {0: 28, 1: 28, 2: 28, 3: 40, 4: 44, 5: 44}[shader]
                 for length in lengths:
                     strip = []
                     for i in range(start, start + length):
-                        row = vertex(data, streams, i, mode, palette)
+                        row = vertex(data, streams, i, mode, palette, world_space)
                         if shader==5 and mode==3:
                             row += bytes(4)
                         if len(row) != stride:
@@ -525,7 +534,10 @@ def build(folder, output):
                         out.write(blob)
                     for room, textures, obj in objects(data):
                         character = roster.get(name)
-                        blob = mesh(data, textures, obj, character, room != 0)
+                        # Tiles have room graphs too, but their placement
+                        # and orientation belong to the map that uses them.
+                        blob = mesh(data, textures, obj, character, room != 0,
+                                    world_space=room != 0 and archive == "BG.PAK")
                         if character:
                             index, female, scale, _ = character
                             selected[index] = (name.encode("ascii"), female, scale)
@@ -540,7 +552,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSA", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSB", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

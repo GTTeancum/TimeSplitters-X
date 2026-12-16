@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSA",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSB",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -53,11 +53,12 @@ bool MeshArchive::read(MeshLocation loc, void *storage, uint32_t capacity)
     return true;
 }
 
-const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity)
+const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool room)
 {
     if ((reinterpret_cast<uintptr_t>(storage) & 63) || loc.size < sizeof(Mesh) ||
         !read(loc, storage, capacity)) return nullptr;
     const auto *m = static_cast<const Mesh *>(storage);
+    if (room && (m->jointCount || m->lighting)) return nullptr;
     if (!m->partCount || m->partCount > 65535 || m->drawCount > 65535 ||
         ((m->vertexStart | m->indexStart) & 63) ||
         m->vertexStart < sizeof(Mesh) + m->partCount * sizeof(Part) + m->drawCount * sizeof(Draw) + 4 ||
@@ -102,7 +103,7 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
         for (unsigned j = 0; j < part.count; ++j) {
             const auto &d = m->draws()[next++];
             if (d.part != i || d.layer > 1 || !d.vertexCount || !d.indexCount || d.indexCount % 3 ||
-                (d.shader != Shader::Plain && d.shader != Shader::Reflection &&
+                (room ? d.shader!=Shader::Room : d.shader != Shader::Plain && d.shader != Shader::Reflection &&
                  (shapes ? d.shader!=Shader::Actor :
                   d.shader != Shader::Lit && d.shader != Shader::Skin)) ||
                 (d.vertexOffset & 15) || (d.indexOffset & 3) ||

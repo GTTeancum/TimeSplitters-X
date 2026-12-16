@@ -67,7 +67,7 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
             const auto &entry=plan[first];
             auto *data=static_cast<uint8_t *>(owner.allocation)+entry.offset;
             auto &slot=assets[entry.slot];
-            slot.mesh=archive.load(entry.loc,data,entry.loc.size);
+            slot.mesh=archive.load(entry.loc,data,entry.loc.size,entry.slot<n);
             if (!slot.mesh || !Geometry::linkDraws(*reinterpret_cast<Mesh *>(data)) ||
                 !textures.select(*slot.mesh)) return false;
             meshSavings+=(entry.loc.size+4095u)&~4095u;
@@ -109,7 +109,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     geometryBytes = surfaces.residentBytes();
     modelCount = count;
     objectLimit = n + limits.instances;
-    poseLimit = n + limits.joints;
+    poseLimit = limits.joints;
     linkLimit = n + limits.links;
     textures.beginSelection();
     if (!textures.loadAfterFence(0)) return false;
@@ -123,7 +123,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         const auto &slot=assets[n+i];
         if (request.placed) {
             if (!slot.mesh->jointCount || slot.mesh->jointCount>128 ||
-                request.placed > (65535+n-poseLimit)/slot.mesh->jointCount) return false;
+                request.placed > (65535-poseLimit)/slot.mesh->jointCount) return false;
             poseLimit += request.placed*slot.mesh->jointCount;
         }
     }
@@ -150,7 +150,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;
     objects.reset(new (std::nothrow) Instance[objectLimit]);
     prepared.reset(new (std::nothrow) Prepared[objectLimit]);
-    poses.reset(new (std::nothrow) Joint[poseLimit]);
+    poses.reset(new (std::nothrow) Joint[std::max(1u,poseLimit)]);
     members.reset(new (std::nothrow) Member[linkLimit]);
     heads.reset(new (std::nothrow) unsigned[n]);
     tails.reset(new (std::nothrow) unsigned[n]);
@@ -161,7 +161,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         members[i]={i,end};
         const auto &r = rooms.get(i+1);
         Bounds box{{r.lower.x,r.lower.y,r.lower.z,1}, {r.upper.x,r.upper.y,r.upper.z,1}};
-        objects[i] = {assets[i].mesh, box, &identity, &identity, identity, 1, 15};
+        objects[i] = {assets[i].mesh, box, nullptr, nullptr, {}, 0, 15};
     }
     loaded = true;
     return true;

@@ -3,7 +3,7 @@
 #include <cstdio>
 
 namespace tsx {
-enum class Shader : uint8_t { Plain = 0, Reflection = 2, Lit = 3, Skin = 4, Actor = 5 };
+enum class Shader : uint8_t { Plain = 0, Room = 1, Reflection = 2, Lit = 3, Skin = 4, Actor = 5 };
 
 struct Part {
     int8_t kind, joint, parent, child, sibling, link;
@@ -97,6 +97,6 @@ public:
     bool find(const char *asset, uint32_t room, MeshLocation &out);
     bool read(MeshLocation location, void *storage, uint32_t capacity);
     // The caller owns contiguous GPU-visible storage until its last use retires.
-    const Mesh *load(MeshLocation location, void *storage, uint32_t capacity);
+    const Mesh *load(MeshLocation location, void *storage, uint32_t capacity, bool room);
 };
 }

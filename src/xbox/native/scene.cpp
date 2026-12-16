@@ -150,6 +150,13 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
         }
     }
     if (!mask) return true;
+    if (!object.jointCount) {
+        if (!object.mesh || object.mesh->jointCount || object.motion || object.world) return false;
+        entry.views|=mask;
+        ++stats.visibleObjects;
+        ++stats.visibleRooms;
+        return true;
+    }
     if (!entry.pose) {
         if (animate) {
             ++stats.visibleProps;
@@ -217,7 +224,8 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     const bool actor=d.shader==Shader::Actor;
     if (actor && !object.actor) return false;
     const bool loadActor=actor && currentActor!=object.actor;
-    const bool loadRigid=!actor && (currentCamera!=visit.camera || currentPose!=visit.pose ||
+    const bool loadRigid=!actor && d.shader!=Shader::Room &&
+                                   (currentCamera!=visit.camera || currentPose!=visit.pose ||
                                     currentPart!=&p || currentShader!=d.shader);
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 : loadRigid ? 148 : 0;

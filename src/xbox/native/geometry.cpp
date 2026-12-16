@@ -20,12 +20,16 @@ constexpr uint32_t skin[] = {
 constexpr uint32_t actor[] = {
 #include "actor.inl"
 };
-constexpr unsigned words = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin + sizeof actor) / 4;
+constexpr uint32_t room[] = {
+#include "room.inl"
+};
+constexpr unsigned words = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin + sizeof actor + sizeof room) / 4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
 constexpr unsigned program(Shader shader)
 {
     switch (shader) {
     case Shader::Plain: return 0;
+    case Shader::Room: return (words-sizeof room/4)/4;
     case Shader::Reflection: return sizeof plain / 16;
     case Shader::Lit: return (sizeof plain + sizeof reflection) / 16;
     case Shader::Actor: return (sizeof plain + sizeof reflection + sizeof lit + sizeof skin) / 16;
@@ -87,6 +91,7 @@ bool Geometry::install(Commands &out)
     upload(out, lit);
     upload(out, skin);
     upload(out, actor);
+    upload(out, room);
     const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
     constants(out, 33, literals, 2);
     return true;
@@ -187,7 +192,7 @@ bool linkDraw(Commands &out, const Mesh &mesh, const Draw &d)
 {
     const auto *start=out.cursor;
     const uint32_t base = uint32_t(reinterpret_cast<uintptr_t>(mesh.vertices(d))) & 0x03ffffffu;
-    const bool plainMode = d.shader == Shader::Plain;
+    const bool plainMode = d.shader == Shader::Plain || d.shader == Shader::Room;
     const bool reflectionMode = d.shader == Shader::Reflection;
     const unsigned stride = d.stride() << 8;
     constexpr unsigned f = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;

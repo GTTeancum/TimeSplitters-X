@@ -1,0 +1,21 @@
+// Rooms share the actor camera registers. No per-room pose is needed.
+struct Input {
+    float3 position : POSITION;
+    float4 color : DIFFUSE;
+    float3 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[93] : C0)
+{
+    Output o;
+    float4 p=v.position.x*k[89]+v.position.y*k[90]+v.position.z*k[91]+k[92];
+    o.position.xyz=p.xyz*(1.0/p.w)*k[28].xyz+k[29].xyz;
+    o.position.w=p.w;
+    o.color=v.color;
+    o.tex=float4(v.tex.xy,0.0,v.tex.z);
+    return o;
+}

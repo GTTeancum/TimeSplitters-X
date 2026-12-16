@@ -28,7 +28,7 @@ bool MeshLayer::link(const Mesh &mesh, const Textures &textures, unsigned layer,
             // Actor vertices select joints from one world palette. A rigid
             // or reflective part still needs its own projection constants.
             if (!head || d.shader!=head->shader ||
-                (d.shader!=Shader::Actor && d.part!=head->part) ||
+                (d.shader!=Shader::Actor && d.shader!=Shader::Room && d.part!=head->part) ||
                 run.words>maxWords-129) {
                 finish();
                 head=&d;
