@@ -204,9 +204,10 @@ void Display::report()
         Decimal(submits.modelLoads*perFrame).text,Decimal(submits.modelReuses*perFrame).text,
         Decimal(submits.modelPackets*perFrame).text,Decimal(submits.modelReplays*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:characters] runsPerFrame=%s precompiledDrawsPerFrame=%s carriedPassesPerFrame=%s\n",
+        "[TS:characters] runsPerFrame=%s precompiledDrawsPerFrame=%s "
+        "carriedPassesPerFrame=%s uniqueCarriedPassesPerFrame=%s\n",
         Decimal(submits.characterRuns*perFrame).text,Decimal(submits.characterDraws*perFrame).text,
-        Decimal(submits.carriedPasses*perFrame).text));
+        Decimal(submits.carriedPasses*perFrame).text,Decimal(submits.carriedPlans*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:props] resident=%s visiblePerFrame=%s animatedPerFrame=%s\n",
         Decimal(submits.residentProps*perFrame).text,Decimal(submits.visibleProps*perFrame).text,
@@ -423,6 +424,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.characterRuns += stats.characterRuns;
     submits.characterDraws += stats.characterDraws;
     submits.carriedPasses += stats.carriedPasses;
+    submits.carriedPlans += stats.carriedPlans;
     submits.memberships += stats.memberships;
     submits.passEntries += stats.passEntries;
     submits.scheduledObjects += stats.scheduledObjects;

@@ -75,16 +75,14 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     for (unsigned i=0;i<3;++i)
         root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
     root.lightDirections.rows[3]={0,0,0,1};
-    Instance model{};
-    model.mesh=mesh;
-    model.jointCount=1;
-    model.lightColors=objects[slot].object.lightColors;
+    DrawSource model{mesh,&root,&objects[slot].object.lightColors,nullptr,nullptr,1,layers,{}};
+    if (!model.select(0)) return false;
+    const Visit visit{&model,close.viewport,0};
     for (unsigned hand=0;hand<hands;++hand) {
         root.world.rows[3]={(hand ? -offset.x : offset.x)+shiftX,offset.y+shiftY,offset.z,1};
         scene.invalidateState();
-        const Visit visit{&model,&root,close.viewport,0};
         for (unsigned layer=0;layer<2;++layer)
-            if (!scene.replay(out,visit,layers[layer])) return false;
+            if (!scene.replay(out,visit,layer)) return false;
     }
     ++foreground.views;
     foreground.paired+=hands==2;

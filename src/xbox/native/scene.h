@@ -11,13 +11,7 @@ struct Camera {
     Float4 planes[6]; // inward facing world-space planes
 };
 
-struct MeshLayer;
-struct Carried {
-    const Mesh *mesh;
-    const MeshLayer *layers;
-    unsigned count, flashes;
-    RigidPose hands[2];
-};
+struct Carried;
 struct Instance {
     static constexpr unsigned rootOnly=~0u;
     const Mesh *mesh;
@@ -39,6 +33,7 @@ struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws, carriedPasses;
+    unsigned carriedPlans;
     unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
@@ -72,17 +67,35 @@ struct MeshLayer {
               bool sky,bool separateParts,LinkStats &stats);
 };
 
-// A single frame, including all four cameras. All backing arrays belong
-// to the frame arena. The game supplies stable dense instance indices.
-struct Prepared {
+// Camera-independent inputs for a room, model, actor or attachment.
+// Ranges point into the resident mesh. Poses live through all four views.
+struct DrawSource {
+    const Mesh *mesh;
     const Joint *pose;
+    const Matrix *colors;
+    ActorPalette *actor;
+    ConstantPacket *packet;
+    unsigned jointCount;
+    const MeshLayer *layers;
+    const MeshLayer::Range *ranges[2];
+    bool select(unsigned part);
+};
+struct Carried {
+    const Mesh *mesh;
+    const MeshLayer *layers;
+    unsigned count, flashes;
+    RigidPose hands[2];
+    DrawSource sources[2];
+};
+struct Prepared {
+    DrawSource source;
     uint8_t views;
     bool considered;
-    const MeshLayer *layers;
+    uint8_t passes[2]; // Body, first hand, second hand in submission order.
+    bool plan(const Instance &object);
 };
 struct Visit {
-    const Instance *object;
-    const Joint *pose;
+    const DrawSource *object;
     Clip clip;
     unsigned camera;
 };
@@ -123,7 +136,7 @@ public:
     bool boundActor(unsigned id,unsigned &views);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
-    bool replay(Commands &commands,const Visit &visit,const MeshLayer &layer);
+    bool replay(Commands &commands,const Visit &visit,unsigned pass);
 private:
     bool submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
                 const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);

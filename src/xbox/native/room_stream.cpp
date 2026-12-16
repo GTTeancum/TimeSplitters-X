@@ -104,11 +104,46 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
     return false;
 }
 
-bool Scene::replay(Commands &commands,const Visit &visit,const MeshLayer &layer)
+bool DrawSource::select(unsigned part)
+{
+    if (!mesh || !layers || (part && part!=Instance::rootOnly && part>=mesh->partCount))
+        return false;
+    for (unsigned layer=0;layer<2;++layer) {
+        if (part && !layers[layer].parts) return false;
+        ranges[layer]=&layers[layer].range(part);
+    }
+    return true;
+}
+
+bool Prepared::plan(const Instance &object)
+{
+    source.mesh=object.mesh;
+    source.colors=&object.lightColors;
+    source.actor=object.actor;
+    source.packet=object.rigid ? &object.rigid->packet : nullptr;
+    source.jointCount=object.jointCount;
+    if (!source.select(object.part)) return false;
+    for (unsigned layer=0;layer<2;++layer)
+        passes[layer]=source.ranges[layer]->count ? 1 : 0;
+    auto *held=object.carried;
+    if (!held) return true;
+    for (unsigned hand=0;hand<held->count;++hand) {
+        auto &pose=held->hands[hand];
+        auto &child=held->sources[hand];
+        child={held->mesh,&pose.root,source.colors,nullptr,&pose.packet,1,held->layers,{}};
+        if (!child.select(held->flashes&(1u<<hand) ? 0 : Instance::rootOnly)) return false;
+        for (unsigned layer=0;layer<2;++layer)
+            if (child.ranges[layer]->count) passes[layer]|=2u<<hand;
+    }
+    return true;
+}
+
+bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass)
 {
     if (visit.camera>=cameraCount) return false;
     const Mesh &mesh=*visit.object->mesh;
-    const auto &span=layer.range(visit.object->part);
+    const auto &layer=visit.object->layers[pass];
+    const auto &span=*visit.object->ranges[pass];
     stats.linkedPrograms+=span.programChanges;
     stats.linkedAlphaChanges+=span.alphaChanges;
     for (unsigned i=span.first;i<span.first+span.count;++i) {

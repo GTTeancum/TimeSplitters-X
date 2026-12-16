@@ -119,6 +119,13 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     objectLimit = n + limits.instances;
     poseLimit = limits.joints;
     linkLimit = n + limits.links;
+    // Reserve the shared scene arena before committing memory to GPU assets.
+    // Bodies and their pass selections have one slot regardless of view count.
+    const uint64_t arena=uint64_t(objectLimit)*(sizeof(Instance)+sizeof(Prepared))+
+                         uint64_t(std::max(1u,poseLimit))*sizeof(Joint)+
+                         uint64_t(linkLimit)*sizeof(Member);
+    if (geometryBytes+arena>limits.geometryAndTextures) return false;
+    geometryBytes+=unsigned(arena);
     textures.beginSelection();
     if (!textures.loadAfterFence(0)) return false;
     if (!loadMeshes(level,models,count,skyName,limits.geometryAndTextures)) return false;
@@ -237,7 +244,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         unsigned mask = 0;
         objects[base+i] = item.object;
         objects[base+i].mesh = assets[n+item.model].mesh;
-        prepared[base+i].layers=modelLayers(item.model);
+        prepared[base+i].source.layers=modelLayers(item.model);
         auto &object=objects[base+i];
         if (object.actorClips) {
             if (item.roomCount!=1 || !item.rooms[0] || item.rooms[0]>n) return false;
@@ -295,7 +302,7 @@ bool World::prepareProp(unsigned member)
     if (!p.object.playerMask) return true;
     objects[id]=p.object;
     objects[id].mesh=assets[n+p.model].mesh;
-    item.layers=modelLayers(p.model);
+    item.source.layers=modelLayers(p.model);
     if (p.roomCount==1) {
         members[member].views=15;
         return scene.include(id,rooms.viewMask(p.rooms[0]),animateProp,propContext,slot);
@@ -350,7 +357,7 @@ bool World::prepareLists()
         auto &list=lists[i];
         list.first=cursor;
         list.firstBlock=used;
-        prepared[i].layers=layers.get()+2*i;
+        prepared[i].source.layers=layers.get()+2*i;
         if (!scene.include(i,views)) return false;
         // Keep authored props, dynamic actors and room geometry in their
         // original order. Both passes address this same sequence.
@@ -362,13 +369,13 @@ bool World::prepareLists()
             if (id>=n && id<n+propCount && !item.considered && !prepareProp(k)) return false;
             const unsigned mask=views&member.views&item.views;
             if (!mask) continue;
-            const unsigned part=objects[id].part;
-            if (part && ((part!=Instance::rootOnly && part>=objects[id].mesh->partCount) || !item.layers[0].parts ||
-                         !item.layers[1].parts)) return false;
-            const auto *held=objects[id].carried;
-            const unsigned heldPart=held && !held->flashes ? Instance::rootOnly : 0;
-            const bool opaque=item.layers[0].range(part).count || (held && held->layers[0].range(heldPart).count);
-            const bool alpha=item.layers[1].range(part).count || (held && held->layers[1].range(heldPart).count);
+            if (!item.source.mesh) {
+                if (!item.plan(objects[id])) return false;
+                if (objects[id].carried) for (unsigned pass:item.passes)
+                    scene.stats.carriedPlans+=unsigned(bool(pass&2))+unsigned(bool(pass&4));
+            }
+            const bool opaque=item.passes[0]!=0;
+            const bool alpha=item.passes[1]!=0;
             if (!opaque && !alpha) continue;
             if (cursor==linkLimit) return false;
             const unsigned lane=(cursor-list.first)&31;
@@ -401,12 +408,11 @@ bool World::drawSky(Commands &out, unsigned camera)
     const Point eye = eyes[camera];
     pose.world = identity;
     pose.world.rows[3] = {eye.x,eye.y,eye.z,1};
-    Instance object{};
-    object.mesh = sky;
-    object.jointCount = 1;
-    const Visit visit{&object,&pose,windows[camera],camera};
+    DrawSource object{sky,&pose,nullptr,nullptr,nullptr,1,layers.get()+2*(rooms.size()+modelCount),{}};
+    if (!object.select(0)) return false;
+    const Visit visit{&object,windows[camera],camera};
     for (unsigned layer=0;layer<2;++layer)
-        if (!scene.replay(out,visit,layers[2*(rooms.size()+modelCount)+layer])) return false;
+        if (!scene.replay(out,visit,layer)) return false;
     scene.invalidateState();
     return true;
 }
@@ -554,21 +560,12 @@ bool World::draw(Commands &out, unsigned camera)
                     const auto &item=prepared[index];
                     const auto &object=objects[index];
                     const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
-                    const Visit visit{&object,item.pose,clip,camera};
                     ++scene.stats.roomVisits;
-                    if (!scene.replay(out,visit,item.layers[layer])) return false;
-                    auto *held=object.carried;
-                    if (!held || !held->layers[layer].whole.count) continue;
-                    Instance model{};
-                    model.mesh=held->mesh;
-                    model.jointCount=1;
-                    model.lightColors=object.lightColors;
-                    for (unsigned hand=0;hand<held->count;++hand) {
-                        model.part=held->flashes&(1u<<hand) ? 0 : Instance::rootOnly;
-                        if (!held->layers[layer].range(model.part).count) continue;
-                        model.rigid=&held->hands[hand];
-                        const Visit child{&model,&model.rigid->root,clip,camera};
-                        if (!scene.replay(out,child,held->layers[layer])) return false;
+                    const unsigned mask=item.passes[layer];
+                    if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},layer)) return false;
+                    for (unsigned hands=mask>>1;hands;hands&=hands-1) {
+                        const auto &child=object.carried->sources[__builtin_ctz(hands)];
+                        if (!scene.replay(out,{&child,clip,camera},layer)) return false;
                         ++scene.stats.carriedPasses;
                     }
                 }

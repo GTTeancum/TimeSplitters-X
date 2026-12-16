@@ -189,6 +189,7 @@ bool Scene::boundActor(unsigned id,unsigned &views)
     auto &object=objects[id];
     const auto &mesh=*object.mesh;
     if (!object.motion || !object.actorClips || !*mesh.shapeCount() ||
+        (object.carried && (!object.carried->mesh || object.carried->count>2)) ||
         object.jointCount!=mesh.jointCount) return false;
     if (!object.sampled) {
         Bounds coarse;
@@ -258,7 +259,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
         ++stats.visibleRooms;
         return true;
     }
-    if (!entry.pose) {
+    if (!entry.source.pose) {
         if (animate) {
             ++stats.visibleProps;
             if (animate(context,slot)) ++stats.animatedProps;
@@ -292,7 +293,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
                     rows[3]=l[3];
                 }
             }
-            entry.pose=dst;
+            entry.source.pose=dst;
         } else {
             if (object.jointCount!=1 || *object.mesh->shapeCount()) return false;
             auto &root=object.rigid->root;
@@ -306,7 +307,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
                         v.x*direction.x+v.y*direction.y+v.z*direction.z : 0;
                 }
             }
-            entry.pose=&root;
+            entry.source.pose=&root;
         }
         ++stats.visibleObjects;
     }
@@ -329,13 +330,13 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     // remains valid across changes of view, material and actor palette.
     const bool actor=d.shader==Shader::Actor;
     const bool model=!actor && d.shader!=Shader::Room;
-    auto *packet=object.rigid ? &object.rigid->packet : nullptr;
+    auto *packet=object.packet;
     const bool lit=d.shader==Shader::Lit || (packet && packet->shared && mesh.lighting);
     if (actor && !object.actor) return false;
-    const unsigned index=model && object.motion ? unsigned(mesh.parts()[d.part].palette[0]) : 0;
-    if (model && (!visit.pose || index>=object.jointCount)) return false;
+    const unsigned index=model && object.actor ? unsigned(mesh.parts()[d.part].palette[0]) : 0;
+    if (model && (!object.pose || index>=object.jointCount)) return false;
     const bool loadActor=actor && currentActor!=object.actor;
-    const auto *joint=model ? visit.pose+index : nullptr;
+    const auto *joint=model ? object.pose+index : nullptr;
     const bool loadModel=joint && (currentJoint!=joint || (lit && !modelLit));
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
@@ -351,13 +352,13 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     const unsigned stateWords=unsigned(pending.cursor-beforeState);
     if (loadActor) {
         auto *start=pending.cursor;
-        if (!Geometry::setActor(pending,*object.actor,object.lightColors)) return false;
+        if (!Geometry::setActor(pending,*object.actor,*object.colors)) return false;
         if (pending.cursor-start==1) ++stats.paletteReplays;
         else if (object.actor->packet.call) ++stats.palettePackets;
     }
     if (loadModel) {
         auto *start=pending.cursor;
-        if (!Geometry::setModel(pending,*joint,lit ? &object.lightColors : nullptr,packet))
+        if (!Geometry::setModel(pending,*joint,lit ? object.colors : nullptr,packet))
             return false;
         if (pending.cursor-start==1) ++stats.modelReplays;
         else {
