@@ -65,6 +65,7 @@ public:
     int followItem(unsigned slot, unsigned item, Point &destination);
     Actors obstacles(unsigned slot) const { return {bodies,bodyCount,slot}; }
     void freezePlayers(unsigned mask) { frozen = mask; }
+    void countdownCue();
     void resetMovement(unsigned slot);
     bool submit(const Collector *actors, unsigned actorCount, const Placement *objects,
                 unsigned count, const Pass &solid, const Pass &transparent,

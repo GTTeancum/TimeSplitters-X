@@ -102,6 +102,16 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
+    objective = {};
+    objective.deadline = setup.timeLimitTicks;
+    if (setup.rules.mode==4) {
+        for (unsigned i=local; i<size; ++i) {
+            if (members[i].team!=1) continue;
+            objective.escort = i;
+            break;
+        }
+        if (objective.escort==~0u || !map.escortCount()) { session.end(); return false; }
+    }
     int occupied[108];
     for (unsigned i=0; i<size; ++i) {
         auto &a = actors[i];
@@ -113,7 +123,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             start.waypoint = match.local().occupied[i];
         } else {
             const int ref = members[i].startReference;
-            const int spot = ref>=0 ? map.lookup(unsigned(ref)) :
+            const int spot = i==objective.escort ? int(map.escortPoint(0)) :
+                ref>=0 ? map.lookup(unsigned(ref)) :
                 map.choose({i,members[i].team,true},occupied,i,session.sequence());
             if (!map.playerStart(world,spot,1.8f,0.1f,start)) { session.end(); return false; }
         }
@@ -158,6 +169,15 @@ void Roster::report() const
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (rules.mode==4 || rules.mode==6) {
+        const auto &game = session.game();
+        const int length = std::snprintf(line,sizeof line,
+            "[TS:objective] mode=%u outcome=%u escortStep=%u routeLength=%u "
+            "lostBases=%u bases=%u eliminatedMask=%u\n",rules.mode,unsigned(objective.outcome),
+            objective.routeIndex,game.map().escortCount(),objective.base,game.defenseCount(),
+            objective.eliminated);
+        if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+    }
 }
 
 Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
@@ -229,6 +249,11 @@ bool Roster::pursue(unsigned slot)
         break;
     case Destination::Actor: next = session.followActor(slot,goal.index,target); break;
     case Destination::Item: next = session.followItem(slot,goal.index,target); break;
+    case Destination::Base:
+        if (goal.index>=session.game().defenseCount()) return false;
+        next = session.follow(slot,int(session.game().defenseWaypoint(goal.index)),target);
+        if (next==-1) target = session.game().defensePosition(goal.index);
+        break;
     }
     if (next==-2) {
         if (a.nextWaypoint!=-2) ++a.blockedRoutes;
@@ -256,8 +281,9 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
     if (remaining>0) turn = std::remainder(std::atan2(dx,dz)/radians-a.yaw,360.f);
     const float limit = a.settings.turnSpeed*ticks;
     a.yaw += std::clamp(turn,-limit,limit);
-    const float goal = std::min(run ? a.settings.runSpeed : a.settings.runSpeed*0.5f,
-                                remaining*60/ticks);
+    const float speed = slot==objective.escort ? 1.4f :
+                        run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
+    const float goal = std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
     const auto move = animate(a,stride(a.speed,0,false),a.speed,turn);
     const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);
@@ -308,6 +334,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
 {
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     if (time.elapsed) {
+        updateObjectives();
         for (unsigned i=0; i<count; ++i)
             actors[i].protectionSeconds = std::max(0.f,actors[i].protectionSeconds-time.elapsed/60.f);
         for (unsigned i=local; i<count; ++i) decide(i);

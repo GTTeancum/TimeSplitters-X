@@ -3,10 +3,17 @@
 
 namespace tsx {
 struct Destination {
-    enum Kind { Hold, Position, Waypoint, Actor, Item } kind = Hold;
+    enum Kind { Hold, Position, Waypoint, Actor, Item, Base } kind = Hold;
     unsigned index = 0;
     Point point{};
     bool run = true;
+};
+
+struct ObjectiveState {
+    enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost };
+    Outcome outcome = Playing;
+    unsigned escort = ~0u, routeIndex = 0, base = 0;
+    unsigned deadline = 0, outsideUntil[4]{}, eliminated = 0;
 };
 
 struct Participant {
@@ -45,6 +52,10 @@ class Roster {
     unsigned local = 0, count = 0, extraCapacity = 0;
     FrameTime time{};
     Rules rules{};
+    ObjectiveState objective{};
+    void updateObjectives();
+    void escortDecision(unsigned slot);
+    void lastStandDecision(unsigned slot);
     Destination choose(unsigned slot, Destination rejected);
     void decide(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
@@ -63,6 +74,7 @@ public:
     bool submit(const Placement *extra, unsigned extraCount, const Pass &solid,
                 const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);
     Character &actor(unsigned i) { return actors[i]; }
+    const ObjectiveState &objectives() const { return objective; }
     Inventory &equipment(unsigned i) {
         return i<local ? session.game().equipment(i) : actors[i].inventory;
     }

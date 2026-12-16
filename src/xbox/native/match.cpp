@@ -133,7 +133,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     states.reset();
     items.reset();
     transforms.reset();
-    propCount = pickupCount = capacity = 0;
+    baseCount = propCount = pickupCount = capacity = 0;
     if (!level.open(setup.number,setup.rules,setup.levelBudget)) return false;
     Random sequence = rng;
     const unsigned maxItems = level.pickupCount()*2;
@@ -190,12 +190,26 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     Matrix *pose = transforms.get();
     for (unsigned i=0; i<propCount; ++i) {
         if (!place(i,pose,setup)) return false;
+        const auto *p = props[i].source;
+        if (mode==6 && p && (p->model==201 || p->model==202)) {
+            const int spot = level.nearest(p->position);
+            if (spot<0 || baseCount>=10) return false;
+            bases[baseCount++] = {i,unsigned(spot),0};
+        }
         const auto &obj = items[i].object;
         pose += obj.jointCount*(obj.lightDirections ? 2u : 1u);
     }
     if (!level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
     rng = sequence;
     return true;
+}
+
+void Match::damageDefense(unsigned i, float damage)
+{
+    if (i>=baseCount || !(damage>0)) return;
+    auto &base = bases[i];
+    base.damage = std::min(1.f,base.damage+damage);
+    if (base.damage>=1) items[base.prop].object.playerMask = 0;
 }
 
 void Match::advanceItems(float gameTicks, uint32_t levelTicks)

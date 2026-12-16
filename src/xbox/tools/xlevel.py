@@ -131,11 +131,26 @@ def level_file(image, number, story, setup, data, path):
         row = list(image.read("Ii9I", setup[4]+48*i))
         row[6] = ids[row[6]]
         pickups.extend(struct.pack("<Ii9I", *row))
-    header = struct.pack("<4s5Ii8I", b"XLV4", number, int(story), title, tune, color,
+    escort = bytearray()
+    if not story and setup[13]:
+        address, length = image.read("II", setup[12])
+        if setup[13] != 1 or not 8 <= length <= 262144 or length % 4:
+            raise ValueError("Unexpected escort route size")
+        route = image.read(f"{length//4}i", address)
+        if route[-1] != -1:
+            raise ValueError("Unterminated escort route")
+        for ref in route[:-1]:
+            escort.extend(struct.pack("<I", ids[ref]))
+    zone = (0., 0., 0., 0.)
+    for i in range(5):
+        level, x, z, radius, grace = image.read("I4f", 0x32c440+20*i)
+        if level == number and not story:
+            zone = x, z, radius, grace
+    header = struct.pack("<4s5Ii9I4f", b"XLV5", number, int(story), title, tune, color,
                          sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
-                         len(starts)//12, len(props)//84, len(pickups)//44)
+                         len(starts)//12, len(props)//84, len(pickups)//44, len(escort)//4, *zone)
     with path.open("xb") as out:
-        out.write(header+pads+arcs+starts+props+pickups+pickup_catalog(image, number))
+        out.write(header+pads+arcs+starts+props+pickups+escort+pickup_catalog(image, number))
 
 
 def build(source, target):

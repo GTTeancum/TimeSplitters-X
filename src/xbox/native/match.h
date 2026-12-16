@@ -42,6 +42,7 @@ struct MatchSetup {
     unsigned levelBudget;
     World::Limits dynamic;
     Matrix lightDirections, lightColors;
+    unsigned timeLimitTicks = 0;
 };
 
 class Match {
@@ -70,6 +71,9 @@ class Match {
     unsigned mode = 0, number = 0;
     bool story = false;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;
+    struct Base { unsigned prop, waypoint; float damage; };
+    Base bases[10]{};
+    unsigned baseCount = 0;
     bool place(unsigned index, Matrix *pose, const MatchSetup &setup);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
@@ -86,6 +90,11 @@ public:
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
+    unsigned defenseCount() const { return baseCount; }
+    unsigned defenseWaypoint(unsigned i) const { return bases[i].waypoint; }
+    float defenseDamage(unsigned i) const { return bases[i].damage; }
+    Point defensePosition(unsigned i) const { return props[bases[i].prop].source->position; }
+    void damageDefense(unsigned i, float damage);
     World &environment() { return world; }
     bool render(Display &display, const Placement *dynamic, unsigned count,
                 const Pass &solid, const Pass &transparent, uint32_t clearColor,

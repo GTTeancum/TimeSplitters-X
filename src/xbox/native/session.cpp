@@ -39,11 +39,13 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr uint16_t pickupCues[]{133,134,135,183,184,185,223,224,225,226,227,
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[sound.count+n]);
+    const unsigned total = sound.count+n+(setup.rules.mode==6);
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
-    if (!audio.preload(cues.get(),sound.count+n,sound.budget)) return false;
+    if (setup.rules.mode==6) cues[total-1] = 200;
+    if (!audio.preload(cues.get(),total,sound.budget)) return false;
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;
     gain = sound.effects;
@@ -228,6 +230,11 @@ FrameTime Session::begin()
     }
     pending = true;
     return time;
+}
+
+void Session::countdownCue()
+{
+    if (!audio.play(200,{gain,gain,1},1)) ++counters.missedCues;
 }
 
 void Session::event(const ItemEvent &item, void *context)

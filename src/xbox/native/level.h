@@ -29,6 +29,7 @@ struct Waypoint {
 };
 struct Connection { uint16_t from, to, link, flags; };
 struct Start { uint32_t modes, waypoint, roles; };
+struct DefendZone { float x, z, radius, graceSeconds; };
 struct PropLocation {
     uint32_t modes, model, kind, flags;
     Point position;
@@ -86,6 +87,8 @@ class Level {
         uint32_t level, story, title, track, color;
         int32_t sky;
         uint32_t glow, flags, set, nodes, arcs, starts, props, pickups;
+        uint32_t escortCount;
+        DefendZone zone;
     };
     std::unique_ptr<uint8_t[]> memory;
     const Header *header = nullptr;
@@ -94,6 +97,7 @@ class Level {
     const Start *starts = nullptr;
     const PropLocation *props = nullptr;
     const PickupLocation *pickups = nullptr;
+    const uint32_t *escort = nullptr;
     const Catalog *catalog = nullptr;
     Rules rules{};
     char geometry[48]{};
@@ -108,6 +112,9 @@ public:
     unsigned title() const { return header ? header->title : 0; }
     unsigned number() const { return header ? header->level : 0; }
     unsigned mode() const { return rules.mode; }
+    unsigned escortCount() const { return header ? header->escortCount : 0; }
+    unsigned escortPoint(unsigned i) const { return escort[i]; }
+    const DefendZone &zone() const { return header->zone; }
     unsigned waypointCount() const { return header ? header->nodes : 0; }
     const Waypoint &waypoint(unsigned id) const { return nodes[id]; }
     const Connection *connections(unsigned id) const { return arcs+nodes[id].first; }

@@ -26,7 +26,7 @@ uint32_t Rules::spawnMask() const
 
 bool Level::open(unsigned number, Rules settings, unsigned budget)
 {
-    static_assert(sizeof(Header)==60 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
+    static_assert(sizeof(Header)==80 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
                   sizeof(Start)==12 && sizeof(PropLocation)==84 && sizeof(PickupLocation)==44);
     if (!number || number>28 || !settings.creationMask()) return false;
     const bool story = settings.mode==7 && number!=1;
@@ -45,17 +45,21 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(Catalog)==4068);
-    if (std::memcmp(h->magic,"XLV4",4) || h->level!=number || h->story!=story ||
+    if (std::memcmp(h->magic,"XLV5",4) || h->level!=number || h->story!=story ||
+        h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
+        !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
         sizeof(Header)+sizeof(Catalog)+uint64_t(h->nodes)*sizeof(Waypoint)+uint64_t(h->arcs)*sizeof(Connection)+
         uint64_t(h->starts)*sizeof(Start)+uint64_t(h->props)*sizeof(PropLocation)+
-        uint64_t(h->pickups)*sizeof(PickupLocation)!=unsigned(size)) return false;
+        uint64_t(h->pickups)*sizeof(PickupLocation)+4u*h->escortCount!=unsigned(size)) return false;
     auto *points = reinterpret_cast<Waypoint *>(h+1);
     auto *links = reinterpret_cast<Connection *>(points+h->nodes);
     auto *places = reinterpret_cast<Start *>(links+h->arcs);
     auto *objects = reinterpret_cast<PropLocation *>(places+h->starts);
     auto *items = reinterpret_cast<PickupLocation *>(objects+h->props);
-    const auto *table = reinterpret_cast<const Catalog *>(items+h->pickups);
+    const auto *route = reinterpret_cast<const uint32_t *>(items+h->pickups);
+    for (unsigned i=0; i<h->escortCount; ++i) if (route[i]>=h->nodes) return false;
+    const auto *table = reinterpret_cast<const Catalog *>(route+h->escortCount);
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
     for (unsigned i=0; i<h->arcs; ++i)
@@ -83,6 +87,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     starts=places;
     props=objects;
     pickups=items;
+    escort=route;
     catalog=table;
     rules=settings;
     bytes=unsigned(size);
