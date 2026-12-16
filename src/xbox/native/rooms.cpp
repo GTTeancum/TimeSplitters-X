@@ -85,7 +85,6 @@ Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
         std::swap(distance[0],distance[1]);
     }
     Matrix colors{};
-    colors.rows[3]={.3f,.3f,.3f,0};
     Point direction[2]{};
     for (unsigned i=0;i<2;++i) {
         if (chosen[i]==~0u) { pair.index[i]=~0u; continue; }

@@ -13,6 +13,9 @@ struct Placement {
     const uint16_t *rooms;
     unsigned roomCount;
 };
+struct AmbientStats {
+    unsigned queries, nodes, triangles, hits, portalHits, misses;
+};
 
 // All callers must retire the previous scene's GPU fence before changing
 // residency. No model or texture I/O is allowed while traversing a view.
@@ -28,6 +31,8 @@ class World {
     Rooms rooms;
     Collision surfaces;
     Scene scene;
+    AmbientStats ambientStats{};
+    bool sampleRoom(unsigned room, Point origin, Float4 &color);
     const Mesh *sky = nullptr;
     Point eyes[4]{};
     Clip windows[4]{};
@@ -67,6 +72,8 @@ public:
     Contact sweep(const Sweep &query) const;
     const Textures &art() const { return textures; }
     const SceneStats &stats() const { return scene.stats; }
+    const AmbientStats &ambientReport() const { return ambientStats; }
+    Float4 ambient(Point anchor, unsigned room);
     unsigned residentBytes() const { return geometryBytes + textures.residentBytes(); }
 };
 }

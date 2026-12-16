@@ -69,6 +69,9 @@ struct Character {
     Participant settings;
     MotionPose pose{};
     LightPair lighting{};
+    Point ambientPosition{};
+    unsigned ambientRoom = 0;
+    Float4 ambientColor{};
     Inventory inventory{};
     ActionState action{};
     Destination goal{};

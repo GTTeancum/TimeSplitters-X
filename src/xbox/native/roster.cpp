@@ -214,6 +214,11 @@ void Roster::report() const
                                  hudState.views,hudState.quads,hudState.batches);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     if (count) {
+        const auto &light=session.game().environment().ambientReport();
+        const int ambient=std::snprintf(line,sizeof line,
+            "[TS:ambient] queries=%u nodes=%u triangles=%u hits=%u portalHits=%u misses=%u\n",
+            light.queries,light.nodes,light.triangles,light.hits,light.portalHits,light.misses);
+        if (ambient>0 && unsigned(ambient)<sizeof line) xboxLogWrite(line,unsigned(ambient));
         const auto &s = standings;
         const int length = std::snprintf(line,sizeof line,
             "[TS:round] mode=%u outcome=%u ranksUpdated=%u teams=%u bestScore=%d "
@@ -375,8 +380,15 @@ bool Roster::place(unsigned slot)
     const float radius = std::sqrt(x*x+z*z);
     Bounds box{{p.x-radius,p.y+b.minY,p.z-radius,1},{p.x+radius,p.y+b.maxY,p.z+radius,1}};
     const unsigned mask = !a.active && !a.deathClip ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
-    const auto &rooms=session.game().environment().graph();
-    const Matrix colors=rooms.illuminate({p.x,p.y+1,p.z},a.lighting,time.elapsed);
+    auto &world=session.game().environment();
+    Matrix colors=world.graph().illuminate({p.x,p.y+1,p.z},a.lighting,time.elapsed);
+    if (mesh->lighting && (a.ambientRoom!=a.room || p.x!=a.ambientPosition.x ||
+                           p.z!=a.ambientPosition.z || p.y!=a.ambientPosition.y)) {
+        a.ambientPosition=p;
+        a.ambientRoom=a.room;
+        a.ambientColor=world.ambient(p,a.room);
+    }
+    colors.rows[3]=a.ambientColor;
     Instance instance{mesh,box,nullptr,&a.lighting.directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
     objects[slot] = {instance,a.model,&a.room,1};
     collectors[slot].feet = p;

@@ -28,6 +28,19 @@ struct Draw {
 struct RigBone { uint8_t channel, output; int16_t parent; };
 struct LocalBounds { float minX, minY, minZ, maxX, maxY, maxZ; };
 struct PartShape { struct Sphere { float x,y,z,radius; } slots[3]; };
+struct AmbientNode {
+    float left, top, right, bottom;
+    uint32_t packed, first;
+    unsigned end() const { return packed&0x0fffffffu; }
+    unsigned size() const { return packed>>28; }
+};
+struct AmbientFace { uint16_t draw, index; };
+struct AmbientIndex {
+    uint32_t count, faces;
+    const AmbientNode *nodes() const { return reinterpret_cast<const AmbientNode *>(this+1); }
+    const AmbientFace *refs() const { return reinterpret_cast<const AmbientFace *>(nodes()+count); }
+};
+static_assert(sizeof(AmbientNode)==24 && sizeof(AmbientFace)==4 && sizeof(AmbientIndex)==8);
 struct Mesh {
     uint32_t partCount, jointCount, lighting, drawCount;
     uint32_t vertexStart, vertexBytes, indexStart, indexBytes;
@@ -43,6 +56,9 @@ struct Mesh {
     }
     const PartShape *shapes() const {
         return reinterpret_cast<const PartShape *>(shapeCount()+1);
+    }
+    const AmbientIndex &ambient() const {
+        return *reinterpret_cast<const AmbientIndex *>(shapes()+*shapeCount());
     }
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;

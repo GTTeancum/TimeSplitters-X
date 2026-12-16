@@ -1,0 +1,76 @@
+#include "world.h"
+#include <cstring>
+
+namespace tsx {
+bool World::sampleRoom(unsigned id, Point origin, Float4 &color)
+{
+    const auto &mesh=*assets[id-1].mesh;
+    const auto &tree=mesh.ambient();
+    float highest=-FLT_MAX;
+    uint32_t order=~0u;
+    for (unsigned i=0;i<tree.count;) {
+        const auto &node=tree.nodes()[i];
+        ++ambientStats.nodes;
+        if (origin.x<node.left || origin.z<node.top || origin.x>node.right || origin.z>node.bottom) {
+            i=node.end();
+            continue;
+        }
+        ++i;
+        for (unsigned j=0;j<node.size();++j) {
+            const auto &ref=tree.refs()[node.first+j];
+            const auto &draw=mesh.draws()[ref.draw];
+            const auto *indices=mesh.indices(draw)+ref.index;
+            const auto *base=mesh.vertices(draw);
+            const unsigned stride=draw.stride();
+            const auto *a=base+stride*indices[0];
+            const auto *b=base+stride*indices[1];
+            const auto *c=base+stride*indices[2];
+            Point p,q,r;
+            std::memcpy(&p,a,sizeof p);
+            std::memcpy(&q,b,sizeof q);
+            std::memcpy(&r,c,sizeof r);
+            ++ambientStats.triangles;
+            const float bx=q.x-p.x, bz=q.z-p.z, cx=r.x-p.x, cz=r.z-p.z;
+            const float dx=origin.x-p.x, dz=origin.z-p.z;
+            const float det=bx*cz-bz*cx;
+            if (!det) continue;
+            const float inverse=1/det;
+            const float u=(dx*cz-dz*cx)*inverse, v=(dz*bx-dx*bz)*inverse;
+            if (u<0 || v<0 || u+v>1) continue;
+            const float y=p.y+u*(q.y-p.y)+v*(r.y-p.y);
+            // Preserve authored draw order for coplanar triangles even though
+            // the installer sorted the lookup tree by spatial position.
+            const uint32_t key=(uint32_t(ref.draw)<<16)|ref.index;
+            if (y>origin.y || y<highest || (y==highest && key>=order)) continue;
+            highest=y;
+            order=key;
+            // All native vertex layouts have BGRA at byte 24.
+            auto channel=[&](unsigned k) {
+                return ((1-u-v)*a[k]+u*b[k]+v*c[k])*(1.f/255.f);
+            };
+            color={channel(26),channel(25),channel(24),0};
+        }
+    }
+    return order!=~0u;
+}
+
+Float4 World::ambient(Point anchor, unsigned id)
+{
+    ++ambientStats.queries;
+    Float4 result{.3f,.3f,.3f,0};
+    if (loaded && id && id<=rooms.size()) {
+        Point origin{anchor.x,anchor.y+.2f,anchor.z};
+        if (sampleRoom(id,origin,result)) {
+            ++ambientStats.hits;
+            return result;
+        }
+        const unsigned below=rooms.follow(id,anchor,{0,-10,0});
+        if (below && below!=id && sampleRoom(below,origin,result)) {
+            ++ambientStats.portalHits;
+            return result;
+        }
+    }
+    ++ambientStats.misses;
+    return result;
+}
+}

@@ -193,7 +193,52 @@ def localize(vertices, begin, count, stride, palette, pose, clouds):
             struct.pack_into("<3f", vertices, p+12, *(x*a+y*b+z*c for a,b,c in m[:3]))
 
 
-def mesh(data, textures, obj, character=None):
+def ambient_index(draws, vertices, indices):
+    """Build a stackless XZ tree over the opaque room triangles."""
+    faces = []
+    for pos in range(0, len(draws), 32):
+        vb, ib, _, count, mode, layer = struct.unpack_from("<IIHHBB", draws, pos+16)
+        if layer:
+            continue
+        stride = {0: 28, 2: 28, 3: 40, 4: 44}[mode]
+        for first in range(0, count, 3):
+            tri = struct.unpack_from("<3H", indices, ib+2*first)
+            a, b, c = [struct.unpack_from("<f4xf", vertices, vb+i*stride) for i in tri]
+            if (b[0]-a[0])*(c[1]-a[1]) == (c[0]-a[0])*(b[1]-a[1]):
+                continue
+            faces.append((*map(min, zip(a,b,c)), *map(max, zip(a,b,c)), pos//32, first))
+    nodes, refs = bytearray(), bytearray()
+
+    def split(group):
+        left = min(t[0] for t in group)
+        top = min(t[1] for t in group)
+        right = max(t[2] for t in group)
+        bottom = max(t[3] for t in group)
+        offset = len(nodes)
+        nodes.extend(bytes(24))
+        start = len(refs)//4
+        if len(group) <= 8:
+            for face in group:
+                refs.extend(struct.pack("<HH", *face[4:]))
+        else:
+            axis = int(bottom-top > right-left)
+            group.sort(key=lambda t: t[axis]+t[axis+2])
+            mid = len(group)//2
+            split(group[:mid])
+            split(group[mid:])
+            start = 0xffffffff
+        end = len(nodes)//24
+        if end >= 1 << 28:
+            raise ValueError("Room index overflow")
+        leaf = len(group) if start != 0xffffffff else 0
+        struct.pack_into("<4fII", nodes, offset, left, top, right, bottom,
+                         end | (leaf << 28), start)
+    if faces:
+        split(faces)
+    return struct.pack("<II", len(nodes)//24, len(faces)) + nodes + refs
+
+
+def mesh(data, textures, obj, character=None, room=False):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
     base = obj - parts * 80
     if base < 0 or not parts:
@@ -294,6 +339,7 @@ def mesh(data, textures, obj, character=None):
     result.extend(struct.pack("<6f", *(low+high)) if vertices else bytes(24))
     result.extend(struct.pack("<I", len(shapes)//48))
     result.extend(shapes)
+    result.extend(ambient_index(draws, vertices, indices) if room else bytes(8))
     vb = align(result, 64)
     result.extend(vertices)
     ib = align(result, 64)
@@ -422,7 +468,7 @@ def build(folder, output):
                         out.write(blob)
                     for room, textures, obj in objects(data):
                         character = roster.get(name)
-                        blob = mesh(data, textures, obj, character)
+                        blob = mesh(data, textures, obj, character, room != 0)
                         if character:
                             index, female, scale, _ = character
                             selected[index] = (name.encode("ascii"), female, scale)
@@ -437,7 +483,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS6", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS7", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

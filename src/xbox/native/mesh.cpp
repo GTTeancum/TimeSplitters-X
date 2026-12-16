@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS6",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS7",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -108,6 +108,31 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
             for (unsigned k = 0; k < d.indexCount; ++k)
                 if (index[k] >= d.vertexCount) return nullptr;
         }
+    }
+    const auto start = reinterpret_cast<const uint8_t *>(m->shapes()+shapes) -
+                       static_cast<const uint8_t *>(storage);
+    if (uint64_t(start)+sizeof(AmbientIndex)>m->vertexStart) return nullptr;
+    const auto &tree = m->ambient();
+    if (uint64_t(start)+sizeof(AmbientIndex)+uint64_t(tree.count)*sizeof(AmbientNode)+
+        uint64_t(tree.faces)*sizeof(AmbientFace)>m->vertexStart) return nullptr;
+    unsigned covered=0;
+    for (unsigned i=0;i<tree.count;++i) {
+        const auto &node=tree.nodes()[i];
+        if (node.end()<=i || node.end()>tree.count || !(node.left<=node.right && node.top<=node.bottom))
+            return nullptr;
+        if (!node.size()) {
+            if (node.first!=~0u || node.end()<i+3) return nullptr;
+            continue;
+        }
+        if (node.size()>8 || node.end()!=i+1 || node.first!=covered ||
+            node.size()>tree.faces-covered) return nullptr;
+        covered+=node.size();
+    }
+    if (covered!=tree.faces) return nullptr;
+    for (unsigned i=0;i<tree.faces;++i) {
+        const auto &ref=tree.refs()[i];
+        if (ref.draw>=m->drawCount || ref.index%3 || ref.index+3>m->draws()[ref.draw].indexCount ||
+            m->draws()[ref.draw].layer) return nullptr;
     }
     return next == m->drawCount ? m : nullptr;
 }

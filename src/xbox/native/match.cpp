@@ -121,6 +121,10 @@ bool Match::place(unsigned index, Matrix *pose, const Point *drop)
         if (!room) return false;
         entry.rooms[item.roomCount++] = uint16_t(room);
     }
+    if (lights) {
+        const unsigned id=item.roomCount==1 ? entry.rooms[0] : world.roomAt(p,.1f,0xffff);
+        item.object.lightColors.rows[3]=world.ambient(p,id ? id : entry.rooms[0]);
+    }
     return true;
 }
 
