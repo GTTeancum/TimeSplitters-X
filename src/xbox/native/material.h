@@ -12,7 +12,17 @@ struct Pass {
     bool textureAlpha = true, linear = true, depthTest = true, depthWrite = true;
     bool cutout = false;
     uint8_t threshold = 0;
+    bool operator==(const Pass &) const = default;
 };
+inline Pass levelPass(unsigned layer)
+{
+    Pass pass{};
+    if (layer) {
+        pass.blend = Blend::Alpha;
+        pass.depthWrite = false;
+    }
+    return pass;
+}
 struct MaterialState {
     int program = -1;
     uint32_t offset = 0, format = 0, filter = 0, address = 0;

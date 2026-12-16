@@ -142,6 +142,9 @@ void Display::report()
         Decimal(submits.joints*perFrame).text,Decimal(submits.dynamicLit*perFrame).text,
         Decimal(submits.actorDraws*perFrame).text,Decimal(submits.paletteLoads*perFrame).text,
         Decimal(submits.residentWords*perFrame).text));
+    write(std::snprintf(line,sizeof line,
+        "[TS:rooms] runsPerFrame=%s precompiledDrawsPerFrame=%s\n",
+        Decimal(submits.roomRuns*perFrame).text,Decimal(submits.compiledDraws*perFrame).text));
 }
 
 bool Display::open()
@@ -326,6 +329,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.actorDraws += stats.actorDraws;
     submits.paletteLoads += stats.paletteLoads;
     submits.residentWords += stats.residentWords;
+    submits.roomRuns += stats.roomRuns;
+    submits.compiledDraws += stats.compiledDraws;
     return finish(gameFrame,tick);
 }
 }

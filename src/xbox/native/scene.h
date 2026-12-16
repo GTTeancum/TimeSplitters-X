@@ -27,6 +27,20 @@ struct Instance {
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords;
+    unsigned roomRuns, compiledDraws;
+};
+
+// The first draw sets camera-dependent state. The tail contains only
+// material changes and calls into resident geometry, with no nested calls.
+struct RoomRun {
+    uint32_t first, offset, words, draws, triangles, packetWords;
+    MaterialState finalState;
+};
+struct RoomLayer {
+    std::unique_ptr<RoomRun[]> runs;
+    std::unique_ptr<uint32_t[]> stream;
+    unsigned count=0;
+    bool link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget);
 };
 
 // A single frame, including all four cameras. All backing arrays belong
@@ -75,6 +89,8 @@ public:
     // separately when submitting so a second clip never loses geometry.
     bool include(unsigned object, unsigned views);
     bool visit(unsigned camera, unsigned object, Clip portal, Visit &out);
+    bool room(Commands &commands, const Textures &textures, const Pass &pass,
+              const Visit &visit, const RoomLayer &layer);
     bool submit(Commands &commands, const Textures &textures, const Pass &pass,
                 const Visit &visit, unsigned part, unsigned batch);
 };

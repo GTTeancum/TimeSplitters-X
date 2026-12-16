@@ -38,6 +38,7 @@ class World {
     Clip windows[4]{};
     unsigned viewCount = 0;
     std::unique_ptr<Resident[]> assets;
+    std::unique_ptr<RoomLayer[]> roomLayers;
     std::unique_ptr<Instance[]> objects;
     std::unique_ptr<Prepared[]> prepared;
     std::unique_ptr<Joint[]> poses;

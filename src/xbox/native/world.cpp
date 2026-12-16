@@ -28,6 +28,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     if (count > 65535 || limits.instances > 65535 || limits.joints > 65535 ||
         limits.links > 65535 || !limits.geometryAndTextures) return false;
     assets.reset();
+    roomLayers.reset();
     objects.reset();
     prepared.reset();
     poses.reset();
@@ -77,6 +78,15 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     for (unsigned i = 0; i < effectCount; ++i)
         if (!textures.select(textures.find(effects[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
+    unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
+    if (2*n*sizeof(RoomLayer)>available) return false;
+    roomLayers.reset(new (std::nothrow) RoomLayer[2*n]);
+    if (!roomLayers) return false;
+    available-=2*n*sizeof(RoomLayer);
+    for (unsigned i=0;i<n;++i)
+        for (unsigned layer=0;layer<2;++layer)
+            if (!roomLayers[2*i+layer].link(*assets[i].mesh,textures,layer,available)) return false;
+    geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;
     objects.reset(new (std::nothrow) Instance[objectLimit]);
     prepared.reset(new (std::nothrow) Prepared[objectLimit]);
     poses.reset(new (std::nothrow) Joint[poseLimit]);
@@ -152,7 +162,12 @@ bool World::drawLayer(Commands &out, unsigned camera, unsigned id, unsigned laye
     const Clip clip = rooms.visibility(camera,id).clip;
     for (unsigned entry = heads[id-1]; entry != end; entry = members[entry].next) {
         Visit visit;
-        if (!scene.visit(camera, members[entry].object, clip, visit)) continue;
+        const unsigned object=members[entry].object;
+        if (!scene.visit(camera, object, clip, visit)) continue;
+        if (object==id-1 && pass==levelPass(layer)) {
+            if (!scene.room(out,textures,pass,visit,roomLayers[2*object+layer])) return false;
+            continue;
+        }
         const Mesh &mesh = *visit.object->mesh;
         for (unsigned part = 0; part < mesh.partCount; ++part) {
             const auto &p = mesh.parts()[part];

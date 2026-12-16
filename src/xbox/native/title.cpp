@@ -234,7 +234,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         xboxLogWrite(failure,sizeof failure-1);
         return false;
     }
-    Pass solid{},transparent{};
+    const Pass solid=levelPass(0),transparent=levelPass(1);
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u sourcePagesBytes=%u\n",
@@ -244,8 +244,6 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
-    transparent.blend=Blend::Alpha;
-    transparent.depthWrite=false;
     bool paused=false;
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
