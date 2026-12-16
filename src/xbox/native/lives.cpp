@@ -97,6 +97,15 @@ bool Roster::advanceLives()
         auto &layer = a.pose.current;
         layer.advance(float(time.elapsed)/60,a.deathClip==599 ? 2.f : 1.f,false);
         const bool finished = layer.seconds>=layer.clip->duration();
+        if (a.wave>=0 && finished) {
+            // Release the slot only once its last pose has played through.
+            --waves[a.wave].alive;
+            for (unsigned j=0;j<flying;++j)
+                if (flights[j].source==i) flights[j].source=~0u;
+            a.wave=-1;
+            a.deathClip=0;
+            continue;
+        }
         if (rules.mode==7 || i==objective.escort || objective.outcome!=ObjectiveState::Playing)
             continue;
         if (i<local) {

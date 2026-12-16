@@ -32,12 +32,25 @@ struct Standings {
 };
 
 struct StoryPost {
-    enum Role : uint8_t { Pursue, Patrol, Right, Left, Crouch, Sentry, WallRight, WallLeft, Window };
+    enum Role : uint8_t { Pursue, Patrol, Right, Left, Crouch, Sentry, WallRight, WallLeft, Window, Pillar };
     uint16_t start, trigger;
     uint8_t character, choice, difficulties;
     Role role;
     uint8_t options, awake, length, ordinal;
     uint16_t route[8];
+};
+
+struct StoryWave {
+    struct Record {
+        uint16_t trigger, start, watch;
+        uint8_t character, choice, difficulties;
+        StoryPost::Role role;
+        uint8_t options, simultaneous, total, nearDistance, farDistance, flags;
+        float delay;
+    } data;
+    unsigned model=0, clipOffset=0, spawned=0, alive=0;
+    float scale=1, remaining=0;
+    bool activated=false;
 };
 
 struct Participant {
@@ -105,6 +118,7 @@ struct Character {
     bool active = true, falling = false;
     unsigned patrolStep=0, storyTarget=~0u;
     bool holdPost=false, patrolled=false, triggered=false, alerted=false;
+    int wave=-1;
 };
 
 class Roster {
@@ -123,6 +137,11 @@ class Roster {
     std::unique_ptr<Placement[]> objects;
     std::unique_ptr<Collector[]> collectors;
     unsigned local = 0, count = 0, extraCapacity = 0;
+    std::unique_ptr<StoryWave[]> waves;
+    unsigned waveCount=0, fixedCount=0, wavePeak=0, missedSpawns=0;
+    bool loadWaves(unsigned level,unsigned difficulty);
+    int waveStart(const StoryWave::Record &data);
+    bool advanceWaves();
     FrameTime time{};
     Rules rules{};
     ObjectiveState objective{};

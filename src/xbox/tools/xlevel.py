@@ -161,7 +161,7 @@ def story_cast(image, number, setup, ids, path):
     choices = image.read("5I", 0x3340f8+20*setup[1])
     # Order matches StoryPost::Role. Bit 18 selects immediate activation.
     roles = (8, 0x10000, 0x4000, 0x8000, 0x80000, 0x100000, 0x200000,
-             0x400000, 0x1000000)
+             0x400000, 0x1000000, 0x2000000)
     with path.open("xb") as out:
         out.write(struct.pack("<4sHH", b"XEN1", number, setup[11]))
         for index in range(setup[11]):
@@ -185,6 +185,31 @@ def story_cast(image, number, setup, ids, path):
                                   people[mask & 15], choices[item] if item >= 0 else 0,
                                   (mask >> 6) & 7, role, option, bool(state & 0x40000),
                                   len(route), index, *(route+[0]*(8-len(route)))))
+    waves = []
+    for index in range(setup[17]):
+        row = image.read("6i4HfI", setup[16]+52*index)
+        mask, person, item, state, trigger, spawn, active, options, total, watch, delay, flags = row
+        # An unused Mansion record contains a placement rather than a wave.
+        if not active or not total or not (mask & 448):
+            continue
+        if not 0 <= person < len(people) or not -1 <= item < 5 or flags not in (2, 4, 6):
+            raise ValueError("Invalid reinforcement")
+        near = far = 0
+        if spawn < 0:
+            if spawn >> 16 != -4096:
+                raise ValueError("Unknown relative spawn")
+            near, far = spawn & 255, (spawn >> 8) & 255
+            start = 65535
+        else:
+            start = ids[spawn]
+        waves.append(struct.pack("<3H10Bf", ids[trigger] if flags & 2 else 65535, start,
+                                 ids[watch] if watch else 65535, people[person],
+                                 choices[item] if item >= 0 else 0, (mask >> 6) & 7,
+                                 roles.index(state & ~0x40000), options, active, total,
+                                 near, far, flags | bool(state & 0x40000), delay))
+    with path.with_suffix(".xrw").open("xb") as out:
+        out.write(struct.pack("<4sHH", b"XRW1", number, len(waves)))
+        out.writelines(waves)
 
 
 def level_file(image, number, story, setup, data, path, boxes):

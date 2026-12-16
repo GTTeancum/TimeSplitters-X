@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cmath>
 #include <cfloat>
+#include <new>
 
 namespace tsx {
 bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsigned &count)
@@ -32,6 +33,119 @@ bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsig
         p.skill=difficulty+1;
     }
     return true;
+}
+
+bool Roster::loadWaves(unsigned level,unsigned difficulty)
+{
+    static_assert(sizeof(StoryWave::Record)==20);
+    if (difficulty>2) return false;
+    char path[48];
+    std::snprintf(path,sizeof path,"D:\\levels\\s%u.xrw",level);
+    std::unique_ptr<std::FILE,decltype(&std::fclose)> f(std::fopen(path,"rb"),std::fclose);
+    struct Header { char magic[4]; uint16_t level, size; } h;
+    if (!f || std::fread(&h,sizeof h,1,f.get())!=1 || std::memcmp(h.magic,"XRW1",4) ||
+        h.level!=level || h.size>128) return false;
+    waves.reset(new(std::nothrow) StoryWave[h.size]{});
+    if (!waves && h.size) return false;
+    for (unsigned i=0;i<h.size;++i) {
+        StoryWave::Record d;
+        if (std::fread(&d,sizeof d,1,f.get())!=1 || d.character>=80 || d.choice>32 ||
+            !d.difficulties || d.difficulties>7 || d.role>StoryPost::Pillar ||
+            !d.total || !d.simultaneous || d.simultaneous>10 || !(d.delay>=0 && d.delay<3600) ||
+            d.flags>7 || ((d.flags&2) && d.trigger==65535) ||
+            (d.start==65535 && (!d.farDistance || d.nearDistance>d.farDistance))) return false;
+        if (d.difficulties&(1u<<difficulty)) waves[waveCount++].data=d;
+    }
+    return true;
+}
+
+int Roster::waveStart(const StoryWave::Record &d)
+{
+    if (d.start!=65535) return d.start;
+    // Relative placements search alternating offsets around a local player's
+    // current waypoint, keeping the authored distance band and view cone.
+    const unsigned player=local==2 && session.sequence().next()<=0x80000000u ? 1 : 0;
+    const int center=session.waypoint(player);
+    if (center<0) return -1;
+    const auto &game=session.game();
+    const auto &view=game.local().views[player];
+    const auto facing=view.direction();
+    const auto &map=game.map();
+    const int size=int(map.waypointCount());
+    for (int step=0;step<size/2;++step) {
+        int index=center+((step&1) ? step : -step);
+        if (index<0) index+=size;
+        if (index>=size) index-=size;
+        const auto &p=map.waypoint(index).position;
+        float x=p.x-view.eye.x, y=p.y-view.eye.y, z=p.z-view.eye.z;
+        float dist=x*x+y*y+z*z;
+        if (dist<d.nearDistance*d.nearDistance || dist>d.farDistance*d.farDistance) continue;
+        if (x*facing.x+y*facing.y+z*facing.z<0.96f*std::sqrt(dist)) continue;
+        return index;
+    }
+    return -1;
+}
+
+bool Roster::advanceWaves()
+{
+    auto &game=session.game();
+    const auto &map=game.map();
+    unsigned occupied=0;
+    for (unsigned i=fixedCount;i<count;++i) occupied+=actors[i].wave>=0;
+    bool changed=false;
+    for (unsigned i=0;i<waveCount;++i) {
+        auto &w=waves[i];
+        const auto &d=w.data;
+        if (w.spawned>=d.total) continue;
+        if (!w.activated) {
+            for (unsigned j=0;j<local;++j) {
+                if ((d.flags&4) && equipment(j).bag==~0u) continue;
+                if ((d.flags&2) && session.waypoint(j)!=d.trigger) continue;
+                w.activated=true;
+                break;
+            }
+        }
+        if (!w.activated || occupied>=10 || w.alive>=d.simultaneous) continue;
+        if (w.spawned && (w.remaining-=time.elapsed/60.f)>0) continue;
+        const int spot=waveStart(d);
+        w.remaining=d.delay;
+        if (spot<0) { ++missedSpawns; continue; }
+        PlayerStart start{};
+        if (!map.playerStart(game.environment(),spot,1.8f,0.1f,start)) return false;
+        unsigned slot=fixedCount;
+        while (slot<count && actors[slot].wave>=0) ++slot;
+        if (slot==count) ++count;
+        auto &a=actors[slot];
+        a=Character{};
+        a.wave=int(i);
+        a.model=w.model;
+        a.clipOffset=w.clipOffset;
+        a.scale=w.scale;
+        auto &settings=a.settings;
+        settings.character=d.character;
+        settings.team=2;
+        settings.skill=rules.difficulty+1;
+        settings.startingChoice=d.choice;
+        settings.post.role=d.role;
+        settings.post.trigger=d.watch;
+        settings.post.options=d.options;
+        settings.post.awake=d.flags&1;
+        equipStart(slot);
+        a.feet=start.view.feet;
+        a.room=uint16_t(start.view.room);
+        a.yaw=start.view.yaw;
+        a.pose.current={bank.get(a.clipOffset+3),0,a.scale};
+        a.pose.consumeTravel=true;
+        bodies[slot]={a.feet,0.5f,1.8f,true,false};
+        collectors[slot]={a.feet,&a.inventory,true,false,2};
+        ++w.spawned;
+        ++w.alive;
+        ++occupied;
+        changed=true;
+    }
+    if (occupied>wavePeak) wavePeak=occupied;
+    if (game.mansionEncounter(occupied)) session.effect(43,1,1);
+    return !changed || session.setOtherBodies(bodies.get()+local,count-local);
 }
 
 void Roster::storyDecision(unsigned slot)

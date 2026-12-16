@@ -158,6 +158,17 @@ bool Match::interact(unsigned player)
     return false;
 }
 
+bool Match::mansionEncounter(unsigned active)
+{
+    if (!story || number!=8 || !difficulty || doorStage>=2) return false;
+    if (active>=2) doorStage=1;
+    else if (doorStage==1 && setDoor(14,true,true)) {
+        doorStage=2;
+        return true;
+    }
+    return false;
+}
+
 bool Match::advanceDoors(unsigned ticks)
 {
     if (!ticks || !doorCount) return false;

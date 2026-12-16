@@ -59,7 +59,7 @@ public:
     void effect(unsigned cue, float left, float right);
     const Movement &motion(unsigned slot) const { return movement[slot]; }
     void solid(unsigned slot, bool enabled) { if (slot<bodyCount) bodies[slot].solid = enabled; }
-    bool setOtherBodies(const Body *others, unsigned count);
+    bool setOtherBodies(const Body *others, unsigned count, unsigned reserve=0);
     void moveBody(unsigned slot, Point feet) { if (slot<bodyCount) bodies[slot].feet = feet; }
     int waypoint(unsigned slot) const;
     int follow(unsigned slot, int target, Point &destination);

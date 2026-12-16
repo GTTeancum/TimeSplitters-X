@@ -52,6 +52,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     }
     if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
     if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
+    if (setup.rules.mode==7 && setup.number==8 && setup.rules.difficulty) cues[total++]=43;
     bool present[33]{};
     present[match.map().startingChoice()] = true;
     for (unsigned i=1; i<=32; ++i) if (setup.startChoices&(1u<<(i-1))) present[i] = true;
@@ -85,16 +86,17 @@ void Session::resetMovement(unsigned slot)
     }
 }
 
-bool Session::setOtherBodies(const Body *others, unsigned count)
+bool Session::setOtherBodies(const Body *others, unsigned count, unsigned reserve)
 {
     const unsigned local = match.local().count;
-    if (!active || count>108-local || (count && !others)) return false;
-    if (count>pursuitCapacity) {
-        std::unique_ptr<Pursuit[]> next(new(std::nothrow) Pursuit[count]{});
+    if (reserve<count) reserve=count;
+    if (!active || reserve>108-local || (count && !others)) return false;
+    if (reserve>pursuitCapacity) {
+        std::unique_ptr<Pursuit[]> next(new(std::nothrow) Pursuit[reserve]{});
         if (!next) return false;
         for (unsigned i=0; i<bodyCount-local; ++i) next[i] = pursuits[i];
         pursuits.swap(next);
-        pursuitCapacity = count;
+        pursuitCapacity = reserve;
     }
     for (unsigned i=0; i<count; ++i) {
         auto &state = pursuits[i];

@@ -42,6 +42,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.dynamic.instances>65535-size || setup.dynamic.links>65535-size ||
         setup.dynamic.joints>65535-32*size) return false;
     end();
+    waves.reset();
+    waveCount=wavePeak=missedSpawns=0;
+    fixedCount=size;
+    if (setup.rules.mode==7 && !loadWaves(setup.number,setup.rules.difficulty)) return false;
+    const unsigned capacity=size+(waveCount ? 10 : 0);
+    if (capacity>108 || setup.modelCount>65535-size-waveCount ||
+        setup.dynamic.instances>65535-capacity || setup.dynamic.links>65535-capacity ||
+        setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
     bodies.reset();
     objects.reset();
@@ -64,27 +72,23 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     art[plan.effectCount++]=Effects::asset;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
-    plan.dynamic.instances += size;
-    plan.dynamic.links += size;
-    plan.dynamic.joints += 32*size;
-    std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+size]);
-    actors.reset(new(std::nothrow) Character[size]{});
-    bodies.reset(new(std::nothrow) Body[size]{});
+    plan.dynamic.instances += capacity;
+    plan.dynamic.links += capacity;
+    plan.dynamic.joints += 32*capacity;
+    std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+size+waveCount]);
+    actors.reset(new(std::nothrow) Character[capacity]{});
+    bodies.reset(new(std::nothrow) Body[capacity]{});
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
-    collectors.reset(new(std::nothrow) Collector[size]{});
+    collectors.reset(new(std::nothrow) Collector[capacity]{});
     if (!models || !actors || !bodies || !objects || !collectors) return false;
     if (setup.modelCount) std::copy_n(setup.models,setup.modelCount,models.get());
     plan.models = models.get();
     local = setup.players;
     bool sets[2]{};
-    for (unsigned i=0; i<size; ++i) {
-        if (members[i].character>=80 || members[i].startingChoice>=33 || !(members[i].runSpeed>0) ||
-            !(members[i].acceleration>0) || !(members[i].turnSpeed>0)) return false;
-        const auto &def = table[members[i].character];
+    auto registerModel=[&](unsigned character,auto &a) {
+        if (character>=80) return false;
+        const auto &def = table[character];
         if (!def.name[0] || def.name[47] || def.female>1 || !(def.scale>0)) return false;
-        auto &a = actors[i];
-        a.settings = members[i];
-        if (i<local) plan.local[i].team = members[i].team;
         sets[def.female] = true;
         a.clipOffset = def.female*220;
         a.scale = def.scale*(def.female ? 1.03999f : 1.f);
@@ -93,6 +97,18 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
                std::strcmp(models[index].name,def.name))) ++index;
         if (index==plan.modelCount) models[plan.modelCount++] = {def.name,0};
         a.model = index;
+        return true;
+    };
+    for (unsigned i=0; i<size; ++i) {
+        if (!registerModel(members[i].character,actors[i]) || members[i].startingChoice>=33 ||
+            !(members[i].runSpeed>0) || !(members[i].acceleration>0) || !(members[i].turnSpeed>0)) return false;
+        actors[i].settings=members[i];
+        if (i<local) plan.local[i].team=members[i].team;
+    }
+    for (unsigned i=0;i<waveCount;++i) {
+        auto &w=waves[i];
+        if (!registerModel(w.data.character,w)) return false;
+        if (w.data.choice) plan.startChoices|=1u<<(w.data.choice-1);
     }
     uint16_t ids[77];
     unsigned n = 0;
@@ -115,6 +131,16 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
+    for (unsigned i=0;i<waveCount;++i) {
+        const auto &w=waves[i];
+        const auto *mesh=world.model(w.model);
+        const auto valid=[&](unsigned id) { return id==65535 || id<map.waypointCount(); };
+        if (!mesh || !*mesh->rigCount() || !*mesh->shapeCount() || mesh->jointCount>32 ||
+            !valid(w.data.trigger) || !valid(w.data.start) || !valid(w.data.watch)) {
+            session.end();
+            return false;
+        }
+    }
     if (!hudState.open(world.art()) || !effects.open(world.art())) { session.end(); return false; }
     for (auto &cue : delayedCues) cue=0;
     objective = {};
@@ -165,7 +191,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         bodies[i] = {a.feet,0.5f,1.8f,true,i<local};
         collectors[i] = {a.feet,&equipment(i),true,false,members[i].team};
     }
-    if (!session.setOtherBodies(bodies.get()+local,size-local)) { session.end(); return false; }
+    if (!session.setOtherBodies(bodies.get()+local,size-local,capacity-local)) { session.end(); return false; }
     count = size;
     rules = setup.rules;
     rankRound();
@@ -208,7 +234,7 @@ void Roster::report() const
     if (rules.mode==7 && count) {
         // Bit positions are the original placement numbers, stable across difficulties.
         uint32_t present[4]{}, routes[4]{}, triggers[4]{}, alerted[4]{};
-        for (unsigned i=local;i<count;++i) {
+        for (unsigned i=local;i<fixedCount;++i) {
             const auto &a=actors[i];
             const unsigned id=a.settings.post.ordinal, word=id/32;
             if (word>=4) continue;
@@ -224,6 +250,15 @@ void Roster::report() const
                 rules.difficulty,i*32,present[i],routes[i],triggers[i],alerted[i]);
             if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         }
+        unsigned activated=0,spawns=0;
+        for (unsigned i=0;i<waveCount;++i) {
+            activated+=waves[i].activated;
+            spawns+=waves[i].spawned;
+        }
+        int len=std::snprintf(line,sizeof line,
+            "[TS:waves] groups=%u triggered=%u spawns=%u peak=%u missed=%u\n",
+            waveCount,activated,spawns,wavePeak,missedSpawns);
+        if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
     }
     const int lives = std::snprintf(line,sizeof line,
         "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
@@ -456,6 +491,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
     const bool playing=time.elapsed && objective.outcome==ObjectiveState::Playing;
     if (playing) {
         if (!advanceLives()) return false;
+        if (waveCount && !advanceWaves()) return false;
         updateObjectives();
     }
     if (playing && objective.outcome==ObjectiveState::Playing) {
