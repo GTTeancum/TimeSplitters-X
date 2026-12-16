@@ -149,6 +149,9 @@ void Display::report()
         "[TS:props] resident=%s visiblePerFrame=%s animatedPerFrame=%s\n",
         Decimal(submits.residentProps*perFrame).text,Decimal(submits.visibleProps*perFrame).text,
         Decimal(submits.animatedProps*perFrame).text));
+    write(std::snprintf(line,sizeof line,
+        "[TS:actors] posedBoundsPerFrame=%s adjacentViewsPerFrame=%s\n",
+        Decimal(submits.posedBounds*perFrame).text,Decimal(submits.adjacentViews*perFrame).text));
 }
 
 bool Display::open()
@@ -338,6 +341,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;
     submits.animatedProps += stats.animatedProps;
+    submits.posedBounds += stats.posedBounds;
+    submits.adjacentViews += stats.adjacentViews;
     return finish(gameFrame,tick);
 }
 }

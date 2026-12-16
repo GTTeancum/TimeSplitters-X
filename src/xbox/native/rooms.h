@@ -55,6 +55,9 @@ public:
     unsigned size() const { return count; }
     const Room &get(unsigned id) const { return room[id-1]; }
     unsigned viewMask(unsigned id) const;
+    unsigned actorCandidates(unsigned home) const;
+    unsigned actorWindows(unsigned home,const Bounds &bounds,unsigned mask,
+                          unsigned *owners,Clip *clips) const;
     unsigned visibleCount(unsigned view) const { return view < views ? lengths[view] : 0; }
     unsigned at(unsigned view, unsigned i) const { return order[view*count + i]; }
     const RoomView &visibility(unsigned view, unsigned id) const { return visible[view*count + id-1]; }

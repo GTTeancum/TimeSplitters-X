@@ -22,6 +22,7 @@ struct Instance {
     const MotionPose *motion = nullptr;
     Joint *sampled = nullptr;
     ActorPalette *actor = nullptr;
+    Clip *actorClips = nullptr;
 };
 
 struct SceneStats {
@@ -29,6 +30,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords;
     unsigned roomRuns, compiledDraws;
     unsigned residentProps, visibleProps, animatedProps;
+    unsigned posedBounds, adjacentViews;
 };
 
 // The first draw sets camera-dependent state. The tail contains only
@@ -90,6 +92,7 @@ public:
     // instance. Only visible instances need a pose. Intersect each portal
     // separately when submitting so a second clip never loses geometry.
     using Animate = bool (*)(void *,unsigned);
+    bool boundActor(unsigned id);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
     bool visit(unsigned camera, unsigned object, Clip portal, Visit &out);

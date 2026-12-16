@@ -49,7 +49,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (setup.rules.mode==7 && !loadWaves(setup.number,setup.rules.difficulty)) return false;
     const unsigned capacity=size+(waveCount ? 10 : 0);
     if (capacity>108 || setup.modelCount>65535-size-waveCount ||
-        setup.dynamic.instances>65535-capacity || setup.dynamic.links>65535-capacity ||
+        setup.dynamic.instances>65535-capacity || setup.dynamic.links>65535-setup.players*capacity ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
     bodies.reset();
@@ -74,7 +74,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += capacity;
-    plan.dynamic.links += capacity;
+    plan.dynamic.links += setup.players*capacity;
     plan.dynamic.joints += 32*capacity;
     std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+size+waveCount]);
     actors.reset(new(std::nothrow) Character[capacity]{});
@@ -491,6 +491,7 @@ bool Roster::place(unsigned slot)
     colors.rows[3]=a.ambientColor;
     Instance instance{mesh,box,nullptr,&a.lighting.directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
     instance.actor=&a.palette;
+    instance.actorClips=a.actorClips;
     objects[slot] = {instance,a.model,&a.room,1};
     collectors[slot].feet = p;
     collectors[slot].active = bodies[slot].solid = a.active;

@@ -100,6 +100,7 @@ struct Character {
     Participant settings;
     MotionPose pose{};
     ActorPalette palette;
+    Clip actorClips[4]{};
     LightPair lighting{};
     Point ambientPosition{};
     unsigned ambientRoom = 0;

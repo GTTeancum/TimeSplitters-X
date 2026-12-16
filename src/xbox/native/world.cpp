@@ -192,6 +192,33 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         unsigned mask = 0;
         objects[base+i] = item.object;
         objects[base+i].mesh = assets[n+item.model].mesh;
+        auto &object=objects[base+i];
+        if (object.actorClips) {
+            if (item.roomCount!=1 || !item.rooms[0] || item.rooms[0]>n) return false;
+            const unsigned home=item.rooms[0];
+            mask=rooms.actorCandidates(home)&object.playerMask;
+            if (!mask) continue;
+            if (!scene.boundActor(base+i)) return false;
+            unsigned owner[4]{};
+            mask=rooms.actorWindows(home,object.bounds,mask,owner,object.actorClips);
+            if (!scene.include(base+i,mask)) return false;
+            mask=prepared[base+i].views;
+            for (unsigned v=0;v<players;++v) {
+                if (!(mask&(1u<<v))) continue;
+                unsigned group=0;
+                for (unsigned j=v;j<players;++j)
+                    if ((mask&(1u<<j)) && owner[j]==owner[v]) {
+                        group|=1u<<j;
+                        if (owner[j]!=home) ++scene.stats.adjacentViews;
+                    }
+                if (used==linkLimit) return false;
+                auto &head=dynamicHead(owner[v]-1);
+                members[used]={base+i,head,group};
+                head=used++;
+                mask&=~group;
+            }
+            continue;
+        }
         for (unsigned j = 0; j < item.roomCount; ++j) {
             const unsigned id = item.rooms[j];
             if (!id || id > n) return false;
@@ -213,6 +240,7 @@ bool World::drawLayer(Commands &out, unsigned camera, unsigned id, unsigned laye
 {
     const Clip clip = rooms.visibility(camera,id).clip;
     for (unsigned entry = heads[id-1]; entry != end; entry = members[entry].next) {
+        if (!(members[entry].views&(1u<<camera))) continue;
         Visit visit;
         const unsigned object=members[entry].object;
         if (!scene.visit(camera, object, clip, visit)) continue;

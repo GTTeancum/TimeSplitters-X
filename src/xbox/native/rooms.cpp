@@ -290,4 +290,67 @@ unsigned Rooms::viewMask(unsigned id) const
         if (visibility(i,id).depth >= 0) mask |= 1u << i;
     return mask;
 }
+
+unsigned Rooms::actorCandidates(unsigned home) const
+{
+    if (!home || home>count) return 0;
+    unsigned mask=viewMask(home);
+    const Room &r=get(home);
+    for (unsigned i=0;i<r.links && mask!=(1u<<views)-1;++i) {
+        const auto &p=portal[links[r.first+i]-1];
+        const int other=p.from==int(home) ? p.to : p.from;
+        if (!(p.flags&1) && other>0) mask|=viewMask(unsigned(other));
+    }
+    return mask;
+}
+
+unsigned Rooms::actorWindows(unsigned home,const Bounds &box,unsigned mask,
+                             unsigned *owners,Clip *clips) const
+{
+    unsigned result=0;
+    auto include=[&](unsigned id) {
+        for (unsigned v=0;v<views;++v) {
+            const unsigned bit=1u<<v;
+            if (!(mask&bit)) continue;
+            const auto &area=visibility(v,id);
+            if (area.depth<0) continue;
+            const Clip c=area.clip;
+            if (!(result&bit)) {
+                result|=bit;
+                owners[v]=id;
+                clips[v]=c;
+                continue;
+            }
+            // Use the nearer room's draw order and the same conservative
+            // aperture union used when several portals lead into one room.
+            if (area.depth<visibility(v,owners[v]).depth) owners[v]=id;
+            Clip &a=clips[v];
+            a={std::min(a.left,c.left),std::min(a.top,c.top),
+               std::max(a.right,c.right),std::max(a.bottom,c.bottom)};
+        }
+    };
+    include(home);
+    const auto &a=box.lower, &b=box.upper;
+    const Point center{(a.x+b.x)*.5f,(a.y+b.y)*.5f,(a.z+b.z)*.5f};
+    const Room &r=get(home);
+    for (unsigned i=0;i<r.links;++i) {
+        const auto &p=portal[links[r.first+i]-1];
+        const int other=p.from==int(home) ? p.to : p.from;
+        if (other<=0 || (p.flags&1) || !(viewMask(unsigned(other))&mask)) continue;
+        const auto &n=p.normal;
+        const Point *v=points+p.first;
+        const float radius=std::fabs(n.x)*(b.x-a.x)+std::fabs(n.y)*(b.y-a.y)+
+                           std::fabs(n.z)*(b.z-a.z);
+        if (2*std::fabs(scalar(difference(center,v[0]),n))>radius) continue;
+        Point lo=v[0], hi=v[0];
+        for (unsigned j=1;j<p.count;++j) {
+            lo.x=std::min(lo.x,v[j].x); hi.x=std::max(hi.x,v[j].x);
+            lo.y=std::min(lo.y,v[j].y); hi.y=std::max(hi.y,v[j].y);
+            lo.z=std::min(lo.z,v[j].z); hi.z=std::max(hi.z,v[j].z);
+        }
+        if (a.x>hi.x || b.x<lo.x || a.y>hi.y || b.y<lo.y || a.z>hi.z || b.z<lo.z) continue;
+        include(unsigned(other));
+    }
+    return result;
+}
 }

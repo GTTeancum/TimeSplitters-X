@@ -25,7 +25,7 @@ class World {
         const Mesh *mesh = nullptr;
         ~Resident();
     };
-    struct Member { unsigned object, next; };
+    struct Member { unsigned object, next, views=15; };
     MeshArchive archive;
     Textures textures;
     Rooms rooms;

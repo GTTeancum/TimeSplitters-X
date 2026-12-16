@@ -97,6 +97,44 @@ bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, un
     return true;
 }
 
+bool Scene::boundActor(unsigned id)
+{
+    if (id>=objectCount) return false;
+    auto &object=objects[id];
+    const auto &mesh=*object.mesh;
+    if (!object.motion || !object.actorClips || !*mesh.shapeCount() ||
+        object.jointCount!=mesh.jointCount) return false;
+    if (!object.sampled) {
+        if (object.jointCount>capacity-stats.poseJoints) return false;
+        object.sampled=poses+stats.poseJoints;
+        if (!object.motion->evaluate(mesh,object.sampled,object.jointCount)) return false;
+        stats.poseJoints+=object.jointCount;
+    }
+    // Rigid bone transforms preserve sphere radii. The union also encloses
+    // triangles joining different bones, including during clip transitions.
+    Bounds box{{FLT_MAX,FLT_MAX,FLT_MAX,1},{-FLT_MAX,-FLT_MAX,-FLT_MAX,1}};
+    for (unsigned i=0;i<mesh.partCount;++i) {
+        const auto &part=mesh.parts()[i];
+        for (unsigned j=0;j<3;++j) {
+            const auto &s=mesh.shapes()[i].slots[j];
+            if (!(s.radius>=0)) continue;
+            const auto *r=object.sampled[part.palette[j]].world.rows;
+            auto extend=[&](float a,float b,float c,float t,float &lo,float &hi) {
+                const float v=a*s.x+b*s.y+c*s.z+t;
+                lo=std::min(lo,v-s.radius);
+                hi=std::max(hi,v+s.radius);
+            };
+            extend(r[0].x,r[1].x,r[2].x,r[3].x,box.lower.x,box.upper.x);
+            extend(r[0].y,r[1].y,r[2].y,r[3].y,box.lower.y,box.upper.y);
+            extend(r[0].z,r[1].z,r[2].z,r[3].z,box.lower.z,box.upper.z);
+        }
+    }
+    if (box.lower.x>box.upper.x) return false;
+    object.bounds=box;
+    ++stats.posedBounds;
+    return true;
+}
+
 bool Scene::include(unsigned id, unsigned views, Animate animate, void *context, unsigned slot)
 {
     if (id >= objectCount) return false;
@@ -151,6 +189,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
 bool Scene::visit(unsigned camera, unsigned id, Clip portal, Visit &out)
 {
     if (camera >= cameraCount || id >= objectCount || !(ready[id].views & (1u << camera))) return false;
+    if (objects[id].actorClips) portal=objects[id].actorClips[camera];
     const auto &viewport = cameras[camera].viewport;
     const Clip clip{std::max(viewport.left, portal.left), std::max(viewport.top, portal.top),
                     std::min(viewport.right, portal.right), std::min(viewport.bottom, portal.bottom)};
