@@ -154,8 +154,6 @@ bool play(Display &video,Audio &audio,const Arcade &game)
     setup.scoreLimit=game.limit;
     setup.levelBudget=2u<<20;
     setup.dynamic.geometryAndTextures=36u<<20;
-    setup.lightDirections={{{.6f,-.8f,0,0},{.8f,.6f,0,0},{0,0,-1,0},{0,0,0,1}}};
-    setup.lightColors={{{.5f,.5f,.5f,0},{.25f,.25f,.25f,0},{.2f,.2f,.2f,0},{.5f,.5f,.5f,0}}};
     ControlProfile controls[4]{};
     Participant actors[14]{};
     unsigned size=game.players+game.bots;
@@ -187,6 +185,9 @@ bool play(Display &video,Audio &audio,const Arcade &game)
         return false;
     }
     Pass solid{},transparent{};
+    n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
+                    session.game().environment().graph().sources(),size);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     transparent.blend=Blend::Alpha;
     transparent.depthWrite=false;
     bool paused=false;

@@ -41,7 +41,6 @@ struct MatchSetup {
     unsigned effectCount;
     unsigned levelBudget;
     World::Limits dynamic;
-    Matrix lightDirections, lightColors;
     unsigned timeLimitTicks = 0;
     unsigned scoreLimit = 0;
     uint32_t startChoices = 0;
@@ -52,6 +51,7 @@ class Match {
         const PropLocation *source;
         const Pickup *pickup;
         Matrix *pose;
+        Matrix directions;
         uint16_t rooms[10];
     };
     struct ItemState {
@@ -71,7 +71,6 @@ class Match {
     Inventory inventory[4]{};
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
-    Matrix lightDirections{};
     float spin = 0;
     unsigned mode = 0, number = 0;
     bool story = false;
@@ -81,7 +80,7 @@ class Match {
     unsigned baseCount = 0;
     unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
     void spawnBag(Random &rng, ItemNotify notify, void *context);
-    bool place(unsigned index, Matrix *pose, const Matrix &colors, const Point *drop = nullptr);
+    bool place(unsigned index, Matrix *pose, const Point *drop = nullptr);
     void moveBag(unsigned i, const Point *drop = nullptr);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);

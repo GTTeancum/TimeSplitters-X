@@ -307,7 +307,21 @@ def graph(data):
     """One shared room graph. Room and portal numbers are one-based."""
     _, root, portals = struct.unpack_from("<3I", data)
     rooms, edges, faces, points = (bytearray() for _ in range(4))
-    for room, _, _ in objects(data):
+    lights = bytearray()
+    for room, _, obj in objects(data):
+        parts, = struct.unpack_from("<I", data, obj)
+        for part in range(obj-80*parts, obj, 80):
+            sources, offset = struct.unpack_from("<b9xI", data, part+6)
+            for index in range(sources):
+                if len(lights) >= 300*28:
+                    break
+                at = offset + index*152
+                directional, = struct.unpack_from("<h", data, at+6)
+                center = struct.unpack_from("<3f", data, at+68)
+                normal = struct.unpack_from("<3f", data, at+128)
+                blue, green, red = struct.unpack_from("<3B", data, at+141)
+                lights.extend(struct.pack("<6f4B", *center, *normal, red, green, blue,
+                                          int(bool(directional))))
         pos = root + room*44
         links = struct.unpack_from("<I", data, pos + 4)[0]
         count = struct.unpack_from("<I", data, links)[0] if links else 0
@@ -324,8 +338,9 @@ def graph(data):
             raise ValueError("Invalid portal polygon")
         faces.extend(struct.pack("<ii3fIHH", a, b, x, y, z, len(points)//12, n, flags))
         points.extend(data[offset+24:offset+24+12*n])
-    return (struct.pack("<4s4I", b"XRG1", len(rooms)//32, len(edges)//4, len(faces)//28, len(points)//12)
-            + rooms + edges + faces + points)
+    return (struct.pack("<4s5I", b"XRG2", len(rooms)//32, len(edges)//4, len(faces)//28,
+                        len(points)//12, len(lights)//28)
+            + rooms + edges + faces + points + lights)
 
 
 def collision(data):
@@ -422,7 +437,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS5", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS6", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

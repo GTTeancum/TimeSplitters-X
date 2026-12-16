@@ -79,9 +79,8 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 void Match::moveBag(unsigned i, const Point *drop)
 {
     const unsigned index = propCount-pickupCount+i;
-    const auto colors = items[index].object.lightColors;
-    if (!place(index,props[index].pose,colors,drop) && drop)
-        place(index,props[index].pose,colors);
+    if (!place(index,props[index].pose,drop) && drop)
+        place(index,props[index].pose);
 }
 
 void Match::dropBag(Inventory &inv, Point feet)

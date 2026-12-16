@@ -68,6 +68,7 @@ struct ActionStats {
 struct Character {
     Participant settings;
     MotionPose pose{};
+    LightPair lighting{};
     Inventory inventory{};
     ActionState action{};
     Destination goal{};
@@ -100,7 +101,6 @@ class Roster {
     std::unique_ptr<Body[]> bodies;
     std::unique_ptr<Placement[]> objects;
     std::unique_ptr<Collector[]> collectors;
-    Matrix directions{}, colors{};
     unsigned local = 0, count = 0, extraCapacity = 0;
     FrameTime time{};
     Rules rules{};

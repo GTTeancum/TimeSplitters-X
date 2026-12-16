@@ -111,8 +111,6 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (choice) plan.startChoices |= 1u<<(choice-1);
     }
     if (!session.start(plan,sound,seed,listener,context,profiles)) return false;
-    directions = plan.lightDirections;
-    colors = plan.lightColors;
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
@@ -377,7 +375,9 @@ bool Roster::place(unsigned slot)
     const float radius = std::sqrt(x*x+z*z);
     Bounds box{{p.x-radius,p.y+b.minY,p.z-radius,1},{p.x+radius,p.y+b.maxY,p.z+radius,1}};
     const unsigned mask = !a.active && !a.deathClip ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
-    Instance instance{mesh,box,nullptr,&directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
+    const auto &rooms=session.game().environment().graph();
+    const Matrix colors=rooms.illuminate({p.x,p.y+1,p.z},a.lighting,time.elapsed);
+    Instance instance{mesh,box,nullptr,&a.lighting.directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
     objects[slot] = {instance,a.model,&a.room,1};
     collectors[slot].feet = p;
     collectors[slot].active = bodies[slot].solid = a.active;

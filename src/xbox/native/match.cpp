@@ -47,7 +47,7 @@ bool bobs(const Pickup &p)
 }
 }
 
-bool Match::place(unsigned index, Matrix *pose, const Matrix &colors, const Point *drop)
+bool Match::place(unsigned index, Matrix *pose, const Point *drop)
 {
     auto &entry = props[index];
     const Pickup *pickup = entry.pickup;
@@ -63,7 +63,13 @@ bool Match::place(unsigned index, Matrix *pose, const Matrix &colors, const Poin
     const float roll = pickup ? pickup->roll*0.017453292519943295f : 0;
     const float a = std::cos(roll), bRoll = std::sin(roll);
     Matrix root{{{a*c,bRoll,-a*s,0},{-bRoll*c,a,bRoll*s,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
-    const Matrix light = objectLights(lightDirections,root);
+    LightPair pair{};
+    Matrix colors{}, light{};
+    if (mesh->lighting) {
+        colors=world.graph().illuminate(p,pair,0);
+        entry.directions=pair.directions;
+        light=objectLights(entry.directions,root);
+    }
     if (pickup) for (unsigned i=0; i<3; ++i) {
         auto &v = root.rows[i];
         v.x *= pickup->scale;
@@ -128,7 +134,6 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     number = setup.number;
     story = mode==7;
     for (auto &inv : inventory) inv = {};
-    lightDirections = setup.lightDirections;
     players = {};
     props.reset();
     routes = {};
@@ -193,7 +198,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (matrices && !transforms) return false;
     Matrix *pose = transforms.get();
     for (unsigned i=0; i<propCount; ++i) {
-        if (!place(i,pose,setup.lightColors)) return false;
+        if (!place(i,pose)) return false;
         if (mode==5 && props[i].pickup && props[i].pickup->category==1) {
             if (bagCount>=20) return false;
             bagLocations[bagCount++] = i-(propCount-pickupCount);
@@ -245,7 +250,6 @@ void Match::advanceItems(float gameTicks, uint32_t levelTicks)
     const float angle = spin*0.017453292519943295f;
     const float c = std::cos(angle), s = std::sin(angle);
     const Matrix rotation{{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{0,0,0,1}}};
-    const Matrix lights = objectLights(lightDirections,rotation);
     const float time = float(levelTicks)*0.035f;
     for (unsigned i=propCount-pickupCount; i<propCount; ++i) {
         const auto &entry = props[i];
@@ -261,6 +265,7 @@ void Match::advanceItems(float gameTicks, uint32_t levelTicks)
         }
         const float k = pickup.scale;
         const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,1}}};
+        const Matrix lights = obj.lightDirections ? objectLights(entry.directions,rotation) : Matrix{};
         for (unsigned j=0; j<obj.jointCount; ++j) {
             entry.pose[j] = root;
             if (obj.lightDirections) entry.pose[obj.jointCount+j] = lights;

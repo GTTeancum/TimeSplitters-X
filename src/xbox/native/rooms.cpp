@@ -12,9 +12,11 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     std::unique_ptr<uint8_t[]> block(new (std::nothrow) uint8_t[loc.size]);
     if (!block || !archive.read(loc, block.get(), loc.size)) return false;
     auto *h = reinterpret_cast<Header *>(block.get());
-    if (std::memcmp(h->magic, "XRG1", 4) || !h->rooms || h->rooms > 4096 ||
+    static_assert(sizeof(Light)==28);
+    if (std::memcmp(h->magic, "XRG2", 4) || !h->rooms || h->rooms > 4096 || h->lights>300 ||
         sizeof(Header) + uint64_t(h->rooms)*sizeof(Room) + uint64_t(h->links)*4 +
-        uint64_t(h->portals)*sizeof(Portal) + uint64_t(h->points)*sizeof(Point) != loc.size)
+        uint64_t(h->portals)*sizeof(Portal) + uint64_t(h->points)*sizeof(Point) +
+        uint64_t(h->lights)*sizeof(Light) != loc.size)
         return false;
     auto *r = reinterpret_cast<Room *>(h+1);
     auto *edge = reinterpret_cast<uint32_t *>(r+h->rooms);
@@ -49,10 +51,76 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     links = edge;
     portal = faces;
     points = reinterpret_cast<const Point *>(faces+h->portals);
+    lights = reinterpret_cast<const Light *>(points+h->points);
+    lightCount = h->lights;
     count = n;
     portals = h->portals;
     views = 0;
     return true;
+}
+
+Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
+{
+    // The two nearest eligible background sources share a palette across
+    // every camera. Keep source identity stable when distances cross.
+    float distance[2]{400,400};
+    unsigned chosen[2]{~0u,~0u};
+    for (unsigned i=0;i<lightCount;++i) {
+        const auto &l=lights[i];
+        const float x=position.x-l.center.x, y=position.y-l.center.y, z=position.z-l.center.z;
+        const float d=x*x+y*y+z*z;
+        if (d>=distance[1] || (l.directional && x*l.normal.x+y*l.normal.y+z*l.normal.z<=0)) continue;
+        unsigned slot=1;
+        if (d<distance[0]) {
+            distance[1]=distance[0];
+            chosen[1]=chosen[0];
+            slot=0;
+        }
+        distance[slot]=d;
+        chosen[slot]=i;
+    }
+    if ((chosen[0]!=~0u && chosen[0]==pair.index[1]) ||
+        (chosen[1]!=~0u && chosen[1]==pair.index[0])) {
+        std::swap(chosen[0],chosen[1]);
+        std::swap(distance[0],distance[1]);
+    }
+    Matrix colors{};
+    colors.rows[3]={.3f,.3f,.3f,0};
+    Point direction[2]{};
+    for (unsigned i=0;i<2;++i) {
+        if (chosen[i]==~0u) { pair.index[i]=~0u; continue; }
+        const auto &l=lights[chosen[i]];
+        Point rgb{float(l.red),float(l.green),float(l.blue)};
+        auto &center=pair.center[i];
+        auto &color=pair.color[i];
+        if (pair.index[i]==~0u) {
+            center=l.center;
+            color=rgb;
+        } else {
+            for (unsigned t=0;t<ticks;++t) {
+                auto approach=[](Point &p,Point target) {
+                    p.x+=.05f*(target.x-p.x);
+                    p.y+=.05f*(target.y-p.y);
+                    p.z+=.05f*(target.z-p.z);
+                };
+                approach(center,l.center);
+                approach(color,rgb);
+            }
+        }
+        pair.index[i]=chosen[i];
+        float x=center.x-position.x, y=center.y-position.y, z=center.z-position.z;
+        const float d2=x*x+y*y+z*z;
+        if (d2>1e-10f) {
+            float inv=1/std::sqrt(d2);
+            direction[i]={x*inv,y*inv,z*inv};
+        }
+        float fade=distance[i]<=9 ? 1 : (20-std::sqrt(distance[i]))/17;
+        float scale=fade*(255.f/65536.f);
+        colors.rows[i]={color.x*scale,color.y*scale,color.z*scale,0};
+    }
+    auto a=direction[0], b=direction[1];
+    pair.directions={{{a.x,b.x,0,0},{a.y,b.y,0,0},{a.z,b.z,0,0},{0,0,0,1}}};
+    return colors;
 }
 
 bool Rooms::setOpen(unsigned id, bool open)

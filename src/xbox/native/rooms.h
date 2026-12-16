@@ -21,9 +21,17 @@ struct RoomCamera {
     unsigned room;
 };
 struct RoomView { Clip clip; int depth; };
+struct LightPair {
+    unsigned index[2]{~0u,~0u};
+    Point center[2]{}, color[2]{};
+    Matrix directions{};
+};
 
 class Rooms {
-    struct Header { char magic[4]; uint32_t rooms, links, portals, points; };
+    struct Header { char magic[4]; uint32_t rooms, links, portals, points, lights; };
+    struct Light { Point center, normal; uint8_t red, green, blue, directional; };
+    const Light *lights = nullptr;
+    unsigned lightCount = 0;
     struct Step { unsigned room, next; };
     std::unique_ptr<uint8_t[]> storage;
     const Room *room = nullptr;
@@ -38,6 +46,8 @@ class Rooms {
     void walk(const Camera &camera, RoomCamera origin, RoomView *results, unsigned *sorted, unsigned &n);
 public:
     bool load(MeshArchive &archive, const char *asset);
+    unsigned sources() const { return lightCount; }
+    Matrix illuminate(Point position, LightPair &pair, unsigned ticks) const;
     bool update(const Camera *cameras, const RoomCamera *origins, unsigned players);
     bool setOpen(unsigned id, bool open);
     unsigned follow(unsigned start, Point origin, Point delta) const;
