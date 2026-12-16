@@ -40,7 +40,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+64+9]);
+    // Two actions per choice, eight defense sounds and two story cues.
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+32*2+8+2]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
@@ -175,6 +176,10 @@ void Session::closeSegment()
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const int voices = std::snprintf(line,sizeof line,
+        "[TS:voices] peak=%u stolen=%u rejected=%u missing=%u deviceErrors=%u packets=%u streamErrors=%u\n",
+        a.peak,a.stolen,a.rejected,a.missing,a.deviceErrors,a.packets,a.streamErrors);
+    if (voices>0 && unsigned(voices)<sizeof line) xboxLogWrite(line,unsigned(voices));
     const auto &r = match.navigation().stats();
     const int nav = std::snprintf(line,sizeof line,
         "[TS:routes] requests=%u searches=%u expanded=%u failures=%u changes=%u "

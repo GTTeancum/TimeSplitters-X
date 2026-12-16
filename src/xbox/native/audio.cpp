@@ -28,13 +28,26 @@ struct Voice {
     unsigned handle = 0, priority = 0;
     const Cue *cue = nullptr;
 
-    void clear()
+    bool reserve()
     {
-        if (buffer) {
-            IDirectSoundBuffer_Stop(buffer);
-            IDirectSoundBuffer_Release(buffer);
-        }
+        Format fmt{1,1,48000,96000,2,16,0};
+        Gain bins[] = {{0,0},{1,0}};
+        Route stereo{2,bins};
+        BufferDesc desc{sizeof(BufferDesc),0xa0,0,&fmt,&stereo,0};
+        return DirectSoundCreateBuffer(&desc,&buffer)>=0 && buffer;
+    }
+    void release()
+    {
+        if (!buffer) return;
+        if (handle) IDirectSoundBuffer_Stop(buffer);
+        IDirectSoundBuffer_Release(buffer);
         *this = {};
+    }
+    bool stop()
+    {
+        if (IDirectSoundBuffer_Stop(buffer)<0) return false;
+        handle = 0;
+        return true;
     }
     bool apply(SoundLevel level)
     {
@@ -163,7 +176,8 @@ struct Audio::Mixer {
     }
     void reset()
     {
-        for (auto &v : voices) v.clear();
+        // Destroy all external PCM bindings before returning the sample pool.
+        for (auto &v : voices) v.release();
         std::memset(data,0,sizeof data);
         storage.reset();
         stats.active = stats.sampleBytes = 0;
@@ -176,11 +190,14 @@ struct Audio::Mixer {
     void retire()
     {
         for (auto &v : voices) {
-            if (!v.buffer) continue;
+            if (!v.handle) continue;
             unsigned state = 0;
-            if (IDirectSoundBuffer_GetStatus(v.buffer,&state)<0) ++stats.deviceErrors;
+            if (IDirectSoundBuffer_GetStatus(v.buffer,&state)<0) {
+                ++stats.deviceErrors;
+                continue;
+            }
             if (!(state & 3)) {
-                v.clear();
+                v.handle = 0;
                 --stats.active;
             }
         }
@@ -215,6 +232,7 @@ bool Audio::preload(const uint16_t *ids, unsigned count, unsigned budget)
     if (!mixer || (count && !ids)) return false;
     auto &m = *mixer;
     m.reset();
+    if (count) m.stats = {};
     // Count each shared sample once before reserving memory.
     unsigned bytes = 0;
     for (unsigned i=0; i<count; ++i) {
@@ -251,6 +269,13 @@ bool Audio::preload(const uint16_t *ids, unsigned count, unsigned budget)
         m.data[id] = next;
         next += (c.samples*2+127)&~127u;
     }
+    for (auto &voice : m.voices) {
+        if (!voice.reserve()) {
+            ++m.stats.deviceErrors;
+            m.reset();
+            return false;
+        }
+    }
     m.stats.sampleBytes = bytes;
     return true;
 }
@@ -264,29 +289,23 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     if (m.stats.active == VoiceCount) m.retire();
     Voice *best = nullptr;
     for (auto &v : m.voices) {
-        if (!v.buffer) { best = &v; break; }
+        if (!v.handle) { best = &v; break; }
         if (v.priority <= priority && (!best || v.priority < best->priority ||
             (v.priority == best->priority && int(v.handle-best->handle)<0))) best = &v;
     }
     if (!best) { ++m.stats.rejected; return 0; }
-    if (best->buffer) {
-        best->clear();
+    if (best->handle) {
+        if (!best->stop()) { ++m.stats.deviceErrors; return 0; }
         ++m.stats.stolen;
         --m.stats.active;
     }
     auto &c = m.table[cue];
-    Format fmt{1,1,48000,96000,2,16,0};
-    Gain bins[] = {{0,0},{1,0}};
-    Route stereo{2,bins};
-    BufferDesc desc{sizeof(BufferDesc),0xa0,0,&fmt,&stereo,0};
     best->cue = &c;
     auto &b = best->buffer;
-    if (DirectSoundCreateBuffer(&desc,&b)<0 ||
-        IDirectSoundBuffer_SetBufferData(b,m.data[cue],c.samples*2)<0 ||
+    if (IDirectSoundBuffer_SetBufferData(b,m.data[cue],c.samples*2)<0 ||
         (c.loop!=NoLoop && IDirectSoundBuffer_SetLoopRegion(b,c.loop*2,(c.samples-c.loop)*2)<0) ||
         !best->apply(level) || IDirectSoundBuffer_SetCurrentPosition(b,0)<0 ||
         IDirectSoundBuffer_Play(b,0,0,c.loop!=NoLoop)<0) {
-        best->clear();
         ++m.stats.deviceErrors;
         return 0;
     }
@@ -309,8 +328,8 @@ bool Audio::update(Handle sound, SoundLevel level)
 void Audio::stop(Handle sound)
 {
     if (auto *v = mixer ? mixer->lookup(sound) : nullptr) {
-        v->clear();
-        --mixer->stats.active;
+        if (v->stop()) --mixer->stats.active;
+        else ++mixer->stats.deviceErrors;
     }
 }
 
@@ -319,7 +338,7 @@ void Audio::pause(bool paused)
     if (!mixer || mixer->paused==paused) return;
     mixer->paused = paused;
     for (auto &v : mixer->voices)
-        if (v.buffer && IDirectSoundBuffer_Pause(v.buffer,paused)<0) ++mixer->stats.deviceErrors;
+        if (v.handle && IDirectSoundBuffer_Pause(v.buffer,paused)<0) ++mixer->stats.deviceErrors;
     if (mixer->song && IDirectSoundStream_Pause(mixer->song->stream,paused)<0)
         ++mixer->stats.deviceErrors;
 }
