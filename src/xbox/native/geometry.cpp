@@ -155,14 +155,21 @@ bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColo
 
 namespace {
 struct Corner { float x,y,base,screen; Float4 tex; };
+struct PulseArt { uint32_t color; float u,v,q; };
+struct Corners {
+    Corner billboards[Geometry::billboardCount*4];
+    PulseArt pulses[3][Geometry::pulseLimit*4];
+};
+static_assert(sizeof(PulseArt)==16 && sizeof(Geometry::PulseVertex)==8);
 static_assert(sizeof(Corner)==32 && Geometry::billboardCount==16);
 }
 
 void *Geometry::createCorners()
 {
-    auto *data=static_cast<Corner *>(MmAllocateContiguousMemoryEx(
-        billboardCount*4*sizeof(Corner),0,0x03ffafffu,4096,PAGE_READWRITE));
-    if (!data) return nullptr;
+    auto *storage=static_cast<Corners *>(MmAllocateContiguousMemoryEx(
+        sizeof(Corners),0,0x03ffafffu,4096,PAGE_READWRITE));
+    if (!storage) return nullptr;
+    auto *data=storage->billboards;
     for (unsigned i=0;i<billboardCount;++i) {
         const float base=float(35+2*i),screen=float(67+i);
         data[4*i+0]={-1, 1,base,screen,{0,0,0,1}};
@@ -170,12 +177,70 @@ void *Geometry::createCorners()
         data[4*i+2]={ 1,-1,base,screen,{1,1,0,1}};
         data[4*i+3]={-1,-1,base,screen,{0,1,0,1}};
     }
-    return data;
+    constexpr uint32_t colors[]={0x80ff3030u,0x8030ff30u,0x806080ffu};
+    for (unsigned i=0;i<3;++i)
+        for (unsigned j=0;j<pulseLimit;++j) {
+            auto *p=storage->pulses[i]+4*j;
+            p[0]={colors[i],0,0,1}; p[1]={colors[i],0,1,1};
+            p[2]={colors[i],1,1,1}; p[3]={colors[i],1,0,1};
+        }
+    return storage;
 }
 
 void Geometry::releaseCorners(void *data)
 {
     if (data) MmFreeContiguousMemory(data);
+}
+
+Geometry::PulsePage::~PulsePage()
+{
+    if (vertices) MmFreeContiguousMemory(vertices);
+}
+
+bool Geometry::PulsePage::allocate(unsigned quads)
+{
+    vertices=static_cast<PulseVertex *>(MmAllocateContiguousMemoryEx(
+        quads*4*sizeof(PulseVertex),0,0x03ffafffu,4096,PAGE_READWRITE));
+    return vertices!=nullptr;
+}
+
+bool Geometry::PulsePage::ownsBackBuffer()
+{
+    const auto *current=pb_back_buffer();
+    if (!target) target=current;
+    return target==current;
+}
+
+bool Geometry::pulses(Commands &out,const PulseVertex *vertices,unsigned count,
+                      unsigned style,bool layout,bool invalidate)
+{
+    if (!out.corners || !count || count>pulseLimit || !style || style>3 ||
+        !out.reserve(12+unsigned(layout)*30+unsigned(invalidate)*2)) return false;
+    if (invalidate) set(out,NV097_BREAK_VERTEX_BUFFER_CACHE,0);
+    if (layout) {
+        // The overlay identity matrix remains live. Restore depth in the
+        // same 24-bit domain as the perspective streaks and world pass.
+        const Float4 viewport[]={{1,480.f/224,256,1},{-.5f,-.5f,32768.f*256,0}};
+        constants(out,28,viewport,2);
+        set(out,NV097_SET_TRANSFORM_PROGRAM_START,roomStart);
+        header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
+        for (unsigned i=0;i<16;++i) {
+            unsigned format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+            if (!i) format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_S32K|(4u<<4)|(sizeof(PulseVertex)<<8);
+            if (i==3) format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_D3D|(4u<<4)|(sizeof(PulseArt)<<8);
+            if (i==9) format|=(3u<<4)|(sizeof(PulseArt)<<8);
+            *out.cursor++=format;
+        }
+    }
+    const auto *art=static_cast<const Corners *>(out.corners)->pulses[style-1];
+    const auto base=uint32_t(reinterpret_cast<uintptr_t>(art))&0x03ffffffu;
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET,uint32_t(reinterpret_cast<uintptr_t>(vertices))&0x03ffffffu);
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+12,base);
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,base+4);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+    set(out,0x40000000u|NV097_DRAW_ARRAYS,(count*4-1)<<24);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    return true;
 }
 
 namespace {

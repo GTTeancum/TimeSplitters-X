@@ -79,6 +79,21 @@ struct Geometry {
                          float x,float y,float radius);
     static bool radarMarkers(Commands &out,ConstantPacket &sizes);
     static bool radarBatch(Commands &out,const BillboardBatch &batch,unsigned count);
+    // Position only. Reversed depth uses a signed offset from the midpoint.
+    struct PulseVertex { int16_t x,y,z,w; };
+    struct PulsePage {
+        PulseVertex *vertices=nullptr;
+        const void *target=nullptr;
+        PulsePage()=default;
+        PulsePage(const PulsePage &)=delete;
+        PulsePage &operator=(const PulsePage &)=delete;
+        ~PulsePage();
+        bool allocate(unsigned quads);
+        bool ownsBackBuffer();
+    };
+    static constexpr unsigned pulseLimit=64;
+    static bool pulses(Commands &out,const PulseVertex *vertices,unsigned count,
+                       unsigned style,bool layout,bool invalidate);
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static constexpr unsigned textWords(unsigned count) {

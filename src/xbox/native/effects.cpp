@@ -115,7 +115,7 @@ struct Projection {
 };
 }
 
-bool Effects::open(const World &world,unsigned players)
+bool Effects::open(const World &world,unsigned players,bool usePulses)
 {
     if (!players || players>4) return false;
     viewCount=players;
@@ -134,6 +134,9 @@ bool Effects::open(const World &world,unsigned players)
     streaks.reset();
     streaks.reset(new(std::nothrow) StreakView[players]);
     if (!streaks) return false;
+    for (unsigned i=0;usePulses && i<players;++i)
+        for (auto &page:streaks[i].pages)
+            if (!page.allocate(pulseCapacity)) return false;
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
     if (!frame) frame.reset(new(std::nothrow) Frame);
@@ -154,6 +157,8 @@ bool Effects::open(const World &world,unsigned players)
     }
     stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
                   sizeof(Puff)*total+sizeof(Float4)*players*rowsPerView+sizeof(StreakView)*players;
+    if (usePulses)
+        stats.storage+=players*3*((pulseCapacity*4*sizeof(Geometry::PulseVertex)+4095u)&~4095u);
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
     return true;
 }
@@ -428,7 +433,11 @@ void Effects::light(World &world)
 void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
                              unsigned count,unsigned tick)
 {
-    for (unsigned v=0;v<viewCount;++v) streaks[v].count=streaks[v].lines=0;
+    for (unsigned v=0;v<viewCount;++v) {
+        auto &list=streaks[v];
+        list.count=list.lineCount=list.pulseCount=0;
+        list.positions=nullptr;
+    }
     if (count>flightLimit) { viewCount=0; return; }
     if (!count || !viewCount) return;
     // Transform the origin and velocity once across four camera lanes.
@@ -488,11 +497,6 @@ void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const
                     (view.bias.y+view.scale.y*(cy[v]*q))*(224.f/480),q,cz[v],
                     uint16_t(32768-32767*(cz[v]*q))};
                 auto &list=streaks[v];
-                auto &quad=list.quads[list.count];
-                quad.style=uint16_t(style);
-                auto put=[&](unsigned k,float px,float py) {
-                    quad.x[k]=pixel(px); quad.y[k]=pixel(py);
-                };
                 if (line) {
                     if (!j) { start[v]=p; firstMask|=1u<<v; continue; }
                     const auto &a=start[v];
@@ -501,24 +505,39 @@ void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const
                     const float scale=30*zoom/std::sqrt(d2);
                     const float u=(dx+dy)*scale,t=(dx-dy)*scale;
                     const float head=1/(5+a.z),tail=1/(5+p.z);
+                    auto *vertices=list.lines+4*list.lineCount++;
+                    auto put=[&](unsigned k,float px,float py) {
+                        const auto &end=k>=2 ? p : a;
+                        vertices[k]={float(pixel(px)),float(pixel(py)),256.f*end.depth,0x80ffffffu,
+                                     k>=2 ? end.q : 0,(k==1 || k==2) ? end.q : 0,end.q};
+                    };
                     put(0,a.x-t*head,a.y-u*head*.5f);
                     put(1,a.x-u*head,a.y+t*head*.5f);
                     put(2,p.x+t*tail,p.y+u*tail*.5f);
                     put(3,p.x+u*tail,p.y-t*tail*.5f);
-                    quad.z=a.depth;
-                    list.ends[list.lines++]={a.q,p.q,p.depth};
                     ++stats.streakQuads;
                 } else {
                     if (std::abs(p.z)<.00001f) continue;
                     const float radius=std::trunc((50+j)*zoom/p.z);
                     if (!radius) continue;
+                    if (!list.positions) {
+                        for (auto &page:list.pages) if (page.ownsBackBuffer()) {
+                            list.positions=page.vertices;
+                            break;
+                        }
+                        if (!list.positions) { viewCount=0; return; }
+                    }
                     const float c=radius*rotation[(angle+512)&2047],s=radius*rotation[angle];
+                    auto *vertices=list.positions+4*list.pulseCount++;
+                    const auto depth=int16_t(int(p.depth)-32768);
+                    auto put=[&](unsigned k,float px,float py) {
+                        vertices[k]={pixel(px),pixel(py),depth,1};
+                    };
                     put(0,p.x+c,p.y+s*.5f); put(1,p.x-s,p.y+c*.5f);
                     put(2,p.x-c,p.y-s*.5f); put(3,p.x+s,p.y-c*.5f);
-                    quad.z=p.depth;
                     ++stats.pulseQuads;
                 }
-                ++list.count;
+                list.append(style);
             }
         }
     }
@@ -529,34 +548,35 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
     const auto &list=streaks[slot];
     if (!list.count) return true;
     if (!Geometry::overlay(out)) return false;
-    // Keep projected depth and perspective-correct UVs at each end.
-    // All four textures use the additive world pass with depth writes off.
-    constexpr uint32_t colors[]={0x80ffffffu,0x80ff3030u,0x8030ff30u,0x806080ffu};
+    stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
+    stats.pulsePages+=list.pulseCount!=0;
     ResidentState state{};
-    Geometry::SpriteVertex vertices[4*64];
-    unsigned index=0,line=0;
-    while (index<list.count) {
-        unsigned count=0;
-        const unsigned style=list.quads[index].style;
-        do {
-            const auto &quad=list.quads[index++];
-            const auto *ends=style ? nullptr : &list.ends[line++];
-            for (unsigned k=0;k<4;++k) {
-                const bool last=k>=2;
-                const float q=ends ? (last ? ends->q1 : ends->q0) : 1.f;
-                const float z=256.f*(ends && last ? ends->z : quad.z);
-                vertices[4*count+k]={float(quad.x[k]),float(quad.y[k]),z,colors[style],
-                                     last ? q : 0,(k==1 || k==2) ? q : 0,q};
-            }
-            ++count;
-        } while (count<64 && index<list.count && list.quads[index].style==style);
-        if (!out.reserve(ResidentState::maxWords+5+28*count) ||
+    unsigned pulse=0,line=0;
+    bool packed=false;
+    for (unsigned i=0;i<list.count;++i) {
+        const auto [style,count]=list.runs[i];
+        if (!out.reserve(ResidentState::maxWords) ||
             !state.bind(out,*materials,streakBindings[style],materials->raster[MaterialBank::Additive],
-                        camera.viewport,stats.materialCalls) ||
-            !Geometry::sprites(out,vertices,count)) return false;
-        ++stats.streakBatches;
+                        camera.viewport,stats.materialCalls)) return false;
+        if (!style) {
+            if ((packed && !Geometry::overlay(out)) || !out.reserve(5+28*count) ||
+                !Geometry::sprites(out,list.lines+4*line,count)) return false;
+            packed=false;
+            line+=count;
+            ++stats.streakBatches;
+            continue;
+        }
+        for (unsigned left=count;left;) {
+            const auto n=std::min(left,Geometry::pulseLimit);
+            if (!Geometry::pulses(out,list.positions+4*pulse,n,style,!packed,!pulse)) return false;
+            packed=true;
+            pulse+=n;
+            left-=n;
+            ++stats.streakBatches;
+            ++stats.pulseRuns;
+        }
     }
-    return line==list.lines;
+    return line==list.lineCount && pulse==list.pulseCount;
 }
 
 bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)

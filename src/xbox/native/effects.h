@@ -68,14 +68,19 @@ private:
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
     MaterialKey streakBindings[4];
-    // Screen-space corners use logical 640 by 224 coordinates. Only
-    // elongated streaks require separate endpoint depths and divisors.
-    struct Quad { int16_t x[4],y[4]; uint16_t z,style; };
-    struct Ends { float q0,q1; uint16_t z; };
+    // A flight contributes at most one run in roster order. Only lines
+    // need endpoint-dependent UV divisors. Pulse art is GPU resident.
+    static constexpr unsigned pulseCapacity=flightLimit*20;
     struct StreakView {
-        Quad quads[flightLimit*20];
-        Ends ends[flightLimit];
-        unsigned count,lines;
+        struct Run { unsigned style,count; } runs[flightLimit];
+        Geometry::PulsePage pages[3];
+        Geometry::PulseVertex *positions;
+        Geometry::SpriteVertex lines[4*flightLimit];
+        unsigned count,lineCount,pulseCount;
+        void append(unsigned style) {
+            if (!count || runs[count-1].style!=style) runs[count++]={style,0};
+            ++runs[count-1].count;
+        }
     };
     std::unique_ptr<StreakView[]> streaks;
     bool drawStreaks(Commands &out,const Camera &camera,unsigned slot);
@@ -96,9 +101,10 @@ public:
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, depthAccepted;
         unsigned projected, projectedViews, sharedSpans, peakRows, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
+        unsigned pulseRuns, pulsePages, peakPulses;
         unsigned embers;
     } stats{};
-    bool open(const World &world,unsigned players);
+    bool open(const World &world,unsigned players,bool usePulses);
     void explode(Point center, unsigned style, Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);

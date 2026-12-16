@@ -396,6 +396,15 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
         ++submits.errors;
         return false;
     }
+    // Dynamic vertex pages follow the three display targets. Their previous
+    // readers are retired only after begin has acquired this back buffer.
+    if (overlay.stageVertices) {
+        const auto startPrepare=cycles();
+        overlay.stageVertices(cameras,overlay.context);
+        const auto elapsed=cycles()-startPrepare;
+        submits.prepareCycles+=elapsed;
+        before+=elapsed;
+    }
     for (unsigned view=0; view<players; ++view) {
         if (!world.draw(commands,view) ||
             (overlay.draw && !overlay.draw(commands,cameras[view],view,overlay.context))) {

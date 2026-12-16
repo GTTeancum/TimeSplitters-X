@@ -192,7 +192,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art()) || !effects.open(world,setup.players)) {
+    bool usePulses=false;
+    const uint32_t choices=match.foregroundChoices()|plan.npcStarts;
+    for (unsigned i=1;i<=32;++i) if (choices&(1u<<(i-1)))
+        for (const auto &rule:map.equipment(i).actions)
+            usePulses|=rule.kind>=5 && rule.kind<=7;
+    if (!hudState.openGameplay(world.art()) || !effects.open(world,setup.players,usePulses)) {
         session.end();
         return false;
     }
@@ -399,6 +404,10 @@ void Roster::report() const
         "[TS:streaks] segments=%u visibleLines=%u visiblePulseQuads=%u batches=%u\n",
         fx.movingSegments,fx.streakQuads,fx.pulseQuads,fx.streakBatches);
     if (streaks>0 && unsigned(streaks)<sizeof line) xboxLogWrite(line,unsigned(streaks));
+    const int pulses=std::snprintf(line,sizeof line,
+        "[TS:pulseStream] activeViews=%u draws=%u peakQuadsPerView=%u\n",
+        fx.pulsePages,fx.pulseRuns,fx.peakPulses);
+    if (pulses>0 && unsigned(pulses)<sizeof line) xboxLogWrite(line,unsigned(pulses));
     const int smoke=std::snprintf(line,sizeof line,
         "[TS:trails] emitted=%u peak=%u replaced=%u submittedAcrossViews=%u "
         "liveAcrossViews=%u culledBeforeProjection=%u\n",
@@ -755,12 +764,15 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
         r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0);
-        r.effects.prepareStreaks(cameras,r.session.game().local().views,r.flights.get(),r.flying,r.time.level);
         r.hudState.prepare(r);
+    };
+    auto stageVertices=[](const Camera *cameras,void *context) {
+        auto &r=*static_cast<Roster *>(context);
+        r.effects.prepareStreaks(cameras,r.session.game().local().views,r.flights.get(),r.flying,r.time.level);
     };
     effects.light(world);
     extraOverlay = hud;
     overlayContext = context;
-    return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this});
+    return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this,stageVertices});
 }
 }
