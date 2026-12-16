@@ -22,6 +22,11 @@ struct Draw {
     unsigned stride() const {
         return shader == Shader::Skin || shader == Shader::Actor ? 44 : shader == Shader::Lit ? 40 : 28;
     }
+    static constexpr unsigned prefixWords=29, pairsPerMethod=2046;
+    unsigned packetWords() const {
+        const unsigned pairs=indexCount/2;
+        return prefixWords+pairs+(pairs+pairsPerMethod-1)/pairsPerMethod+2*(indexCount&1)+3;
+    }
 };
 
 // Parent is an earlier rig entry, or a source palette slot for channel 255.
@@ -63,9 +68,17 @@ struct Mesh {
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;
     }
-    const uint16_t *indices(const Draw &d) const {
-        return reinterpret_cast<const uint16_t *>(reinterpret_cast<const uint8_t *>(this)
+    const uint32_t *packet(const Draw &d) const {
+        return reinterpret_cast<const uint32_t *>(reinterpret_cast<const uint8_t *>(this)
                                                   + indexStart + d.indexOffset);
+    }
+    // CPU contact and ambient queries read exactly the same triangles as NV2A.
+    unsigned index(const Draw &d,unsigned i) const {
+        const auto *p=packet(d);
+        if ((d.indexCount&1) && i+1==d.indexCount) return p[d.packetWords()-4];
+        const unsigned pair=i/2;
+        const unsigned word=p[Draw::prefixWords+1+pair+pair/Draw::pairsPerMethod];
+        return (word>>(16*(i&1)))&65535u;
     }
 };
 static_assert(sizeof(Mesh) == 32 && sizeof(Part) == 16 && sizeof(Draw) == 32);

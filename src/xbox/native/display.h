@@ -14,7 +14,7 @@ struct ScanStats {
 
 struct SubmitStats {
     unsigned frames, blocks, words, rewinds, readerWaits, errors;
-    uint64_t draws, triangles, sharedPoses, joints, dynamicLit, actorDraws, paletteLoads;
+    uint64_t draws, triangles, sharedPoses, joints, dynamicLit, actorDraws, paletteLoads, residentWords;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
 };
 

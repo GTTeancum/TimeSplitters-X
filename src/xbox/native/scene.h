@@ -26,7 +26,7 @@ struct Instance {
 
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
-    unsigned dynamicLit, actorDraws, paletteLoads;
+    unsigned dynamicLit, actorDraws, paletteLoads, residentWords;
 };
 
 // A single frame, including all four cameras. All backing arrays belong

@@ -242,6 +242,26 @@ def ambient_index(draws, vertices, indices):
     return struct.pack("<II", len(nodes)//24, len(faces)) + nodes + refs
 
 
+def draw_packets(draws, indices):
+    """Reserve command headers around the shared Xbox index stream."""
+    packets = bytearray()
+    for pos in range(0, len(draws), 32):
+        offset, _, count = struct.unpack_from("<IHH", draws, pos+20)
+        if not count or count % 3 or offset+2*count > len(indices):
+            raise ValueError("Invalid draw span")
+        struct.pack_into("<I", draws, pos+20, len(packets))
+        packets.extend(bytes(29*4))
+        pairs = count//2
+        for first in range(0, pairs, 2046):
+            packets.extend(bytes(4))
+            packets.extend(indices[offset+4*first:offset+4*min(pairs, first+2046)])
+        if count & 1:
+            last, = struct.unpack_from("<H", indices, offset+4*pairs)
+            packets.extend(struct.pack("<II", 0, last))
+        packets.extend(bytes(3*4))
+    return packets
+
+
 def mesh(data, textures, obj, character=None, room=False):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
     base = obj - parts * 80
@@ -341,12 +361,14 @@ def mesh(data, textures, obj, character=None, room=False):
             region = (1,1,1,3,3,3,3,4,4,4,4,2,5,5,5,6,6,6)[channel]
         hierarchy.extend(struct.pack("<6b2B3bBHH", kind, joint, parent, child, sibling, link,
                                      flags, extra, *palette, region, first_draw, len(draws)//32 - first_draw))
+    ambient = ambient_index(draws, vertices, indices) if room else bytes(8)
+    indices = draw_packets(draws, indices)
     result = bytearray(32) + hierarchy + draws
     result.extend(skeleton)
     result.extend(struct.pack("<6f", *(low+high)) if vertices else bytes(24))
     result.extend(struct.pack("<I", len(shapes)//48))
     result.extend(shapes)
-    result.extend(ambient_index(draws, vertices, indices) if room else bytes(8))
+    result.extend(ambient)
     vb = align(result, 64)
     result.extend(vertices)
     ib = align(result, 64)
@@ -490,7 +512,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS8", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS9", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS8",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS9",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -89,7 +89,7 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
     }
     const auto &b = m->bounds();
     if (!(b.minX<=b.maxX && b.minY<=b.maxY && b.minZ<=b.maxZ)) return nullptr;
-    unsigned next = 0;
+    unsigned next = 0, packetOffset=0;
     for (unsigned i = 0; i < m->partCount; ++i) {
         const auto &part = m->parts()[i];
         if (shapes) {
@@ -107,9 +107,9 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
                   d.shader != Shader::Lit && d.shader != Shader::Skin)) ||
                 (d.vertexOffset & 15) || (d.indexOffset & 3) ||
                 d.vertexOffset > m->vertexBytes || d.vertexCount * d.stride() > m->vertexBytes - d.vertexOffset ||
-                d.indexOffset > m->indexBytes || d.indexCount * 2u > m->indexBytes - d.indexOffset)
+                d.indexOffset!=packetOffset || d.packetWords()*4 > m->indexBytes-packetOffset)
                 return nullptr;
-            const auto *index = m->indices(d);
+            packetOffset+=d.packetWords()*4;
             if (shapes && d.shader!=Shader::Actor &&
                 (unsigned(part.palette[0])>=m->jointCount ||
                  !(m->shapes()[i].slots[0].radius>=0))) return nullptr;
@@ -125,7 +125,7 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
                 }
             }
             for (unsigned k = 0; k < d.indexCount; ++k)
-                if (index[k] >= d.vertexCount) return nullptr;
+                if (m->index(d,k) >= d.vertexCount) return nullptr;
         }
     }
     const auto start = reinterpret_cast<const uint8_t *>(m->shapes()+shapes) -
@@ -153,6 +153,6 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
         if (ref.draw>=m->drawCount || ref.index%3 || ref.index+3>m->draws()[ref.draw].indexCount ||
             m->draws()[ref.draw].layer) return nullptr;
     }
-    return next == m->drawCount ? m : nullptr;
+    return next == m->drawCount && packetOffset==m->indexBytes ? m : nullptr;
 }
 }

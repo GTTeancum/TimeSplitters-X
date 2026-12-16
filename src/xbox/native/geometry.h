@@ -31,6 +31,7 @@ struct Geometry {
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static bool install(Commands &out);
+    static bool linkDraws(Mesh &mesh);
     static bool setView(Commands &out, const View &view);
     static bool setActor(Commands &out,const ActorPalette &actor,const Matrix &colors);
     static bool setPose(Commands &out, Shader shader, const View &view, const Joint *pose,

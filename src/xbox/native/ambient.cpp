@@ -19,12 +19,11 @@ bool World::sampleRoom(unsigned id, Point origin, Float4 &color)
         for (unsigned j=0;j<node.size();++j) {
             const auto &ref=tree.refs()[node.first+j];
             const auto &draw=mesh.draws()[ref.draw];
-            const auto *indices=mesh.indices(draw)+ref.index;
             const auto *base=mesh.vertices(draw);
             const unsigned stride=draw.stride();
-            const auto *a=base+stride*indices[0];
-            const auto *b=base+stride*indices[1];
-            const auto *c=base+stride*indices[2];
+            const auto *a=base+stride*mesh.index(draw,ref.index);
+            const auto *b=base+stride*mesh.index(draw,ref.index+1);
+            const auto *c=base+stride*mesh.index(draw,ref.index+2);
             Point p,q,r;
             std::memcpy(&p,a,sizeof p);
             std::memcpy(&q,b,sizeof q);

@@ -44,7 +44,7 @@ class World {
     std::unique_ptr<Member[]> members;
     std::unique_ptr<unsigned[]> heads;
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
-    unsigned geometryBytes = 0;
+    unsigned geometryBytes = 0, packetBytes = 0, indexPayload = 0;
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
     bool drawLayer(Commands &out, unsigned camera, unsigned id, unsigned layer, const Pass &pass);
@@ -78,5 +78,7 @@ public:
     const AmbientStats &ambientReport() const { return ambientStats; }
     Float4 ambient(Point anchor, unsigned room);
     unsigned residentBytes() const { return geometryBytes + textures.residentBytes(); }
+    unsigned residentPacketBytes() const { return packetBytes; }
+    unsigned packetOverhead() const { return packetBytes-indexPayload; }
 };
 }

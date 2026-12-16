@@ -161,10 +161,12 @@ bool Geometry::sprites(Commands &out, const SpriteVertex *vertices, unsigned cou
     return true;
 }
 
-bool Geometry::draw(Commands &out, const Mesh &mesh, const Draw &d)
+namespace {
+// The loader validates every index and span before linking. Overwrite every
+// command word here so only index arguments come from the installed file.
+bool linkDraw(Commands &out, const Mesh &mesh, const Draw &d)
 {
-    const unsigned pairs = d.indexCount / 2;
-    if (!out.fits(33 + pairs + (pairs + 2046) / 2047)) return false;
+    const auto *start=out.cursor;
     const uint32_t base = uint32_t(reinterpret_cast<uintptr_t>(mesh.vertices(d))) & 0x03ffffffu;
     const bool plainMode = d.shader == Shader::Plain;
     const bool reflectionMode = d.shader == Shader::Reflection;
@@ -182,20 +184,45 @@ bool Geometry::draw(Commands &out, const Mesh &mesh, const Draw &d)
         *out.cursor++ = format;
     }
     set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET, base);
-    if (!plainMode) set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 8, base + 12);
+    set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 8, base + 12);
     set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 12, base + 24);
-    if (!reflectionMode) set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 36, base + (plainMode ? 12 : 28));
+    set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 36, base + (plainMode ? 12 : reflectionMode ? 0 : 28));
     set(out, NV097_SET_BEGIN_END, NV097_SET_BEGIN_END_OP_TRIANGLES);
-    const auto *indices = mesh.indices(d);
-    for (unsigned i = 0; i < pairs;) {
-        const unsigned count = pairs - i < 2047 ? pairs - i : 2047;
+    if (out.cursor-start!=Draw::prefixWords) return false;
+    for (unsigned left=d.indexCount/2;left;) {
+        const unsigned count=left<Draw::pairsPerMethod ? left : Draw::pairsPerMethod;
         header(out, 0x40000000u | NV097_ARRAY_ELEMENT16, count);
-        std::memcpy(out.cursor, indices + 2*i, count * 4);
         out.cursor += count;
-        i += count;
+        left-=count;
     }
-    if (d.indexCount & 1) set(out, 0x40000000u | NV097_ARRAY_ELEMENT32, indices[2*pairs]);
+    if (d.indexCount&1) {
+        header(out,0x40000000u | NV097_ARRAY_ELEMENT32,1);
+        ++out.cursor;
+    }
     set(out, NV097_SET_BEGIN_END, NV097_SET_BEGIN_END_OP_END);
+    *out.cursor++=0x00020000u; // PFIFO return
+    return out.cursor==out.end;
+}
+}
+
+bool Geometry::linkDraws(Mesh &mesh)
+{
+    for (unsigned i=0;i<mesh.drawCount;++i) {
+        const Draw &d=mesh.draws()[i];
+        auto *p=reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(&mesh)+mesh.indexStart+d.indexOffset);
+        Commands out{p,p+d.packetWords()};
+        if (!linkDraw(out,mesh,d)) return false;
+    }
+    return true;
+}
+
+bool Geometry::draw(Commands &out,const Mesh &mesh,const Draw &d)
+{
+    if (!out.fits(1)) return false;
+    // A single-level PFIFO call. The packet and vertices share one contiguous
+    // allocation whose lifetime extends through the final display fence.
+    const auto address=uint32_t(reinterpret_cast<uintptr_t>(mesh.packet(d)))&0x03ffffffu;
+    *out.cursor++=address|2u;
     return true;
 }
 }

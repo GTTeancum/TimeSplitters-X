@@ -171,9 +171,8 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     const bool loadActor=actor && currentActor!=object.actor;
     const bool loadRigid=!actor && (currentCamera!=visit.camera || currentPose!=visit.pose ||
                                     currentPart!=&p || currentShader!=d.shader);
-    const unsigned pairs = d.indexCount/2;
     const unsigned poseWords=loadActor ? 275 : loadRigid ? 148 : 0;
-    if (!commands.reserve(30+128+poseWords+33+pairs+(pairs+2046)/2047)) return false;
+    if (!commands.reserve(30+128+poseWords+1)) return false;
     Commands pending = commands;
     MaterialState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
@@ -196,6 +195,7 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     currentPart = &p;
     materials = state;
     ++stats.draws;
+    stats.residentWords+=d.packetWords();
     stats.triangles += d.indexCount / 3;
     return true;
 }

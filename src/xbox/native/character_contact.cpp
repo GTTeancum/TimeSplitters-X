@@ -78,7 +78,6 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
         ++actions.parts;
         for (unsigned j=0; j<part.count; ++j) {
             const auto &draw = mesh.draws()[part.first+j];
-            const auto *indices = mesh.indices(draw);
             const auto *data = mesh.vertices(draw);
             // Adjacent triangles commonly share two indices. Only materialize
             // the positions touched by the current segment and candidate part.
@@ -104,8 +103,8 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
             };
             actions.triangles += draw.indexCount/3;
             for (unsigned k=0; k<draw.indexCount; k+=3) {
-                const Point a = vertex(indices[k]), b = vertex(indices[k+1]);
-                const float t = triangle(origin,delta,a,b,vertex(indices[k+2]));
+                const Point a = vertex(mesh.index(draw,k)), b = vertex(mesh.index(draw,k+1));
+                const float t = triangle(origin,delta,a,b,vertex(mesh.index(draw,k+2)));
                 if (t<nearest) { nearest=t; region=part.region; }
             }
         }

@@ -33,7 +33,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     poses.reset();
     members.reset();
     heads.reset();
-    geometryBytes = 0;
+    geometryBytes = packetBytes = indexPayload = 0;
     if (!surfaces.load(archive,level,n,limits.geometryAndTextures)) return false;
     geometryBytes = surfaces.residentBytes();
     modelCount = count;
@@ -53,13 +53,17 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         const unsigned bytes = (loc.size + 4095u) & ~4095u;
         if (bytes > limits.geometryAndTextures - geometryBytes) return false;
         auto &slot = assets[i];
-        // Indices and hierarchy are read by the CPU. Keep this allocation
-        // cacheable while exposing the same contiguous vertices to NV2A.
+        // NV2A reads both the linked draw packets and their vertex arrays.
+        // The CPU retains read access to the same indices for contact queries.
         slot.storage = MmAllocateContiguousMemoryEx(bytes, 0, 0x03ffafffu, 4096, PAGE_READWRITE);
         if (!slot.storage) return false;
         geometryBytes += bytes;
         slot.mesh = archive.load(loc, slot.storage, bytes);
-        if (!slot.mesh || !textures.select(*slot.mesh)) return false;
+        if (!slot.mesh || !Geometry::linkDraws(*static_cast<Mesh *>(slot.storage)) ||
+            !textures.select(*slot.mesh)) return false;
+        packetBytes+=slot.mesh->indexBytes;
+        for (unsigned j=0;j<slot.mesh->drawCount;++j)
+            indexPayload+=2u*slot.mesh->draws()[j].indexCount;
         if (i==n+count) {
             if (!slot.mesh->jointCount || slot.mesh->jointCount>2 || slot.mesh->lighting) return false;
             sky = slot.mesh;

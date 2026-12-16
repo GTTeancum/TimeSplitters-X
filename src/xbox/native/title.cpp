@@ -235,6 +235,11 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         return false;
     }
     Pass solid{},transparent{};
+    const auto &world=session.game().environment();
+    n=std::snprintf(line,sizeof line,
+                    "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u\n",
+                    world.residentBytes(),world.residentPacketBytes(),world.packetOverhead());
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
@@ -280,7 +285,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-6\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-7\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
