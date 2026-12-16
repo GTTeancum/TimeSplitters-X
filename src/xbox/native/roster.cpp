@@ -42,6 +42,11 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.dynamic.instances>65535-size || setup.dynamic.links>65535-size ||
         setup.dynamic.joints>65535-32*size) return false;
     end();
+    scenario=setup.scenario;
+    challengeValue=0;
+    headCount=0;
+    if (scenario && (scenario->count!=size || setup.players!=1 ||
+        setup.rules.mode!=scenario->mode || setup.number!=scenario->level)) return false;
     waves.reset();
     waveCount=wavePeak=missedSpawns=0;
     entrances=returnsToCover=transformations=0;
@@ -569,6 +574,7 @@ bool Roster::simulateTick()
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();
     } else if (playing) rankRound();
+    if (playing && scenario) evaluateChallenge();
     if (playing && objective.outcome!=ObjectiveState::Playing) {
         roundEndTick=time.level;
         session.freezePlayers((1u<<local)-1);

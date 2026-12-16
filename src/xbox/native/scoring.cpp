@@ -36,6 +36,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     if (source<count && source!=victim &&
         (!(rules.flags&1) || actors[source].settings.team!=a.settings.team)) {
         ++actors[source].kills;
+        if (scenario && !source && hit.part==2) ++headCount;
         if (standings.firstPoint==~0u) standings.firstPoint = source;
     }
     a.active = false;

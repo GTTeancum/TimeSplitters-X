@@ -91,12 +91,12 @@ struct Canvas {
         Surface a{};
         if (!art.surface(hud.atlas[index],a)) { ok=false; return; }
         const float du=1.f/a.pitchWidth, dv=1.f/a.pitchHeight;
-        // Only internal ASCII labels and formatted counters enter this path.
-        int pen[32], n=0, width=0;
-        for (;s[n] && n<31;++n) {
+        int pen[64], n=0, width=0;
+        for (;n<64 && s[n];++n) {
+            if (s[n]<32 || s[n]>126) { ok=false; return; }
             const auto &g=f.glyphs[s[n]-32];
             pen[n]=width;
-            int k=s[n+1] ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
+            int k=s[n+1]>=32 && s[n+1]<=126 ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
             width+=(g.w+g.spacing+k)>>half;
         }
         x-=(width-1)*align/2;
@@ -156,6 +156,17 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                    float(s.width)/s.pitchWidth,float(s.height)/s.pitchHeight);
         }
         b.text(0,"PRESS START",320,188,1);
+    } else if (m.brief) {
+        b.rect(12,12,616,200,0x70102038,0x70000814);
+        b.text(0,m.labels[1],320,22,1);
+        const char *p=m.brief;
+        for (int y=52;*p && y<200;y+=18) {
+            char line[65]{};
+            unsigned n=0;
+            while (*p && *p!='\n' && n<64) line[n++]=*p++;
+            if (*p=='\n') ++p;
+            b.text(0,line,320,y,1);
+        }
     } else {
         int top=112-int(m.rows)*10;
         b.rect(112,top-8,416,m.rows*20+16,0x70102038,0x70000814);
@@ -203,7 +214,16 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         }
     }
     char buf[32];
-    if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
+    if (r.scenario) {
+        r.scenario->format(buf,sizeof buf,r.challengeValue);
+        b.text(0,buf,320,8,1);
+        if (r.objective.deadline) {
+            // Challenge deadlines expire on the first tick past the limit.
+            const unsigned seconds=(r.standings.remainingTicks+58)/60;
+            std::snprintf(buf,sizeof buf,"%u:%02u",seconds/60,seconds%60);
+            b.text(0,buf,320,24,1);
+        }
+    } else if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
         constexpr uint32_t palette[]={0x107f10,0x7f1010,0x203f7f,0x7f7f00,0x107f10};
         uint32_t rgb=a.settings.hudColor ? a.settings.hudColor&0xffffff :
                      palette[a.settings.team<=4 ? a.settings.team : 0];

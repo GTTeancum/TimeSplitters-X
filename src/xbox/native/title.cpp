@@ -12,6 +12,8 @@ namespace {
 struct Arena { uint32_t number, modes; char name[32]; };
 struct Arcade {
     Campaign story;
+    Challenge scenario{};
+    unsigned challenge=0;
     Arena maps[28];
     unsigned count=0, map=0, mode=3, players=1, bots=6, minutes=10, limit=10;
     unsigned ports[4]{}, character[4]{0,1,2,3};
@@ -37,7 +39,7 @@ struct Arcade {
             if (!maps[i].number || maps[i].number>28 || maps[i].name[31]) return false;
             for (unsigned char c : maps[i].name) if (c && (c<32 || c>126)) return false;
         }
-        return cycleMap(1,count-1);
+        return scenario.read(challenge) && cycleMap(1,count-1);
     }
     bool cycleMap(int step,unsigned from)
     {
@@ -53,6 +55,19 @@ struct Arcade {
             if (step>0) n=n>=high ? low : n+1;
             else n=n<=low ? high : n-1;
         };
+        if (mode==8 && row) {
+            if (row==1) {
+                unsigned next=challenge;
+                for (unsigned n=0;n<27;++n) {
+                    move(next,0,26);
+                    if (!story.challengeUnlocked(next)) continue;
+                    Challenge data{};
+                    if (data.read(next)) { scenario=data; challenge=next; }
+                    break;
+                }
+            }
+            return;
+        }
         if (mode==7 && row) {
             switch (row) {
             case 1:
@@ -71,8 +86,13 @@ struct Arcade {
         }
         switch (row) {
         case 0:
-            for (unsigned i=0;i<7;++i) {
-                move(mode,1,7);
+            for (unsigned i=0;i<8;++i) {
+                move(mode,1,8);
+                if (mode==8) {
+                    if (!story.challengeUnlocked(challenge)) continue;
+                    players=1;
+                    break;
+                }
                 if (mode==7) {
                     if (players>2) players=2;
                     if (!story.unlocked(players,story.index,0)) story.index=0;
@@ -115,7 +135,7 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
     }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     Fence fence{video};
-    const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story"};
+    const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story","Challenge"};
     unsigned owner=game.ports[0];
     pads.poll();
     bool waiting=false;
@@ -130,8 +150,9 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         } else {
             unsigned key=pads.get(owner).pressed;
             if (key&BackButton || key&B) { title=true; waiting=false; }
-            if (key&Up) menu.row=game.mode==7 && menu.row==7 ? 4 : (menu.row+7)%8;
-            if (key&Down) menu.row=game.mode==7 && menu.row==4 ? 7 : (menu.row+1)%8;
+            const unsigned last=game.mode==8 ? 1 : game.mode==7 ? 4 : 6;
+            if (key&Up) menu.row=menu.row==7 ? last : (menu.row+7)%8;
+            if (key&Down) menu.row=menu.row==last ? 7 : (menu.row+1)%8;
             if (key&(Left|Right)) { game.change(menu.row,key&Left ? -1 : 1); waiting=false; }
             if ((key&StartButton) || ((key&A) && menu.row==7)) {
                 game.ports[0]=owner;
@@ -156,7 +177,21 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         std::snprintf(label[4],32,"Minutes     %u",game.minutes);
         std::snprintf(label[5],32,"Score Limit     %u",game.limit);
         std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
-        if (game.mode==7) {
+        if (game.mode==8) {
+            const auto &c=game.scenario;
+            std::snprintf(label[1],sizeof label[1],"%s",c.title);
+            std::snprintf(label[2],32,"%s",names[c.mode]);
+            std::snprintf(label[3],32,"Opponents and allies  %u",unsigned(c.count-1));
+            char value[32];
+            c.format(value,sizeof value,c.score().target);
+            std::snprintf(label[4],32,"Target  %s",value);
+            if (game.story.challengePassed(game.challenge)) {
+                c.format(value,sizeof value,game.story.challengeBest(game.challenge));
+                std::snprintf(label[5],32,"Best  %s",value);
+            } else std::snprintf(label[5],32,"Not completed");
+            std::snprintf(label[6],32,"Hold Y for briefing");
+            menu.brief=(pads.get(owner).held&Y) ? c.brief : nullptr;
+        } else if (game.mode==7) {
             const auto &s=game.story;
             const auto &m=s.missions[s.index];
             constexpr const char *difficulty[]={"Easy","Normal","Hard"};
@@ -168,6 +203,7 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
             if (ticks) std::snprintf(label[6],32,"Best     %u:%02u.%02u",ticks/3600,ticks/60%60,ticks%60*100/60);
             else std::snprintf(label[6],32,"Not completed");
         }
+        if (game.mode!=8) menu.brief=nullptr;
         std::snprintf(label[7],32,"%s",waiting ? "Connect Controllers" : notice);
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
     }
@@ -219,6 +255,26 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         }
     }
     if (story && !loadStoryCast(setup.number,setup.rules.difficulty,actors,size)) return false;
+    if (game.mode==8) {
+        const auto &c=game.scenario;
+        setup.scenario=&c;
+        setup.number=c.level;
+        setup.rules={c.mode,1,game.challenge,c.flags};
+        setup.selection.custom=c.items;
+        setup.timeLimitTicks=c.deadline();
+        setup.scoreLimit=0;
+        size=c.count;
+        for (unsigned i=0;i<size;++i) {
+            auto &p=actors[i];
+            p.character=c.cast[i].character;
+            p.team=c.cast[i].team;
+            p.autonomous=i!=0;
+            if (c.flags&1) setup.selection.teamMask|=1u<<p.team;
+        }
+        actors[0].startingChoice=c.choice;
+        actors[0].startReference=c.start;
+        setup.local[0]={0,actors[0].team,false,c.start};
+    }
     Session session(video,audio);
     Roster roster(session);
     Events events{};
@@ -226,7 +282,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     SessionSound sound{nullptr,0,4u<<20,1,1};
     char line[224];
     int n=std::snprintf(line,sizeof line,"[TS:load] level=%u mode=%u players=%u bots=%u\n",
-                        setup.number,game.mode,game.players,size-game.players);
+                        setup.number,setup.rules.mode,game.players,size-game.players);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     if (!roster.start(setup,sound,pb_vbl_count(),Events::pickup,&events,
                       controls,actors,size,6u<<20)) {
@@ -268,6 +324,17 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         if (key&StartButton) session.pause(paused=!paused);
     }
     notice="Start Game";
+    if (game.mode==8) {
+        const auto result=roster.objectives().outcome;
+        if (result==ObjectiveState::ChallengePassed) {
+            const bool saved=game.story.passChallenge(game.challenge,roster.challengeScore(),
+                                                      game.scenario.score().compare);
+            notice=saved ? "Challenge Complete" : "Complete - save failed";
+        } else if (result==ObjectiveState::ChallengeFailed) notice="Challenge Failed";
+        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u\n",
+                        game.challenge,unsigned(result),roster.challengeScore(),elapsed);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    }
     if (story) {
         if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
             const bool saved=game.story.complete(game.players,elapsed);
@@ -278,7 +345,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         } else if (roster.objectives().outcome==ObjectiveState::PlayersLost) notice="Mission Failed";
     }
     n=std::snprintf(line,sizeof line,"[TS:round] level=%u mode=%u outcome=%u lastActor=%u lastItem=%u delivered=%u\n",
-                        setup.number,game.mode,unsigned(roster.objectives().outcome),
+                        setup.number,setup.rules.mode,unsigned(roster.objectives().outcome),
                         events.lastActor,events.lastItem,events.deliveries);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     return true;
@@ -288,7 +355,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-9\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-10\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;

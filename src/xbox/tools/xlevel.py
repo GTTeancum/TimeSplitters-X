@@ -297,6 +297,48 @@ def hud_fonts(image, path):
             out.write(struct.pack("<121b", *image.read("121i", pairs)))
 
 
+def challenges(image, target):
+    # Resolve table references and specialized objectives on the host.
+    objectives = {0x21de28: 8, 0x21df90: 9, 0x25a398: 10, 0x2756b0: 11}
+
+    def text(index, size):
+        pointer, = image.read("I", 0x313750+4*index)
+        start = image.offset(pointer)
+        value = image.data[start:image.data.index(b"\0", start)]
+        if not 0 < len(value) < size or any(c != 10 and not 32 <= c <= 126 for c in value):
+            raise ValueError("Invalid challenge text")
+        return value
+
+    with (target / "challenges.xch").open("xb") as out:
+        out.write(struct.pack("<4sII", b"XCH1", 27, 488))
+        for i in range(27):
+            row = image.read("16i", 0x32dae0+64*i)
+            title, level, mode, flags, conditions, count, preset = row[:7]
+            cast, start, choice, description = row[12:]
+            items = row[7:12] if preset < 0 else image.read("5I", 0x3340f8+20*preset)
+            if not 1 <= count <= 5 or not (target / f"a{level}.xlv").is_file():
+                raise ValueError("Missing challenge level or conditions")
+            members = bytearray()
+            for j in range(11):
+                character, incoming, outgoing, team = image.read("iffi", cast+16*j)
+                if character < 0:
+                    break
+                members.extend(struct.pack("<BB2xff", character, team, incoming, outgoing))
+            checks = bytearray()
+            for j in range(count):
+                role, units, metric, subject, compare, goal = image.read("HH4i", conditions+20*j)
+                if metric == 8:
+                    metric, subject = objectives[subject], 0
+                if metric == 7 and subject != 23:
+                    raise ValueError("Unknown challenge statistic")
+                checks.extend(struct.pack("<4Bi", role | (units << 4), metric, subject, compare, goal))
+            out.write(struct.pack("<40s256s4BIi6B2x", text(title, 40), text(description, 256),
+                                  level, mode, len(members)//12, count, flags | 32, start,
+                                  *items, choice))
+            out.write(members.ljust(132, b"\0"))
+            out.write(checks.ljust(40, b"\0"))
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     target.mkdir()
@@ -341,6 +383,7 @@ def build(source, target):
                     if not 0 < len(label) < 32 or not all(32 <= b < 127 for b in label):
                         raise ValueError("Invalid arcade arena name")
                     arenas.append(struct.pack("<II32s", number, modes, label))
+    challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
         out.write(struct.pack("<4sI", b"XAR2", len(arenas)))
         out.writelines(arenas)

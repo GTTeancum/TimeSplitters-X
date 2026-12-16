@@ -13,7 +13,7 @@ struct Destination {
 
 struct ObjectiveState {
     enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost,
-                   ScoreReached, MissionComplete };
+                   ScoreReached, MissionComplete, ChallengePassed, ChallengeFailed };
     Outcome outcome = Playing;
     unsigned escort = ~0u, routeIndex = 0, base = 0;
     unsigned deadline = 0, outsideUntil[4]{}, eliminated = 0;
@@ -161,6 +161,10 @@ class Roster {
     void animateLocals();
     bool simulateTick();
     Rules rules{};
+    const Challenge *scenario=nullptr;
+    int challengeValue=0;
+    unsigned headCount=0;
+    void evaluateChallenge();
     ObjectiveState objective{};
     Standings standings{};
     static constexpr unsigned flightLimit=50;
@@ -212,6 +216,7 @@ public:
     FrameTime begin();
     uint32_t levelTicks() const { return time.level; }
     uint32_t completionTick() const { return roundEndTick; }
+    int challengeScore() const { return challengeValue; }
     void report() const;
     bool submit(const Placement *extra, unsigned extraCount, const Pass &solid,
                 const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);

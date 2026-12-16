@@ -9,7 +9,8 @@ struct Menu {
     Hud *fonts;
     uint32_t logo[3];
     unsigned row, rows;
-    char labels[10][32];
+    char labels[10][48];
+    const char *brief=nullptr;
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);
 };
 struct Hud {

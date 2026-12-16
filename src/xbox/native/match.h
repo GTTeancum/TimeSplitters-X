@@ -2,6 +2,7 @@
 #include "display.h"
 #include "level.h"
 #include "navigation.h"
+#include "challenge.h"
 
 namespace tsx {
 struct Inventory {
@@ -44,6 +45,7 @@ struct MatchSetup {
     unsigned timeLimitTicks = 0;
     unsigned scoreLimit = 0;
     uint32_t startChoices = 0;
+    const Challenge *scenario = nullptr;
 };
 
 class Match {

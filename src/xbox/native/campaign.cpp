@@ -17,7 +17,8 @@ uint32_t Campaign::Record::digest() const
 {
     uint32_t h=2166136261u;
     auto bytes=reinterpret_cast<const unsigned char *>(this);
-    for (unsigned i=0;i<offsetof(Record,checksum);++i) h=(h^bytes[i])*16777619u;
+    const auto length=format==0x31535354 ? offsetof(Record,passed) : offsetof(Record,checksum);
+    for (unsigned i=0;i<length;++i) h=(h^bytes[i])*16777619u;
     return h;
 }
 
@@ -31,8 +32,15 @@ bool Campaign::readProgress()
         if (!f) continue;
         found=true;
         Record next{};
-        bool valid=std::fread(&next,sizeof next,1,f)==1 && std::fgetc(f)==EOF &&
+        const auto bytes=std::fread(&next,1,sizeof next,f);
+        bool valid=bytes==sizeof next && std::fgetc(f)==EOF &&
                    next.format==record.format && next.checksum==next.digest();
+        // The first save format ended with its checksum after the time table.
+        if (bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
+            valid=next.passed==next.digest();
+            next.passed=0;
+            next.format=record.format;
+        }
         std::fclose(f);
         if (valid && next.generation>record.generation) record=next;
     }
@@ -45,6 +53,35 @@ bool Campaign::complete(unsigned players,unsigned ticks)
     if (!ticks || players<1 || players>2 || index>=9 || difficulty>=3) return false;
     auto &best=record.times[players-1][index][difficulty];
     if (!best || ticks<best) best=ticks;
+    return save();
+}
+
+bool Campaign::challengeUnlocked(unsigned index) const
+{
+    if (index>=27) return false;
+    // Challenge mode opens after a solo clear of the final story mission.
+    bool cleared=false;
+    for (unsigned i=0;i<9;++i) if (missions[i].number==27)
+        for (auto time:record.times[0][i]) cleared|=time!=0;
+    if (!cleared) return false;
+    if (index%3) return challengePassed(index-1);
+    unsigned groups=0;
+    for (unsigned i=2;i<index;i+=3) groups+=challengePassed(i);
+    return groups+2>=index/3;
+}
+
+bool Campaign::passChallenge(unsigned index,int score,unsigned comparison)
+{
+    if (index>=27 || comparison>4) return false;
+    auto &best=record.scores[index];
+    if (!challengePassed(index) || (comparison<2 && score<best) ||
+        (comparison>2 && score>best)) best=score;
+    record.passed|=1u<<index;
+    return save();
+}
+
+bool Campaign::save()
+{
     if (!mounted) return false;
     CreateDirectoryA("E:\\UDATA",nullptr);
     CreateDirectoryA("E:\\UDATA\\54530001",nullptr);

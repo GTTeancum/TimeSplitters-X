@@ -103,6 +103,13 @@ def check_install(stage):
             raise ValueError("Invalid arena or campaign directory")
         maps = [(n, False) for n, in struct.iter_unpack("<I36x", data[8:8+40*arenas])]
         maps += [(n, True) for n, in struct.iter_unpack("<H34x", data[8+40*arenas:])]
+        scenarios = (levels / "challenges.xch").read_bytes()
+        if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH1", 27, 488):
+            raise ValueError("Invalid challenge catalog")
+        for i in range(27):
+            entry = (scenarios[12+488*i+296], False)
+            if entry not in maps:
+                maps.append(entry)
         checked_models = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
@@ -158,7 +165,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-9")):
+                                                b"TSX-NATIVE-10")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

@@ -16,9 +16,14 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     auto &inv = equipment(victim);
     ++a.hits;
     a.lastSource = hit.source;
-    const float absorbed = std::min(inv.armour,hit.amount);
+    float amount=hit.amount;
+    if (scenario) {
+        amount*=scenario->cast[victim].incoming;
+        if (hit.source<count) amount*=scenario->cast[hit.source].outgoing;
+    }
+    const float absorbed = std::min(inv.armour,amount);
     inv.armour -= absorbed;
-    float remaining = hit.amount-absorbed;
+    float remaining = amount-absorbed;
     if (remaining<=0) {
         ++a.absorbedHits;
         return true;
