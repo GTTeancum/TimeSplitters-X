@@ -61,6 +61,9 @@ class World {
         float damage=0;
     };
     std::unique_ptr<Pane[]> panes;
+    struct PaneBlock { SpatialBlock index; uint32_t broken=0; };
+    std::unique_ptr<PaneBlock[]> paneBlocks;
+    unsigned paneQueries=0,paneCandidates=0;
     std::unique_ptr<GlassGroup[]> glass;
     unsigned paneCount=0, intact=0, shattered=0, crossings=0;
     bool loadGlass(unsigned &budget);
@@ -106,6 +109,8 @@ public:
     unsigned glassLeft() const { return intact; }
     unsigned glassBreaks() const { return shattered; }
     unsigned glassCrossings() const { return crossings; }
+    unsigned glassQueries() const { return paneQueries; }
+    unsigned glassCandidates() const { return paneCandidates; }
     void tickGlass(unsigned ticks,bool restore);
     struct GlassBreak { Point origin; unsigned cue; };
     unsigned hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],

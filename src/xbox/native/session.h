@@ -76,6 +76,9 @@ public:
     int followActor(unsigned slot, unsigned actor, Point &destination);
     int followItem(unsigned slot, unsigned item, Point &destination);
     Actors obstacles(unsigned slot) const { return {bodies,bodyCount,slot}; }
+    BodyPool::Candidates bodiesNear(Point from,Point to,float radius) const {
+        return bodies.query(from,to,radius,bodyCount);
+    }
     void freezePlayers(unsigned mask) { frozen = mask; }
     void countdownCue(unsigned cue = 200);
     void resetMovement(unsigned slot);

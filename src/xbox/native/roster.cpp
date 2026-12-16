@@ -287,9 +287,10 @@ void Roster::report() const
     const auto &scenery=session.game().environment();
     if (scenery.glassCount()) {
         const int glass=std::snprintf(line,sizeof line,
-            "[TS:glass] panes=%u intact=%u breaks=%u crossings=%u restored=%u levelTicks=%u\n",
+            "[TS:glass] panes=%u intact=%u breaks=%u crossings=%u restored=%u levelTicks=%u queries=%u candidates=%u\n",
             scenery.glassCount(),scenery.glassLeft(),scenery.glassBreaks(),scenery.glassCrossings(),
-            scenery.glassBreaks()-(scenery.glassCount()-scenery.glassLeft()),time.level);
+            scenery.glassBreaks()-(scenery.glassCount()-scenery.glassLeft()),time.level,
+            scenery.glassQueries(),scenery.glassCandidates());
         if (glass>0 && unsigned(glass)<sizeof line) xboxLogWrite(line,unsigned(glass));
     }
     if (session.game().defenseCount()) {
@@ -345,6 +346,10 @@ void Roster::report() const
         "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u\n",
         actions.bursts,actions.rebounds,actions.pulses,actions.affected,actions.obstructed);
     if (burstsLength>0 && unsigned(burstsLength)<sizeof line) xboxLogWrite(line,unsigned(burstsLength));
+    const int broad = std::snprintf(line,sizeof line,
+        "[TS:contactIndex] queries=%u rosterSlots=%u spatialCandidates=%u\n",
+        actions.bodyQueries,actions.bodySlots,actions.bodyCandidates);
+    if (broad>0 && unsigned(broad)<sizeof line) xboxLogWrite(line,unsigned(broad));
     const int traces = std::snprintf(line,sizeof line,
         "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
@@ -582,6 +587,7 @@ bool Roster::place(unsigned slot)
     const float z = std::max(std::abs(b.minZ),std::abs(b.maxZ));
     const float radius = std::sqrt(x*x+z*z);
     Bounds box{{p.x-radius,p.y+b.minY,p.z-radius,1},{p.x+radius,p.y+b.maxY,p.z+radius,1}};
+    if (a.active) contactRadius=std::max(contactRadius,box.upper.x-p.x);
     const unsigned mask = !a.active && !a.deathClip ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
     auto &world=session.game().environment();
     Matrix colors=world.graph().illuminate({p.x,p.y+1,p.z},a.lighting,time.elapsed);
@@ -640,6 +646,7 @@ bool Roster::simulateTick()
             if (!pursue(i)) return false;
     }
     session.game().environment().beginSampling();
+    contactRadius=1;
     for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
     if (time.elapsed && objective.outcome==ObjectiveState::Playing && !updateActions()) return false;
     session.trackBodies();

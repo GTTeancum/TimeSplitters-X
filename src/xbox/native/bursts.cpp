@@ -36,11 +36,13 @@ bool Roster::advanceBurstFlight(Flight &f)
     SegmentHit hit{};
     bool impact=collision.blocked(f.origin,offset(f.origin,d,1),114,&hit);
     if (!timed) {
-        for (unsigned i=0;i<count;++i) {
+        const float reach=3+std::sqrt(dot(d,d));
+        auto nearby=contactCandidates(f.origin,f.origin,reach);
+        for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+            ++actions.bodyCandidates;
             if (!actors[i].active || i==f.source) continue;
             const auto p=actors[i].feet;
             const Point delta{p.x-f.origin.x,p.y+1-f.origin.y,p.z-f.origin.z};
-            const float reach=3+std::sqrt(dot(d,d));
             if (dot(delta,delta)>reach*reach) continue;
             unsigned region=0;
             const float t=traceActor(i,f.origin,d,region);
@@ -123,7 +125,9 @@ void Roster::advanceBursts()
                 }
                 return energy*(1-std::sqrt(square)/radius);
             };
-            for (unsigned j=0;j<count;++j) {
+            auto nearby=contactCandidates(b.center,b.center,radius);
+            for (unsigned j=nearby.next();j<count;j=nearby.next()) {
+                ++actions.bodyCandidates;
                 if (!actors[j].active) continue;
                 Point p=actors[j].feet;
                 p.y+=1.5f;

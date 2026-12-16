@@ -116,6 +116,7 @@ struct Flight {
 };
 
 struct ActionStats {
+    unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned bursts, rebounds, pulses, affected, obstructed;
@@ -184,6 +185,8 @@ class Roster {
     std::unique_ptr<Placement[]> objects;
     std::unique_ptr<Collector[]> collectors;
     unsigned local = 0, count = 0, extraCapacity = 0;
+    float contactRadius=1;
+    BodyPool::Candidates contactCandidates(Point from,Point to,float radius);
     std::unique_ptr<StoryWave[]> waves;
     unsigned waveCount=0, fixedCount=0, wavePeak=0, missedSpawns=0;
     LastStand stand{};

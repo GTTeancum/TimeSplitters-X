@@ -98,6 +98,8 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         limits.links > 65535 || !limits.geometryAndTextures) return false;
     assets.reset();
     panes.reset();
+    paneBlocks.reset();
+    paneQueries=paneCandidates=0;
     glass.reset();
     paneCount=intact=shattered=crossings=0;
     layers.reset();
@@ -420,11 +422,14 @@ bool World::loadGlass(unsigned &budget)
         }
     }
     if (!groups) return true;
-    const uint64_t bytes=uint64_t(groups)*sizeof(GlassGroup)+uint64_t(paneCount)*sizeof(Pane);
+    const unsigned blockCount=(paneCount+31)/32;
+    const uint64_t bytes=uint64_t(groups)*sizeof(GlassGroup)+uint64_t(paneCount)*sizeof(Pane)+
+                         uint64_t(blockCount)*sizeof(PaneBlock);
     if (bytes>budget) return false;
     panes.reset(new(std::nothrow) Pane[paneCount]);
+    paneBlocks.reset(new(std::nothrow) PaneBlock[blockCount]);
     glass.reset(new(std::nothrow) GlassGroup[groups]);
-    if (!panes || !glass) return false;
+    if (!panes || !glass || !paneBlocks) return false;
     budget-=unsigned(bytes);
     groups=0;
     for (unsigned i=0;i<rooms.size();++i) {
@@ -436,7 +441,8 @@ bool World::loadGlass(unsigned &budget)
             auto *group=glass.get()+groups++;
             if (!layer.glass) layer.glass=group;
             for (unsigned k=0;k<d.vertexCount/4;++k) {
-                auto &p=panes[intact++];
+                const unsigned id=intact++;
+                auto &p=panes[id];
                 p.group=group;
                 p.slot=k;
                 for (unsigned c=0;c<4;++c) {
@@ -446,6 +452,7 @@ bool World::loadGlass(unsigned &budget)
                     p.low={std::min(p.low.x,v.x),std::min(p.low.y,v.y),std::min(p.low.z,v.z)};
                     p.high={std::max(p.high.x,v.x),std::max(p.high.y,v.y),std::max(p.high.z,v.z)};
                 }
+                paneBlocks[id/32].index.insert({p.low,p.high},1u<<(id%32));
             }
         }
     }
@@ -455,14 +462,18 @@ bool World::loadGlass(unsigned &budget)
 void World::tickGlass(unsigned ticks,bool restore)
 {
     if (!restore || intact==paneCount) return;
-    for (unsigned i=0;i<paneCount;++i) {
-        auto &p=panes[i];
-        if (!p.timer) continue;
-        p.timer-=std::min(ticks,p.timer);
-        if (p.timer<120) p.group->change(p.slot,p.timer);
-        if (p.timer) continue;
-        p.damage=0;
-        ++intact;
+    for (unsigned base=0;base<paneCount;base+=32) {
+        auto &block=paneBlocks[base/32];
+        for (unsigned bits=block.broken;bits;bits&=bits-1) {
+            const unsigned slot=__builtin_ctz(bits);
+            auto &p=panes[base+slot];
+            p.timer-=std::min(ticks,p.timer);
+            if (p.timer<120) p.group->change(p.slot,p.timer);
+            if (p.timer) continue;
+            p.damage=0;
+            block.broken&=~(1u<<slot);
+            ++intact;
+        }
     }
 }
 
@@ -489,23 +500,32 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
         return v>=0 && u+v<=1 && t>0 && t<=1;
     };
     unsigned hits=0, count=0;
-    for (unsigned i=0;i<paneCount && hits<5;++i) {
-        auto &p=panes[i];
-        if (p.timer || low.x>p.high.x || high.x<p.low.x || low.y>p.high.y ||
-            high.y<p.low.y || low.z>p.high.z || high.z<p.low.z) continue;
-        const auto *v=p.corners;
-        if (!intersects(v[0],v[1],v[2]) && !intersects(v[2],v[1],v[3])) continue;
-        ++hits;
-        if (!crossing) {
-            p.damage+=power;
-            if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) continue;
+    ++paneQueries;
+    const SpatialBlock::Region region(low,high);
+    for (unsigned base=0;base<paneCount && hits<5;base+=32) {
+        auto &block=paneBlocks[base/32];
+        unsigned bits=block.index.query(region)&~block.broken;
+        for (;bits && hits<5;bits&=bits-1) {
+            ++paneCandidates;
+            const unsigned slot=__builtin_ctz(bits);
+            auto &p=panes[base+slot];
+            if (low.x>p.high.x || high.x<p.low.x || low.y>p.high.y ||
+                high.y<p.low.y || low.z>p.high.z || high.z<p.low.z) continue;
+            const auto *v=p.corners;
+            if (!intersects(v[0],v[1],v[2]) && !intersects(v[2],v[1],v[3])) continue;
+            ++hits;
+            if (!crossing) {
+                p.damage+=power;
+                if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) continue;
+            }
+            block.broken|=1u<<slot;
+            p.timer=60*60;
+            p.group->change(p.slot,p.timer);
+            --intact;
+            ++shattered;
+            if (crossing) ++crossings;
+            events[count++]={v[1],201+(random.next()&3)};
         }
-        p.timer=60*60;
-        p.group->change(p.slot,p.timer);
-        --intact;
-        ++shattered;
-        if (crossing) ++crossings;
-        events[count++]={v[1],201+(random.next()&3)};
     }
     return count;
 }

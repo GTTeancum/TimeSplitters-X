@@ -223,6 +223,15 @@ void Roster::crossGlass(unsigned slot,const SlidePath &path)
     }
 }
 
+BodyPool::Candidates Roster::contactCandidates(Point from,Point to,float radius)
+{
+    ++actions.bodyQueries;
+    actions.bodySlots+=count;
+    // Include grazing contacts when the floating-point endpoint rounds
+    // to the far side of a cell boundary. Exact tests still decide hits.
+    return session.bodiesNear(from,to,radius+.001f);
+}
+
 bool Roster::advanceFlight(Flight &f)
 {
     if (f.kind>=8) return advanceBurstFlight(f);
@@ -232,7 +241,9 @@ bool Roster::advanceFlight(Flight &f)
     unsigned target = ~0u;
     unsigned region = 0;
     auto &game = session.game();
-    for (unsigned i=0; i<count; ++i) {
+    auto nearby=contactCandidates(f.origin,add(f.origin,d,1),contactRadius);
+    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+        ++actions.bodyCandidates;
         if (!actors[i].active || i==f.source) continue;
         const auto &object = objects[i].object;
         const auto &box = object.bounds;

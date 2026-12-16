@@ -365,7 +365,7 @@ void Collision::collide(const Barrier &w, unsigned room, unsigned id,
     }
 }
 
-unsigned BodyPool::cell(float coordinate)
+unsigned SpatialBlock::cell(float coordinate)
 {
     return unsigned(int(std::floor(coordinate*.25f)))&(strips-1);
 }
@@ -375,49 +375,69 @@ void BodyPool::remove(unsigned slot)
     auto &body=slots[slot];
     if (!body.solid) return;
     const uint32_t keep=~(1u<<(slot%32));
-    horizontal[body.xCell].bits[slot/32]&=keep;
-    vertical[body.zCell].bits[slot/32]&=keep;
+    index[slot/32].horizontal[body.xCell]&=keep;
+    index[slot/32].vertical[body.zCell]&=keep;
     body.solid=false;
 }
 
 void BodyPool::activate(unsigned slot,Point feet,bool local)
 {
     remove(slot);
-    const unsigned x=cell(feet.x),z=cell(feet.z);
+    const unsigned x=SpatialBlock::cell(feet.x),z=SpatialBlock::cell(feet.z);
     slots[slot]={feet,true,local,uint8_t(x),uint8_t(z)};
     const uint32_t bit=1u<<(slot%32);
-    horizontal[x].bits[slot/32]|=bit;
-    vertical[z].bits[slot/32]|=bit;
+    index[slot/32].horizontal[x]|=bit;
+    index[slot/32].vertical[z]|=bit;
 }
 
 void BodyPool::move(unsigned slot,Point feet)
 {
     auto &body=slots[slot];
-    if (body.solid && (body.xCell!=cell(feet.x) || body.zCell!=cell(feet.z))) {
+    if (body.solid && (body.xCell!=SpatialBlock::cell(feet.x) || body.zCell!=SpatialBlock::cell(feet.z))) {
         activate(slot,feet,body.local);
         ++counters.relocations;
     } else body.feet=feet;
 }
 
-BodyPool::Mask BodyPool::nearby(const Sweep &q,float travel,unsigned self,unsigned count) const
+SpatialBlock::Region::Region(Point from,Point to,float radius)
 {
-    // Use the full travel distance on both axes, including slide retries
-    // starting outside the body's previous strip. Aliases can only add
-    // candidates. The cylinder and swept contact rules still decide hits.
-    const unsigned x=cell(q.feet.x),z=cell(q.feet.z);
-    const float radius=(q.radius+Body::radius+travel)*.25f;
-    const unsigned reach=radius>=strips/2 ? strips/2 : unsigned(radius)+1;
-    const unsigned span=std::min(strips,2*reach+1);
-    Mask result{};
-    for (unsigned w=0;w<(count+31)/32;++w) {
-        uint32_t a=0,b=0;
-        for (unsigned i=0;i<span;++i) {
-            a|=horizontal[(x-reach+i)&(strips-1)].bits[w];
-            b|=vertical[(z-reach+i)&(strips-1)].bits[w];
-        }
-        result.bits[w]=a&b;
-    }
-    result.bits[self/32]&=~(1u<<(self%32));
+    // Work in unfolded cells until the span is known. An interval that
+    // crosses the wrap boundary must include both ends, even on negative
+    // coordinates. Long intervals can alias but never omit a live slot.
+    const auto axis=[&](float a,float b) {
+        const float low=std::min(a,b)-radius,high=std::max(a,b)+radius;
+        const int first=int(std::floor(low*.25f));
+        const int last=int(std::floor(high*.25f));
+        return Range{unsigned(first),std::min(strips,unsigned(last-first)+1)};
+    };
+    x=axis(from.x,to.x);
+    z=axis(from.z,to.z);
+}
+
+void SpatialBlock::insert(const Region &region,uint32_t bit)
+{
+    for (unsigned i=0;i<region.x.length;++i)
+        horizontal[(region.x.first+i)&(strips-1)]|=bit;
+    for (unsigned i=0;i<region.z.length;++i)
+        vertical[(region.z.first+i)&(strips-1)]|=bit;
+}
+
+uint32_t SpatialBlock::query(const Region &region) const
+{
+    uint32_t mask=0,other=0;
+    for (unsigned i=0;i<region.x.length;++i)
+        mask|=horizontal[(region.x.first+i)&(strips-1)];
+    if (!mask) return 0;
+    for (unsigned i=0;i<region.z.length;++i)
+        other|=vertical[(region.z.first+i)&(strips-1)];
+    return mask&other;
+}
+
+BodyPool::Candidates BodyPool::query(Point from,Point to,float radius,unsigned count) const
+{
+    const SpatialBlock::Region region(from,to,radius);
+    Candidates result;
+    for (unsigned w=0;w<(count+31)/32;++w) result.bits[w]=index[w].query(region);
     return result;
 }
 
@@ -427,15 +447,13 @@ void Actors::collide(const Sweep &q, Contact &best) const
     const float travelSq = dot(q.delta,q.delta);
     const float travel = std::sqrt(travelSq);
     const XZ direction = travel>0 ? mul(q.delta,1/travel) : XZ{};
-    auto nearby=bodies.nearby(q,travel,self,count);
+    auto nearby=bodies.query(q.feet,q.feet,q.radius+Body::radius+travel+.001f,count);
+    nearby.bits[self/32]&=~(1u<<(self%32));
     auto &stats=bodies.counters;
     ++stats.queries;
     unsigned seen=0;
     // Resolve in original slot order, including ties at zero distance.
-    for (unsigned w=0;w<(count+31)/32;++w) while (nearby.bits[w]) {
-        const unsigned i=w*32+__builtin_ctz(nearby.bits[w]);
-        nearby.bits[w]&=nearby.bits[w]-1;
-        if (i>=count) break;
+    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
         ++seen;
         const auto &body = bodies[i];
         if (q.feet.y>=body.feet.y+body.height ||

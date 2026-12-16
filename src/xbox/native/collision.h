@@ -32,26 +32,49 @@ struct Body {
     bool solid, local;
     uint8_t xCell, zCell;
 };
-// Character movement uses one live body set. Fold each horizontal axis
-// into strips, then intersect the two slot masks before checking contacts.
+// Each block indexes 32 consecutive source slots. A moving body occupies
+// one cell per axis, while static surfaces occupy their complete extent.
+struct SpatialBlock {
+    static constexpr unsigned strips=32;
+    struct Range { unsigned first,length; };
+    struct Region {
+        Range x,z;
+        Region(Point from,Point to,float radius=0);
+    };
+    uint32_t horizontal[strips]{},vertical[strips]{};
+    static unsigned cell(float coordinate);
+    void insert(const Region &region,uint32_t bit);
+    uint32_t query(const Region &region) const;
+};
+// Movement and world events share the live body set. Queries snapshot
+// slot bits so removals during an event do not change traversal order.
 class BodyPool {
 public:
     static constexpr unsigned capacity=108;
+    static constexpr unsigned words=(capacity+31)/32;
+    struct Candidates {
+        uint32_t bits[words]{};
+        unsigned word=0;
+        unsigned next() {
+            while (word<words && !bits[word]) ++word;
+            if (word==words) return capacity;
+            const unsigned slot=32*word+__builtin_ctz(bits[word]);
+            bits[word]&=bits[word]-1;
+            return slot;
+        }
+    };
     struct Stats {
         unsigned queries, candidates, peak, relocations;
     };
 private:
-    static constexpr unsigned strips=32, words=(capacity+31)/32;
-    struct Mask { uint32_t bits[words]; };
-    Mask horizontal[strips]{}, vertical[strips]{};
+    SpatialBlock index[words]{};
     Body slots[capacity]{};
     mutable Stats counters{};
-    static unsigned cell(float coordinate);
-    Mask nearby(const Sweep &query,float travel,unsigned self,unsigned count) const;
     friend struct Actors;
 public:
     const Body &operator[](unsigned slot) const { return slots[slot]; }
     const Stats &stats() const { return counters; }
+    Candidates query(Point start,Point end,float radius,unsigned count) const;
     void activate(unsigned slot,Point feet,bool local);
     void remove(unsigned slot);
     void move(unsigned slot,Point feet);
