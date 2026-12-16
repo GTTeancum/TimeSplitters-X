@@ -32,10 +32,14 @@ class Match {
     std::unique_ptr<Pickup[]> pickups;
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
+    Matrix lightDirections{};
+    float spin = 0;
+    bool story = false;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;
     bool place(unsigned index, Matrix *pose, const MatchSetup &setup);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
+    void advanceItems(float gameTicks, uint32_t levelTicks);
     LocalPlayers &local() { return players; }
     const Level &map() const { return level; }
     unsigned itemCount() const { return pickupCount; }

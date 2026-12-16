@@ -1,4 +1,5 @@
 #include "match.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <new>
@@ -34,6 +35,16 @@ Matrix objectLights(const Matrix &directions, const Matrix &root)
     }
     return local;
 }
+
+bool spins(const Pickup &p, bool story)
+{
+    return p.model!=325 && (!story || p.category==1);
+}
+
+bool bobs(const Pickup &p)
+{
+    return p.category==2 && p.model>=360 && p.model<390;
+}
 }
 
 bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
@@ -63,7 +74,21 @@ bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
         pose[i] = root;
         if (lights) lights[i] = light;
     }
-    const Bounds b = rotatedBounds(mesh->bounds(),root);
+    Bounds b = rotatedBounds(mesh->bounds(),root);
+    if (pickup && spins(*pickup,story)) {
+        // Keep every orientation in the original room list throughout the cycle.
+        const float dx = std::max(p.x-b.lower.x,b.upper.x-p.x);
+        const float dz = std::max(p.z-b.lower.z,b.upper.z-p.z);
+        const float radius = std::sqrt(dx*dx+dz*dz);
+        b.lower.x = p.x-radius;
+        b.upper.x = p.x+radius;
+        b.lower.z = p.z-radius;
+        b.upper.z = p.z+radius;
+        if (bobs(*pickup)) {
+            b.lower.y -= 0.075f;
+            b.upper.y += 0.075f;
+        }
+    }
     item.object = {mesh,b,pose,lights,setup.lightColors,mesh->jointCount,15};
     item.rooms = entry.rooms;
     item.roomCount = 0;
@@ -87,6 +112,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!setup.players || setup.players>4 || setup.modelCount>65535 ||
         (setup.modelCount && !setup.models)) return false;
     display.drain();
+    spin = 0;
+    story = setup.rules.mode==7;
+    lightDirections = setup.lightDirections;
     players = {};
     props.reset();
     pickups.reset();
@@ -152,6 +180,36 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
     rng = sequence;
     return true;
+}
+
+void Match::advanceItems(float gameTicks, uint32_t levelTicks)
+{
+    if (!players.count || !(gameTicks>0)) return;
+    spin = std::fmod(spin+2.f*gameTicks,360.f);
+    const float angle = spin*0.017453292519943295f;
+    const float c = std::cos(angle), s = std::sin(angle);
+    const Matrix rotation{{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{0,0,0,1}}};
+    const Matrix lights = objectLights(lightDirections,rotation);
+    const float time = float(levelTicks)*0.035f;
+    for (unsigned i=propCount-pickupCount; i<propCount; ++i) {
+        const auto &entry = props[i];
+        const auto &pickup = *entry.pickup;
+        const auto &obj = items[i].object;
+        if (!obj.playerMask || !spins(pickup,story)) continue;
+        Point p = level.waypoint(pickup.location->waypoint).position;
+        p.y += pickup.height;
+        if (bobs(pickup)) {
+            const unsigned sample = unsigned((time+pickup.phase*6.283185307179586)*
+                                              325.9493103027344+0.5) & 2047;
+            p.y += 0.075f*std::sin(sample*0.0030679615757712823f);
+        }
+        const float k = pickup.scale;
+        const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,1}}};
+        for (unsigned j=0; j<obj.jointCount; ++j) {
+            entry.pose[j] = root;
+            if (obj.lightDirections) entry.pose[obj.jointCount+j] = lights;
+        }
+    }
 }
 
 bool Match::render(Display &display, const Placement *dynamic, unsigned count,
