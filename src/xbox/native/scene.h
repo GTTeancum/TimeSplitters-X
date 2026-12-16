@@ -30,6 +30,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
+    unsigned linkedPrograms, linkedAlphaChanges;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
@@ -44,7 +45,7 @@ struct MeshRun {
 static_assert(sizeof(MeshRun)==52);
 struct MeshLayer {
     std::unique_ptr<MeshRun[]> runs;
-    unsigned count=0;
+    unsigned count=0, programChanges=0, alphaChanges=0;
     Pass pass{};
     bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky);
 };

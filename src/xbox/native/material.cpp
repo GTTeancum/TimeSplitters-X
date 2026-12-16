@@ -1,5 +1,4 @@
 #include "material.h"
-#include <array>
 #include <pbkit/pbkit.h>
 
 namespace tsx {
@@ -9,73 +8,67 @@ inline void put(uint32_t *p, unsigned method, uint32_t value)
     p[0] = (1u << 18) | (uint32_t(SUBCH_3D) << 13) | method;
     p[1] = value;
 }
-// The shader compiler emits method pairs, advancing the pointer itself.
-#define pb_push1(p, method, value) put(p, method, value)
-uint32_t *program0(uint32_t *p)
+// A single modulation pipeline serves the installed surfaces. Inputs A/B
+// are multiplied into primary color. C/D are unused. Each input byte packs
+// the register, channel and mapping from low to high bits.
+constexpr uint32_t primary=4, texture0=8, alpha=0x10, one=0x20, signedInput=0xc0;
+constexpr uint32_t product(uint32_t a,uint32_t b,uint32_t channel=0)
 {
-#include "gs_ps_untextured.inl"
-    return p;
+    return ((a|channel)<<24)|((b|channel)<<16)|(channel<<8)|channel;
 }
-uint32_t *program1(uint32_t *p)
+constexpr uint32_t field(uint32_t mask,uint32_t value)
 {
-#include "gs_ps_modulate.inl"
-    return p;
+    return (value<<__builtin_ctz(mask))&mask;
 }
-uint32_t *program2(uint32_t *p)
+constexpr uint32_t rgbOut=field(NV097_SET_COMBINER_COLOR_OCW_AB_DST,primary);
+constexpr uint32_t alphaOut=field(NV097_SET_COMBINER_ALPHA_OCW_AB_DST,primary);
+constexpr uint32_t doubleAlpha=alphaOut|field(NV097_SET_COMBINER_ALPHA_OCW_OP,
+                                            NV097_SET_COMBINER_ALPHA_OCW_OP_SHIFTLEFTBY1);
+constexpr uint32_t fullAlpha=alphaOut|field(NV097_SET_COMBINER_ALPHA_OCW_OP,
+                                          NV097_SET_COMBINER_ALPHA_OCW_OP_SHIFTLEFTBY2);
+constexpr uint32_t sample2D=field(NV097_SET_SHADER_STAGE_PROGRAM_STAGE0,
+                                 NV097_SET_SHADER_STAGE_PROGRAM_STAGE0_2D_PROJECTIVE);
+constexpr uint32_t stages(unsigned n)
 {
-#include "gs_ps_modulate_tcc.inl"
-    return p;
+    return field(NV097_SET_COMBINER_CONTROL_ITERATION_COUNT,n) |
+        field(NV097_SET_COMBINER_CONTROL_FACTOR0,NV097_SET_COMBINER_CONTROL_FACTOR0_SAME_FACTOR_ALL) |
+        field(NV097_SET_COMBINER_CONTROL_FACTOR1,NV097_SET_COMBINER_CONTROL_FACTOR1_SAME_FACTOR_ALL);
 }
-uint32_t *program3(uint32_t *p)
+}
+
+bool MaterialState::beginFrame(Commands &out)
 {
-#include "gs_ps_decal.inl"
-    return p;
-}
-uint32_t *program4(uint32_t *p)
-{
-#include "gs_ps_decal_tcc.inl"
-    return p;
-}
-uint32_t *program5(uint32_t *p)
-{
-#include "gs_ps_highlight.inl"
-    return p;
-}
-uint32_t *program6(uint32_t *p)
-{
-#include "gs_ps_highlight_tcc.inl"
-    return p;
-}
-uint32_t *program7(uint32_t *p)
-{
-#include "gs_ps_modulate_tcc_unit.inl"
-    return p;
-}
-uint32_t *program8(uint32_t *p)
-{
-#include "gs_ps_decal_tcc_unit.inl"
-    return p;
-}
-uint32_t *program9(uint32_t *p)
-{
-#include "gs_ps_highlight_tcc_unit.inl"
-    return p;
-}
-#undef pb_push1
-constexpr auto programs = std::array{program0, program1, program2, program3, program4, program5, program6, program7, program8, program9};
+    if (!out.fits(14)) return false;
+    auto emit=[&](unsigned method,uint32_t value) {
+        put(out.cursor,method,value);
+        out.cursor+=2;
+    };
+    // Textured surfaces clamp both products through the second stage.
+    // Vertex-only draws stop after stage zero. Both use the same final RGB
+    // and alpha routing, including HUD, foreground and particle passes.
+    emit(NV097_SET_SHADER_OTHER_STAGE_INPUT,0);
+    emit(NV097_SET_COMBINER_COLOR_ICW+4,product(primary,one));
+    emit(NV097_SET_COMBINER_COLOR_OCW+4,rgbOut);
+    emit(NV097_SET_COMBINER_ALPHA_ICW+4,product(primary,one,alpha));
+    emit(NV097_SET_COMBINER_ALPHA_OCW+4,alphaOut);
+    emit(NV097_SET_COMBINER_SPECULAR_FOG_CW0,
+         field(NV097_SET_COMBINER_SPECULAR_FOG_CW0_D_SOURCE,primary));
+    emit(NV097_SET_COMBINER_SPECULAR_FOG_CW1,
+         field(NV097_SET_COMBINER_SPECULAR_FOG_CW1_G_SOURCE,primary) |
+         field(NV097_SET_COMBINER_SPECULAR_FOG_CW1_G_ALPHA,1));
+    return true;
 }
 
 bool TextureBinding::resolve(const Textures &textures,const Draw &draw,const Pass &pass)
 {
     if (draw.texture==Textures::None) {
         *this={};
-        program=0;
+        program=Vertex;
         return true;
     }
     Surface surface{};
     if (!textures.surface(draw.texture,surface)) return false;
-    const int mode = int(pass.combine);
-    program=!pass.textureAlpha ? 1+mode*2 : (surface.flags&1) ? 7+mode : 2+mode*2;
+    program=(surface.flags&1) ? UnitTexture : ExtendedTexture;
     offset=surface.address;
     format=surface.format;
     control=surface.control;
@@ -96,27 +89,44 @@ bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &
 {
     if (clip.left < 0 || clip.top < 0 || clip.right > 640 || clip.bottom > 480 ||
         clip.left >= clip.right || clip.top >= clip.bottom || !out.fits(128) ||
-        target.program>=programs.size()) return false;
+        target.program>TextureBinding::ExtendedTexture) return false;
     auto *p = out.cursor;
     auto emit = [&](unsigned method, uint32_t value) {
         put(p, method, value);
         p += 2;
     };
-    if (binding.program!=target.program) {
-        p = programs[target.program](p);
-        if (!target.program) {
-            emit(NV097_SET_SHADER_STAGE_PROGRAM, 0);
-            emit(NV097_SET_TEXTURE_CONTROL0, 0);
-        }
+    const bool textured=target.program!=TextureBinding::Vertex;
+    const bool reset=binding.program==TextureBinding::Unknown;
+    if (reset || textured!=(binding.program!=TextureBinding::Vertex)) {
+        emit(NV097_SET_SHADER_STAGE_PROGRAM,textured ? sample2D : 0);
+        if (!textured) emit(NV097_SET_TEXTURE_CONTROL0,0);
+        emit(NV097_SET_COMBINER_COLOR_ICW,textured ?
+             product(texture0|signedInput,primary|signedInput) : product(alpha,alpha,alpha));
+        emit(NV097_SET_COMBINER_COLOR_OCW,textured ?
+             rgbOut|field(NV097_SET_COMBINER_COLOR_OCW_OP,NV097_SET_COMBINER_COLOR_OCW_OP_SHIFTLEFTBY1) : 0);
+        emit(NV097_SET_COMBINER_ALPHA_ICW,textured ?
+             product(texture0|signedInput,primary|signedInput,alpha) : product(primary|signedInput,one,alpha));
+        emit(NV097_SET_COMBINER_CONTROL,stages(textured ? 2 : 1));
     }
-    if (target.program) {
-        if (binding.offset!=target.offset || binding.format!=target.format) {
-            emit(NV097_SET_TEXTURE_OFFSET, target.offset);
-            emit(NV097_SET_TEXTURE_FORMAT, target.format);
-            emit(NV097_SET_TEXTURE_CONTROL0, target.control);
-        }
-        if (binding.u!=target.u || binding.v!=target.v)
-            emit(NV097_SET_TEXTURE_ADDRESS,target.u | (target.v<<8) | (3u<<16));
+    // The converter retains extended alpha in 8-bit surfaces. Switching
+    // between the two encodings changes just the alpha product scale.
+    if (binding.program!=target.program)
+        emit(NV097_SET_COMBINER_ALPHA_OCW,
+             target.program==TextureBinding::ExtendedTexture ? fullAlpha : doubleAlpha);
+    if (textured) {
+        const uint32_t address=target.u|(target.v<<8)|(3u<<16);
+        if (binding.offset!=target.offset || binding.format!=target.format || reset ||
+            binding.program==TextureBinding::Vertex) {
+            static_assert(NV097_SET_TEXTURE_FORMAT==NV097_SET_TEXTURE_OFFSET+4 &&
+                          NV097_SET_TEXTURE_ADDRESS==NV097_SET_TEXTURE_OFFSET+8 &&
+                          NV097_SET_TEXTURE_CONTROL0==NV097_SET_TEXTURE_OFFSET+12);
+            *p++=(4u<<18)|(uint32_t(SUBCH_3D)<<13)|NV097_SET_TEXTURE_OFFSET;
+            *p++=target.offset;
+            *p++=target.format;
+            *p++=address;
+            *p++=target.control;
+        } else if (binding.u!=target.u || binding.v!=target.v)
+            emit(NV097_SET_TEXTURE_ADDRESS,address);
         if (binding.minFilter!=target.minFilter)
             emit(NV097_SET_TEXTURE_FILTER,target.minFilter==1 ? 0x01012000u :
                  target.minFilter==6 ? 0x02062000u : 0x02022000u);

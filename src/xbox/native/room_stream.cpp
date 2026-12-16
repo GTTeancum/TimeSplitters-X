@@ -5,6 +5,7 @@ namespace tsx {
 bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky)
 {
     pass=levelPass(layer);
+    programChanges=alphaChanges=0;
     if (sky) pass.depthTest=pass.depthWrite=false;
     // Only a skeletal mesh can change its model transform between parts.
     const bool articulated=*mesh.shapeCount()!=0;
@@ -26,13 +27,19 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             if (previous && d.shader==previous->shader &&
                 (!articulated || d.shader==Shader::Actor ||
                  mesh.parts()[d.part].palette[0]==mesh.parts()[previous->part].palette[0])) {
-                // Keep the old final state intact if the new material needs
-                // a longer program change than the packet prefix can hold.
+                // Entering a textured run takes six register pairs, four
+                // consecutive texture registers with one header, and a
+                // filter pair. The clip and raster state stay unchanged.
+                static_assert(6*2+5+2<=Geometry::layoutWords);
                 auto next=state;
                 if (!next.bind(out,binding,pass,placeholder)) return false;
                 const unsigned words=unsigned(out.cursor-scratch);
                 if (words<=Geometry::layoutWords) {
                     if (phase && !Geometry::linkNext(mesh,*previous,d,scratch,words)) return false;
+                    if (phase && run.last.program!=binding.program) {
+                        ++programChanges;
+                        if (run.last.program && binding.program) ++alphaChanges;
+                    }
                     state=next;
                     run.last=binding;
                     ++run.draws;
@@ -74,6 +81,8 @@ bool Scene::replay(Commands &commands,const Visit &visit,const MeshLayer &layer)
 {
     if (visit.camera>=cameraCount) return false;
     const Mesh &mesh=*visit.object->mesh;
+    stats.linkedPrograms+=layer.programChanges;
+    stats.linkedAlphaChanges+=layer.alphaChanges;
     for (unsigned i=0;i<layer.count;++i) {
         const MeshRun &run=layer.runs[i];
         const Draw &d=mesh.draws()[run.first];

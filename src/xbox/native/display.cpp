@@ -186,6 +186,10 @@ void Display::report()
         Decimal((submits.compiledDraws+submits.characterDraws+submits.modelDraws)*perFrame).text,
         Decimal(submits.linkedWords*perFrame).text,Decimal(submits.liveStateWords*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:materials] linkedProgramChangesPerFrame=%s linkedAlphaChangesPerFrame=%s\n",
+        Decimal(submits.linkedPrograms*perFrame).text,
+        Decimal(submits.linkedAlphaChanges*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:models] poseUploadsPerFrame=%s poseReusesPerFrame=%s "
         "posePacketsPerFrame=%s poseReplaysPerFrame=%s\n",
         Decimal(submits.modelLoads*perFrame).text,Decimal(submits.modelReuses*perFrame).text,
@@ -289,6 +293,7 @@ bool Display::begin(uint32_t color)
         if (!Geometry::install(commands)) return false;
         installed = true;
     }
+    if (!MaterialState::beginFrame(commands)) return false;
     auto *&p = commands.cursor;
     set(p,NV097_SET_CONTROL0,NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE_ENABLE);
     set(p,NV097_SET_STENCIL_TEST_ENABLE,0);
@@ -406,6 +411,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.modelRuns += stats.modelRuns;
     submits.modelDraws += stats.modelDraws;
     submits.linkedWords += stats.linkedWords;
+    submits.linkedPrograms += stats.linkedPrograms;
+    submits.linkedAlphaChanges += stats.linkedAlphaChanges;
     submits.modelLoads += stats.modelLoads;
     submits.modelReuses += stats.modelReuses;
     submits.modelPackets += stats.modelPackets;

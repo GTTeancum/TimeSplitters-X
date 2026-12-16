@@ -37,21 +37,7 @@ NXDK_LIBS := $(addprefix $(NXDK_WIN)/lib/, xboxkrnl/libxboxkrnl.lib libpdclib.li
     libpng.lib libc++.lib libSDL2.lib)
 CGC    := $(NXDK_DIR)/tools/cg/win/cgc.exe
 VP20   := $(NXDK_DIR)/tools/vp20compiler/vp20compiler.exe
-FP20   := $(NXDK_DIR)/tools/fp20compiler/fp20compiler.exe
 SHADERS := $(OUT)/gen/shaders
-PS_VARIANTS := untextured modulate modulate_tcc decal decal_tcc highlight highlight_tcc \
-               modulate_tcc_unit decal_tcc_unit highlight_tcc_unit
-PS_DEFINES_untextured    := -DGS_UNTEXTURED
-PS_DEFINES_modulate      := -DGS_MODULATE
-PS_DEFINES_modulate_tcc  := -DGS_MODULATE -DGS_TCC
-PS_DEFINES_decal         := -DGS_DECAL
-PS_DEFINES_decal_tcc     := -DGS_DECAL -DGS_TCC
-PS_DEFINES_highlight     := -DGS_HIGHLIGHT
-PS_DEFINES_highlight_tcc := -DGS_HIGHLIGHT -DGS_TCC
-# Textures whose one alpha bit stands for GS 0x80 (DXT1, A1R5G5B5).
-PS_DEFINES_modulate_tcc_unit  := -DGS_MODULATE -DGS_TCC -DGS_UNIT_ALPHA
-PS_DEFINES_decal_tcc_unit     := -DGS_DECAL -DGS_TCC -DGS_UNIT_ALPHA
-PS_DEFINES_highlight_tcc_unit := -DGS_HIGHLIGHT -DGS_TCC -DGS_UNIT_ALPHA
 MODEL_lit := -DMODEL_LIT
 MODEL_env := -DMODEL_REFLECTION
 NATIVE_VERTEX := $(foreach v,actor room billboard,$(SHADERS)/$(v).inl)
@@ -64,16 +50,9 @@ $(SHADERS)/model_%.inl: $(XBOX)/native/model.vs.cg
 	@echo "[ CG      ] $(notdir $@)"
 	@$(CGC) -profile vp20 $(MODEL_$*) -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
 
-$(SHADERS)/gs_ps_%.inl: $(XBOX)/shaders/gs.ps.cg
-	@mkdir -p $(dir $@)
-	@echo "[ CG      ] $(notdir $@)"
-	@$(CGC) -profile fp20 $(PS_DEFINES_$*) -o $@.fp $< > /dev/null && $(FP20) $@.fp > $@ && rm -f $@.fp
-
 VERTEX := $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX)
-PIXEL := $(foreach v,$(PS_VARIANTS),$(SHADERS)/gs_ps_$(v).inl)
-$(VERTEX) $(PIXEL): $(XBOX)/native/Makefile | $(OUT)/tmp
+$(VERTEX): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)
-$(OBJ)/native/material.obj: $(PIXEL)
 $(OUT)/main.exe: $(OBJECTS)
 	@printf '%s\n' $(patsubst $(OUT)/%,%,$(OBJECTS)) $(NXDK_LIBS) \
 	    '"$(XDK_LIB_DIR)/dsound.lib"' '"$(XDK_LIB_DIR)/libcmt.lib"' > $(OUT)/link.rsp
