@@ -101,14 +101,33 @@ bool Geometry::setView(Commands &out, const View &view)
     return true;
 }
 
-bool Geometry::setActor(Commands &out,const ActorPalette &palette,const Matrix &colors)
+bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors)
 {
+    // A shared pose lives in the same fenced command storage as its callers.
+    // The call returns before the mesh call, so PFIFO never nests calls.
+    const bool shared=palette.shared && out.owner;
+    if (shared && palette.call && palette.generation==out.generation) {
+        if (!out.fits(1)) return false;
+        *out.cursor++=palette.call;
+        return true;
+    }
+    if (!out.fits(actorWords+(shared ? 3 : 0))) return false;
+    if (shared) {
+        const auto address=uint32_t(reinterpret_cast<uintptr_t>(out.cursor+1))&0x03ffffffu;
+        palette.call=address|2u;
+        palette.generation=out.generation;
+        // Skip the subroutine body and land on its first CALL.
+        *out.cursor++=(address+4*(actorWords+1))|1u;
+    }
     // NV2A exposes eight consecutive float4 constant methods per packet.
-    if (!out.fits(275)) return false;
     for (unsigned i=0;i<54;i+=8)
         constants(out,35+i,palette.columns+i,i==48 ? 6 : 8);
     constants(out,12,palette.directions.rows,4);
     constants(out,24,colors.rows,4);
+    if (shared) {
+        *out.cursor++=0x00020000u;
+        *out.cursor++=palette.call;
+    }
     return true;
 }
 

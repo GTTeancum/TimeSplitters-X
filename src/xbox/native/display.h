@@ -15,7 +15,7 @@ struct ScanStats {
 struct SubmitStats {
     unsigned frames, blocks, words, rewinds, readerWaits, errors;
     uint64_t draws, triangles, sharedPoses, joints, dynamicLit, actorDraws, paletteLoads, residentWords;
-    uint64_t roomRuns, compiledDraws;
+    uint64_t roomRuns, compiledDraws, paletteReplays, palettePackets;
     uint64_t residentProps, visibleProps, animatedProps;
     uint64_t posedBounds, adjacentViews;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
@@ -25,6 +25,7 @@ class Display {
     friend struct Commands;
     uint32_t *head = nullptr, *start = nullptr;
     Commands commands{};
+    uint32_t generation = 1;
     bool active = false, installed = false;
     unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;
     uint64_t lastCycles = 0;

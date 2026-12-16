@@ -176,8 +176,10 @@ void Display::report()
         Decimal(submits.residentProps*perFrame).text,Decimal(submits.visibleProps*perFrame).text,
         Decimal(submits.animatedProps*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:actors] posedBoundsPerFrame=%s adjacentViewsPerFrame=%s\n",
-        Decimal(submits.posedBounds*perFrame).text,Decimal(submits.adjacentViews*perFrame).text));
+        "[TS:actors] posedBoundsPerFrame=%s adjacentViewsPerFrame=%s "
+        "palettePackets=%s paletteReplays=%s\n",
+        Decimal(submits.posedBounds*perFrame).text,Decimal(submits.adjacentViews*perFrame).text,
+        Decimal(submits.palettePackets*perFrame).text,Decimal(submits.paletteReplays*perFrame).text));
 }
 
 bool Display::open()
@@ -215,6 +217,7 @@ bool Display::acquire(unsigned words)
     if (limit-pb_ts_put()<int(words)) {
         const auto before = cycles();
         const unsigned state = pb_ts_rewind(0);
+        ++generation; // All calls into the old push buffer expire here.
         submits.rewindCycles += cycles()-before;
         ++submits.rewinds;
         if (state & TS_PUSH_QUEUED) ++submits.readerWaits;
@@ -222,7 +225,7 @@ bool Display::acquire(unsigned words)
     start = pb_begin();
     const unsigned available = unsigned(limit-start);
     const unsigned requested = words>blockWords ? words : blockWords;
-    commands = {start,start+(available<requested ? available : requested),this};
+    commands = {start,start+(available<requested ? available : requested),this,generation};
     return commands.fits(words);
 }
 
@@ -365,6 +368,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.dynamicLit += stats.dynamicLit;
     submits.actorDraws += stats.actorDraws;
     submits.paletteLoads += stats.paletteLoads;
+    submits.palettePackets += stats.palettePackets;
+    submits.paletteReplays += stats.paletteReplays;
     submits.residentWords += stats.residentWords;
     submits.roomRuns += stats.roomRuns;
     submits.compiledDraws += stats.compiledDraws;

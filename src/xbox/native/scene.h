@@ -27,7 +27,7 @@ struct Instance {
 
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
-    unsigned dynamicLit, actorDraws, paletteLoads, residentWords;
+    unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned roomRuns, compiledDraws;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;

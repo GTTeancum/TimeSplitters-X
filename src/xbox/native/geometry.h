@@ -7,6 +7,8 @@ struct Matrix { Float4 rows[4]; };
 struct ActorPalette {
     Float4 columns[54];
     Matrix directions;
+    uint32_t call, generation;
+    bool shared;
 };
 struct Joint {
     Matrix world;
@@ -22,6 +24,7 @@ struct View {
 struct Commands {
     uint32_t *cursor, *end;
     class Display *owner = nullptr;
+    uint32_t generation = 0;
     bool fits(unsigned words) const { return end - cursor >= words; }
     bool reserve(unsigned words);
 };
@@ -33,7 +36,8 @@ struct Geometry {
     static bool install(Commands &out);
     static bool linkDraws(Mesh &mesh);
     static bool setView(Commands &out, const View &view);
-    static bool setActor(Commands &out,const ActorPalette &actor,const Matrix &colors);
+    static constexpr unsigned actorWords = 54*4 + 7*3 + 2*19;
+    static bool setActor(Commands &out,ActorPalette &actor,const Matrix &colors);
     static bool setPose(Commands &out, Shader shader, const View &view, const Joint *pose,
                         unsigned joints, const Part &part, const Matrix &lightColors);
     // The caller binds material, viewport and clip state in scene order.

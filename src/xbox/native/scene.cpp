@@ -8,6 +8,8 @@ namespace {
 void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
                const Matrix &lights,Float4 direction,bool dynamic)
 {
+    palette.call=0;
+    palette.shared=false;
     palette.directions=lights;
     if (dynamic) {
         palette.directions.rows[0].z=direction.x;
@@ -182,7 +184,10 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     }
     const unsigned before = entry.views;
     entry.views |= mask;
-    if (!(before & (before - 1)) && (entry.views & (entry.views - 1))) ++stats.sharedPoses;
+    if (!(before & (before - 1)) && (entry.views & (entry.views - 1))) {
+        ++stats.sharedPoses;
+        if (object.motion) object.actor->shared=true;
+    }
     return true;
 }
 
@@ -214,14 +219,20 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     const bool loadActor=actor && currentActor!=object.actor;
     const bool loadRigid=!actor && (currentCamera!=visit.camera || currentPose!=visit.pose ||
                                     currentPart!=&p || currentShader!=d.shader);
-    const unsigned poseWords=loadActor ? 275 : loadRigid ? 148 : 0;
+    // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
+    const unsigned poseWords=loadActor ? Geometry::actorWords+3 : loadRigid ? 148 : 0;
     if (!commands.reserve(30+128+poseWords+1)) return false;
     Commands pending = commands;
     MaterialState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
         return false;
     if (!state.bind(pending, textures, d, pass, visit.clip)) return false;
-    if (loadActor && !Geometry::setActor(pending,*object.actor,object.lightColors)) return false;
+    if (loadActor) {
+        auto *start=pending.cursor;
+        if (!Geometry::setActor(pending,*object.actor,object.lightColors)) return false;
+        if (pending.cursor-start==1) ++stats.paletteReplays;
+        else if (object.actor->call) ++stats.palettePackets;
+    }
     if (loadRigid &&
         !Geometry::setPose(pending, d.shader, cameras[visit.camera].view, visit.pose, object.jointCount,
                            p, object.lightColors)) return false;
