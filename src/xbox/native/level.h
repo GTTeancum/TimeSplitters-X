@@ -24,9 +24,10 @@ struct Waypoint {
     uint16_t neighbors;
     Point position;
     float yaw;
-    uint32_t first;
+    uint32_t first, firstExit;
+    uint16_t exits, reserved;
 };
-struct Connection { uint32_t to, flags; };
+struct Connection { uint16_t from, to, link, flags; };
 struct Start { uint32_t modes, waypoint, roles; };
 struct PropLocation {
     uint32_t modes, model, kind, flags;
@@ -110,6 +111,7 @@ public:
     unsigned waypointCount() const { return header ? header->nodes : 0; }
     const Waypoint &waypoint(unsigned id) const { return nodes[id]; }
     const Connection *connections(unsigned id) const { return arcs+nodes[id].first; }
+    const Connection *exits(unsigned id) const { return arcs+nodes[id].firstExit; }
     int lookup(unsigned reference) const;
     int nearest(Point point, float exclusionRadius = 0) const;
     int choose(const SpawnRequest &request, const int *occupied, unsigned count, Random &rng) const;

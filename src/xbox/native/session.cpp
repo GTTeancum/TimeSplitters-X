@@ -98,6 +98,12 @@ void Session::closeSegment()
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const auto &r = match.navigation().stats();
+    const int nav = std::snprintf(line,sizeof line,
+        "[TS:routes] requests=%u searches=%u expanded=%u failures=%u changes=%u "
+        "peakFrontier=%u bytes=%u\n",r.requests,r.searches,r.expanded,r.failures,
+        r.changes,r.peakFrontier,match.navigation().residentBytes());
+    if (nav>0 && unsigned(nav)<sizeof line) xboxLogWrite(line,unsigned(nav));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];
         const int bytes = std::snprintf(line,sizeof line,

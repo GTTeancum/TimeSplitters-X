@@ -57,16 +57,31 @@ def navigation(data):
         ids[ref] = i
         nodes.append((ref, flags, group, x, y, z, yaw))
         links.append([])
-    for flags, a, b, _, _ in struct.iter_unpack("<5I", data[12+28*n:]):
+    exits = {}
+    for link, (flags, a, b, _, _) in enumerate(struct.iter_unpack("<5I", data[12+28*n:])):
         left, right = ids[a], ids[b]
-        links[left].append((right, flags))
-        links[right].append((left, flags))
+        if flags > 65535:
+            raise ValueError("Unsupported navigation flags")
+        def connect(src, dst):
+            arc = (src, dst, link, flags)
+            links[src].append(arc)
+            if nodes[src][2] != nodes[dst][2]:
+                exits.setdefault(nodes[src][2], []).append(arc)
+        connect(left, right)
+        if not flags & 2:
+            connect(right, left)
     pads, arcs = bytearray(), bytearray()
+    ranges = {}
+    for group, doors in exits.items():
+        ranges[group] = len(arcs)//8, len(doors)
+        for arc in doors:
+            arcs.extend(struct.pack("<4H", *arc))
     for row, adjacent in zip(nodes, links):
         ref, flags, group, *pose = row
-        pads.extend(struct.pack("<IIhH4fI", ref, flags, group, len(adjacent), *pose, len(arcs)//8))
-        for neighbor, flags in adjacent:
-            arcs.extend(struct.pack("<II", neighbor, flags))
+        pads.extend(struct.pack("<IIhH4fIIH2x", ref, flags, group, len(adjacent),
+                                *pose, len(arcs)//8, *ranges.get(group, (0, 0))))
+        for arc in adjacent:
+            arcs.extend(struct.pack("<4H", *arc))
     return ids, pads, arcs
 
 
@@ -116,7 +131,7 @@ def level_file(image, number, story, setup, data, path):
         row = list(image.read("Ii9I", setup[4]+48*i))
         row[6] = ids[row[6]]
         pickups.extend(struct.pack("<Ii9I", *row))
-    header = struct.pack("<4s5Ii8I", b"XLV3", number, int(story), title, tune, color,
+    header = struct.pack("<4s5Ii8I", b"XLV4", number, int(story), title, tune, color,
                          sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//84, len(pickups)//44)
     with path.open("xb") as out:

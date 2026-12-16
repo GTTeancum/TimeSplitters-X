@@ -26,7 +26,7 @@ uint32_t Rules::spawnMask() const
 
 bool Level::open(unsigned number, Rules settings, unsigned budget)
 {
-    static_assert(sizeof(Header)==60 && sizeof(Waypoint)==32 && sizeof(Connection)==8 &&
+    static_assert(sizeof(Header)==60 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
                   sizeof(Start)==12 && sizeof(PropLocation)==84 && sizeof(PickupLocation)==44);
     if (!number || number>28 || !settings.creationMask()) return false;
     const bool story = settings.mode==7 && number!=1;
@@ -45,7 +45,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(Catalog)==4068);
-    if (std::memcmp(h->magic,"XLV3",4) || h->level!=number || h->story!=story ||
+    if (std::memcmp(h->magic,"XLV4",4) || h->level!=number || h->story!=story ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
         sizeof(Header)+sizeof(Catalog)+uint64_t(h->nodes)*sizeof(Waypoint)+uint64_t(h->arcs)*sizeof(Connection)+
         uint64_t(h->starts)*sizeof(Start)+uint64_t(h->props)*sizeof(PropLocation)+
@@ -58,9 +58,20 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     const auto *table = reinterpret_cast<const Catalog *>(items+h->pickups);
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
-    for (unsigned i=0; i<h->nodes; ++i)
-        if (points[i].first>h->arcs || points[i].neighbors>h->arcs-points[i].first) return false;
-    for (unsigned i=0; i<h->arcs; ++i) if (links[i].to>=h->nodes) return false;
+    for (unsigned i=0; i<h->arcs; ++i)
+        if (links[i].from>=h->nodes || links[i].to>=h->nodes || links[i].link>=h->arcs)
+            return false;
+    for (unsigned i=0; i<h->nodes; ++i) {
+        const auto &p = points[i];
+        if (p.first>h->arcs || p.neighbors>h->arcs-p.first ||
+            p.firstExit>h->arcs || p.exits>h->arcs-p.firstExit) return false;
+        for (unsigned j=0; j<p.neighbors; ++j)
+            if (links[p.first+j].from!=i) return false;
+        for (unsigned j=0; j<p.exits; ++j) {
+            const auto &exit = links[p.firstExit+j];
+            if (points[exit.from].group!=p.group || points[exit.to].group==p.group) return false;
+        }
+    }
     for (unsigned i=0; i<h->starts; ++i) if (places[i].waypoint>=h->nodes) return false;
     for (unsigned i=0; i<h->props; ++i) if (objects[i].asset[47]) return false;
     for (unsigned i=0; i<h->pickups; ++i) if (items[i].waypoint>=h->nodes) return false;

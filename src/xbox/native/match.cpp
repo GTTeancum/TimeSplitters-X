@@ -128,6 +128,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     lightDirections = setup.lightDirections;
     players = {};
     props.reset();
+    routes = {};
     pickups.reset();
     states.reset();
     items.reset();
@@ -176,7 +177,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
                               setup.effectCount,limits)) return false;
     list.reset();
-    if (!level.locate(world)) return false;
+    if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))
+        return false;
     unsigned matrices = 0;
     for (unsigned i=0; i<propCount; ++i) {
         const Mesh *mesh = world.model(items[i].model);

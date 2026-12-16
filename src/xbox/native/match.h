@@ -1,6 +1,7 @@
 #pragma once
 #include "display.h"
 #include "level.h"
+#include "navigation.h"
 
 namespace tsx {
 struct Inventory {
@@ -56,6 +57,7 @@ class Match {
     };
     World world;
     Level level;
+    Navigation routes;
     LocalPlayers players{};
     std::unique_ptr<Prop[]> props;
     std::unique_ptr<Pickup[]> pickups;
@@ -80,6 +82,7 @@ public:
     }
     LocalPlayers &local() { return players; }
     const Level &map() const { return level; }
+    Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
     World &environment() { return world; }
