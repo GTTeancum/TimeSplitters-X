@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSB",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSC",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {

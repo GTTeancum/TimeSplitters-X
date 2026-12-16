@@ -389,6 +389,31 @@ def mesh(data, textures, obj, character=None, room=False, world_space=False):
     return result
 
 
+def light_index(lights):
+    """Store three independent strip tables in authored light order."""
+    positions = list(struct.iter_unpack("<3f16x", lights))
+    if not positions:
+        return bytes(24), b""
+    words = (len(positions) + 31) // 32
+    axes, masks = bytearray(), bytearray()
+    for coords in zip(*positions):
+        # Two positions less than 20 units apart cannot differ by more
+        # than five four-unit cells. Retain the boundary cells in full.
+        cells = [math.floor(value * 0.25) for value in coords]
+        first = min(cells) - 5
+        count = max(cells) + 6 - first
+        if count * words > 1024 * 1024 // 4:
+            raise ValueError("Invalid level light extent")
+        axes.extend(struct.pack("<iI", first, count))
+        table = [0] * count
+        for i, cell in enumerate(cells):
+            for row in range(cell-first-5, cell-first+6):
+                table[row] |= 1 << i
+        for row in table:
+            masks.extend(row.to_bytes(4 * words, "little"))
+    return axes, masks
+
+
 def graph(data):
     """One shared room graph. Room and portal numbers are one-based."""
     _, root, portals = struct.unpack_from("<3I", data)
@@ -422,11 +447,18 @@ def graph(data):
         a, b, x, y, z, n, flags = struct.unpack_from("<ii3fHH", data, offset)
         if not 3 <= n <= 64:
             raise ValueError("Invalid portal polygon")
-        faces.extend(struct.pack("<ii3fIHH", a, b, x, y, z, len(points)//12, n, flags))
-        points.extend(data[offset+24:offset+24+12*n])
-    return (struct.pack("<4s5I", b"XRG2", len(rooms)//32, len(edges)//4, len(faces)//28,
-                        len(points)//12, len(lights)//28)
-            + rooms + edges + faces + points + lights)
+        polygon = data[offset+24:offset+24+12*n]
+        axes = list(zip(*struct.iter_unpack("<3f", polygon)))
+        faces.extend(struct.pack("<ii3fIHH6f", a, b, x, y, z, len(points)//12, n, flags,
+                                 *map(min, axes), *map(max, axes)))
+        points.extend(polygon)
+    axes, masks = light_index(lights)
+    result = (struct.pack("<4s5I", b"XRG3", len(rooms)//32, len(edges)//4, len(faces)//52,
+                          len(points)//12, len(lights)//28)
+              + axes + rooms + edges + faces + points + lights + masks)
+    if len(result) > 1024 * 1024:
+        raise ValueError("Room graph exceeds Xbox allocation")
+    return result
 
 
 def collision_tree(leaves):
@@ -554,7 +586,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSB", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSC", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

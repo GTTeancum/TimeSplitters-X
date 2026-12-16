@@ -13,8 +13,9 @@ struct Portal {
     Point normal;
     uint32_t first;
     uint16_t count, flags;
+    Point lower, upper;
 };
-static_assert(sizeof(Room) == 32 && sizeof(Portal) == 28);
+static_assert(sizeof(Room) == 32 && sizeof(Portal) == 52);
 
 struct RoomCamera {
     Point eye;
@@ -26,12 +27,23 @@ struct LightPair {
     Point center[2]{}, color[2]{};
     Matrix directions{};
 };
+struct LightStats {
+    unsigned queries, candidates, peak, empty, indexBytes;
+};
 
 class Rooms {
-    struct Header { char magic[4]; uint32_t rooms, links, portals, points, lights; };
+    struct Axis { int32_t first; uint32_t count; };
+    struct Header {
+        char magic[4];
+        uint32_t rooms, links, portals, points, lights;
+        Axis axes[3];
+    };
     struct Light { Point center, normal; uint8_t red, green, blue, directional; };
     const Light *lights = nullptr;
-    unsigned lightCount = 0;
+    unsigned lightCount = 0, lightWords = 0;
+    const Axis *axes = nullptr;
+    const uint32_t *masks[3]{};
+    mutable LightStats lighting{};
     struct Step { unsigned room, next; };
     std::unique_ptr<uint8_t[]> storage;
     const Room *room = nullptr;
@@ -47,6 +59,7 @@ class Rooms {
 public:
     bool load(MeshArchive &archive, const char *asset);
     unsigned sources() const { return lightCount; }
+    const LightStats &lightStats() const { return lighting; }
     Matrix illuminate(Point position, LightPair &pair, unsigned ticks) const;
     bool update(const Camera *cameras, const RoomCamera *origins, unsigned players);
     bool setOpen(unsigned id, bool open);

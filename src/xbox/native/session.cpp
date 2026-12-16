@@ -243,6 +243,12 @@ void Session::closeSegment()
         "[TS:bodies] sweeps=%u candidates=%u peakPerSweep=%u relocations=%u bytes=%u\n",
         motion.queries,motion.candidates,motion.peak,motion.relocations,unsigned(sizeof bodies));
     if (actors>0 && unsigned(actors)<sizeof line) xboxLogWrite(line,unsigned(actors));
+    const auto &graph=match.environment().graph();
+    const auto &lights=graph.lightStats();
+    const int lighting=std::snprintf(line,sizeof line,
+        "[TS:lights] sources=%u queries=%u candidates=%u peakPerQuery=%u empty=%u indexBytes=%u\n",
+        graph.sources(),lights.queries,lights.candidates,lights.peak,lights.empty,lights.indexBytes);
+    if (lighting>0 && unsigned(lighting)<sizeof line) xboxLogWrite(line,unsigned(lighting));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];
         const int bytes = std::snprintf(line,sizeof line,

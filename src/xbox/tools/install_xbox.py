@@ -85,17 +85,20 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSB")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSC")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
         src.seek(offset)
         entries = {}
+        graph_sizes = {}
         for name, room, pos, size in struct.iter_unpack("<48sIII4x", src.read()):
             key = (name.rstrip(b"\0"), room)
             if key in entries or not size or pos % 2048 or pos+size > offset:
                 raise ValueError(f"Invalid geometry entry {key}")
             entries[key] = pos
+            if room == 0:
+                graph_sizes[key] = size
         catalog = levels / "arcade.xar"
         arenas, = header(catalog, "<4sI", b"XAR2")
         data = catalog.read_bytes()
@@ -144,7 +147,7 @@ def check_install(stage):
                     if level != n or sidecar.stat().st_size != 8+rows*length:
                         raise ValueError(f"Invalid story table {sidecar.name}")
             asset = f"bg/level{n}/level{n}.raw".encode("ascii")
-            for room, magic in ((0, b"XRG2"), (0xffffffff, b"XCL2")):
+            for room, magic in ((0, b"XRG3"), (0xffffffff, b"XCL2")):
                 if (asset, room) not in entries:
                     raise ValueError(f"Missing geometry for {path.name}")
                 src.seek(entries[asset, room])
@@ -152,9 +155,14 @@ def check_install(stage):
                     raise ValueError(f"Incompatible geometry for {path.name}")
             if asset not in checked_levels:
                 src.seek(entries[asset, 0]+4)
-                rooms, = struct.unpack("<I", src.read(4))
-                if not 0 < rooms <= 65535:
-                    raise ValueError(f"Invalid room count for {path.name}")
+                rooms, links, portals, points, lights = struct.unpack("<5I", src.read(20))
+                rows = [n for _, n in struct.iter_unpack("<iI", src.read(24))]
+                size = (48 + 32*rooms + 4*links + 52*portals + 12*points + 28*lights
+                        + 4*((lights+31)//32)*sum(rows))
+                if (not 0 < rooms <= 4096 or lights > 300 or len(rows) != 3 or
+                        any(bool(n) != bool(lights) for n in rows) or
+                        size != graph_sizes[asset, 0] or size > 1024*1024):
+                    raise ValueError(f"Invalid room or lighting index for {path.name}")
                 for room in range(1, rooms+1):
                     if (asset, room) not in entries:
                         raise ValueError(f"Missing room {room} for {path.name}")
@@ -188,7 +196,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-12")):
+                                                b"TSX-NATIVE-13")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

@@ -12,11 +12,18 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     std::unique_ptr<uint8_t[]> block(new (std::nothrow) uint8_t[loc.size]);
     if (!block || !archive.read(loc, block.get(), loc.size)) return false;
     auto *h = reinterpret_cast<Header *>(block.get());
-    static_assert(sizeof(Light)==28);
-    if (std::memcmp(h->magic, "XRG2", 4) || !h->rooms || h->rooms > 4096 || h->lights>300 ||
-        sizeof(Header) + uint64_t(h->rooms)*sizeof(Room) + uint64_t(h->links)*4 +
+    static_assert(sizeof(Header)==48 && sizeof(Light)==28);
+    if (std::memcmp(h->magic, "XRG3", 4) || !h->rooms || h->rooms > 4096 || h->lights>300)
+        return false;
+    const unsigned words=(h->lights+31)/32;
+    uint64_t maskBytes=0;
+    for (const auto &axis:h->axes) {
+        if (bool(axis.count)!=bool(h->lights)) return false;
+        maskBytes+=uint64_t(axis.count)*words*4;
+    }
+    if (sizeof(Header) + uint64_t(h->rooms)*sizeof(Room) + uint64_t(h->links)*4 +
         uint64_t(h->portals)*sizeof(Portal) + uint64_t(h->points)*sizeof(Point) +
-        uint64_t(h->lights)*sizeof(Light) != loc.size)
+        uint64_t(h->lights)*sizeof(Light) + maskBytes != loc.size)
         return false;
     auto *r = reinterpret_cast<Room *>(h+1);
     auto *edge = reinterpret_cast<uint32_t *>(r+h->rooms);
@@ -25,6 +32,7 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
         const Portal &p = faces[i];
         auto valid = [&](int id) { return id == -1 || (id > 0 && unsigned(id) <= h->rooms); };
         if (!valid(p.from) || !valid(p.to) || p.count < 3 || p.count > 64 ||
+            !(p.lower.x<=p.upper.x && p.lower.y<=p.upper.y && p.lower.z<=p.upper.z) ||
             p.first > h->points || p.count > h->points-p.first) return false;
     }
     for (unsigned i = 0; i < h->rooms; ++i) {
@@ -53,6 +61,15 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     points = reinterpret_cast<const Point *>(faces+h->portals);
     lights = reinterpret_cast<const Light *>(points+h->points);
     lightCount = h->lights;
+    lightWords=words;
+    axes=h->axes;
+    auto *rows=reinterpret_cast<const uint32_t *>(lights+lightCount);
+    for (unsigned axis=0;axis<3;++axis) {
+        masks[axis]=rows;
+        rows+=axes[axis].count*words;
+    }
+    lighting={};
+    lighting.indexBytes=sizeof(h->axes)+unsigned(maskBytes);
     count = n;
     portals = h->portals;
     views = 0;
@@ -65,20 +82,46 @@ Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
     // every camera. Keep source identity stable when distances cross.
     float distance[2]{400,400};
     unsigned chosen[2]{~0u,~0u};
-    for (unsigned i=0;i<lightCount;++i) {
-        const auto &l=lights[i];
-        const float x=position.x-l.center.x, y=position.y-l.center.y, z=position.z-l.center.z;
-        const float d=x*x+y*y+z*z;
-        if (d>=distance[1] || (l.directional && x*l.normal.x+y*l.normal.y+z*l.normal.z<=0)) continue;
-        unsigned slot=1;
-        if (d<distance[0]) {
-            distance[1]=distance[0];
-            chosen[1]=chosen[0];
-            slot=0;
+    ++lighting.queries;
+    const float coords[]={position.x,position.y,position.z};
+    const uint32_t *rows[3];
+    unsigned candidates=0;
+    for (unsigned axis=0;axis<3;++axis) {
+        const auto cell=unsigned(int(std::floor(coords[axis]*.25f)))-unsigned(axes[axis].first);
+        if (cell>=axes[axis].count) {
+            ++lighting.empty;
+            pair={};
+            pair.directions.rows[3].w=1;
+            return {};
         }
-        distance[slot]=d;
-        chosen[slot]=i;
+        rows[axis]=masks[axis]+cell*lightWords;
     }
+    // Intersect all three strips. Pop low bits first to retain original
+    // source priority for coincident or equally distant lights.
+    for (unsigned word=0;word<lightWords;++word) {
+        uint32_t bits=rows[0][word]&rows[1][word]&rows[2][word];
+        while (bits) {
+            const unsigned i=word*32+__builtin_ctz(bits);
+            if (i>=lightCount) break;
+            bits&=bits-1;
+            ++candidates;
+            const auto &l=lights[i];
+            const float x=position.x-l.center.x, y=position.y-l.center.y, z=position.z-l.center.z;
+            const float d=x*x+y*y+z*z;
+            if (d>=distance[1] || (l.directional && x*l.normal.x+y*l.normal.y+z*l.normal.z<=0)) continue;
+            unsigned slot=1;
+            if (d<distance[0]) {
+                distance[1]=distance[0];
+                chosen[1]=chosen[0];
+                slot=0;
+            }
+            distance[slot]=d;
+            chosen[slot]=i;
+        }
+    }
+    lighting.candidates+=candidates;
+    lighting.peak=std::max(lighting.peak,candidates);
+    lighting.empty+=!candidates;
     if ((chosen[0]!=~0u && chosen[0]==pair.index[1]) ||
         (chosen[1]!=~0u && chosen[1]==pair.index[0])) {
         std::swap(chosen[0],chosen[1]);
@@ -342,12 +385,7 @@ unsigned Rooms::actorWindows(unsigned home,const Bounds &box,unsigned mask,
         const float radius=std::fabs(n.x)*(b.x-a.x)+std::fabs(n.y)*(b.y-a.y)+
                            std::fabs(n.z)*(b.z-a.z);
         if (2*std::fabs(scalar(difference(center,v[0]),n))>radius) continue;
-        Point lo=v[0], hi=v[0];
-        for (unsigned j=1;j<p.count;++j) {
-            lo.x=std::min(lo.x,v[j].x); hi.x=std::max(hi.x,v[j].x);
-            lo.y=std::min(lo.y,v[j].y); hi.y=std::max(hi.y,v[j].y);
-            lo.z=std::min(lo.z,v[j].z); hi.z=std::max(hi.z,v[j].z);
-        }
+        const Point &lo=p.lower, &hi=p.upper;
         if (a.x>hi.x || b.x<lo.x || a.y>hi.y || b.y<lo.y || a.z>hi.z || b.z<lo.z) continue;
         include(unsigned(other));
     }
