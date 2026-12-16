@@ -2,7 +2,11 @@
 #include "level.h"
 
 namespace tsx {
+struct Flight;
 class Effects {
+public:
+    static constexpr unsigned flightLimit=50;
+private:
     struct Spark {
         Point center;
         float delay, radius;
@@ -51,6 +55,18 @@ class Effects {
     unsigned rowsPerView=0, viewCount=0;
     unsigned firstTrail=0, trailCount=0, serial=0, puffCount=0;
     TextureBinding smokeBinding, sparkBinding;
+    TextureBinding streakBindings[4];
+    // Screen-space corners use logical 640 by 224 coordinates. Only
+    // elongated streaks require separate endpoint depths and divisors.
+    struct Quad { int16_t x[4],y[4]; uint16_t z,style; };
+    struct Ends { float q0,q1; uint16_t z; };
+    struct StreakView {
+        Quad quads[flightLimit*20];
+        Ends ends[flightLimit];
+        unsigned count,lines;
+    };
+    std::unique_ptr<StreakView[]> streaks;
+    bool drawStreaks(Commands &out,const Camera &camera,unsigned slot);
     void advanceSmoke(unsigned ticks);
     unsigned active=0;
     void update(Group &g);
@@ -58,11 +74,15 @@ public:
     static constexpr unsigned flightTicks=180;
     static constexpr const char *asset="textures/misc/explo_03c.qpm";
     static constexpr const char *smokeAsset="textures/misc/smoke01b.qpm";
+    static constexpr const char *streakAssets[]={
+        "textures/misc/beam_soft_col1_128x64c.qpm","textures/misc/glow_redc.qpm",
+        "textures/misc/plasma_001b.qpm","textures/misc/glow_004b.qpm"};
     struct Stats {
         unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, depthAccepted;
         unsigned projected, projectedViews, sharedSpans, peakRows, storage;
+        unsigned movingSegments, streakQuads, pulseQuads, streakBatches;
     } stats{};
     bool open(const Textures &art,unsigned players);
     void explode(Point center, unsigned style, Random &random);
@@ -70,6 +90,8 @@ public:
                unsigned &handle);
     void advance(unsigned ticks);
     void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance);
+    void prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
+                        unsigned count,unsigned tick);
     void light(World &world);
     bool draw(Commands &out,const Camera &camera,unsigned slot);
     bool pending() const { return active!=0; }

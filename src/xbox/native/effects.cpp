@@ -1,4 +1,4 @@
-#include "effects.h"
+#include "roster.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -127,6 +127,13 @@ bool Effects::open(const Textures &art,unsigned players)
     if (draw.texture==Textures::None || !sparkBinding.resolve(art,draw,levelPass(1))) return false;
     draw.texture=art.find(smokeAsset);
     if (draw.texture==Textures::None || !smokeBinding.resolve(art,draw,levelPass(1))) return false;
+    for (unsigned i=0;i<4;++i) {
+        draw.texture=art.find(streakAssets[i]);
+        if (draw.texture==Textures::None || !streakBindings[i].resolve(art,draw,levelPass(1))) return false;
+    }
+    streaks.reset();
+    streaks.reset(new(std::nothrow) StreakView[players]);
+    if (!streaks) return false;
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
     if (!frame) frame.reset(new(std::nothrow) Frame);
@@ -143,7 +150,7 @@ bool Effects::open(const Textures &art,unsigned players)
     if (!groups || !trails || !frame || !samples || !screen) return false;
     for (unsigned i=0;i<trailLimit;++i) trails[i].samples=samples.get()+i*trailCapacity;
     stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
-                  sizeof(Puff)*total+sizeof(Float4)*players*rowsPerView;
+                  sizeof(Puff)*total+sizeof(Float4)*players*rowsPerView+sizeof(StreakView)*players;
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
     return true;
 }
@@ -375,11 +382,146 @@ void Effects::light(World &world)
     }
 }
 
+void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
+                             unsigned count,unsigned tick)
+{
+    for (unsigned v=0;v<viewCount;++v) streaks[v].count=streaks[v].lines=0;
+    if (count>flightLimit) { viewCount=0; return; }
+    if (!count || !viewCount) return;
+    // Transform the origin and velocity once across four camera lanes.
+    // Each pulse sample then only needs a linear step in clip space.
+    __m128 m[4][4];
+    for (unsigned i=0;i<4;++i) {
+        for (unsigned v=0;v<4;++v)
+            m[i][v]=_mm_loadu_ps(&cameras[v<viewCount ? v : 0].view.projectionView.rows[i].x);
+        _MM_TRANSPOSE4_PS(m[i][0],m[i][1],m[i][2],m[i][3]);
+    }
+    auto project=[&](Point p,unsigned axis) {
+        auto xy=_mm_add_ps(_mm_mul_ps(m[0][axis],_mm_set1_ps(p.x)),
+                           _mm_mul_ps(m[1][axis],_mm_set1_ps(p.y)));
+        return _mm_add_ps(xy,_mm_mul_ps(m[2][axis],_mm_set1_ps(p.z)));
+    };
+    struct Screen { float x,y,q,z; uint16_t depth; };
+    auto pixel=[](float a) { return int16_t(std::clamp(a,-32767.f,32767.f)); };
+    const unsigned all=(1u<<viewCount)-1;
+    for (unsigned i=0;i<count;++i) {
+        const auto &f=flights[i];
+        if (f.kind<2 || f.kind>7 || !f.age) continue;
+        ++stats.movingSegments;
+        const bool line=f.kind<=4;
+        const unsigned style=line ? 0 : f.kind-4;
+        __m128 base[4],delta[4];
+        for (unsigned axis=0;axis<4;++axis) {
+            base[axis]=_mm_add_ps(project(f.origin,axis),m[3][axis]);
+            delta[axis]=project(f.velocity,axis);
+        }
+        unsigned firstMask=0;
+        Screen start[4]{};
+        for (unsigned j=0;j<(line ? 2u : 20u);++j) {
+            const auto step=_mm_set1_ps(line ? j*1.1f : j*.05f);
+            auto at=[&](unsigned axis) { return _mm_add_ps(base[axis],_mm_mul_ps(delta[axis],step)); };
+            const auto x=at(0),y=at(1),z=at(2),w=at(3);
+            const auto limit=line ? _mm_add_ps(w,w) : w;
+            auto inside=[](__m128 a,__m128 b) {
+                return _mm_and_ps(_mm_cmple_ps(a,b),_mm_cmpge_ps(a,_mm_sub_ps(_mm_setzero_ps(),b)));
+            };
+            const auto valid=_mm_and_ps(_mm_cmpgt_ps(w,_mm_setzero_ps()),
+                _mm_and_ps(inside(z,w),_mm_and_ps(inside(x,limit),inside(y,limit))));
+            unsigned mask=unsigned(_mm_movemask_ps(valid))&all;
+            if (line && j) mask&=firstMask;
+            if (!mask) { if (line) break; continue; }
+            float cx[4],cy[4],cz[4],cw[4];
+            _mm_storeu_ps(cx,x); _mm_storeu_ps(cy,y); _mm_storeu_ps(cz,z); _mm_storeu_ps(cw,w);
+            // One orientation per sample and game tick, independent of
+            // camera count, culling and the simulation random stream.
+            uint32_t seed=(tick*1664525u+i*1013904223u+j*2654435761u);
+            seed=(seed^(seed>>16))*2246822519u;
+            const unsigned angle=seed>>21;
+            for (;mask;mask&=mask-1) {
+                const unsigned v=__builtin_ctz(mask);
+                const auto &view=cameras[v].view;
+                const float q=1/cw[v],zoom=60/views[v].fov;
+                const Screen p{view.bias.x+view.scale.x*(cx[v]*q),
+                    (view.bias.y+view.scale.y*(cy[v]*q))*(224.f/480),q,cz[v],
+                    uint16_t(32768-32767*(cz[v]*q))};
+                auto &list=streaks[v];
+                auto &quad=list.quads[list.count];
+                quad.style=uint16_t(style);
+                auto put=[&](unsigned k,float px,float py) {
+                    quad.x[k]=pixel(px); quad.y[k]=pixel(py);
+                };
+                if (line) {
+                    if (!j) { start[v]=p; firstMask|=1u<<v; continue; }
+                    const auto &a=start[v];
+                    const float dx=p.x-a.x,dy=p.y-a.y,d2=dx*dx+dy*dy;
+                    if (!(d2>0)) continue;
+                    const float scale=30*zoom/std::sqrt(d2);
+                    const float u=(dx+dy)*scale,t=(dx-dy)*scale;
+                    const float head=1/(5+a.z),tail=1/(5+p.z);
+                    put(0,a.x-t*head,a.y-u*head*.5f);
+                    put(1,a.x-u*head,a.y+t*head*.5f);
+                    put(2,p.x+t*tail,p.y+u*tail*.5f);
+                    put(3,p.x+u*tail,p.y-t*tail*.5f);
+                    quad.z=a.depth;
+                    list.ends[list.lines++]={a.q,p.q,p.depth};
+                    ++stats.streakQuads;
+                } else {
+                    if (std::abs(p.z)<.00001f) continue;
+                    const float radius=std::trunc((50+j)*zoom/p.z);
+                    if (!radius) continue;
+                    const float c=radius*rotation[(angle+512)&2047],s=radius*rotation[angle];
+                    put(0,p.x+c,p.y+s*.5f); put(1,p.x-s,p.y+c*.5f);
+                    put(2,p.x-c,p.y-s*.5f); put(3,p.x+s,p.y-c*.5f);
+                    quad.z=p.depth;
+                    ++stats.pulseQuads;
+                }
+                ++list.count;
+            }
+        }
+    }
+}
+
+bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
+{
+    const auto &list=streaks[slot];
+    if (!list.count) return true;
+    if (!Geometry::overlay(out)) return false;
+    // Keep projected depth and perspective-correct UVs at each end.
+    // All four textures use the additive world pass with depth writes off.
+    constexpr uint32_t colors[]={0x80ffffffu,0x80ff3030u,0x8030ff30u,0x806080ffu};
+    Pass pass=levelPass(1);
+    pass.blend=Blend::Add;
+    MaterialState state{};
+    Geometry::SpriteVertex vertices[4*64];
+    unsigned index=0,line=0;
+    while (index<list.count) {
+        unsigned count=0;
+        const unsigned style=list.quads[index].style;
+        do {
+            const auto &quad=list.quads[index++];
+            const auto *ends=style ? nullptr : &list.ends[line++];
+            for (unsigned k=0;k<4;++k) {
+                const bool last=k>=2;
+                const float q=ends ? (last ? ends->q1 : ends->q0) : 1.f;
+                const float z=256.f*(ends && last ? ends->z : quad.z);
+                vertices[4*count+k]={float(quad.x[k]),float(quad.y[k]),z,colors[style],
+                                     last ? q : 0,(k==1 || k==2) ? q : 0,q};
+            }
+            ++count;
+        } while (count<64 && index<list.count && list.quads[index].style==style);
+        if (!out.reserve(128+5+28*count) ||
+            !state.bind(out,streakBindings[style],pass,camera.viewport) ||
+            !Geometry::sprites(out,vertices,count)) return false;
+        ++stats.streakBatches;
+    }
+    return line==list.lines;
+}
+
 bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
 {
     if (slot>=viewCount) return false;
     const auto &list=frame->lists[slot];
-    if (!list.count) return true;
+    if (!list.count) return drawStreaks(out,camera,slot);
     MaterialState state{};
     Geometry::BillboardBatch batch;
     const Float4 *rows=list.screen;
@@ -421,6 +563,6 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
         stats.submitted+=count;
         if (smoke) stats.smokeSubmitted+=count;
     }
-    return rows==list.screen+list.rows;
+    return rows==list.screen+list.rows && drawStreaks(out,camera,slot);
 }
 }

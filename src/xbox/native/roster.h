@@ -204,7 +204,7 @@ class Roster {
     void evaluateChallenge();
     ObjectiveState objective{};
     Standings standings{};
-    static constexpr unsigned flightLimit=50;
+    static constexpr unsigned flightLimit=Effects::flightLimit;
     Flight flights[flightLimit]{};
     struct Burst {
         Point center;

@@ -74,13 +74,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
-    if (setup.effectCount>65513 || (setup.effectCount && !setup.effects)) return false;
-    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+22]);
+    if (setup.effectCount>65509 || (setup.effectCount && !setup.effects)) return false;
+    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+26]);
     if (!art) return false;
     if (setup.effectCount) std::copy_n(setup.effects,setup.effectCount,art.get());
     for (auto name : Hud::assets) if (name) art[plan.effectCount++] = name;
     art[plan.effectCount++]=Effects::asset;
     art[plan.effectCount++]=Effects::smokeAsset;
+    for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += capacity;
@@ -364,6 +365,10 @@ void Roster::report() const
         "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u batchWords=%u\n",
         fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights,fx.billboardWords);
     if (particles>0 && unsigned(particles)<sizeof line) xboxLogWrite(line,unsigned(particles));
+    const int streaks=std::snprintf(line,sizeof line,
+        "[TS:streaks] segments=%u visibleLines=%u visiblePulseQuads=%u batches=%u\n",
+        fx.movingSegments,fx.streakQuads,fx.pulseQuads,fx.streakBatches);
+    if (streaks>0 && unsigned(streaks)<sizeof line) xboxLogWrite(line,unsigned(streaks));
     const int smoke=std::snprintf(line,sizeof line,
         "[TS:trails] emitted=%u peak=%u replaced=%u submittedAcrossViews=%u "
         "liveAcrossViews=%u culledBeforeProjection=%u\n",
@@ -704,6 +709,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
         r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0);
+        r.effects.prepareStreaks(cameras,r.session.game().local().views,r.flights,r.flying,r.time.level);
         r.hudState.prepare(r);
     };
     effects.light(world);
