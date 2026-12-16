@@ -118,6 +118,13 @@ struct Geometry {
     static constexpr unsigned modelWords(bool lit) { return lit ? 57u : 19u; }
     static bool setModel(Commands &out,const Joint &joint,const Matrix *lightColors,
                          ConstantPacket *packet);
+    static constexpr unsigned movingLightWords=15+7;
+    static constexpr unsigned sceneryWords(bool lit) {
+        return lit ? movingLightWords+19+7+11+7 : 19;
+    }
+    static bool compileScenery(Commands &out,const Joint &root,const Matrix *colors);
+    static bool setScenery(Commands &out,uint32_t call,const Joint &root,
+                           const Matrix *moving,ConstantPacket *packet);
     // The caller binds material, viewport and clip state in scene order.
     static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
     static unsigned glassWords(const Draw &d,const GlassGroup &group) {

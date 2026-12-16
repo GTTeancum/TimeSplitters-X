@@ -27,6 +27,7 @@ struct Instance {
     Clip *actorClips = nullptr;
     unsigned part=0; // Zero selects the entire mesh. Damage states select one child.
     Carried *carried=nullptr;
+    uint32_t sceneryCall=0;
 };
 
 struct SceneStats {
@@ -39,6 +40,7 @@ struct SceneStats {
     unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
     unsigned linkedPrograms, linkedAlphaChanges, materialCalls;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
+    unsigned sceneryCalls, sceneryLightUpdates, sceneryLightReplays;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
@@ -79,6 +81,8 @@ struct DrawSource {
     unsigned jointCount;
     const MeshLayer *layers;
     const MeshLayer::Range *ranges[2];
+    uint32_t sceneryCall=0;
+    bool movingLight=false;
     bool select(unsigned part);
 };
 struct Carried {

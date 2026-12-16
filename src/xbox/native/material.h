@@ -59,6 +59,7 @@ public:
     enum Mode : unsigned { Opaque, Transparent, SkyOpaque, Overlay, Additive, Modes };
     uint32_t transition[4][3]{}, raster[Modes]{};
     bool beginAfterFence(unsigned &budget);
+    bool linkScenery(const Joint &root,const Matrix *colors,unsigned &budget,uint32_t &call);
     unsigned residentBytes() const { return pageBytes+named*sizeof(MaterialKey); }
     bool linkOverlays(const Textures &art,const char *const *names,unsigned count,unsigned &budget);
     MaterialKey overlay(unsigned id) const {

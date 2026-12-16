@@ -205,6 +205,10 @@ void Display::report()
         Decimal(submits.modelLoads*perFrame).text,Decimal(submits.modelReuses*perFrame).text,
         Decimal(submits.modelPackets*perFrame).text,Decimal(submits.modelReplays*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:scenery] callsPerFrame=%s lightUpdatesPerFrame=%s lightReplaysPerFrame=%s\n",
+        Decimal(submits.sceneryCalls*perFrame).text,Decimal(submits.sceneryLightUpdates*perFrame).text,
+        Decimal(submits.sceneryLightReplays*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:characters] runsPerFrame=%s precompiledDrawsPerFrame=%s "
         "carriedPassesPerFrame=%s uniqueCarriedPassesPerFrame=%s\n",
         Decimal(submits.characterRuns*perFrame).text,Decimal(submits.characterDraws*perFrame).text,
@@ -451,6 +455,9 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.modelReuses += stats.modelReuses;
     submits.modelPackets += stats.modelPackets;
     submits.modelReplays += stats.modelReplays;
+    submits.sceneryCalls += stats.sceneryCalls;
+    submits.sceneryLightUpdates += stats.sceneryLightUpdates;
+    submits.sceneryLightReplays += stats.sceneryLightReplays;
     submits.liveStateWords += stats.liveStateWords;
     submits.materialCalls += stats.materialCalls;
     submits.residentProps += stats.residentProps;

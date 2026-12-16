@@ -333,7 +333,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             if (p->model==202) ++intactBarrels;
             bases[baseCount++] = {i,unsigned(spot),0};
         }
-        const auto &obj = items[i].object;
+        // A damage state can select another draw range without changing
+        // the transform. Doors and collectible items can actually move.
+        auto &obj = items[i].object;
+        if (p && !p->doorRoom && !world.linkScenery(obj)) return false;
         if (solid(p)) {
             const unsigned room=world.roomAt(p->position,.1f,0xffff);
             if (!collision.addSolid(i,room ? room : props[i].rooms[0],

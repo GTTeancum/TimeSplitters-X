@@ -168,6 +168,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         available+=materialIndex.bytes;
     }
     geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;
+    linkBudget=available;
     objects.reset(new (std::nothrow) Instance[objectLimit]);
     prepared.reset(new (std::nothrow) Prepared[objectLimit]);
     poses.reset(new (std::nothrow) Joint[std::max(1u,poseLimit)]);
@@ -181,6 +182,17 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         objects[i] = {assets[i].mesh, box, nullptr, nullptr, {}, 0, 15};
     }
     loaded = true;
+    return true;
+}
+
+bool World::linkScenery(Instance &object)
+{
+    if (!loaded || !object.mesh || !object.rigid || object.motion || object.sceneryCall ||
+        object.jointCount!=1 || *object.mesh->shapeCount()) return false;
+    const unsigned before=linkBudget;
+    if (!materialBank.linkScenery(object.rigid->root,object.mesh->lighting ? &object.lightColors : nullptr,
+                                  linkBudget,object.sceneryCall)) return false;
+    geometryBytes+=before-linkBudget;
     return true;
 }
 

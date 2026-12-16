@@ -246,6 +246,14 @@ bool MaterialBank::store(const uint32_t *words,unsigned count,unsigned &budget,u
     return true;
 }
 
+bool MaterialBank::linkScenery(const Joint &root,const Matrix *colors,unsigned &budget,uint32_t &call)
+{
+    uint32_t words[Geometry::sceneryWords(true)];
+    Commands out{words,words+Geometry::sceneryWords(colors!=nullptr)};
+    return Geometry::compileScenery(out,root,colors) &&
+           store(words,unsigned(out.cursor-words),budget,call);
+}
+
 bool MaterialBank::beginAfterFence(unsigned &budget)
 {
     release();

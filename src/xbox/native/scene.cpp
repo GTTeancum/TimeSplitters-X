@@ -305,9 +305,11 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
             if (object.jointCount!=1 || *object.mesh->shapeCount()) return false;
             auto &root=object.rigid->root;
             object.rigid->packet={};
+            entry.source.sceneryCall=object.sceneryCall;
+            entry.source.movingLight=dynamic;
             // The first two columns belong to room lights. The third is
             // transient and must be cleared when a moving light disappears.
-            if (object.mesh->lighting) {
+            if (object.mesh->lighting && (dynamic || !object.sceneryCall)) {
                 for (unsigned axis=0;axis<3;++axis) {
                     const auto &v=root.world.rows[axis];
                     root.lightDirections.rows[axis].z=dynamic ?
@@ -338,7 +340,7 @@ bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &lay
     const bool actor=d.shader==Shader::Actor;
     const bool model=!actor && d.shader!=Shader::Room;
     auto *packet=object.packet;
-    const bool lit=d.shader==Shader::Lit || (packet && packet->shared && mesh.lighting);
+    const bool lit=d.shader==Shader::Lit || (mesh.lighting && (object.sceneryCall || (packet && packet->shared)));
     if (actor && !object.actor) return false;
     const unsigned index=model && object.actor ? unsigned(mesh.parts()[d.part].palette[0]) : 0;
     if (model && (!object.pose || index>=object.jointCount)) return false;
@@ -346,8 +348,9 @@ bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &lay
     const auto *joint=model ? object.pose+index : nullptr;
     const bool loadModel=joint && (currentJoint!=joint || (lit && !modelLit));
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
-    const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
-                             loadModel ? Geometry::modelWords(lit)+3 : 0;
+    const unsigned modelWords=object.sceneryCall ?
+        1+(object.movingLight ? Geometry::movingLightWords+3 : 0) : Geometry::modelWords(lit)+3;
+    const unsigned poseWords=loadActor ? Geometry::actorWords+3 : loadModel ? modelWords : 0;
     const unsigned geometryWords=glass ? Geometry::glassWords(d,*glass)+3 : 1;
     if (!commands.reserve(30+ResidentState::maxWords+poseWords+geometryWords)) return false;
     Commands pending = commands;
@@ -364,7 +367,16 @@ bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &lay
         if (pending.cursor-start==1) ++stats.paletteReplays;
         else if (object.actor->packet.call) ++stats.palettePackets;
     }
-    if (loadModel) {
+    if (loadModel && object.sceneryCall) {
+        auto *start=pending.cursor;
+        if (!Geometry::setScenery(pending,object.sceneryCall,*joint,
+                                   object.movingLight ? object.colors : nullptr,packet)) return false;
+        ++stats.sceneryCalls;
+        if (object.movingLight) {
+            if (pending.cursor-start==2) ++stats.sceneryLightReplays;
+            else ++stats.sceneryLightUpdates;
+        }
+    } else if (loadModel) {
         auto *start=pending.cursor;
         if (!Geometry::setModel(pending,*joint,lit ? object.colors : nullptr,packet))
             return false;

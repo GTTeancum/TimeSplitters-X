@@ -154,6 +154,46 @@ bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColo
 }
 
 namespace {
+void movingLight(Commands &out,const Joint &root,const Matrix &colors)
+{
+    // Directions in model space share rows with the two room lights.
+    constants(out,4,root.lightDirections.rows,3);
+    constants(out,10,colors.rows+2,1);
+}
+}
+
+bool Geometry::compileScenery(Commands &out,const Joint &root,const Matrix *colors)
+{
+    if (!out.fits(sceneryWords(colors!=nullptr))) return false;
+    // Two entry points share a single RETURN. A moving light skips the
+    // default direction and color prefix and supplies its own after return.
+    auto *start=out.cursor;
+    if (colors) {
+        movingLight(out,root,*colors);
+        if (out.cursor-start!=movingLightWords) return false;
+    }
+    constants(out,0,root.world.rows,4);
+    if (colors) {
+        constants(out,7,root.lightDirections.rows+3,1);
+        constants(out,8,colors->rows,2);
+        constants(out,11,colors->rows+3,1);
+    }
+    return out.cursor-start==sceneryWords(colors!=nullptr);
+}
+
+bool Geometry::setScenery(Commands &out,uint32_t call,const Joint &root,
+                          const Matrix *moving,ConstantPacket *packet)
+{
+    if (!out.fits(1)) return false;
+    if (!moving) {
+        *out.cursor++=call;
+        return true;
+    }
+    *out.cursor++=call+4*movingLightWords;
+    return sharedCommands(out,packet,movingLightWords,[&] { movingLight(out,root,*moving); });
+}
+
+namespace {
 struct Corner { float x,y,base,screen; Float4 tex; };
 struct PulseArt { uint32_t color; float u,v,q; };
 struct Corners {
