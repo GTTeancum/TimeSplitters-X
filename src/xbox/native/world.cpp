@@ -95,7 +95,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     if (count > 65535 || limits.instances > 65535 || limits.joints > 65535 ||
         limits.links > 65535 || !limits.geometryAndTextures) return false;
     assets.reset();
-    roomLayers.reset();
+    layers.reset();
     objects.reset();
     prepared.reset();
     poses.reset();
@@ -131,13 +131,22 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         if (!textures.select(textures.find(effects[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
     unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
-    if (2*n*sizeof(RoomLayer)>available) return false;
-    roomLayers.reset(new (std::nothrow) RoomLayer[2*n]);
-    if (!roomLayers) return false;
-    available-=2*n*sizeof(RoomLayer);
-    for (unsigned i=0;i<n;++i)
+    // Multiple players and wave slots can share the same character mesh.
+    // Link both passes once per resident model, independent of actor count.
+    unsigned characters=0;
+    for (unsigned i=n;i<n+count;++i)
+        if (*assets[i].mesh->shapeCount()) assets[i].characterStream=uint16_t(++characters);
+    const unsigned layerCount=2*(n+characters);
+    if (layerCount*sizeof(MeshLayer)>available) return false;
+    layers.reset(new (std::nothrow) MeshLayer[layerCount]);
+    if (!layers) return false;
+    available-=layerCount*sizeof(MeshLayer);
+    for (unsigned i=0;i<n+count;++i) {
+        if (i>=n && !assets[i].characterStream) continue;
+        const unsigned stream=i<n ? i : n+assets[i].characterStream-1;
         for (unsigned layer=0;layer<2;++layer)
-            if (!roomLayers[2*i+layer].link(*assets[i].mesh,textures,layer,available)) return false;
+            if (!layers[2*stream+layer].link(*assets[i].mesh,textures,layer,available)) return false;
+    }
     geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;
     objects.reset(new (std::nothrow) Instance[objectLimit]);
     prepared.reset(new (std::nothrow) Prepared[objectLimit]);
@@ -244,6 +253,8 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         auto &object=objects[base+i];
         if (object.actorClips) {
             if (item.roomCount!=1 || !item.rooms[0] || item.rooms[0]>n) return false;
+            prepared[base+i].characterStream=assets[n+item.model].characterStream;
+            if (!prepared[base+i].characterStream) return false;
             const unsigned home=item.rooms[0];
             mask=rooms.actorCandidates(home)&object.playerMask;
             if (!mask) continue;
@@ -293,8 +304,10 @@ bool World::drawLayer(Commands &out, unsigned camera, unsigned id, unsigned laye
         Visit visit;
         const unsigned object=members[entry].object;
         if (!scene.visit(camera, object, clip, visit)) continue;
-        if (object==id-1 && pass==levelPass(layer)) {
-            if (!scene.room(out,textures,pass,visit,roomLayers[2*object+layer])) return false;
+        const unsigned character=prepared[object].characterStream;
+        if ((object==id-1 || character) && pass==levelPass(layer)) {
+            const unsigned stream=character ? rooms.size()+character-1 : object;
+            if (!scene.replay(out,textures,pass,visit,layers[2*stream+layer])) return false;
             continue;
         }
         const Mesh &mesh = *visit.object->mesh;

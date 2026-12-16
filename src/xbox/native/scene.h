@@ -28,19 +28,19 @@ struct Instance {
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
-    unsigned roomRuns, compiledDraws;
+    unsigned roomRuns, compiledDraws, characterRuns, characterDraws;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
 };
 
 // The first draw sets camera-dependent state. The tail contains only
 // material changes and calls into resident geometry, with no nested calls.
-struct RoomRun {
+struct MeshRun {
     uint32_t first, offset, words, draws, triangles, packetWords;
     MaterialState finalState;
 };
-struct RoomLayer {
-    std::unique_ptr<RoomRun[]> runs;
+struct MeshLayer {
+    std::unique_ptr<MeshRun[]> runs;
     std::unique_ptr<uint32_t[]> stream;
     unsigned count=0;
     bool link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget);
@@ -52,6 +52,7 @@ struct Prepared {
     const Joint *pose;
     uint8_t views;
     bool considered;
+    uint16_t characterStream; // One-based, zero for unlinked objects.
 };
 struct Visit {
     const Instance *object;
@@ -96,8 +97,8 @@ public:
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
     bool visit(unsigned camera, unsigned object, Clip portal, Visit &out);
-    bool room(Commands &commands, const Textures &textures, const Pass &pass,
-              const Visit &visit, const RoomLayer &layer);
+    bool replay(Commands &commands, const Textures &textures, const Pass &pass,
+                const Visit &visit, const MeshLayer &layer);
     bool submit(Commands &commands, const Textures &textures, const Pass &pass,
                 const Visit &visit, unsigned part, unsigned batch);
 };

@@ -23,6 +23,7 @@ class World {
     struct Resident {
         void *allocation = nullptr; // Only the first mesh in each group owns it.
         const Mesh *mesh = nullptr;
+        uint16_t characterStream = 0;
         ~Resident();
     };
     struct Member { unsigned object, next, views=15; };
@@ -38,7 +39,7 @@ class World {
     Clip windows[4]{};
     unsigned viewCount = 0;
     std::unique_ptr<Resident[]> assets;
-    std::unique_ptr<RoomLayer[]> roomLayers;
+    std::unique_ptr<MeshLayer[]> layers;
     std::unique_ptr<Instance[]> objects;
     std::unique_ptr<Prepared[]> prepared;
     std::unique_ptr<Joint[]> poses;
