@@ -56,6 +56,9 @@ class Match {
     struct ItemState {
         float low, high;
         uint32_t takenAt;
+        Point anchor;
+        unsigned waypoint;
+        bool carried;
     };
     World world;
     Level level;
@@ -77,7 +80,8 @@ class Match {
     unsigned baseCount = 0;
     unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
     void spawnBag(Random &rng, ItemNotify notify, void *context);
-    bool place(unsigned index, Matrix *pose, const MatchSetup &setup);
+    bool place(unsigned index, Matrix *pose, const Matrix &colors, const Point *drop = nullptr);
+    void moveBag(unsigned i, const Point *drop = nullptr);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     void advanceItems(float gameTicks, uint32_t levelTicks);
@@ -93,6 +97,9 @@ public:
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
+    Point itemPosition(unsigned i) const { return states[i].anchor; }
+    unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }
+    void dropBag(Inventory &inventory, Point feet);
     unsigned defenseCount() const { return baseCount; }
     unsigned defenseWaypoint(unsigned i) const { return bases[i].waypoint; }
     float defenseDamage(unsigned i) const { return bases[i].damage; }

@@ -1,0 +1,102 @@
+#include "roster.h"
+#include <algorithm>
+#include <cmath>
+
+namespace tsx {
+bool Roster::damage(unsigned victim, const Hit &hit)
+{
+    if (victim>=count || !actors[victim].active || !(hit.amount>0) ||
+        !std::isfinite(hit.amount) || objective.outcome!=ObjectiveState::Playing) return false;
+    auto &a = actors[victim];
+    if (hit.source<count && hit.source!=victim && (rules.flags&9)==1 &&
+        actors[hit.source].settings.team==a.settings.team) {
+        ++a.blockedHits;
+        return false;
+    }
+    auto &inv = equipment(victim);
+    ++a.hits;
+    a.lastSource = hit.source;
+    const float absorbed = std::min(inv.armour,hit.amount);
+    inv.armour -= absorbed;
+    float remaining = hit.amount-absorbed;
+    if (remaining<=0) {
+        ++a.absorbedHits;
+        return true;
+    }
+    if (hit.source<count && (rules.flags&4)) remaining = inv.health;
+    if (victim==objective.escort) remaining *= 0.1f;
+    inv.health = std::max(0.f,inv.health-remaining);
+    if (!inv.health) fall(victim,hit);
+    return true;
+}
+
+bool Roster::respawn(unsigned slot)
+{
+    auto &game = session.game();
+    auto &a = actors[slot];
+    const auto &map = game.map();
+    int occupied[108];
+    unsigned used = 0;
+    for (unsigned i=0; i<count; ++i) {
+        if (!actors[i].active) continue;
+        const int waypoint = session.waypoint(i);
+        occupied[used++] = waypoint<0 ? map.nearest(actors[i].feet) : waypoint;
+    }
+    const bool player = slot<local;
+    const int spot = map.choose({slot,a.settings.team,!player,a.settings.startReference},
+                                occupied,used,session.sequence());
+    PlayerStart start{};
+    if (!map.playerStart(game.environment(),spot,1.8f,0.1f,start)) return false;
+    auto &inv = equipment(slot);
+    const unsigned captures = inv.captures;
+    inv = {};
+    inv.captures = captures;
+    a.feet = start.view.feet;
+    a.room = uint16_t(start.view.room);
+    a.yaw = start.view.yaw;
+    a.speed = a.vertical = a.protectionSeconds = 0;
+    a.nextWaypoint = -1;
+    a.stationaryTicks = a.deathClip = 0;
+    a.lastSource = ~0u;
+    a.falling = a.respawnPending = false;
+    a.pose = {};
+    a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
+    a.pose.consumeTravel = true;
+    a.active = true;
+    ++a.respawns;
+    bodies[slot].feet = a.feet;
+    bodies[slot].solid = true;
+    if (player) {
+        game.local().views[slot] = start.view;
+        session.resetMovement(slot);
+    }
+    return true;
+}
+
+bool Roster::advanceLives()
+{
+    bool changed = false;
+    for (unsigned i=0; i<count; ++i) {
+        auto &a = actors[i];
+        if (a.active || !a.deathClip) continue;
+        auto &layer = a.pose.current;
+        layer.advance(float(time.elapsed)/60,a.deathClip==599 ? 2.f : 1.f,false);
+        const bool finished = layer.seconds>=layer.clip->duration();
+        if (rules.mode==7 || i==objective.escort || objective.outcome!=ObjectiveState::Playing)
+            continue;
+        if (i<local) {
+            if (rules.mode==6 && !session.game().defenseCount()) continue;
+            if (!a.respawnPending) {
+                a.respawnPending = (session.input(i).pressed&a.settings.respawnButton)!=0;
+                continue;
+            }
+        } else {
+            if (!finished) continue;
+            if (rules.mode==6) { a.deathClip=0; continue; }
+        }
+        if (!respawn(i)) return false;
+        changed = true;
+    }
+    return !changed || session.setOtherBodies(bodies.get()+local,count-local);
+}
+}

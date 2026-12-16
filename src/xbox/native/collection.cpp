@@ -76,6 +76,22 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 }
 }
 
+void Match::moveBag(unsigned i, const Point *drop)
+{
+    const unsigned index = propCount-pickupCount+i;
+    const auto colors = items[index].object.lightColors;
+    if (!place(index,props[index].pose,colors,drop) && drop)
+        place(index,props[index].pose,colors);
+}
+
+void Match::dropBag(Inventory &inv, Point feet)
+{
+    if (inv.bag>=pickupCount || pickups[inv.bag].category!=1) return;
+    moveBag(inv.bag,&feet);
+    inv.bag = ~0u;
+    inv.leftAvailable = true;
+}
+
 void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
 {
     if (!bagCount) return;
@@ -87,15 +103,16 @@ void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
     const unsigned start = rng.next()%bagCount;
     for (unsigned j=0; j<bagCount; ++j) {
         const unsigned id = bagLocations[(start+j)%bagCount];
+        if (states[id].carried) continue;
         const auto &p = pickups[id];
         bool occupied = false;
         for (unsigned i=0; i<bagCount; ++i) {
             const unsigned other = bagLocations[i];
-            if (available(other) && pickups[other].location->waypoint==p.location->waypoint)
+            if (available(other) && itemWaypoint(other)==p.location->waypoint)
                 occupied = true;
         }
         if (occupied) continue;
-        items[propCount-pickupCount+id].object.playerMask = 15;
+        moveBag(id);
         bagDelay = 180;
         Point pos = level.waypoint(p.location->waypoint).position;
         pos.y += p.height;
@@ -135,7 +152,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
         if (!available(i)) continue;
         const Pickup &p = pickups[i];
         const auto &state = states[i];
-        const Point anchor = level.waypoint(p.location->waypoint).position;
+        const Point anchor = itemPosition(i);
         for (unsigned a=0; a<count; ++a) {
             const auto &actor = actors[a];
             const bool local = a<players.count;
@@ -150,6 +167,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
             if (p.category==1) {
                 if (actor.blockBag || inv.bag!=~0u || (mode!=1 && actor.team==p.group)) continue;
                 inv.bag = i;
+                states[i].carried = true;
                 inv.leftAvailable = false;
                 items[first+i].object.playerMask = 0;
                 event.kind = ItemEvent::BagTaken;
@@ -164,7 +182,8 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
                 if (pickups[bag].group!=actor.team) ++inv.captures;
                 inv.bag = ~0u;
                 inv.leftAvailable = true;
-                if (mode!=5) items[first+bag].object.playerMask = 15;
+                states[bag].carried = false;
+                if (mode!=5) moveBag(bag);
                 event.kind = ItemEvent::BagDelivered;
                 event.variant = bag;
                 event.sound = 233;

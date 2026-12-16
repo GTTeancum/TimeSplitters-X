@@ -34,6 +34,15 @@ struct Participant {
     float runSpeed = 8, turnSpeed = 8, acceleration = 0.25f;
     unsigned skill = 2;
     bool autonomous = true;
+    uint32_t respawnButton = RightTrigger;
+};
+
+struct Hit {
+    unsigned source = ~0u;
+    float amount = 0;
+    int animationClass = 0;
+    unsigned part = 0;
+    bool blast = false, fromBehind = false;
 };
 
 struct Character {
@@ -47,6 +56,9 @@ struct Character {
     unsigned blockedRoutes = 0, stationaryTicks = 0;
     unsigned kills = 0, deaths = 0, choices = 0, routeFailures = 0;
     unsigned possessionTicks = 0, rank = 0, teamRank = 0;
+    unsigned objectivePoints = 0, respawns = 0, deathClip = 0, lastSource = ~0u;
+    unsigned hits = 0, absorbedHits = 0, blockedHits = 0;
+    bool respawnPending = false;
     int score = 0;
     float recoveryThreshold = 0, protectionSeconds = 0;
     int nextWaypoint = -1;
@@ -70,6 +82,9 @@ class Roster {
     Standings standings{};
     void scoreRound();
     void rankRound();
+    void fall(unsigned victim, const Hit &hit);
+    bool advanceLives();
+    bool respawn(unsigned slot);
     void updateObjectives();
     void escortDecision(unsigned slot);
     void lastStandDecision(unsigned slot);
@@ -94,6 +109,7 @@ public:
     const ObjectiveState &objectives() const { return objective; }
     const Standings &scores() const { return standings; }
     void recordLoss(unsigned victim, unsigned source);
+    bool damage(unsigned victim, const Hit &hit);
     Inventory &equipment(unsigned i) {
         return i<local ? session.game().equipment(i) : actors[i].inventory;
     }

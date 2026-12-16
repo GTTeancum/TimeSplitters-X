@@ -19,16 +19,54 @@ void order(Standing *rows, unsigned count)
 
 void Roster::recordLoss(unsigned victim, unsigned source)
 {
+    fall(victim,{source,0,-1});
+}
+
+void Roster::fall(unsigned victim, const Hit &hit)
+{
+    const unsigned source = hit.source;
     if (victim>=count || !actors[victim].active ||
         objective.outcome!=ObjectiveState::Playing) return;
     auto &a = actors[victim];
     ++a.deaths;
+    if (source<count && victim>=local) {
+        if (rules.mode==6) actors[source].objectivePoints += 10;
+        if (rules.mode==4 && victim==objective.escort) ++actors[source].objectivePoints;
+    }
     if (source<count && source!=victim &&
         (!(rules.flags&1) || actors[source].settings.team!=a.settings.team)) {
         ++actors[source].kills;
         if (standings.firstPoint==~0u) standings.firstPoint = source;
     }
     a.active = false;
+    bodies[victim].solid = false;
+    session.game().dropBag(equipment(victim),a.feet);
+    a.lastSource = source;
+    a.goal = {};
+    a.speed = 0;
+    a.respawnPending = false;
+    auto &rng = session.sequence();
+    const int waypoint = session.waypoint(victim);
+    unsigned clip;
+    if (hit.animationClass==-1) clip = 471;
+    else if (waypoint>=0 && (session.game().map().waypoint(waypoint).flags&2)) {
+        constexpr unsigned variants[]{570,571,578};
+        clip = variants[rng.next()%3];
+    } else if (hit.blast && hit.animationClass>=8 && hit.animationClass<=18)
+        clip = 572+(rng.next()&3);
+    else if (hit.part>=3 && hit.part<=6) {
+        constexpr unsigned variants[]{582,584,583,585};
+        clip = variants[hit.part-3];
+    } else if (hit.animationClass>0 && hit.fromBehind) clip = 566+(rng.next()&1);
+    else {
+        constexpr unsigned variants[]{568,569,570,571,576,577,578,579,581};
+        clip = variants[rng.next()%9];
+        if (victim<local && hit.animationClass>0 && (clip==568 || clip==579))
+            clip = 576+rng.next()%3;
+    }
+    a.deathClip = clip+(clip!=471 && a.clipOffset ? 21 : 0);
+    a.pose = {};
+    a.pose.current = {bank.get(a.deathClip),0,a.scale};
     equipment(victim).health = 0;
     session.solid(victim,false);
 }
@@ -44,7 +82,9 @@ void Roster::rankRound()
         case 1: score = int(a.possessionTicks); break;
         case 2: case 5: score = int(equipment(i).captures); break;
         case 3: score = int(a.kills)-((rules.flags&16) ? int(a.deaths) : 0); break;
-        case 4: score = i==objective.escort && objective.outcome==ObjectiveState::EscortArrived; break;
+        case 4: score = int(a.objectivePoints)+(i==objective.escort &&
+                            objective.outcome==ObjectiveState::EscortArrived); break;
+        case 6: score = int(a.objectivePoints); break;
         }
         if (a.score!=score) changed = true;
         a.score = score;

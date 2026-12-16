@@ -87,10 +87,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (index==plan.modelCount) models[plan.modelCount++] = {def.name,0};
         a.model = index;
     }
-    uint16_t ids[36];
+    uint16_t ids[77];
     unsigned n = 0;
-    for (unsigned set=0; set<2; ++set)
-        if (sets[set]) for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
+    ids[n++] = 471;
+    for (unsigned set=0; set<2; ++set) {
+        if (!sets[set]) continue;
+        for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
+        for (unsigned id=566; id<=585; ++id) ids[n++] = uint16_t(id+21*set);
+    }
     if (!bank.open() || !bank.select(ids,n,motionBudget)) return false;
     for (unsigned i=0; i<n; ++i) {
         const auto *clip = bank.get(ids[i]);
@@ -160,7 +164,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
 void Roster::report() const
 {
     unsigned blocked = 0, contacts = 0, stopped = 0, choices = 0, failures = 0;
-    for (unsigned i=local; i<count; ++i) {
+    unsigned hits = 0, absorbed = 0, friendly = 0, deaths = 0, returns = 0;
+    for (unsigned i=0; i<count; ++i) {
+        hits += actors[i].hits;
+        absorbed += actors[i].absorbedHits;
+        friendly += actors[i].blockedHits;
+        deaths += actors[i].deaths;
+        returns += actors[i].respawns;
+        if (i<local) continue;
         blocked += actors[i].blockedRoutes;
         contacts += actors[i].contacts;
         choices += actors[i].choices;
@@ -173,6 +184,10 @@ void Roster::report() const
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const int lives = std::snprintf(line,sizeof line,
+        "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
+        hits,absorbed,friendly,deaths,returns);
+    if (lives>0 && unsigned(lives)<sizeof line) xboxLogWrite(line,unsigned(lives));
     if (count) {
         const auto &s = standings;
         const int length = std::snprintf(line,sizeof line,
@@ -233,6 +248,7 @@ FrameTime Roster::begin()
     if (!time.elapsed) return time;
     for (unsigned i=0; i<local; ++i) {
         auto &a = actors[i];
+        if (!a.active) continue;
         const auto &view = session.game().local().views[i];
         const auto &m = session.motion(i);
         a.feet = view.feet;
@@ -333,7 +349,7 @@ bool Roster::place(unsigned slot)
     const float z = std::max(std::abs(b.minZ),std::abs(b.maxZ));
     const float radius = std::sqrt(x*x+z*z);
     Bounds box{{p.x-radius,p.y+b.minY,p.z-radius,1},{p.x+radius,p.y+b.maxY,p.z+radius,1}};
-    const unsigned mask = !a.active ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
+    const unsigned mask = !a.active && !a.deathClip ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
     Instance instance{mesh,box,nullptr,&directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
     objects[slot] = {instance,a.model,&a.room,1};
     collectors[slot].feet = p;
@@ -346,6 +362,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
 {
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     if (time.elapsed) {
+        if (!advanceLives()) return false;
         updateObjectives();
         for (unsigned i=0; i<count; ++i)
             actors[i].protectionSeconds = std::max(0.f,actors[i].protectionSeconds-time.elapsed/60.f);

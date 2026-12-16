@@ -125,9 +125,9 @@ int Session::followActor(unsigned slot, unsigned actor, Point &destination)
 int Session::followItem(unsigned slot, unsigned item, Point &destination)
 {
     if (!active || !match.available(item)) return -2;
-    const auto target = match.item(item).location->waypoint;
+    const auto target = match.itemWaypoint(item);
     const int id = follow(slot,int(target),destination);
-    if (id==-1) destination = match.map().waypoint(target).position;
+    if (id==-1) destination = match.itemPosition(item);
     return id;
 }
 

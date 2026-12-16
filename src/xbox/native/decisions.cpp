@@ -34,7 +34,7 @@ Destination Roster::choose(unsigned slot, Destination rejected)
     };
     auto itemDistance = [&](unsigned i) {
         const auto &p = game.item(i);
-        Point pos = game.map().waypoint(p.location->waypoint).position;
+        Point pos = game.itemPosition(i);
         pos.y += p.height;
         return distanceSquared(a.feet,pos);
     };

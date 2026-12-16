@@ -47,7 +47,7 @@ bool bobs(const Pickup &p)
 }
 }
 
-bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
+bool Match::place(unsigned index, Matrix *pose, const Matrix &colors, const Point *drop)
 {
     auto &entry = props[index];
     const Pickup *pickup = entry.pickup;
@@ -55,13 +55,15 @@ bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
     const Mesh *mesh = world.model(item.model);
     if (!mesh) return false;
     Point p = pickup ? level.waypoint(pickup->location->waypoint).position : entry.source->position;
+    if (drop) p = *drop;
+    const Point anchor = p;
     if (pickup) p.y += pickup->height;
     const float angle = (pickup ? pickup->location->transform[0] : entry.source->yaw)*0.017453292519943295f;
     const float c = std::cos(angle), s = std::sin(angle);
     const float roll = pickup ? pickup->roll*0.017453292519943295f : 0;
     const float a = std::cos(roll), bRoll = std::sin(roll);
     Matrix root{{{a*c,bRoll,-a*s,0},{-bRoll*c,a,bRoll*s,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
-    const Matrix light = objectLights(setup.lightDirections,root);
+    const Matrix light = objectLights(lightDirections,root);
     if (pickup) for (unsigned i=0; i<3; ++i) {
         auto &v = root.rows[i];
         v.x *= pickup->scale;
@@ -80,8 +82,9 @@ bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
         // display scale and the extra visual height applied to a model.
         const auto &box = mesh->bounds();
         auto &state = states[index-(propCount-pickupCount)];
-        const float y = level.waypoint(pickup->location->waypoint).position.y;
-        state = {y+box.minY-0.4f,y+box.maxY+0.4f,0};
+        const float y = anchor.y;
+        state = {y+box.minY-0.4f,y+box.maxY+0.4f,0,anchor,
+                 drop ? unsigned(level.nearest(anchor)) : pickup->location->waypoint,false};
     }
     if (pickup && spins(*pickup,story)) {
         // Keep every orientation in the original room list throughout the cycle.
@@ -97,7 +100,7 @@ bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
             b.upper.y += 0.075f;
         }
     }
-    item.object = {mesh,b,pose,lights,setup.lightColors,mesh->jointCount,15};
+    item.object = {mesh,b,pose,lights,colors,mesh->jointCount,15};
     item.rooms = entry.rooms;
     item.roomCount = 0;
     const Rooms &rooms = world.graph();
@@ -190,7 +193,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (matrices && !transforms) return false;
     Matrix *pose = transforms.get();
     for (unsigned i=0; i<propCount; ++i) {
-        if (!place(i,pose,setup)) return false;
+        if (!place(i,pose,setup.lightColors)) return false;
         if (mode==5 && props[i].pickup && props[i].pickup->category==1) {
             if (bagCount>=20) return false;
             bagLocations[bagCount++] = i-(propCount-pickupCount);
@@ -232,7 +235,7 @@ void Match::advanceItems(float gameTicks, uint32_t levelTicks)
         const auto &pickup = *entry.pickup;
         const auto &obj = items[i].object;
         if (!obj.playerMask || !spins(pickup,story)) continue;
-        Point p = level.waypoint(pickup.location->waypoint).position;
+        Point p = itemPosition(i-(propCount-pickupCount));
         p.y += pickup.height;
         if (bobs(pickup)) {
             const unsigned sample = unsigned((time+pickup.phase*6.283185307179586)*
