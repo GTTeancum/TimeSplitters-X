@@ -343,11 +343,15 @@ void Roster::report() const
         fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights,fx.billboardWords);
     if (particles>0 && unsigned(particles)<sizeof line) xboxLogWrite(line,unsigned(particles));
     const int smoke=std::snprintf(line,sizeof line,
-        "[TS:trails] emitted=%u peak=%u replaced=%u quadsAcrossViews=%u "
+        "[TS:trails] emitted=%u peak=%u replaced=%u submittedAcrossViews=%u "
         "liveAcrossViews=%u culledBeforeProjection=%u\n",
-        fx.smokeEmitted,fx.smokePeak,fx.smokeReplaced,fx.smokeDrawn,
+        fx.smokeEmitted,fx.smokePeak,fx.smokeReplaced,fx.smokeSubmitted,
         fx.smokeCandidates,fx.smokeCulled);
     if (smoke>0 && unsigned(smoke)<sizeof line) xboxLogWrite(line,unsigned(smoke));
+    const int sprites=std::snprintf(line,sizeof line,
+        "[TS:billboards] worldPackets=%u worldReplays=%u acceptedBeforeScreenClip=%u\n",
+        fx.worldPackets,fx.worldReplays,fx.depthAccepted);
+    if (sprites>0 && unsigned(sprites)<sizeof line) xboxLogWrite(line,unsigned(sprites));
     if (count) {
         const auto &light=session.game().environment().ambientReport();
         const int ambient=std::snprintf(line,sizeof line,
@@ -566,7 +570,7 @@ bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, voi
 {
     auto &r = *static_cast<Roster *>(context);
     auto &game=r.session.game();
-    return r.effects.draw(out,camera,slot,game.environment().art(),game.local().views[slot].fov) &&
+    return r.effects.draw(out,camera,slot,game.local().views[slot].fov) &&
            r.drawForeground(out,camera,slot) &&
            r.hudState.draw(out,camera,slot,r) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
@@ -652,7 +656,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     }
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
-        r.effects.prepareSmoke(cameras,players,r.time.elapsed!=0);
+        r.effects.prepare(cameras,players,r.time.elapsed!=0);
     };
     effects.light(world);
     extraOverlay = hud;

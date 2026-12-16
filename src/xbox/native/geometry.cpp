@@ -102,7 +102,7 @@ bool poseConstants(Commands &out,ConstantPacket *packet,unsigned words,Emit emit
     // A shared pose lives in the same fenced command storage as its callers.
     // The call returns before the mesh call, so PFIFO never nests calls.
     const bool shared=packet && packet->shared && out.owner;
-    if (shared && packet->call && packet->generation==out.generation && packet->words>=words) {
+    if (packet && out.canReplay(*packet,words)) {
         if (!out.fits(1)) return false;
         *out.cursor++=packet->call;
         return true;
@@ -149,8 +149,8 @@ bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColo
 }
 
 namespace {
-struct Corner { float x,y,base; Float4 tex; };
-static_assert(sizeof(Corner)==28);
+struct Corner { float x,y,base,screen; Float4 tex; };
+static_assert(sizeof(Corner)==32 && Geometry::billboardCount==16);
 }
 
 void *Geometry::createCorners()
@@ -159,11 +159,11 @@ void *Geometry::createCorners()
         billboardCount*4*sizeof(Corner),0,0x03ffafffu,4096,PAGE_READWRITE));
     if (!data) return nullptr;
     for (unsigned i=0;i<billboardCount;++i) {
-        const float base=float(35+3*i);
-        data[4*i+0]={-1, 1,base,{0,0,0,1}};
-        data[4*i+1]={ 1, 1,base,{1,0,0,1}};
-        data[4*i+2]={ 1,-1,base,{1,1,0,1}};
-        data[4*i+3]={-1,-1,base,{0,1,0,1}};
+        const float base=float(35+2*i),screen=float(67+i);
+        data[4*i+0]={-1, 1,base,screen,{0,0,0,1}};
+        data[4*i+1]={ 1, 1,base,screen,{1,0,0,1}};
+        data[4*i+2]={ 1,-1,base,screen,{1,1,0,1}};
+        data[4*i+3]={-1,-1,base,screen,{0,1,0,1}};
     }
     return data;
 }
@@ -173,42 +173,45 @@ void Geometry::releaseCorners(void *data)
     if (data) MmFreeContiguousMemory(data);
 }
 
-bool Geometry::beginBillboards(Commands &out,const View &view)
+bool Geometry::beginBillboards(Commands &out,const View &view,bool smoke)
 {
-    if (!out.corners || !out.reserve(34)) return false;
+    if (!out.corners || !out.reserve(60) || !setView(out,view)) return false;
     const auto address=uint32_t(reinterpret_cast<uintptr_t>(out.corners))&0x03ffffffu;
-    const Float4 viewport[]={view.scale,view.bias};
-    constants(out,28,viewport,2);
+    // Smoke needs its center inside the frustum. A spark may overlap an
+    // edge even when its center lies outside. Inactive lanes have zero area.
+    const Float4 limits{.00001f,smoke ? 1.f : 1.e30f,0,0};
+    constants(out,30,&limits,1);
     set(out,NV097_SET_TRANSFORM_PROGRAM_START,billboardStart);
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
     for (unsigned i=0;i<16;++i) {
         unsigned format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
-        if (!i || i==9) format|=(sizeof(Corner)<<8)|((i ? 4u : 3u)<<4);
+        if (!i || i==9) format|=(sizeof(Corner)<<8)|(4u<<4);
         *out.cursor++=format;
     }
     set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET,address);
-    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,address+12);
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,address+16);
     return true;
 }
 
-void Geometry::BillboardBatch::put(unsigned i,float x,float y,float z,Float4 axes,uint32_t argb)
+void Geometry::BillboardBatch::put(unsigned i,float x,float y,float z,float cosine,float sine,uint32_t rgb)
 {
     constexpr float unit=1.f/255;
-    rows[3*i]={x,y,z,1};
-    rows[3*i+1]=axes;
-    rows[3*i+2]={((argb>>16)&255)*unit,((argb>>8)&255)*unit,
-                 (argb&255)*unit,(argb>>24)*unit};
+    world[2*i]={x,y,z,cosine};
+    world[2*i+1]={((rgb>>16)&255)*unit,((rgb>>8)&255)*unit,(rgb&255)*unit,sine};
 }
 
-bool Geometry::BillboardBatch::submit(Commands &out,unsigned count) const
+bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacket &packet) const
 {
     if (!count || count>billboardCount || !out.fits(words(count))) return false;
-    // The actor palette is dead after the last world draw in this viewport.
-    // Each later viewport rebinds its first actor before consuming that range.
-    for (unsigned i=0;i<count*3;i+=8) {
-        const unsigned left=count*3-i;
-        constants(out,35+i,rows+i,left<8 ? left : 8);
-    }
+    // Reuse the actor registers after the last world draw. Keep the
+    // view-dependent dimensions, alpha and depth outside the shared call.
+    auto uploadRows=[&](unsigned start,const Float4 *data,unsigned n) {
+        for (unsigned i=0;i<n;i+=8) constants(out,start+i,data+i,n-i<8 ? n-i : 8);
+    };
+    if (!poseConstants(out,&packet,rowWords(count*2),[&] {
+        uploadRows(35,world,count*2);
+    })) return false;
+    uploadRows(67,screen,count);
     set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
     set(out,0x40000000u|NV097_DRAW_ARRAYS,(count*4-1)<<24);
     set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);

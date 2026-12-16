@@ -47,17 +47,20 @@ struct SmokeClip {
 
 bool Effects::open(const Textures &art)
 {
-    active=0;
+    active=liveCount=0;
     firstTrail=trailCount=serial=puffCount=spans=smokeViews=0;
     stats={};
-    texture=art.find(asset);
-    smokeTexture=art.find(smokeAsset);
-    Surface surface{};
-    if (!art.surface(texture,surface) || !art.surface(smokeTexture,surface)) return false;
+    Draw draw{};
+    draw.material[0]=draw.material[1]=1;
+    draw.texture=art.find(asset);
+    if (draw.texture==Textures::None || !sparkBinding.resolve(art,draw,levelPass(1))) return false;
+    draw.texture=art.find(smokeAsset);
+    if (draw.texture==Textures::None || !smokeBinding.resolve(art,draw,levelPass(1))) return false;
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
+    if (!frame) frame.reset(new(std::nothrow) Frame);
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
-    return groups && trails;
+    return groups && trails && frame;
 }
 
 void Effects::trail(Point center,unsigned kind,unsigned age,unsigned players,Random &random,
@@ -107,8 +110,16 @@ void Effects::advanceSmoke(unsigned ticks)
         trails[(firstTrail+i)%trailLimit].age+=ticks;
 }
 
-void Effects::prepareSmoke(const Camera *cameras,unsigned players,bool advance)
+void Effects::prepare(const Camera *cameras,unsigned players,bool advance)
 {
+    liveCount=0;
+    for (unsigned i=0;i<active;++i) {
+        const auto &g=groups[i];
+        for (unsigned j=0;j<g.count;++j)
+            if (g.sprites[j].radius) frame->live[liveCount++]=g.sprites+j;
+    }
+    for (unsigned i=0;i<liveCount;i+=spanLength)
+        frame->bursts[i/spanLength]={0,0,0,players>1};
     spans=smokeViews=0;
     if (!puffCount) return;
     SmokeClip clip[4];
@@ -154,7 +165,8 @@ void Effects::prepareSmoke(const Camera *cameras,unsigned players,bool advance)
             }
             if (!mask) continue;
             smokeViews|=mask;
-            visible[spans++]={uint8_t(slot),uint8_t(first),uint8_t(limit),uint8_t(mask)};
+            frame->visible[spans++]={uint8_t(slot),uint8_t(first),uint8_t(limit),uint8_t(mask),
+                                    {0,0,0,(mask&(mask-1))!=0}};
         }
     }
 }
@@ -237,88 +249,104 @@ void Effects::light(World &world)
     }
 }
 
-bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,const Textures &art,float fov)
+bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,float fov)
 {
     const unsigned viewBit=1u<<slot;
-    if (!active && !(smokeViews&viewBit)) return true;
-    if (!Geometry::beginBillboards(out,camera.view)) return false;
-    const auto &view=camera.view;
-    const auto *m=view.projectionView.rows;
+    if (!liveCount && !(smokeViews&viewBit)) return true;
+    const auto *m=camera.view.projectionView.rows;
+    const float zoom=60/fov;
     MaterialState state{};
-    Draw draw{};
-    draw.texture=texture;
-    draw.material[0]=draw.material[1]=1;
-    Pass pass{};
-    pass.blend=Blend::Alpha;
-    pass.depthWrite=false;
-    Geometry::BillboardBatch buffer;
-    unsigned count=0;
-    auto flush=[&]() {
-        if (!count) return true;
-        const unsigned words=buffer.words(count);
-        if (!out.reserve(128+words) || !state.bind(out,art,draw,pass,camera.viewport) ||
-            !buffer.submit(out,count)) return false;
+    Geometry::BillboardBatch batch;
+    bool started=false;
+    // GPU corner offsets are in display pixels. Keep the source's integer
+    // width, half-height and depth-based alpha calculations for each eye.
+    auto depth=[&](Point p,float &inv,float &z,bool smoke) {
+        float w=p.x*m[0].w+p.y*m[1].w+p.z*m[2].w+m[3].w;
+        if (w<=0) return false;
+        float cz=p.x*m[0].z+p.y*m[1].z+p.z*m[2].z+m[3].z;
+        inv=1/w;
+        z=cz*inv;
+        return smoke ? std::fabs(cz)<=w : z>=-1 && z<=1;
+    };
+    auto submit=[&](ConstantPacket &packet,unsigned count,bool smoke,auto fill) {
+        if (!started) {
+            if (!Geometry::beginBillboards(out,camera.view,smoke) || !out.reserve(128) ||
+                !state.bind(out,smoke ? smokeBinding : sparkBinding,levelPass(1),camera.viewport))
+                return false;
+            started=true;
+        }
+        // Reservation can retire the packet used by an earlier viewport.
+        // Decide whether to reconstruct world rows only after reservation.
+        if (!out.reserve(batch.words(count))) return false;
+        const bool replay=out.canReplay(packet,batch.rowWords(2*count));
+        if (!replay) fill();
+        auto *start=out.cursor;
+        if (!batch.submit(out,count,packet)) return false;
+        if (replay) ++stats.worldReplays;
+        else if (packet.call) ++stats.worldPackets;
         ++stats.batches;
-        stats.billboardWords+=words;
+        stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
-        count=0;
+        if (smoke) stats.smokeSubmitted+=count;
         return true;
     };
-    // Work in normalized clip space. The same viewport and reversed depth
-    // scale as the room pass keep sprites behind foreground geometry.
-    for (unsigned i=0;i<active;++i) {
-        const auto &g=groups[i];
-        for (unsigned j=0;j<g.count;++j) {
-            const auto &s=g.sprites[j];
-            if (!s.radius) continue;
-            const auto &p=s.center;
-            float w=p.x*m[0].w+p.y*m[1].w+p.z*m[2].w+m[3].w;
-            if (w<=0) continue;
-            float inv=1/w;
-            float z=(p.x*m[0].z+p.y*m[1].z+p.z*m[2].z+m[3].z)*inv;
-            if (z< -1 || z>1) continue;
-            float x=(p.x*m[0].x+p.y*m[1].x+p.z*m[2].x+m[3].x)*inv;
-            float y=(p.x*m[0].y+p.y*m[1].y+p.z*m[2].y+m[3].y)*inv;
-            int size=int(s.radius*(60/fov)*inv);
+    for (unsigned first=0;first<liveCount;first+=spanLength) {
+        const unsigned count=std::min(spanLength,liveCount-first);
+        unsigned accepted=0;
+        for (unsigned i=0;i<count;++i) {
+            const auto &s=*frame->live[first+i];
+            auto &row=batch.screen[i];
+            row={};
+            float inv,z;
+            if (!depth(s.center,inv,z,false)) continue;
+            const int size=int(s.radius*zoom*inv);
             if (size<2) continue;
-            float dx=size/view.scale.x, dy=-(size/2)*(480.f/224)/view.scale.y;
-            if (x+dx< -1 || x-dx>1 || y+dy< -1 || y-dy>1) continue;
-            buffer.put(count++,x,y,z,{dx,0,0,dy},s.color);
-            if (count==Geometry::billboardCount && !flush()) return false;
+            row={float(size),-(size/2)*(480.f/224),(s.color>>24)*(1.f/255),z};
+            ++accepted;
         }
+        if (!accepted) continue;
+        stats.depthAccepted+=accepted;
+        if (!submit(frame->bursts[first/spanLength],count,false,[&] {
+            for (unsigned i=0;i<count;++i) {
+                const auto &s=*frame->live[first+i];
+                const auto p=s.center;
+                batch.put(i,p.x,p.y,p.z,1,0,s.color);
+            }
+        })) return false;
     }
-    if (!flush()) return false;
     if (!(smokeViews&viewBit)) return true;
-    draw.texture=smokeTexture;
+    started=false;
     for (unsigned i=0;i<spans;++i) {
-        const auto range=visible[i];
+        auto &range=frame->visible[i];
         if (!(range.views&viewBit)) continue;
         const auto &t=trails[range.trail];
-        for (unsigned j=range.first;j<range.end;++j) {
-            const auto &s=t.samples[j];
-            const auto &p=s.center;
-            const float w=p.x*m[0].w+p.y*m[1].w+p.z*m[2].w+m[3].w;
-            if (w<=0) continue;
-            const float cx=p.x*m[0].x+p.y*m[1].x+p.z*m[2].x+m[3].x;
-            const float cy=p.x*m[0].y+p.y*m[1].y+p.z*m[2].y+m[3].y;
-            const float cz=p.x*m[0].z+p.y*m[1].z+p.z*m[2].z+m[3].z;
-            if (std::fabs(cx)>w || std::fabs(cy)>w || std::fabs(cz)>w) continue;
-            const float inv=1/w, x=cx*inv, y=cy*inv;
-            const float z=std::max(-1.f,cz*inv-100.f/32767);
-            const float depth=32768.f-32767.f*z;
-            // Source opacity is proportional to reversed depth, fading distant
-            // smoke even when the particle itself is at full intensity.
-            const unsigned alpha=unsigned(std::min(127.f,s.opacity*300.f*(depth/32768.f)));
-            const int size=int(100.f*(60/fov)*inv*(1+1.2f*(s.age/300.f)));
+        const auto *samples=t.samples+range.first;
+        const unsigned count=range.end-range.first;
+        unsigned accepted=0;
+        for (unsigned j=0;j<count;++j) {
+            const auto &s=samples[j];
+            auto &row=batch.screen[j];
+            row={};
+            float inv,z;
+            if (!depth(s.center,inv,z,true)) continue;
+            z=std::max(-1.f,z-100.f/32767);
+            const float reversed=32768.f-32767.f*z;
+            const unsigned alpha=unsigned(std::min(127.f,s.opacity*300.f*(reversed/32768.f)));
+            const int size=int(100.f*zoom*inv*(1+1.2f*(s.age/300.f)));
             if (!alpha || !size) continue;
-            const uint32_t color=smokeColors[t.style]|(alpha<<24);
-            const float dx=size/view.scale.x, dy=-size*(240.f/224)/view.scale.y;
-            const float ax=s.cosine*dx, ay=s.sine*dy, bx=s.sine*dx, by=s.cosine*dy;
-            buffer.put(count++,x,y,z,{ax,ay,-bx,by},color);
-            ++stats.smokeDrawn;
-            if (count==Geometry::billboardCount && !flush()) return false;
+            row={float(size),-size*(240.f/224),alpha*(1.f/255),z};
+            ++accepted;
         }
+        if (!accepted) continue;
+        stats.depthAccepted+=accepted;
+        if (!submit(range.packet,count,true,[&] {
+            for (unsigned j=0;j<count;++j) {
+                const auto &s=samples[j];
+                const auto p=s.center;
+                batch.put(j,p.x,p.y,p.z,s.cosine,s.sine,smokeColors[t.style]);
+            }
+        })) return false;
     }
-    return flush();
+    return true;
 }
 }

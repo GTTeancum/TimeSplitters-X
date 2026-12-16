@@ -1,7 +1,7 @@
-// Each quad references three consecutive constants. Signed corners and
-// unit texture coordinates live in one immutable Xbox vertex buffer.
+// c35..66 hold world centers, rotations and colors for all four views.
+// c67..82 hold this camera's quantized size, opacity and reversed depth.
 struct Input {
-    float3 corner : POSITION;
+    float4 corner : POSITION;
     float4 tex : TEXCOORD0;
 };
 struct Output {
@@ -9,15 +9,18 @@ struct Output {
     float4 color : COLOR0;
     float4 tex : TEXCOORD0;
 };
-Output main(Input v, uniform float4 k[83] : C0)
+Output main(Input v, uniform float4 k[93] : C0)
 {
     Output o;
     float b=v.corner.z;
-    float4 p=k[b], axes=k[b+1];
-    p.xy+=v.corner.x*axes.xy+v.corner.y*axes.zw;
-    o.position.xyz=p.xyz*k[28].xyz+k[29].xyz;
-    o.position.w=p.w;
-    o.color=k[b+2];
+    float4 world=k[b], tint=k[b+1], screen=k[v.corner.w];
+    float4 p=world.x*k[89]+world.y*k[90]+world.z*k[91]+k[92];
+    float2 center=p.xy*(1.0/max(p.w,k[30].x));
+    float visible=step(max(abs(center.x),abs(center.y)),k[30].y);
+    float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
+    float3 base=float3(center,screen.w)*k[28].xyz+k[29].xyz;
+    o.position=float4(base.xy+axis*screen.xy*visible,base.z,k[34].y);
+    o.color=float4(tint.rgb,screen.z);
     o.tex=v.tex;
     return o;
 }

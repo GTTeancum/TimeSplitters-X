@@ -35,22 +35,26 @@ struct Commands {
     uint32_t generation = 0;
     const void *corners = nullptr;
     bool fits(unsigned words) const { return end - cursor >= words; }
+    bool canReplay(const ConstantPacket &p,unsigned words) const {
+        return owner && p.shared && p.call && p.generation==generation && p.words==words;
+    }
     bool reserve(unsigned words);
 };
 
 struct Geometry {
     static constexpr unsigned billboardCount=16;
     struct BillboardBatch {
-        Float4 rows[billboardCount*3];
-        void put(unsigned index,float x,float y,float z,Float4 axes,uint32_t argb);
+        Float4 world[billboardCount*2], screen[billboardCount];
+        void put(unsigned i,float x,float y,float z,float cosine,float sine,uint32_t rgb);
+        static constexpr unsigned rowWords(unsigned n) { return 4*n+3*((n+7)/8); }
         static constexpr unsigned words(unsigned count) {
-            return 12*count+3*((3*count+7)/8)+6;
+            return rowWords(2*count)+3+rowWords(count)+6;
         }
-        bool submit(Commands &out,unsigned count) const;
+        bool submit(Commands &out,unsigned count,ConstantPacket &packet) const;
     };
     static void *createCorners();
     static void releaseCorners(void *data);
-    static bool beginBillboards(Commands &out,const View &view);
+    static bool beginBillboards(Commands &out,const View &view,bool smoke);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
