@@ -51,6 +51,7 @@ public:
                 uint32_t gameFrame, uint32_t tick, Overlay overlay = nullptr,
                 void *context = nullptr);
     ScanStats displayed() { collect(); return scans; }
+    uint32_t nextFrame() const { return lastSubmitted==0xffffffffu ? 1u : lastSubmitted+1; }
     SubmitStats submission() const { return submits; }
     void resetMeasurements();
     void report();

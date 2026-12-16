@@ -105,6 +105,8 @@ public:
     const char *background() const { return geometry; }
     unsigned tune() const { return header && header->track ? 1000+header->track : 0; }
     unsigned title() const { return header ? header->title : 0; }
+    unsigned number() const { return header ? header->level : 0; }
+    unsigned mode() const { return rules.mode; }
     unsigned waypointCount() const { return header ? header->nodes : 0; }
     const Waypoint &waypoint(unsigned id) const { return nodes[id]; }
     const Connection *connections(unsigned id) const { return arcs+nodes[id].first; }
