@@ -3,6 +3,18 @@
 
 namespace tsx {
 namespace {
+Matrix jointLights(const Matrix &world, const Matrix &lights)
+{
+    Matrix result = lights;
+    const auto x=lights.rows[0], y=lights.rows[1], z=lights.rows[2];
+    for (unsigned i=0; i<3; ++i) {
+        const auto v = world.rows[i];
+        result.rows[i] = {v.x*x.x+v.y*y.x+v.z*z.x,v.x*x.y+v.y*y.y+v.z*z.y,
+                          v.x*x.z+v.y*y.z+v.z*z.z,v.x*x.w+v.y*y.w+v.z*z.w};
+    }
+    return result;
+}
+
 bool visible(const Camera &camera, const Bounds &bounds)
 {
     for (const auto &plane : camera.planes) {
@@ -53,7 +65,10 @@ bool Scene::include(unsigned id, unsigned views)
         if (object.motion && !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
         for (unsigned i = 0; i < object.jointCount; ++i) {
             if (!object.motion) dst[i].world = object.world[i];
-            dst[i].lightDirections = object.lightDirections ? object.lightDirections[i] : Matrix{};
+            if (!object.lightDirections) dst[i].lightDirections = {};
+            else if (object.motion)
+                dst[i].lightDirections = jointLights(dst[i].world,*object.lightDirections);
+            else dst[i].lightDirections = object.lightDirections[i];
         }
         entry.pose = dst;
         stats.poseJoints += object.jointCount;

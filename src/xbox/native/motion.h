@@ -14,6 +14,7 @@ struct MotionClip {
     const float *timeline() const { return reinterpret_cast<const float *>(tracks()+bones); }
     float duration() const { return timeline()[keys-1]; }
     bool valid(unsigned bytes) const;
+    Float4 root(float seconds) const;
     void sample(float seconds, BoneSample *out) const;
 };
 
@@ -40,6 +41,7 @@ struct MotionLayer {
     float scale = 1;
     // Wrap count allows the game to apply the correct root displacement.
     int advance(float elapsed, float speed, bool loop);
+    Float4 travel(float elapsed, float speed, bool loop);
 };
 
 // The mesh supplies the rig and palette slots. All cameras share this pose.
@@ -47,6 +49,7 @@ struct MotionPose {
     MotionLayer current, incoming;
     float blend;
     Matrix base;
+    bool consumeTravel = false;
     bool evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const;
 };
 }

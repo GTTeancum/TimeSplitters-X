@@ -74,6 +74,27 @@ bool MotionClip::valid(unsigned bytes) const
     return cursors[0]==sharedBytes;
 }
 
+Float4 MotionClip::root(float seconds) const
+{
+    const unsigned offset = tracks()[0].position;
+    const float *times = timeline();
+    const auto *common = reinterpret_cast<const uint8_t *>(times+keys);
+    const unsigned stride = bones*28-sharedBytes;
+    auto read = [&](unsigned index) {
+        const auto *p = common+(offset&32767);
+        if (offset&32768) p += sharedBytes+stride*index;
+        Float4 value{};
+        std::memcpy(&value,p,12);
+        return value;
+    };
+    if (!(offset&32768) || seconds<=0) return read(0);
+    if (seconds>=duration()) return read(keys-1);
+    const unsigned hi = unsigned(std::lower_bound(times,times+keys,seconds)-times);
+    const auto a = read(hi-1), b = read(hi);
+    const float t = (seconds-times[hi-1])/(times[hi]-times[hi-1]);
+    return {a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t,0};
+}
+
 void MotionClip::sample(float seconds, BoneSample *out) const
 {
     const float *times = timeline();
@@ -114,6 +135,23 @@ int MotionLayer::advance(float elapsed, float speed, bool loop)
     return wraps;
 }
 
+Float4 MotionLayer::travel(float elapsed, float speed, bool loop)
+{
+    if (!clip || !clip->duration()) return {};
+    const auto before = clip->root(seconds);
+    const int wraps = advance(elapsed,speed,loop);
+    const auto after = clip->root(seconds);
+    Float4 delta{after.x-before.x,0,after.z-before.z,0};
+    if (wraps) {
+        const auto start = clip->root(0), end = clip->root(clip->duration());
+        delta.x += wraps*(end.x-start.x);
+        delta.z += wraps*(end.z-start.z);
+    }
+    delta.x *= scale;
+    delta.z *= scale;
+    return delta;
+}
+
 bool MotionPose::evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const
 {
     const RigBone *rig = mesh.rig();
@@ -147,6 +185,7 @@ bool MotionPose::evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const
             if (r.channel>=incoming.clip->bones) return false;
             s = interpolate(s,scaled(b[r.channel],incoming.scale),blend);
         }
+        if (consumeTravel && !r.channel && r.parent<0) s.x = s.z = 0;
         const auto &parent = r.parent<0 ? base : dst[rig[r.parent].output].world;
         dst[r.output].world = transform(s,parent);
         assigned[r.output] = true;

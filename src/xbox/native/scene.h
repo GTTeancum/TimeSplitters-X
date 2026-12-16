@@ -14,7 +14,7 @@ struct Instance {
     const Mesh *mesh;
     Bounds bounds;
     const Matrix *world;
-    const Matrix *lightDirections;
+    const Matrix *lightDirections; // One world-space set for motion, otherwise one per joint.
     Matrix lightColors;
     unsigned jointCount;
     uint8_t playerMask;

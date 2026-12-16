@@ -110,11 +110,93 @@ def rig(data, base, parts, joints):
     return struct.pack("<I", len(rows)) + b"".join(struct.pack("<BBh", *row) for row in rows)
 
 
-def mesh(data, textures, obj):
+def characters(folder):
+    image = (folder.parent / "SLUS_200.90").read_bytes()
+    ph, = struct.unpack_from("<I", image, 28)
+    stride, count = struct.unpack_from("<HH", image, 42)
+    segments = [struct.unpack_from("<5I", image, ph+i*stride) for i in range(count)]
+
+    def address(a):
+        for kind, pos, start, _, size in segments:
+            if kind == 1 and start <= a < start+size:
+                return pos+a-start
+        raise ValueError("Invalid character table")
+
+    skeletons = {}
+    for name, data in entries(folder / "ANIM.PAK"):
+        if name not in ("anim/data/male_skeleton.raw", "anim/data/newanims/fskel.raw"):
+            continue
+        if struct.unpack_from("<3I", data) != (1, 1, 18):
+            raise ValueError("Invalid reference pose")
+        if any(struct.unpack_from("<I", data, 68+i*32)[0] for i in range(18)):
+            raise ValueError("Reference pose must be static")
+        skeletons[int(name.endswith("fskel.raw"))] = [
+            struct.unpack_from("<7f", data, 64+18*32+i*32) for i in range(18)]
+    result = {}
+    for i in range(80):
+        model, _, female, height, crouch, inset, radius, _, scale = struct.unpack_from(
+            "<3I6f", image, address(0x3650e0+44*i+8))
+        name, = struct.unpack_from("<I", image, address(0x3590c0+28*model+12))
+        start = address(name)
+        key = image[start:image.index(b"\0", start)].removeprefix(b"host0:")
+        if len(key)>47 or not key.startswith(b"ob/"):
+            raise ValueError("Invalid character asset")
+        result[key.decode("ascii")] = (i, female, scale, skeletons[female])
+    return result
+
+
+def bind_pose(hierarchy, character):
+    _, female, scale, skeleton = character
+    count, = struct.unpack_from("<I", hierarchy)
+    if count < 18:
+        raise ValueError("Character has no complete palette")
+    matrices, slots = [], [None]*count
+    for channel, slot, parent in struct.iter_unpack("<BBh", hierarchy[4:]):
+        if channel == 255:
+            slots[slot] = slots[parent]
+            continue
+        tx, ty, tz, x, y, z, w = skeleton[channel]
+        k = 2/(x*x+y*y+z*z+w*w)
+        rows = [(1-k*(y*y+z*z), k*(x*y+w*z), k*(x*z-w*y)),
+                (k*(x*y-w*z), 1-k*(x*x+z*z), k*(y*z+w*x)),
+                (k*(x*z+w*y), k*(y*z-w*x), 1-k*(x*x+y*y)),
+                (tx*scale, ty*scale, tz*scale)]
+        if parent >= 0:
+            base = matrices[parent]
+            rows = [tuple(sum(v[j]*base[j][axis] for j in range(3)) +
+                          (base[3][axis] if i==3 else 0) for axis in range(3))
+                    for i, v in enumerate(rows)]
+        matrices.append(rows)
+        slots[slot] = rows
+    if len(matrices)!=18 or any(m is None for m in slots):
+        raise ValueError("Incomplete skeleton mapping")
+    return slots
+
+
+def localize(vertices, begin, count, stride, palette, pose):
+    # A draw uses just one palette. Convert shared vertices exactly once
+    # after indexing, retaining the original model-space culling bounds.
+    for p in range(begin, begin+count*stride, stride):
+        index = int(struct.unpack_from("<f", vertices, p+40)[0]/4) if stride==44 else 0
+        slot = palette[index]
+        if not 0 <= slot < len(pose):
+            raise ValueError("Missing character joint")
+        m = pose[slot]
+        x, y, z = struct.unpack_from("<3f", vertices, p)
+        x, y, z = x-m[3][0], y-m[3][1], z-m[3][2]
+        struct.pack_into("<3f", vertices, p, *(x*a+y*b+z*c for a,b,c in m[:3]))
+        if stride>=40:
+            x, y, z = struct.unpack_from("<3f", vertices, p+12)
+            struct.pack_into("<3f", vertices, p+12, *(x*a+y*b+z*c for a,b,c in m[:3]))
+
+
+def mesh(data, textures, obj, character=None):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
     base = obj - parts * 80
     if base < 0 or not parts:
         raise ValueError("Invalid part table")
+    skeleton = rig(data, base, parts, joints)
+    pose = bind_pose(skeleton, character) if character and joints>1 else None
     vertices, indices, hierarchy, draws = (bytearray() for _ in range(4))
     low, high = [float("inf")]*3, [float("-inf")]*3
     for part in range(parts):
@@ -135,6 +217,7 @@ def mesh(data, textures, obj):
             # Combine only consecutive batches with identical material and
             # shader state. An index is local to this draw, never to another pose.
             previous = None
+            first_layer_draw = len(draws)
             unique = {}
             ib = 0
             for material, mode, start, lengths in batches(data, cursor, streams):
@@ -176,10 +259,16 @@ def mesh(data, textures, obj):
                             a, b = b, a
                         indices.extend(struct.pack("<3H", a, b, c))
                 struct.pack_into("<HH", draws, len(draws)-8, len(unique), (len(indices)-ib)//2)
+            if pose:
+                for offset in range(first_layer_draw, len(draws), 32):
+                    start, = struct.unpack_from("<I", draws, offset+16)
+                    count, = struct.unpack_from("<H", draws, offset+24)
+                    width = {0: 28, 2: 28, 3: 40, 4: 44}[draws[offset+28]]
+                    localize(vertices, start, count, width, palette, pose)
         hierarchy.extend(struct.pack("<6b2B3bxHH", kind, joint, parent, child, sibling, link,
                                      flags, extra, *palette, first_draw, len(draws)//32 - first_draw))
     result = bytearray(32) + hierarchy + draws
-    result.extend(rig(data, base, parts, joints))
+    result.extend(skeleton)
     result.extend(struct.pack("<6f", *(low+high)) if vertices else bytes(24))
     vb = align(result, 64)
     result.extend(vertices)
@@ -276,6 +365,8 @@ def collision(data):
 
 def build(folder, output):
     directory = []
+    roster = characters(folder)
+    selected = {}
     with output.open("xb") as out:
         out.write(bytes(16))
         for archive in ("OB.PAK", "BG.PAK"):
@@ -291,7 +382,11 @@ def build(folder, output):
                         directory.append((name.encode("ascii"), 0xffffffff, out.tell(), len(blob)))
                         out.write(blob)
                     for room, textures, obj in objects(data):
-                        blob = mesh(data, textures, obj)
+                        character = roster.get(name)
+                        blob = mesh(data, textures, obj, character)
+                        if character:
+                            index, female, scale, _ = character
+                            selected[index] = (name.encode("ascii"), female, scale)
                         out.write(bytes(-out.tell() % 2048))
                         directory.append((name.encode("ascii"), room, out.tell(), len(blob)))
                         out.write(blob)
@@ -303,7 +398,11 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS3", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS4", len(directory), offset, 64))
+    with output.with_name("roster.xrc").open("xb") as out:
+        out.write(struct.pack("<4sI", b"XRC1", 80))
+        for i in range(80):
+            out.write(struct.pack("<48sIf", *selected.get(i, (b"", 0, 0.0))))
 
 
 if __name__ == "__main__":
