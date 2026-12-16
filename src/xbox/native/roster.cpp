@@ -128,6 +128,15 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     }
     if (!session.setOtherBodies(bodies.get()+local,size-local)) { session.end(); return false; }
     count = size;
+    rules = setup.rules;
+    if (rules.mode>=1 && rules.mode<=5 && rules.mode!=4) {
+        for (unsigned i=local; i<count; ++i) {
+            auto &a = actors[i];
+            if (!a.settings.autonomous) continue;
+            const float roll = float(session.sequence().next())*0x1p-32f;
+            a.recoveryThreshold = (4-std::min(a.settings.skill,4u)+roll+0.01f)*0.2f;
+        }
+    }
     time = {};
     report();
     return true;
@@ -135,17 +144,19 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
 
 void Roster::report() const
 {
-    unsigned blocked = 0, contacts = 0, stopped = 0;
+    unsigned blocked = 0, contacts = 0, stopped = 0, choices = 0, failures = 0;
     for (unsigned i=local; i<count; ++i) {
         blocked += actors[i].blockedRoutes;
         contacts += actors[i].contacts;
+        choices += actors[i].choices;
+        failures += actors[i].routeFailures;
         stopped = std::max(stopped,actors[i].stationaryTicks);
     }
     char line[256];
     const int n = std::snprintf(line,sizeof line,
         "[TS:roster] levelTicks=%u participants=%u local=%u motionBytes=%u "
-        "unreachable=%u contacts=%u stationaryTicks=%u\n",time.level,count,local,
-        bank.residentBytes(),blocked,contacts,stopped);
+        "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
+        bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
 }
 
@@ -297,6 +308,9 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
 {
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     if (time.elapsed) {
+        for (unsigned i=0; i<count; ++i)
+            actors[i].protectionSeconds = std::max(0.f,actors[i].protectionSeconds-time.elapsed/60.f);
+        for (unsigned i=local; i<count; ++i) decide(i);
         for (unsigned i=local; i<count; ++i)
             if (!pursue(i)) return false;
     }

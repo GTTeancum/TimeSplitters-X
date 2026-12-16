@@ -13,6 +13,8 @@ struct Participant {
     unsigned character, team;
     int startReference = -1;
     float runSpeed = 8, turnSpeed = 8, acceleration = 0.25f;
+    unsigned skill = 2;
+    bool autonomous = true;
 };
 
 struct Character {
@@ -24,6 +26,8 @@ struct Character {
     float yaw = 0, speed = 0, vertical = 0, scale = 1;
     unsigned model = 0, clipOffset = 0, contacts = 0;
     unsigned blockedRoutes = 0, stationaryTicks = 0;
+    unsigned kills = 0, choices = 0, routeFailures = 0;
+    float recoveryThreshold = 0, protectionSeconds = 0;
     int nextWaypoint = -1;
     uint16_t room = 0;
     bool active = true, falling = false;
@@ -40,6 +44,9 @@ class Roster {
     Matrix directions{}, colors{};
     unsigned local = 0, count = 0, extraCapacity = 0;
     FrameTime time{};
+    Rules rules{};
+    Destination choose(unsigned slot, Destination rejected);
+    void decide(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);
     bool pursue(unsigned slot);
