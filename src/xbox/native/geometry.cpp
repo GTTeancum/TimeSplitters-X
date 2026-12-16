@@ -1,0 +1,153 @@
+#include "geometry.h"
+#include <pbkit/pbkit.h>
+#include <cstring>
+#include <xmmintrin.h>
+
+namespace tsx {
+namespace {
+constexpr uint32_t plain[] = {
+#include "gs_xf_plain.inl"
+};
+constexpr uint32_t reflection[] = {
+#include "gs_xf_env.inl"
+};
+constexpr uint32_t lit[] = {
+#include "gs_xf_lit.inl"
+};
+constexpr uint32_t skin[] = {
+#include "gs_xf_skin.inl"
+};
+constexpr unsigned words = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin) / 4;
+static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
+constexpr unsigned program(Shader shader)
+{
+    switch (shader) {
+    case Shader::Plain: return 0;
+    case Shader::Reflection: return sizeof plain / 16;
+    case Shader::Lit: return (sizeof plain + sizeof reflection) / 16;
+    default: return (sizeof plain + sizeof reflection + sizeof lit) / 16;
+    }
+}
+
+inline void header(Commands &out, unsigned method, unsigned count)
+{
+    *out.cursor++ = (count << 18) | (uint32_t(SUBCH_3D) << 13) | method;
+}
+inline void set(Commands &out, unsigned method, uint32_t value)
+{
+    header(out, method, 1);
+    *out.cursor++ = value;
+}
+inline void constants(Commands &out, unsigned start, const Float4 *rows, unsigned n)
+{
+    set(out, NV097_SET_TRANSFORM_CONSTANT_LOAD, 96 + start);
+    header(out, NV097_SET_TRANSFORM_CONSTANT, 4 * n);
+    std::memcpy(out.cursor, rows, 16 * n);
+    out.cursor += 4 * n;
+}
+template<unsigned N> void upload(Commands &out, const uint32_t (&code)[N])
+{
+    static_assert(N % 4 == 0);
+    for (unsigned i = 0; i < N; i += 4) {
+        header(out, NV097_SET_TRANSFORM_PROGRAM, 4);
+        std::memcpy(out.cursor, code + i, 16);
+        out.cursor += 4;
+    }
+}
+
+Matrix project(const Matrix &world, const Matrix &view)
+{
+    const auto x = _mm_loadu_ps(&view.rows[0].x), y = _mm_loadu_ps(&view.rows[1].x);
+    const auto z = _mm_loadu_ps(&view.rows[2].x), w = _mm_loadu_ps(&view.rows[3].x);
+    Matrix result;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto &r = world.rows[i];
+        auto v = _mm_mul_ps(x, _mm_set1_ps(r.x));
+        v = _mm_add_ps(v, _mm_mul_ps(y, _mm_set1_ps(r.y)));
+        v = _mm_add_ps(v, _mm_mul_ps(z, _mm_set1_ps(r.z)));
+        _mm_storeu_ps(&result.rows[i].x, _mm_add_ps(v, _mm_mul_ps(w, _mm_set1_ps(r.w))));
+    }
+    return result;
+}
+}
+
+bool Geometry::install(Commands &out)
+{
+    if (!out.fits(6 + words / 4 * 5 + 11)) return false;
+    set(out, NV097_SET_TRANSFORM_EXECUTION_MODE, NV097_SET_TRANSFORM_EXECUTION_MODE_MODE_PROGRAM |
+        (NV097_SET_TRANSFORM_EXECUTION_MODE_RANGE_MODE_PRIV << 2));
+    set(out, NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN, 0);
+    set(out, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
+    upload(out, plain);
+    upload(out, reflection);
+    upload(out, lit);
+    upload(out, skin);
+    const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
+    constants(out, 33, literals, 2);
+    return true;
+}
+
+bool Geometry::setView(Commands &out, const View &view)
+{
+    if (!out.fits(11)) return false;
+    const Float4 viewport[] = {view.scale, view.bias};
+    constants(out, 28, viewport, 2);
+    return true;
+}
+
+bool Geometry::setPose(Commands &out, const View &view, const Joint *pose,
+                       unsigned joints, const Part &part, const Matrix &lightColors)
+{
+    const unsigned n = !part.kind ? 1 : part.palette[2] < 0 ? 2 : 3;
+    if (!pose || !out.fits(38*n + 34)) return false;
+    for (unsigned i = 0; i < n; ++i)
+        if (unsigned(part.palette[i]) >= joints) return false;
+    for (unsigned i = 0; i < n; ++i) {
+        const Joint &joint = pose[part.palette[i]];
+        const Matrix transform = project(joint.world, view.projectionView);
+        constants(out, i*4, transform.rows, 4);
+        constants(out, 12+i*4, joint.lightDirections.rows, 4);
+    }
+    constants(out, 24, lightColors.rows, 4);
+    constants(out, 30, pose[part.palette[0]].world.rows, 3);
+    return true;
+}
+
+bool Geometry::draw(Commands &out, const Mesh &mesh, const Draw &d)
+{
+    const unsigned pairs = d.indexCount / 2;
+    if (!out.fits(33 + pairs + (pairs + 2046) / 2047)) return false;
+    const uint32_t base = uint32_t(reinterpret_cast<uintptr_t>(mesh.vertices(d))) & 0x03ffffffu;
+    const bool plainMode = d.shader == Shader::Plain;
+    const bool reflectionMode = d.shader == Shader::Reflection;
+    const unsigned stride = d.stride() << 8;
+    constexpr unsigned f = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+    constexpr unsigned color = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_D3D;
+    set(out, NV097_SET_TRANSFORM_PROGRAM_START, program(d.shader));
+    header(out, NV097_SET_VERTEX_DATA_ARRAY_FORMAT, 16);
+    for (unsigned slot = 0; slot < 16; ++slot) {
+        unsigned format = f;
+        if (slot == 0 || (slot == 2 && !plainMode)) format |= stride | (3u << 4);
+        if (slot == 3) format = color | stride | (4u << 4);
+        if (slot == 9 && !reflectionMode)
+            format |= stride | ((d.shader == Shader::Skin ? 4u : 3u) << 4);
+        *out.cursor++ = format;
+    }
+    set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET, base);
+    if (!plainMode) set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 8, base + 12);
+    set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 12, base + 24);
+    if (!reflectionMode) set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 36, base + (plainMode ? 12 : 28));
+    set(out, NV097_SET_BEGIN_END, NV097_SET_BEGIN_END_OP_TRIANGLES);
+    const auto *indices = mesh.indices(d);
+    for (unsigned i = 0; i < pairs;) {
+        const unsigned count = pairs - i < 2047 ? pairs - i : 2047;
+        header(out, 0x40000000u | NV097_ARRAY_ELEMENT16, count);
+        std::memcpy(out.cursor, indices + 2*i, count * 4);
+        out.cursor += count;
+        i += count;
+    }
+    if (d.indexCount & 1) set(out, 0x40000000u | NV097_ARRAY_ELEMENT32, indices[2*pairs]);
+    set(out, NV097_SET_BEGIN_END, NV097_SET_BEGIN_END_OP_END);
+    return true;
+}
+}

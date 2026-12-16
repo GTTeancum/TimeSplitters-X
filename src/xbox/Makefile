@@ -110,7 +110,10 @@ IOP_SRCS := $(addprefix $(IOP)/src/, \
 GAME_SRCS := $(GAME)/ts_overrides.cpp $(GAME)/vu1_native_ts.cpp $(GAME)/ts_native_math.cpp $(GAME)/ts_native_fp.cpp \
     $(GAME)/ts_native_game.cpp $(GAME)/ts_native_game2.cpp $(GAME)/ts_native_game3.cpp $(GAME)/ts_render_counters.cpp \
     $(GAME)/ts_game_hooks.cpp $(GAME)/ts_knobs.cpp $(EXTRA_GAME_SRCS)
-XBOX_SRCS := $(wildcard $(XBOX)/*.cpp)
+XBOX_SRCS := $(wildcard $(XBOX)/*.cpp $(XBOX)/native/*.cpp)
+EXTRA_XBOX_OBJS_FAST += $(OBJ)/src/xbox/native/geometry.obj $(OBJ)/src/xbox/native/scene.obj
+EXTRA_XBOX_OBJS_FAST += $(OBJ)/src/xbox/native/material.obj $(OBJ)/src/xbox/native/textures.obj
+EXTRA_XBOX_OBJS_FAST += $(OBJ)/src/xbox/native/rooms.obj $(OBJ)/src/xbox/native/world.obj
 # register_functions.cpp is replaced by a compact table (see the rule below).
 GEN_TABLE := $(OUT)/gen/register_functions_xbox.cpp
 # Every game function is compiled from a patched copy under build/xbox/gen
@@ -185,6 +188,8 @@ NXDK_WIN  := $(shell cygpath -m $(NXDK_DIR))
 NXDK_LIBS := $(addprefix $(NXDK_WIN)/lib/, xboxkrnl/libxboxkrnl.lib libpdclib.lib winmm.lib libwinapi.lib \
     libnxdk_hal.lib libnxdk.lib libnxdk_automount_d.lib libpbkit.lib nxdk_usb.lib libxboxrt.lib libzlib.lib \
     libpng.lib libc++.lib libSDL2.lib)
+XDK_LIB_DIR ?= C:/XDK/Xbox/lib
+NXDK_LIBS += $(XDK_LIB_DIR)/dsound.lib $(XDK_LIB_DIR)/libcmt.lib
 
 all: $(OUT)/TimeSplitters.iso
 
@@ -274,6 +279,10 @@ $(SHADERS)/gs_ps_%.inl: $(XBOX)/shaders/gs.ps.cg
 	@$(CGC) -profile fp20 $(PS_DEFINES_$*) -o $@.fp $< > /dev/null && $(FP20) $@.fp > $@ && rm -f $@.fp
 
 $(OBJ)/src/xbox/gs_nv2a_backend.obj: $(SHADER_INLS)
+$(OBJ)/src/xbox/native/geometry.obj: $(foreach v,plain env lit skin,$(SHADERS)/gs_xf_$(v).inl)
+$(OBJ)/src/xbox/native/geometry.obj: RUNTIME_FLAGS += -I$(SHADERS)
+$(OBJ)/src/xbox/native/material.obj: $(foreach v,$(PS_VARIANTS),$(SHADERS)/gs_ps_$(v).inl)
+$(OBJ)/src/xbox/native/material.obj: RUNTIME_FLAGS += -I$(SHADERS)
 # FAST_OBJS replaces RUNTIME_FLAGS above. Apply the game switches here
 # so optimized and size-optimized callers agree on native implementations.
 $(B_LOGIC_GAME_OBJS): RUNTIME_FLAGS += $(B_LOGIC_DEFINES)

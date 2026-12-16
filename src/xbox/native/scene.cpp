@@ -1,0 +1,106 @@
+#include "scene.h"
+#include <algorithm>
+
+namespace tsx {
+namespace {
+bool visible(const Camera &camera, const Bounds &bounds)
+{
+    for (const auto &plane : camera.planes) {
+        const float x = plane.x < 0 ? bounds.lower.x : bounds.upper.x;
+        const float y = plane.y < 0 ? bounds.lower.y : bounds.upper.y;
+        const float z = plane.z < 0 ? bounds.lower.z : bounds.upper.z;
+        if (plane.x*x + plane.y*y + plane.z*z + plane.w < 0) return false;
+    }
+    return true;
+}
+}
+
+bool Scene::prepare(const Camera *views, unsigned count, const Instance *instances, unsigned size,
+                    Prepared *scratch, Joint *storage, unsigned slots)
+{
+    if (!views || !count || count > 4 || (size && (!instances || !scratch || !storage))) return false;
+    stats = {};
+    invalidateState();
+    cameras = views;
+    cameraCount = count;
+    objects = instances;
+    objectCount = size;
+    ready = scratch;
+    poses = storage;
+    capacity = slots;
+    for (unsigned i = 0; i < size; ++i) ready[i] = {};
+    return true;
+}
+
+bool Scene::include(unsigned id, unsigned views)
+{
+    if (id >= objectCount) return false;
+    const auto &object = objects[id];
+    auto &entry = ready[id];
+    unsigned mask = views & object.playerMask & ((1u << cameraCount) - 1u) & ~entry.views;
+    for (unsigned i = 0; i < cameraCount; ++i) {
+        if ((mask & (1u << i)) && !visible(cameras[i], object.bounds)) {
+            ++stats.culled;
+            mask &= ~(1u << i);
+        }
+    }
+    if (!mask) return true;
+    if (!entry.pose) {
+        if (!object.mesh || !object.world || !object.jointCount ||
+            object.jointCount > capacity - stats.poseJoints ||
+            (object.mesh->lighting && !object.lightDirections)) return false;
+        Joint *dst = poses + stats.poseJoints;
+        for (unsigned i = 0; i < object.jointCount; ++i) {
+            dst[i].world = object.world[i];
+            dst[i].lightDirections = object.lightDirections ? object.lightDirections[i] : Matrix{};
+        }
+        entry.pose = dst;
+        stats.poseJoints += object.jointCount;
+        ++stats.visibleObjects;
+    }
+    const unsigned before = entry.views;
+    entry.views |= mask;
+    if (!(before & (before - 1)) && (entry.views & (entry.views - 1))) ++stats.sharedPoses;
+    return true;
+}
+
+bool Scene::visit(unsigned camera, unsigned id, Clip portal, Visit &out)
+{
+    if (camera >= cameraCount || id >= objectCount || !(ready[id].views & (1u << camera))) return false;
+    const auto &viewport = cameras[camera].viewport;
+    const Clip clip{std::max(viewport.left, portal.left), std::max(viewport.top, portal.top),
+                    std::min(viewport.right, portal.right), std::min(viewport.bottom, portal.bottom)};
+    if (clip.left >= clip.right || clip.top >= clip.bottom) return false;
+    ++stats.roomVisits;
+    out = {objects + id, ready[id].pose, clip, camera};
+    return true;
+}
+
+bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pass,
+                   const Visit &visit, unsigned part, unsigned batch)
+{
+    const auto &object = *visit.object;
+    const Mesh &mesh = *object.mesh;
+    if (part >= mesh.partCount || visit.camera >= cameraCount) return false;
+    const Part &p = mesh.parts()[part];
+    if (batch >= p.count) return false;
+    const Draw &d = mesh.draws()[p.first + batch];
+    Commands pending = commands;
+    MaterialState state = materials;
+    if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
+        return false;
+    if (!state.bind(pending, textures, d, pass, visit.clip)) return false;
+    if ((currentCamera != visit.camera || currentPose != visit.pose || currentPart != &p) &&
+        !Geometry::setPose(pending, cameras[visit.camera].view, visit.pose, object.jointCount,
+                           p, object.lightColors)) return false;
+    if (!Geometry::draw(pending, mesh, d)) return false;
+    commands = pending;
+    currentCamera = visit.camera;
+    currentPose = visit.pose;
+    currentPart = &p;
+    materials = state;
+    ++stats.draws;
+    stats.triangles += d.indexCount / 3;
+    return true;
+}
+}

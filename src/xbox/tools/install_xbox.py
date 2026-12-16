@@ -63,6 +63,10 @@ def main():
     flags = (BUILD / "gen/measure.flags").read_text().split()
     if "-DTS_XBOX60_HDD=1" not in flags or not xbe.is_file():
         raise ValueError("Build the Xbox HDD executable first")
+    executable = xbe.read_bytes()
+    if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
+                                                b"D:\\effects.xsb", b"D:\\music\\")):
+        raise ValueError("This executable lacks native mesh, texture or audio support")
     if "-DTS_XBOX60_QA=1" in flags:
         print("This executable includes Xbox diagnostics.", flush=True)
     if not args.image.is_file():
@@ -76,22 +80,28 @@ def main():
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix="convert-") as temp:
         stage = Path(temp) / destination.name
         stage.mkdir()
-        iso = stage / "ps2disc.iso"
+        iso = Path(temp) / "input.iso"
+        source = Path(temp) / "game-data"
         image_to_iso(args.image, iso)
-        extract(iso, stage / "game-data")
-        pack = stage / "textures.xtp"
+        extract(iso, source)
+        pack = stage / "textures.xtn"
         env = dict(os.environ, TEMP=temp, TMP=temp, TMPDIR=temp, HOME=temp, USERPROFILE=temp,
                    LOCALAPPDATA=temp, APPDATA=temp, XDG_CACHE_HOME=temp)
-        # Preserve the extracted PAK. Only the staged sector image gets
-        # the same Xbox button glyphs as the build system's disc.
-        subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xboxglyphs.py"), "patch", str(iso)],
+        # Bake controller glyphs into the native art without editing the source.
+        misc = source / "PAK/MISC.PAK"
+        subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xboxglyphs.py"), "patch", str(misc)],
                        cwd=ROOT, env=env, check=True)
         subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xtpbuild.py"),
-                        str(stage / "game-data/PAK/MISC.PAK"), str(pack)],
+                        str(misc), str(pack), "--native"],
                        cwd=ROOT, env=env, check=True)
         with pack.open("rb") as src:
-            if src.read(4) != b"XTP1" or pack.stat().st_size < 2048:
+            if src.read(4) != b"XTN1" or pack.stat().st_size < 2048:
                 raise ValueError("Invalid Xbox texture pack")
+        subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xmesh.py"),
+                        str(source / "PAK"), str(stage / "geometry.xms")],
+                       cwd=ROOT, env=env, check=True)
+        subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xaudio.py"),
+                        str(source), str(stage)], cwd=ROOT, env=env, check=True)
         for src in [xbe, *(ROOT / "src/xbox/assets" / name for name in
                            ("TitleMeta.xbx", "TitleImage.xbx", "SaveImage.xbx"))]:
             dst = stage / src.name

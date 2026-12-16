@@ -865,6 +865,48 @@ def choose_uncompressed(tex, exact):
     tex.data = b"".join(swizzle(convert(level).astype(dtype)).tobytes() for level in tex.levels)
 
 
+def write_native(path, textures, order, sources):
+    """Direct Xbox IDs for numbered art and a sorted name table for UI art.
+
+    Each page can be placed independently in contiguous GPU memory. Only the
+    installer handles source file paths, palette expansion and mip generation.
+    """
+    dims = {name: levels[0].shape[::-1] for name, _, levels in sources}
+    records, named, pages = {}, [], []
+    for key in order:
+        tex = textures[key]
+        if not pages or ((len(pages[-1])+127) & ~127) + len(tex.data) > 256*1024:
+            pages.append(bytearray())
+        page = pages[-1]
+        page.extend(bytes(-len(page) % 128))
+        for name in tex.names:
+            if name not in dims or name in records:
+                raise ValueError(f"Duplicate or unknown texture {name}")
+            if name.startswith("textures/misc/"):
+                named.append(name)
+            records[name] = struct.pack("<II4H4B", len(page), len(tex.data), *dims[name],
+                                        tex.width, tex.height, len(pages)-1, tex.format,
+                                        len(tex.levels), tex.flags)
+        page.extend(tex.data)
+    numbered = len(records) - len(named)
+    if len(pages) > 256:
+        raise ValueError("Native texture catalog exceeds its page index")
+    names = [f"textures/{i:04d}.qpm" for i in range(numbered)] + sorted(named)
+    if not numbered or set(names) != set(dims) or len(sources) != len(names):
+        raise ValueError("Incomplete native texture catalog")
+    with open(path, "xb") as out:
+        out.write(struct.pack("<4sIII", b"XTN1", numbered, len(named), len(pages)))
+        for name in names:
+            out.write(records[name])
+        for name in sorted(named):
+            out.write(struct.pack("<48s", name.encode("ascii")))
+        for page in pages:
+            out.write(struct.pack("<I", len(page)))
+        for page in pages:
+            out.write(bytes(-out.tell() % 2048))
+            out.write(page)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("pak", help="the game's MISC.PAK")
@@ -873,8 +915,11 @@ def main():
     parser.add_argument("--dump", help="the PC port's texture dump (textures/dump)")
     parser.add_argument("--from-dump", action="store_true", help="also pack textures found only in --dump")
     parser.add_argument("--preview", help="write loose .dds files here")
+    parser.add_argument("--native", action="store_true", help="build the direct-ID Xbox texture catalog")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="encoder processes")
     args = parser.parse_args()
+    if args.native and (args.from_dump or args.replacements):
+        parser.error("Native catalogs use the supplied disc assets")
     started = time.time()
     clock = {}
 
@@ -889,22 +934,44 @@ def main():
         parsed = parse_qpm(data)
         if parsed:
             sources.append((name,) + parsed)
+        elif args.native:
+            raise ValueError(f"Unsupported texture {name}")
     skipped = {"non-power-of-two": 0, "alpha above 0x80": 0, "duplicate": 0}  # files
     pow2 = []
     for name, kind, levels in sources:
         h, w = levels[0].shape
         if w & (w - 1) or h & (h - 1):
+            if args.native:
+                # Keep authored coordinates and dimensions. Fill unused
+                # edge texels so linear filtering cannot pick up garbage.
+                tw, th = 1 << (w-1).bit_length(), 1 << (h-1).bit_length()
+                padded = [np.pad(level, ((0, max(1, th >> i)-level.shape[0]),
+                                         (0, max(1, tw >> i)-level.shape[1])), mode="edge")
+                          for i, level in enumerate(levels)]
+                pow2.append((name, kind, padded))
+                continue
             skipped["non-power-of-two"] += 1
         else:
             pow2.append((name, kind, levels))
-    keys = pc_keys([levels[0] for _, _, levels in pow2])
+    if args.native:
+        # Identical first levels can carry different authored mip levels.
+        import hashlib
+        keys = []
+        for _, _, levels in pow2:
+            digest = hashlib.sha256()
+            for level in levels:
+                digest.update(struct.pack("<II", *level.shape))
+                digest.update(level.tobytes())
+            keys.append(digest.digest())
+    else:
+        keys = pc_keys([levels[0] for _, _, levels in pow2])
     textures = {}
     order = []
     for (name, kind, levels), key in zip(pow2, keys):
         known = textures.get(key)
         if known is not None:
             if not np.array_equal(known.gs0, levels[0]):
-                sys.exit("key collision: %s and %s share %016x" % (known.names[0], name, key))
+                sys.exit("key collision: %s and %s share %s" % (known.names[0], name, key))
             known.names.append(name)
             skipped["duplicate"] += 1
             if len(levels) > len(known.gs_levels):  # prefer the copy with the game's mips
@@ -948,6 +1015,11 @@ def main():
         tex = textures[key]
         tex.alpha = alpha_class(np.concatenate([(level >> 24).ravel() for level in tex.gs_levels]))
         if tex.alpha == "high":
+            if args.native:
+                tex.flags &= ~FLAG_UNIT_ALPHA
+                tex.authored = [np.ascontiguousarray(level).view(np.uint8).reshape(level.shape + (4,))
+                                for level in tex.gs_levels]
+                continue
             skipped["alpha above 0x80"] += 1
             high_alpha.add(key)
             del textures[key]
@@ -1014,7 +1086,9 @@ def main():
         if tex.replacement:
             tex.flags |= FLAG_REPLACEMENT
         tex.chain = build_chain(tex.authored, binary)
-        if tex.width >= 8 and tex.height >= 8:
+        if args.native and (tex.alpha == "high" or any(n.startswith("textures/misc/") for n in tex.names)):
+            choose_uncompressed(tex, True)
+        elif tex.width >= 8 and tex.height >= 8:
             tex.format = FMT_DXT1 if tex.alpha == "unit" else FMT_DXT5
             count = len(level_sizes(tex.width, tex.height, True))
             tex.levels = tex.chain[:count]
@@ -1055,6 +1129,10 @@ def main():
             tex.preview = [encoded[s:s + n].tobytes() for s, n in span]
             tex.data = b"".join(tex.preview)
     clock["DXT encode"] = time.time() - t
+    if args.native:
+        write_native(args.output, textures, order, sources)
+        print(f"[xtn] {len(sources)} source textures, {len(order)} unique mip chains")
+        return
 
     # 7. Write the pack: index sorted by key, data in MISC.PAK order.
     t = time.time()

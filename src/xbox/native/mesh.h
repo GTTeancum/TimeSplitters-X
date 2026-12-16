@@ -1,0 +1,57 @@
+#pragma once
+#include <cstdint>
+#include <cstdio>
+
+namespace tsx {
+enum class Shader : uint8_t { Plain = 0, Reflection = 2, Lit = 3, Skin = 4 };
+
+struct Part {
+    int8_t kind, joint, parent, child, sibling, link;
+    uint8_t flags, extra;
+    int8_t palette[3], reserved;
+    uint16_t first, count;
+};
+
+struct Draw {
+    uint32_t texture, material[3], vertexOffset, indexOffset;
+    uint16_t vertexCount, indexCount;
+    Shader shader;
+    uint8_t layer;
+    uint16_t part;
+    unsigned stride() const {
+        return shader == Shader::Skin ? 44 : shader == Shader::Lit ? 40 : 28;
+    }
+};
+
+struct Mesh {
+    uint32_t partCount, jointCount, lighting, drawCount;
+    uint32_t vertexStart, vertexBytes, indexStart, indexBytes;
+    const Part *parts() const { return reinterpret_cast<const Part *>(this + 1); }
+    const Draw *draws() const { return reinterpret_cast<const Draw *>(parts() + partCount); }
+    const uint8_t *vertices(const Draw &d) const {
+        return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;
+    }
+    const uint16_t *indices(const Draw &d) const {
+        return reinterpret_cast<const uint16_t *>(reinterpret_cast<const uint8_t *>(this)
+                                                  + indexStart + d.indexOffset);
+    }
+};
+static_assert(sizeof(Mesh) == 32 && sizeof(Part) == 16 && sizeof(Draw) == 32);
+
+struct MeshLocation { uint32_t offset, size; };
+
+class MeshArchive {
+    std::FILE *file = nullptr;
+    uint32_t directory = 0, count = 0;
+public:
+    MeshArchive() = default;
+    MeshArchive(const MeshArchive &) = delete;
+    MeshArchive &operator=(const MeshArchive &) = delete;
+    ~MeshArchive() { if (file) std::fclose(file); }
+    bool open();
+    bool find(const char *asset, uint32_t room, MeshLocation &out);
+    bool read(MeshLocation location, void *storage, uint32_t capacity);
+    // The caller owns contiguous GPU-visible storage until its last use retires.
+    const Mesh *load(MeshLocation location, void *storage, uint32_t capacity);
+};
+}

@@ -1,0 +1,143 @@
+#include "world.h"
+#include <xboxkrnl/xboxkrnl.h>
+#include <algorithm>
+#include <new>
+
+namespace tsx {
+namespace {
+constexpr Matrix identity{{{1,0,0,0}, {0,1,0,0}, {0,0,1,0}, {0,0,0,1}}};
+constexpr unsigned end = ~0u;
+}
+World::Resident::~Resident()
+{
+    if (storage) MmFreeContiguousMemory(storage);
+}
+
+bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
+                           const char *const *effects, unsigned effectCount, Limits limits)
+{
+    loaded = frameReady = false;
+    if ((count && !models) || (effectCount && !effects) || !archive.open() ||
+        !textures.open() || !rooms.load(archive, level)) return false;
+    const unsigned n = rooms.size();
+    if (count > 65535 || limits.instances > 65535 || limits.joints > 65535 ||
+        limits.links > 65535 || !limits.geometryAndTextures) return false;
+    assets.reset();
+    objects.reset();
+    prepared.reset();
+    poses.reset();
+    members.reset();
+    heads.reset();
+    geometryBytes = 0;
+    modelCount = count;
+    objectLimit = n + limits.instances;
+    poseLimit = n + limits.joints;
+    linkLimit = n + limits.links;
+    textures.beginSelection();
+    if (!textures.loadAfterFence(0)) return false;
+    assets.reset(new (std::nothrow) Resident[n + count]);
+    if (!assets) return false;
+    for (unsigned i = 0; i < n + count; ++i) {
+        const ModelRequest request = i < n ? ModelRequest{level, i+1} : models[i-n];
+        MeshLocation loc;
+        if (!archive.find(request.name, request.room, loc)) return false;
+        const unsigned bytes = (loc.size + 4095u) & ~4095u;
+        if (bytes > limits.geometryAndTextures - geometryBytes) return false;
+        auto &slot = assets[i];
+        // Indices and hierarchy are read by the CPU. Keep this allocation
+        // cacheable while exposing the same contiguous vertices to NV2A.
+        slot.storage = MmAllocateContiguousMemoryEx(bytes, 0, 0x03ffafffu, 4096, PAGE_READWRITE);
+        if (!slot.storage) return false;
+        geometryBytes += bytes;
+        slot.mesh = archive.load(loc, slot.storage, bytes);
+        if (!slot.mesh || !textures.select(*slot.mesh)) return false;
+    }
+    for (unsigned i = 0; i < effectCount; ++i)
+        if (!textures.select(textures.find(effects[i]))) return false;
+    if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
+    objects.reset(new (std::nothrow) Instance[objectLimit]);
+    prepared.reset(new (std::nothrow) Prepared[objectLimit]);
+    poses.reset(new (std::nothrow) Joint[poseLimit]);
+    members.reset(new (std::nothrow) Member[linkLimit]);
+    heads.reset(new (std::nothrow) unsigned[n]);
+    if (!objects || !prepared || !poses || !members || !heads) return false;
+    for (unsigned i = 0; i < n; ++i) {
+        const auto &r = rooms.get(i+1);
+        Bounds box{{r.lower.x,r.lower.y,r.lower.z,1}, {r.upper.x,r.upper.y,r.upper.z,1}};
+        objects[i] = {assets[i].mesh, box, &identity, &identity, identity, 1, 15};
+    }
+    loaded = true;
+    return true;
+}
+
+bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
+                    const Placement *items, unsigned count)
+{
+    frameReady = false;
+    const unsigned n = rooms.size();
+    if (!loaded || (count && !items) || count > objectLimit-n ||
+        !rooms.update(cameras, origins, players)) return false;
+    if (!scene.prepare(cameras, players, objects.get(), n+count, prepared.get(), poses.get(), poseLimit))
+        return false;
+    for (unsigned i = 0; i < n; ++i) {
+        heads[i] = i;
+        members[i] = {i, end};
+        if (!scene.include(i, rooms.viewMask(i+1))) return false;
+    }
+    // Prepend in reverse so room lists keep the game's instance order.
+    unsigned used = n;
+    for (unsigned i = count; i--;) {
+        const Placement &item = items[i];
+        if (item.model >= modelCount || (item.roomCount && !item.rooms)) return false;
+        unsigned mask = 0;
+        objects[n+i] = item.object;
+        objects[n+i].mesh = assets[n+item.model].mesh;
+        for (unsigned j = 0; j < item.roomCount; ++j) {
+            const unsigned id = item.rooms[j];
+            if (!id || id > n) return false;
+            const unsigned views = rooms.viewMask(id);
+            if (!views) continue;
+            mask |= views;
+            if (used == linkLimit) return false;
+            members[used] = {n+i, heads[id-1]};
+            heads[id-1] = used++;
+        }
+        if (!scene.include(n+i, mask)) return false;
+    }
+    frameReady = true;
+    return true;
+}
+
+bool World::drawLayer(Commands &out, unsigned camera, unsigned id, unsigned layer, const Pass &pass)
+{
+    const Clip clip = rooms.visibility(camera,id).clip;
+    for (unsigned entry = heads[id-1]; entry != end; entry = members[entry].next) {
+        Visit visit;
+        if (!scene.visit(camera, members[entry].object, clip, visit)) continue;
+        const Mesh &mesh = *visit.object->mesh;
+        for (unsigned part = 0; part < mesh.partCount; ++part) {
+            const auto &p = mesh.parts()[part];
+            for (unsigned batch = 0; batch < p.count; ++batch) {
+                if (mesh.draws()[p.first+batch].layer != layer) continue;
+                if (!scene.submit(out, textures, pass, visit, part, batch)) return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool World::draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent)
+{
+    const unsigned n = rooms.visibleCount(camera);
+    if (!frameReady || !n) return false;
+    scene.invalidateState();
+    Commands cursor = out;
+    for (unsigned i = 0; i < n; ++i) {
+        const unsigned id = rooms.at(camera, i);
+        if (!drawLayer(cursor, camera, id, 0, solid) ||
+            !drawLayer(cursor, camera, id, 1, transparent)) return false;
+    }
+    out = cursor;
+    return true;
+}
+}

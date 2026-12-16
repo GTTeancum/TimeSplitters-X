@@ -1,0 +1,87 @@
+#include "mesh.h"
+#include <cstring>
+
+namespace tsx {
+bool MeshArchive::open()
+{
+    if (file) return true;
+    auto *f = std::fopen("D:\\geometry.xms", "rb");
+    if (!f) return false;
+    struct Header { char magic[4]; uint32_t count, directory, stride; } h;
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS1",4) ||
+        h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
+        h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
+        std::ftell(f) != long(h.directory + h.count * 64)) {
+        std::fclose(f);
+        return false;
+    }
+    file = f;
+    directory = h.directory;
+    count = h.count;
+    return true;
+}
+
+bool MeshArchive::find(const char *asset, uint32_t room, MeshLocation &out)
+{
+    out = {};
+    if (!file || !asset || std::strlen(asset) > 48) return false;
+    struct Entry { char name[48]; uint32_t room; MeshLocation location; uint32_t reserved; } e;
+    static_assert(sizeof e == 64);
+    uint32_t low = 0, high = count;
+    while (low < high) {
+        const uint32_t mid = low + (high - low) / 2;
+        if (std::fseek(file, directory + mid * 64, SEEK_SET) ||
+            std::fread(&e, 1, sizeof e, file) != sizeof e) return false;
+        const int order = std::strncmp(asset, e.name, sizeof e.name);
+        if (order < 0 || (!order && room < e.room)) high = mid;
+        else if (order > 0 || room > e.room) low = mid + 1;
+        else {
+            out = e.location;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MeshArchive::read(MeshLocation loc, void *storage, uint32_t capacity)
+{
+    if (!file || !storage || !loc.size ||
+        loc.offset < 2048 || (loc.offset & 2047) || loc.offset > directory ||
+        loc.size > directory - loc.offset || loc.size > capacity ||
+        std::fseek(file, loc.offset, SEEK_SET) ||
+        std::fread(storage, 1, loc.size, file) != loc.size) return false;
+    return true;
+}
+
+const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity)
+{
+    if ((reinterpret_cast<uintptr_t>(storage) & 63) || loc.size < sizeof(Mesh) ||
+        !read(loc, storage, capacity)) return nullptr;
+    const auto *m = static_cast<const Mesh *>(storage);
+    if (!m->partCount || m->partCount > 65535 || m->drawCount > 65535 ||
+        ((m->vertexStart | m->indexStart) & 63) ||
+        m->vertexStart < sizeof(Mesh) + m->partCount * sizeof(Part) + m->drawCount * sizeof(Draw) ||
+        m->indexStart > loc.size || m->vertexStart > m->indexStart ||
+        m->vertexBytes > m->indexStart - m->vertexStart ||
+        m->indexBytes != loc.size - m->indexStart) return nullptr;
+    unsigned next = 0;
+    for (unsigned i = 0; i < m->partCount; ++i) {
+        const auto &part = m->parts()[i];
+        if (part.first != next || part.count > m->drawCount - next) return nullptr;
+        for (unsigned j = 0; j < part.count; ++j) {
+            const auto &d = m->draws()[next++];
+            if (d.part != i || d.layer > 1 || !d.vertexCount || !d.indexCount || d.indexCount % 3 ||
+                (d.shader != Shader::Plain && d.shader != Shader::Reflection &&
+                 d.shader != Shader::Lit && d.shader != Shader::Skin) ||
+                (d.vertexOffset & 15) || (d.indexOffset & 3) ||
+                d.vertexOffset > m->vertexBytes || d.vertexCount * d.stride() > m->vertexBytes - d.vertexOffset ||
+                d.indexOffset > m->indexBytes || d.indexCount * 2u > m->indexBytes - d.indexOffset)
+                return nullptr;
+            const auto *index = m->indices(d);
+            for (unsigned k = 0; k < d.indexCount; ++k)
+                if (index[k] >= d.vertexCount) return nullptr;
+        }
+    }
+    return next == m->drawCount ? m : nullptr;
+}
+}

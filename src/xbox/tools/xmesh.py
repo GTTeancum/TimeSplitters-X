@@ -1,0 +1,209 @@
+"""Convert the disc's object and room meshes into independent Xbox draw buffers."""
+from pathlib import Path
+import struct
+import sys
+
+
+def entries(path):
+    with path.open("rb") as f:
+        magic, offset, size = struct.unpack("<4sII", f.read(12))
+        if magic != b"P4CK" or size % 60 or offset + size > path.stat().st_size:
+            raise ValueError(f"Invalid directory in {path}")
+        f.seek(offset)
+        for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size)):
+            name = raw.partition(b"\0")[0].decode("ascii")
+            if name == "ob/zzz.raw" and length == 0:
+                continue
+            if flags or not length or start + length > path.stat().st_size:
+                raise ValueError(f"Invalid mesh entry {name}")
+            f.seek(start)
+            yield name, f.read(length)
+
+
+def align(buf, multiple):
+    buf.extend(bytes(-len(buf) % multiple))
+    return len(buf)
+
+
+def objects(data):
+    textures, root, portals = struct.unpack_from("<3I", data)
+    if not portals:
+        yield 0, textures, root
+        return
+    # Room zero is the exterior sentinel. Both tiles and levels use this table.
+    for room, pos in enumerate(range(root + 44, portals - 3, 44), 1):
+        obj, = struct.unpack_from("<I", data, pos)
+        if not obj:
+            break
+        yield room, textures, obj
+
+
+def vertex(data, streams, i, mode, palette):
+    _, xyz, tex, rgba, bone, normal = streams
+    pos = data[xyz + 12*i:xyz + 12*i + 12]
+    r, g, b, a = struct.unpack_from("<4B", data, rgba + 4*i)
+    color = bytes((b, g, r, a))
+    uv = tex + 16*i
+    if mode == 2:  # reflection vector in place of texture coordinates
+        return pos + data[uv:uv+12] + color
+    stq = data[uv:uv+12]
+    if not (struct.unpack_from("<I", stq, 8)[0] & 0x7fffffff):
+        stq = stq[:8] + struct.pack("<f", 1.0)
+    if mode == 0:
+        return pos + stq + color
+    lit = pos + data[normal + 12*i:normal + 12*i + 12] + color + stq
+    if mode == 3:
+        return lit
+    joint, = struct.unpack_from("<I", data, bone + 4*i)
+    # Shader addresses a four-register matrix per local palette slot.
+    return lit + struct.pack("<f", 4.0 * palette.index(joint))
+
+
+def batches(data, cursor, streams):
+    while True:
+        material, first, count, start, n, mode = struct.unpack_from("<6i", data, cursor)
+        cursor += 24
+        if mode < 0:
+            return
+        if mode not in (0, 2, 3, 4) or min(first, start) < 0 or not 0 < count <= n <= 65535:
+            raise ValueError(f"Invalid mesh group at {cursor-24:#x}")
+        lengths = []
+        for i in range(first, first + count):
+            size, flags, attributes = struct.unpack_from("<3I", data, streams[0] + 16*i)
+            if flags != 0x302e4000 or attributes != 0x412 or (size & 32767) < 3:
+                raise ValueError(f"Unsupported primitive at {cursor-24:#x}")
+            lengths.append(size & 32767)
+        if sum(lengths) != n:
+            raise ValueError("Strip sizes do not match vertex range")
+        yield material, mode, start, lengths
+
+
+def mesh(data, textures, obj):
+    parts, joints, lighting = struct.unpack_from("<3I", data, obj)
+    base = obj - parts * 80
+    if base < 0 or not parts:
+        raise ValueError("Invalid part table")
+    vertices, indices, hierarchy, draws = (bytearray() for _ in range(4))
+    for part in range(parts):
+        p = base + part * 80
+        kind, joint, parent, child, sibling, link, flags, extra = struct.unpack_from("<6b2B", data, p)
+        palette = [joint, -1, -1]
+        if kind in (1, 2, 3):
+            if not 0 <= parent < parts or not 0 <= child < parts:
+                raise ValueError("Invalid joint reference")
+            palette = [struct.unpack_from("<b", data, base + slot*80 + 1)[0]
+                       for slot in (parent, child)] + [joint]
+        first_draw = len(draws) // 32
+        for layer in (0, 1):
+            cursor, = struct.unpack_from("<I", data, p + 8 + layer*4)
+            if not cursor:
+                continue
+            streams = struct.unpack_from("<6I", data, p + 20 + layer*24)
+            # Combine only consecutive batches with identical material and
+            # shader state. An index is local to this draw, never to another pose.
+            previous = None
+            unique = {}
+            ib = 0
+            for material, mode, start, lengths in batches(data, cursor, streams):
+                if material < -1:
+                    raise ValueError("Invalid texture slot")
+                texture = (struct.unpack_from("<4I", data, textures + material*16)
+                           if material >= 0 else (0xffffffff, 0, 0, 0))
+                key = (texture, mode)
+                added = 3 * (sum(lengths) - 2 * len(lengths))
+                if added > 65535:
+                    raise ValueError("Draw exceeds Xbox index count")
+                if (previous != key or len(unique) + sum(lengths) > 65535
+                        or (len(indices)-ib)//2 + added > 65535):
+                    previous = key
+                    unique = {}
+                    vb = align(vertices, 16)
+                    ib = align(indices, 4)
+                    draws.extend(struct.pack("<4I2I2H2BH", *texture, vb, ib, 0, 0, mode, layer, part))
+                stride = {0: 28, 2: 28, 3: 40, 4: 44}[mode]
+                for length in lengths:
+                    strip = []
+                    for i in range(start, start + length):
+                        row = vertex(data, streams, i, mode, palette)
+                        if len(row) != stride:
+                            raise ValueError("Short vertex")
+                        index = unique.get(row)
+                        if index is None:
+                            index = len(unique)
+                            unique[row] = index
+                            vertices.extend(row)
+                        strip.append(index)
+                    start += length
+                    for i in range(2, length):
+                        a, b, c = strip[i-2:i+1]
+                        if i & 1:
+                            a, b = b, a
+                        indices.extend(struct.pack("<3H", a, b, c))
+                struct.pack_into("<HH", draws, len(draws)-8, len(unique), (len(indices)-ib)//2)
+        hierarchy.extend(struct.pack("<6b2B3bxHH", kind, joint, parent, child, sibling, link,
+                                     flags, extra, *palette, first_draw, len(draws)//32 - first_draw))
+    result = bytearray(32) + hierarchy + draws
+    vb = align(result, 64)
+    result.extend(vertices)
+    ib = align(result, 64)
+    result.extend(indices)
+    struct.pack_into("<8I", result, 0, parts, joints, lighting, len(draws)//32,
+                     vb, len(vertices), ib, len(indices))
+    return result
+
+
+def graph(data):
+    """One shared room graph. Room and portal numbers are one-based."""
+    _, root, portals = struct.unpack_from("<3I", data)
+    rooms, edges, faces, points = (bytearray() for _ in range(4))
+    for room, _, _ in objects(data):
+        pos = root + room*44
+        links = struct.unpack_from("<I", data, pos + 4)[0]
+        count = struct.unpack_from("<I", data, links)[0] if links else 0
+        rooms.extend(data[pos+20:pos+44])
+        rooms.extend(struct.pack("<II", len(edges)//4, count))
+        if count:
+            edges.extend(data[links+4:links+4+count*4])
+    for i in range(portals+4, len(data), 4):
+        offset, = struct.unpack_from("<I", data, i)
+        if not offset:
+            break
+        a, b, x, y, z, n, flags = struct.unpack_from("<ii3fHH", data, offset)
+        if not 3 <= n <= 64:
+            raise ValueError("Invalid portal polygon")
+        faces.extend(struct.pack("<ii3fIHH", a, b, x, y, z, len(points)//12, n, flags))
+        points.extend(data[offset+24:offset+24+12*n])
+    return (struct.pack("<4s4I", b"XRG1", len(rooms)//32, len(edges)//4, len(faces)//28, len(points)//12)
+            + rooms + edges + faces + points)
+
+
+def build(folder, output):
+    directory = []
+    with output.open("xb") as out:
+        out.write(bytes(16))
+        for archive in ("OB.PAK", "BG.PAK"):
+            for name, data in entries(folder / archive):
+                try:
+                    if struct.unpack_from("<I", data, 8)[0]:
+                        blob = graph(data)
+                        out.write(bytes(-out.tell() % 2048))
+                        directory.append((name.encode("ascii"), 0, out.tell(), len(blob)))
+                        out.write(blob)
+                    for room, textures, obj in objects(data):
+                        blob = mesh(data, textures, obj)
+                        out.write(bytes(-out.tell() % 2048))
+                        directory.append((name.encode("ascii"), room, out.tell(), len(blob)))
+                        out.write(blob)
+                except (ValueError, struct.error, IndexError) as error:
+                    raise ValueError(f"{name}: {error}") from error
+        if not directory:
+            raise ValueError("Empty geometry archive")
+        offset = out.tell()
+        for entry in sorted(directory):
+            out.write(struct.pack("<48sIII4x", *entry))
+        out.seek(0)
+        out.write(struct.pack("<4sIII", b"XMS1", len(directory), offset, 64))
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]), Path(sys.argv[2]))
