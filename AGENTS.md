@@ -1,5 +1,7 @@
 # TimeSplitters-X project rules
 
+**TimeSplitters-X only.** The native Xbox rewrite requirement, priority order, decision rule and verification requirements in this file apply exclusively to TimeSplitters-X. Do not apply them to any other project.
+
 ## Mandatory native Xbox engine rewrite
 
 Target only the original 64 MiB Xbox. Deliver sustained 60 FPS across all gameplay modes, including busy four-player split screen. The hard floor is 30 FPS. Preserve visual content, sound, controls, gameplay, progression and game speed.
@@ -19,8 +21,6 @@ The following seven replacements are required.
 Design memory residency and streaming for shared 64 MiB RAM across all seven areas. Include any required format conversions in the installer. Only the installer and offline tools may target the host.
 
 ## Mandatory priority order
-
-This priority order and the decision rule below apply only to TimeSplitters-X. Do not carry them into other projects.
 
 Choose work by severity and expected impact on displayed frame time. The seven replacements above define scope. Use the following order to schedule them.
 
