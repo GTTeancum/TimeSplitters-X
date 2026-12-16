@@ -245,12 +245,12 @@ bool Roster::advanceFlight(Flight &f)
     for (unsigned i=nearby.next();i<count;i=nearby.next()) {
         ++actions.bodyCandidates;
         if (!actors[i].active || i==f.source) continue;
-        const auto &object = objects[i].object;
-        const auto &box = object.bounds;
-        const auto feet = actors[i].feet;
-        const float r = std::max(1.f,box.upper.x-feet.x);
-        const float y = std::min(feet.y-0.5f,box.lower.y);
-        const float h = std::max(feet.y+2.5f,box.upper.y)-y;
+        const auto &a = actors[i];
+        const auto &b = a.contactMesh->bounds();
+        const auto feet = a.feet;
+        const float r = std::max(1.f,(feet.x+a.contactWidth)-feet.x);
+        const float y = std::min(feet.y-0.5f,feet.y+b.minY);
+        const float h = std::max(feet.y+2.5f,feet.y+b.maxY)-y;
         const float entry = contact(f.origin,d,{feet.x,y,feet.z},h,r*r);
         if (entry>=nearest) continue;
         unsigned part = 0;
@@ -307,13 +307,7 @@ bool Roster::updateActions()
     if (sampleFailed) return false;
     for (unsigned i=0; i<count; ++i) {
         if (!collectors[i].active || actors[i].active) continue;
-        // A lethal contact replaced the pose after collision. Resample its
-        // initial death frame in the same slots before any viewport draws.
-        Joint *dst = objects[i].object.sampled;
-        if (!place(i)) return false;
-        auto &object = objects[i].object;
-        if (dst && !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
-        object.sampled = dst;
+        collectors[i].active=false;
     }
     return true;
 }

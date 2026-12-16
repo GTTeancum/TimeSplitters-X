@@ -66,7 +66,8 @@ bool Match::place(unsigned index, const Point *drop)
     LightPair pair{};
     Matrix colors{}, light{};
     if (mesh->lighting) {
-        colors=world.graph().illuminate(p,pair,0);
+        world.graph().trackLights(p,pair,0);
+        colors=world.graph().lightPalette(pair);
         entry.directions=pair.directions;
         light=objectLights(entry.directions,root);
     }

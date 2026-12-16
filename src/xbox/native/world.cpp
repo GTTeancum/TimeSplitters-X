@@ -248,6 +248,8 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
             if (!mask) continue;
             unsigned owner[4]{};
             mask=rooms.actorWindows(home,object.bounds,mask,owner,object.actorClips);
+            if (!mask) continue;
+            if (item.lighting) shadeActor(object,*item.lighting,home);
             if (!scene.include(base+i,mask)) return false;
             mask=prepared[base+i].views;
             for (unsigned v=0;v<players;++v) {

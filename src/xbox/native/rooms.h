@@ -25,10 +25,14 @@ struct RoomView { Clip clip; int depth; };
 struct LightPair {
     unsigned index[2]{~0u,~0u};
     Point center[2]{}, color[2]{};
+    Point position{};
+    float distanceSquared[2]{};
+    bool located=false;
     Matrix directions{};
 };
 struct LightStats {
     unsigned queries, candidates, peak, empty, indexBytes;
+    unsigned updates, stationary, palettes;
 };
 struct VisibilityStats {
     unsigned frames, roots, linkSteps, sharedSteps, projections, apertureUses, peakProjections, bytes;
@@ -79,7 +83,8 @@ public:
     unsigned sources() const { return lightCount; }
     const LightStats &lightStats() const { return lighting; }
     const VisibilityStats &visibilityReport() const { return visibilityStats; }
-    Matrix illuminate(Point position, LightPair &pair, unsigned ticks) const;
+    void trackLights(Point position, LightPair &pair, unsigned ticks) const;
+    Matrix lightPalette(LightPair &pair) const;
     bool update(const Camera *cameras, const RoomCamera *origins, unsigned players);
     bool setOpen(unsigned id, bool open);
     bool connect(unsigned a, unsigned b, bool open);

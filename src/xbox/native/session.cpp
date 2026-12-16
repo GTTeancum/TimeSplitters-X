@@ -261,8 +261,10 @@ void Session::closeSegment()
     const auto &graph=match.environment().graph();
     const auto &lights=graph.lightStats();
     const int lighting=std::snprintf(line,sizeof line,
-        "[TS:lights] sources=%u queries=%u candidates=%u peakPerQuery=%u empty=%u indexBytes=%u\n",
-        graph.sources(),lights.queries,lights.candidates,lights.peak,lights.empty,lights.indexBytes);
+        "[TS:lights] sources=%u queries=%u candidates=%u peakPerQuery=%u empty=%u indexBytes=%u "
+        "updates=%u stationary=%u palettes=%u\n",
+        graph.sources(),lights.queries,lights.candidates,lights.peak,lights.empty,lights.indexBytes,
+        lights.updates,lights.stationary,lights.palettes);
     if (lighting>0 && unsigned(lighting)<sizeof line) xboxLogWrite(line,unsigned(lighting));
     const auto &v=graph.visibilityReport();
     const int visibility=std::snprintf(line,sizeof line,

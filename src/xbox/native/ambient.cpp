@@ -53,6 +53,22 @@ bool World::sampleRoom(unsigned id, Point origin, Float4 &color)
     return order!=~0u;
 }
 
+void World::shadeActor(Instance &object,ActorLighting &lighting,unsigned home)
+{
+    const auto &base=object.motion->base.rows[3];
+    const Point p{base.x,base.y,base.z};
+    if (object.mesh->lighting && (lighting.ambientRoom!=home ||
+        p.x!=lighting.ambientPosition.x || p.y!=lighting.ambientPosition.y ||
+        p.z!=lighting.ambientPosition.z)) {
+        lighting.ambientPosition=p;
+        lighting.ambientRoom=home;
+        lighting.ambientColor=ambient(p,home);
+    }
+    object.lightDirections=&lighting.sources.directions;
+    object.lightColors=rooms.lightPalette(lighting.sources);
+    object.lightColors.rows[3]=lighting.ambientColor;
+}
+
 Float4 World::ambient(Point anchor, unsigned id)
 {
     ++ambientStats.queries;

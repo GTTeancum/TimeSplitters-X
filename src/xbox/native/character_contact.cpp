@@ -91,9 +91,10 @@ bool overlaps(const PartShape &shape, const Part &part, const Joint *joints,
 
 const Joint *Roster::contactPose(unsigned slot)
 {
-    auto &object = objects[slot].object;
+    auto &object = actors[slot];
     if (!object.sampled) {
-        object.sampled = session.game().environment().sample(*object.motion,*object.mesh);
+        orient(slot);
+        object.sampled = session.game().environment().sample(object.pose,*object.contactMesh);
         if (!object.sampled) { sampleFailed = true; return nullptr; }
         ++actions.samples;
     } else ++actions.reused;
@@ -103,8 +104,8 @@ const Joint *Roster::contactPose(unsigned slot)
 float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
                          const Point *previous)
 {
-    auto &object = objects[slot].object;
-    const auto &mesh = *object.mesh;
+    auto &object = actors[slot];
+    const auto &mesh = *object.contactMesh;
     ++actions.candidates;
     if (!contactPose(slot)) return 2;
     // All materials share the character's vertex pool. A contact query
@@ -154,7 +155,7 @@ void Roster::swipeZombie(unsigned slot)
     auto &z=actors[slot].zombie;
     const auto *pose=contactPose(slot);
     if (!pose) return;
-    const auto *rig=objects[slot].object.mesh->rig();
+    const auto *rig=actors[slot].contactMesh->rig();
     auto joint=[&](unsigned channel) {
         const auto &p=pose[rig[channel].output].world.rows[3];
         return Point{p.x,p.y,p.z};

@@ -83,8 +83,41 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     return true;
 }
 
-Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
+void Rooms::trackLights(Point position, LightPair &pair, unsigned ticks) const
 {
+    ++lighting.updates;
+    auto advance=[&](unsigned i,unsigned source) {
+        if (source==~0u) { pair.index[i]=~0u; return; }
+        const auto &l=lights[source];
+        Point rgb{float(l.red),float(l.green),float(l.blue)};
+        auto &center=pair.center[i];
+        auto &color=pair.color[i];
+        if (pair.index[i]==~0u) {
+            center=l.center;
+            color=rgb;
+        } else {
+            auto approach=[](Point &p,Point target) {
+                p.x+=.05f*(target.x-p.x);
+                p.y+=.05f*(target.y-p.y);
+                p.z+=.05f*(target.z-p.z);
+            };
+            for (unsigned t=0;t<ticks;++t) {
+                approach(center,l.center);
+                approach(color,rgb);
+            }
+        }
+        pair.index[i]=source;
+    };
+    // Background sources are immutable for the lifetime of this level.
+    // A stationary actor can still be fading between two source pairs.
+    if (pair.located && position.x==pair.position.x && position.y==pair.position.y &&
+        position.z==pair.position.z) {
+        ++lighting.stationary;
+        for (unsigned i=0;i<2;++i) advance(i,pair.index[i]);
+        return;
+    }
+    pair.position=position;
+    pair.located=true;
     // The two nearest eligible background sources share a palette across
     // every camera. Keep source identity stable when distances cross.
     float distance[2]{400,400};
@@ -97,9 +130,8 @@ Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
         const auto cell=unsigned(int(std::floor(coords[axis]*.25f)))-unsigned(axes[axis].first);
         if (cell>=axes[axis].count) {
             ++lighting.empty;
-            pair={};
-            pair.directions.rows[3].w=1;
-            return {};
+            pair.index[0]=pair.index[1]=~0u;
+            return;
         }
         rows[axis]=masks[axis]+cell*lightWords;
     }
@@ -134,36 +166,29 @@ Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
         std::swap(chosen[0],chosen[1]);
         std::swap(distance[0],distance[1]);
     }
+    for (unsigned i=0;i<2;++i) {
+        pair.distanceSquared[i]=distance[i];
+        advance(i,chosen[i]);
+    }
+}
+
+Matrix Rooms::lightPalette(LightPair &pair) const
+{
+    ++lighting.palettes;
     Matrix colors{};
     Point direction[2]{};
+    const auto position=pair.position;
     for (unsigned i=0;i<2;++i) {
-        if (chosen[i]==~0u) { pair.index[i]=~0u; continue; }
-        const auto &l=lights[chosen[i]];
-        Point rgb{float(l.red),float(l.green),float(l.blue)};
-        auto &center=pair.center[i];
-        auto &color=pair.color[i];
-        if (pair.index[i]==~0u) {
-            center=l.center;
-            color=rgb;
-        } else {
-            for (unsigned t=0;t<ticks;++t) {
-                auto approach=[](Point &p,Point target) {
-                    p.x+=.05f*(target.x-p.x);
-                    p.y+=.05f*(target.y-p.y);
-                    p.z+=.05f*(target.z-p.z);
-                };
-                approach(center,l.center);
-                approach(color,rgb);
-            }
-        }
-        pair.index[i]=chosen[i];
+        if (pair.index[i]==~0u) continue;
+        const auto center=pair.center[i], color=pair.color[i];
         float x=center.x-position.x, y=center.y-position.y, z=center.z-position.z;
         const float d2=x*x+y*y+z*z;
         if (d2>1e-10f) {
             float inv=1/std::sqrt(d2);
             direction[i]={x*inv,y*inv,z*inv};
         }
-        float fade=distance[i]<=9 ? 1 : (20-std::sqrt(distance[i]))/17;
+        const float d=pair.distanceSquared[i];
+        float fade=d<=9 ? 1 : (20-std::sqrt(d))/17;
         float scale=fade*(255.f/65536.f);
         colors.rows[i]={color.x*scale,color.y*scale,color.z*scale,0};
     }

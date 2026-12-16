@@ -129,13 +129,13 @@ struct Character {
     Point postFeet{};
     Participant settings;
     MotionPose pose{};
+    const Mesh *contactMesh=nullptr;
+    float contactWidth=0;
+    Joint *sampled=nullptr;
     ActorPalette palette;
     Carried carried{};
     Clip actorClips[4]{};
-    LightPair lighting{};
-    Point ambientPosition{};
-    unsigned ambientRoom = 0;
-    Float4 ambientColor{};
+    ActorLighting lighting{};
     Inventory inventory{};
     ActionState action{};
     Destination goal{};
@@ -251,7 +251,7 @@ class Roster {
     bool walk(unsigned slot, Point destination, bool run);
     bool applyTravel(unsigned slot,Float4 move);
     bool pursue(unsigned slot);
-    bool place(unsigned slot);
+    void orient(unsigned slot);
 public:
     explicit Roster(Session &s) : session(s) {}
     ~Roster() { end(); }

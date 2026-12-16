@@ -235,6 +235,9 @@ bool Scene::boundActor(unsigned id,unsigned &views)
     if (object.carried) placeCarried(object,box);
     object.bounds=box;
     ++stats.posedBounds;
+    const unsigned visible=visibleViews(box,views);
+    for (unsigned lost=views&~visible;lost;lost&=lost-1) ++stats.culled;
+    views=visible;
     return true;
 }
 
@@ -244,7 +247,8 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     auto &object = objects[id];
     auto &entry = ready[id];
     const unsigned candidates=views & object.playerMask & ((1u << cameraCount) - 1u) & ~entry.views;
-    const unsigned mask=visibleViews(object.bounds,candidates);
+    // Posed actors passed the final frustum test before portal clipping.
+    const unsigned mask=object.actorClips ? candidates : visibleViews(object.bounds,candidates);
     for (unsigned lost=candidates&~mask;lost;lost&=lost-1) ++stats.culled;
     if (!mask) return true;
     if (!object.jointCount) {

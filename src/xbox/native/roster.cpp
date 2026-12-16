@@ -574,37 +574,12 @@ bool Roster::applyTravel(unsigned slot,Float4 move)
     return a.room!=0;
 }
 
-bool Roster::place(unsigned slot)
+void Roster::orient(unsigned slot)
 {
     auto &a = actors[slot];
-    const auto *mesh = session.game().environment().model(a.model);
-    if (!mesh || !a.room) return false;
     const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);
     const auto p = a.feet;
     a.pose.base = {{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
-    const auto &b = mesh->bounds();
-    const float x = std::max(std::abs(b.minX),std::abs(b.maxX));
-    const float z = std::max(std::abs(b.minZ),std::abs(b.maxZ));
-    const float radius = std::sqrt(x*x+z*z);
-    Bounds box{{p.x-radius,p.y+b.minY,p.z-radius,1},{p.x+radius,p.y+b.maxY,p.z+radius,1}};
-    if (a.active) contactRadius=std::max(contactRadius,box.upper.x-p.x);
-    const unsigned mask = !a.active && !a.deathClip ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
-    auto &world=session.game().environment();
-    Matrix colors=world.graph().illuminate({p.x,p.y+1,p.z},a.lighting,time.elapsed);
-    if (!session.moreTicks() && mesh->lighting && (a.ambientRoom!=a.room || p.x!=a.ambientPosition.x ||
-                           p.z!=a.ambientPosition.z || p.y!=a.ambientPosition.y)) {
-        a.ambientPosition=p;
-        a.ambientRoom=a.room;
-        a.ambientColor=world.ambient(p,a.room);
-    }
-    colors.rows[3]=a.ambientColor;
-    Instance instance{mesh,box,nullptr,&a.lighting.directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
-    instance.actor=&a.palette;
-    instance.actorClips=a.actorClips;
-    objects[slot] = {instance,a.model,&a.room,1};
-    collectors[slot].feet = p;
-    collectors[slot].active = a.active;
-    return true;
 }
 
 bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context)
@@ -645,9 +620,28 @@ bool Roster::simulateTick()
         for (unsigned i=local; i<count; ++i)
             if (!pursue(i)) return false;
     }
-    session.game().environment().beginSampling();
+    auto &world=session.game().environment();
+    world.beginSampling();
     contactRadius=1;
-    for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
+    const auto &graph=world.graph();
+    for (unsigned i=0; i<count; ++i) {
+        auto &a=actors[i];
+        const auto *mesh=world.model(a.model);
+        if (!mesh || !a.room) return false;
+        if (a.contactMesh!=mesh) {
+            a.contactMesh=mesh;
+            const auto &b=mesh->bounds();
+            const float x=std::max(std::abs(b.minX),std::abs(b.maxX));
+            const float z=std::max(std::abs(b.minZ),std::abs(b.maxZ));
+            a.contactWidth=std::sqrt(x*x+z*z);
+        }
+        a.sampled=nullptr;
+        const auto p=a.feet;
+        if (a.active) contactRadius=std::max(contactRadius,(p.x+a.contactWidth)-p.x);
+        collectors[i].feet=p;
+        collectors[i].active=a.active;
+        graph.trackLights({p.x,p.y+1,p.z},a.lighting.sources,time.elapsed);
+    }
     if (time.elapsed && objective.outcome==ObjectiveState::Playing && !updateActions()) return false;
     session.trackBodies();
     if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
@@ -684,8 +678,26 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     // Collection and switching can change the final choice after pose sampling.
     for (unsigned i=0;i<count;++i) {
         auto &a=actors[i];
+        const auto *mesh=a.contactMesh;
+        if (!a.sampled || !a.active) orient(i);
+        // A lethal contact replaced the sampled pose. Reuse its joint slots
+        // for the initial death frame only if this tick reaches the display.
+        if (a.sampled && !a.active && a.deathClip &&
+            !a.pose.evaluate(*mesh,a.sampled,mesh->jointCount)) return false;
+        const unsigned mask=!a.active && !a.deathClip ? 0 : i<local ? 15u^(1u<<i) : 15u;
+        Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,uint8_t(mask),&a.pose};
+        instance.actor=&a.palette;
+        instance.actorClips=a.actorClips;
+        instance.sampled=a.sampled;
+        objects[i]={instance,a.model,&a.room,1,&a.lighting};
         auto &body=objects[i].object;
         const auto &inv=equipment(i);
+        if (i<local && a.active && inv.selected) {
+            // A first-person model needs lighting even if no other player
+            // sees the body. World preparation inherits this palette.
+            world.shadeActor(body,a.lighting,a.room);
+            objects[i].lighting=nullptr;
+        }
         if (!a.active || !inv.selected || !(body.playerMask&((1u<<local)-1))) continue;
         const unsigned id=session.game().carriedModel(inv.selected);
         auto &item=a.carried;

@@ -8,11 +8,18 @@ struct ModelRequest {
     unsigned room;
     bool separateParts=false;
 };
+struct ActorLighting {
+    LightPair sources{};
+    Point ambientPosition{};
+    unsigned ambientRoom=0;
+    Float4 ambientColor{};
+};
 struct Placement {
     Instance object;
     unsigned model;
     const uint16_t *rooms;
     unsigned roomCount;
+    ActorLighting *lighting=nullptr;
 };
 struct AmbientStats {
     unsigned queries, nodes, triangles, hits, portalHits, misses;
@@ -101,6 +108,7 @@ public:
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
     void beginSampling() { sampled = 0; }
+    void shadeActor(Instance &object,ActorLighting &lighting,unsigned home);
     void clearLights() { scene.clearLights(); }
     void addLight(MovingLight light) { scene.addLight(light); }
     Joint *sample(const MotionPose &pose, const Mesh &mesh);

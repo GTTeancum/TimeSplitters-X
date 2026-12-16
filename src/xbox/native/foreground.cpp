@@ -73,7 +73,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     Joint root{};
     root.world={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},{0,0,0,1}}};
     for (unsigned i=0;i<3;++i)
-        root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.directions);
+        root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
     root.lightDirections.rows[3]={0,0,0,1};
     Instance model{};
     model.mesh=mesh;
