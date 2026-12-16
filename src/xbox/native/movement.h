@@ -3,6 +3,7 @@
 #include "level.h"
 
 namespace tsx {
+Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors);
 struct Movement {
     float forward = 0, strafe = 0, eyeHeight = 1.7f, eyeOffset = 0;
     float vertical = 0, reticleX = 0, reticleY = 0;

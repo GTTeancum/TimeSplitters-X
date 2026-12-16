@@ -1,0 +1,309 @@
+#include "roster.h"
+#include "../xbox_log.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <new>
+
+namespace tsx {
+namespace {
+constexpr float radians = 0.017453292519943295f;
+constexpr uint16_t movementClips[]{3,4,5,6,7,8,9,10,11,113,114,115,116,117,118,119,120,121};
+float approach(float value, float target, float step)
+{
+    return value+std::clamp(target-value,-step,step);
+}
+unsigned stride(float forward, float right, bool crouching)
+{
+    const bool lateral = std::abs(right)>std::abs(forward);
+    const float major = lateral ? right : forward;
+    if (!major) return crouching ? 113 : 3;
+    const bool fast = std::abs(major)>4;
+    if (!crouching) return (fast ? 4 : 8)+(lateral ? 2 : 0)+(major<0);
+    if (lateral) return fast ? (major>0 ? 119 : 118) : (major>0 ? 117 : 116);
+    return (fast ? 114 : 120)+(major<0);
+}
+}
+
+void Roster::end()
+{
+    if (!count) return;
+    report();
+    session.end();
+    count = 0;
+}
+
+bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
+                   ItemNotify listener, void *context, const ControlProfile *profiles,
+                   const Participant *members, unsigned size, unsigned motionBudget)
+{
+    if (!members || !setup.players || setup.players>4 || size<setup.players || size>108 ||
+        setup.modelCount>65535-size || (setup.modelCount && !setup.models) ||
+        setup.dynamic.instances>65535-size || setup.dynamic.links>65535-size ||
+        setup.dynamic.joints>65535-32*size) return false;
+    end();
+    actors.reset();
+    bodies.reset();
+    objects.reset();
+    collectors.reset();
+    static_assert(sizeof(Definition)==56);
+    std::unique_ptr<Definition[]> table(new(std::nothrow) Definition[80]);
+    std::unique_ptr<std::FILE,decltype(&std::fclose)> file(
+        std::fopen("D:\\roster.xrc","rb"),std::fclose);
+    struct Header { char magic[4]; uint32_t entries; } h;
+    if (!file || !table || std::fread(&h,sizeof h,1,file.get())!=1 ||
+        std::memcmp(h.magic,"XRC1",4) || h.entries!=80 ||
+        std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
+    file.reset();
+    MatchSetup plan = setup;
+    extraCapacity = setup.dynamic.instances;
+    plan.dynamic.instances += size;
+    plan.dynamic.links += size;
+    plan.dynamic.joints += 32*size;
+    std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+size]);
+    actors.reset(new(std::nothrow) Character[size]{});
+    bodies.reset(new(std::nothrow) Body[size]{});
+    objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
+    collectors.reset(new(std::nothrow) Collector[size]{});
+    if (!models || !actors || !bodies || !objects || !collectors) return false;
+    if (setup.modelCount) std::copy_n(setup.models,setup.modelCount,models.get());
+    plan.models = models.get();
+    local = setup.players;
+    bool sets[2]{};
+    for (unsigned i=0; i<size; ++i) {
+        if (members[i].character>=80 || !(members[i].runSpeed>0) ||
+            !(members[i].acceleration>0) || !(members[i].turnSpeed>0)) return false;
+        const auto &def = table[members[i].character];
+        if (!def.name[0] || def.name[47] || def.female>1 || !(def.scale>0)) return false;
+        auto &a = actors[i];
+        a.settings = members[i];
+        if (i<local) plan.local[i].team = members[i].team;
+        sets[def.female] = true;
+        a.clipOffset = def.female*220;
+        a.scale = def.scale*(def.female ? 1.03999f : 1.f);
+        unsigned index = 0;
+        while (index<plan.modelCount && (models[index].room || !models[index].name ||
+               std::strcmp(models[index].name,def.name))) ++index;
+        if (index==plan.modelCount) models[plan.modelCount++] = {def.name,0};
+        a.model = index;
+    }
+    uint16_t ids[36];
+    unsigned n = 0;
+    for (unsigned set=0; set<2; ++set)
+        if (sets[set]) for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
+    if (!bank.open() || !bank.select(ids,n,motionBudget)) return false;
+    for (unsigned i=0; i<n; ++i) {
+        const auto *clip = bank.get(ids[i]);
+        if (!clip || clip->bones!=18) return false;
+    }
+    if (!session.start(plan,sound,seed,listener,context,profiles)) return false;
+    directions = plan.lightDirections;
+    colors = plan.lightColors;
+    auto &match = session.game();
+    const auto &map = match.map();
+    const auto &world = match.environment();
+    int occupied[108];
+    for (unsigned i=0; i<size; ++i) {
+        auto &a = actors[i];
+        const Mesh *mesh = world.model(a.model);
+        if (!mesh || !*mesh->rigCount() || mesh->jointCount>32) { session.end(); return false; }
+        PlayerStart start{};
+        if (i<local) {
+            start.view = match.local().views[i];
+            start.waypoint = match.local().occupied[i];
+        } else {
+            const int ref = members[i].startReference;
+            const int spot = ref>=0 ? map.lookup(unsigned(ref)) :
+                map.choose({i,members[i].team,true},occupied,i,session.sequence());
+            if (!map.playerStart(world,spot,1.8f,0.1f,start)) { session.end(); return false; }
+        }
+        occupied[i] = start.waypoint;
+        a.feet = start.view.feet;
+        a.yaw = start.view.yaw;
+        a.room = uint16_t(start.view.room);
+        a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
+        a.pose.consumeTravel = true;
+        bodies[i] = {a.feet,0.5f,1.8f,true,i<local};
+        collectors[i] = {a.feet,&equipment(i),true,false,members[i].team};
+    }
+    if (!session.setOtherBodies(bodies.get()+local,size-local)) { session.end(); return false; }
+    count = size;
+    time = {};
+    report();
+    return true;
+}
+
+void Roster::report() const
+{
+    unsigned blocked = 0, contacts = 0, stopped = 0;
+    for (unsigned i=local; i<count; ++i) {
+        blocked += actors[i].blockedRoutes;
+        contacts += actors[i].contacts;
+        stopped = std::max(stopped,actors[i].stationaryTicks);
+    }
+    char line[256];
+    const int n = std::snprintf(line,sizeof line,
+        "[TS:roster] levelTicks=%u participants=%u local=%u motionBytes=%u "
+        "unreachable=%u contacts=%u stationaryTicks=%u\n",time.level,count,local,
+        bank.residentBytes(),blocked,contacts,stopped);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+}
+
+Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
+{
+    MotionPose &pose = a.pose;
+    const MotionClip *desired = bank.get(clip+a.clipOffset);
+    if (desired!=(pose.incoming.clip ? pose.incoming.clip : pose.current.clip)) {
+        if (pose.blend>=0.5f) pose.current = pose.incoming;
+        pose.incoming = {desired,0,a.scale};
+        pose.blend = 0;
+    }
+    const float dt = float(time.elapsed)/60;
+    auto advance = [&](MotionLayer &layer) {
+        const auto &m = *layer.clip;
+        const auto start = m.root(0), end = m.root(m.duration());
+        const float distance = std::max(std::abs(end.x-start.x),std::abs(end.z-start.z))*layer.scale;
+        float rate = 1;
+        if (distance>0.0001f && speed>0)
+            rate = speed*(m.duration()+1.f/60)*(1-std::abs(turn)*(0.7f/180))/(distance*1.05f);
+        return layer.travel(dt,rate,true);
+    };
+    Float4 result = advance(pose.current);
+    if (pose.incoming.clip) {
+        const auto next = advance(pose.incoming);
+        pose.blend = std::min(1.f,pose.blend+dt/0.1f);
+        result.x += (next.x-result.x)*pose.blend;
+        result.z += (next.z-result.z)*pose.blend;
+        if (pose.blend>=1) {
+            pose.current = pose.incoming;
+            pose.incoming = {};
+            pose.blend = 0;
+        }
+    }
+    return result;
+}
+
+FrameTime Roster::begin()
+{
+    if (!count) return {};
+    time = session.begin();
+    if (!time.elapsed) return time;
+    for (unsigned i=0; i<local; ++i) {
+        auto &a = actors[i];
+        const auto &view = session.game().local().views[i];
+        const auto &m = session.motion(i);
+        a.feet = view.feet;
+        a.yaw = view.yaw;
+        a.room = uint16_t(view.room);
+        const float f = m.forward*8, r = m.strafe*7;
+        animate(a,stride(f,r,m.crouching),std::max(std::abs(f),std::abs(r)),0);
+    }
+    return time;
+}
+
+bool Roster::pursue(unsigned slot)
+{
+    auto &a = actors[slot];
+    if (!a.active) return true;
+    const auto &goal = a.goal;
+    Point target = a.feet;
+    int next = -1;
+    switch (goal.kind) {
+    case Destination::Hold: break;
+    case Destination::Position: target = goal.point; break;
+    case Destination::Waypoint:
+        if (goal.index>=session.game().map().waypointCount()) return false;
+        next = session.follow(slot,int(goal.index),target);
+        if (next==-1) target = session.game().map().waypoint(goal.index).position;
+        break;
+    case Destination::Actor: next = session.followActor(slot,goal.index,target); break;
+    case Destination::Item: next = session.followItem(slot,goal.index,target); break;
+    }
+    if (next==-2) {
+        if (a.nextWaypoint!=-2) ++a.blockedRoutes;
+        target = a.feet;
+    }
+    a.nextWaypoint = next;
+    const Point old = a.feet;
+    if (!walk(slot,target,goal.run)) return false;
+    const float x=a.feet.x-old.x, y=a.feet.y-old.y, z=a.feet.z-old.z;
+    if (goal.kind!=Destination::Hold && x*x+y*y+z*z<0.0025f)
+        a.stationaryTicks += time.elapsed;
+    else a.stationaryTicks = 0;
+    return true;
+}
+
+bool Roster::walk(unsigned slot, Point destination, bool run)
+{
+    if (slot<local || slot>=count || !actors[slot].active) return false;
+    if (!time.elapsed) return true;
+    auto &a = actors[slot];
+    const float ticks = float(time.elapsed);
+    const float dx = destination.x-a.feet.x, dz = destination.z-a.feet.z;
+    const float remaining = std::sqrt(dx*dx+dz*dz);
+    float turn = 0;
+    if (remaining>0) turn = std::remainder(std::atan2(dx,dz)/radians-a.yaw,360.f);
+    const float limit = a.settings.turnSpeed*ticks;
+    a.yaw += std::clamp(turn,-limit,limit);
+    const float goal = std::min(run ? a.settings.runSpeed : a.settings.runSpeed*0.5f,
+                                remaining*60/ticks);
+    a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
+    const auto move = animate(a,stride(a.speed,0,false),a.speed,turn);
+    const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);
+    auto &world = session.game().environment();
+    Point next = slide(world,a.feet,{move.x*c+move.z*s,move.z*c-move.x*s},ticks,
+                       a.contacts,session.obstacles(slot));
+    const auto ground = world.groundAt({next.x,a.feet.y+1.01f,next.z},0xffff);
+    a.vertical = std::max(-0.2f,a.vertical-0.01f*ticks);
+    next.y += a.vertical*ticks;
+    if (ground.room && (ground.height>=next.y || (!a.falling && a.feet.y-ground.height<=0.85f))) {
+        a.falling = false;
+        a.vertical = 0;
+        next.y = ground.height;
+        a.room = uint16_t(ground.room);
+    } else {
+        a.falling = true;
+        a.room = uint16_t(world.graph().follow(a.room,a.feet,
+            {next.x-a.feet.x,next.y-a.feet.y,next.z-a.feet.z}));
+    }
+    a.feet = bodies[slot].feet = next;
+    session.moveBody(slot,next);
+    return a.room!=0;
+}
+
+bool Roster::place(unsigned slot)
+{
+    auto &a = actors[slot];
+    const auto *mesh = session.game().environment().model(a.model);
+    if (!mesh || !a.room) return false;
+    const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);
+    const auto p = a.feet;
+    a.pose.base = {{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
+    const auto &b = mesh->bounds();
+    const float x = std::max(std::abs(b.minX),std::abs(b.maxX));
+    const float z = std::max(std::abs(b.minZ),std::abs(b.maxZ));
+    const float radius = std::sqrt(x*x+z*z);
+    Bounds box{{p.x-radius,p.y+b.minY,p.z-radius,1},{p.x+radius,p.y+b.maxY,p.z+radius,1}};
+    const unsigned mask = !a.active ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
+    Instance instance{mesh,box,nullptr,&directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
+    objects[slot] = {instance,a.model,&a.room,1};
+    collectors[slot].feet = p;
+    collectors[slot].active = bodies[slot].solid = a.active;
+    return true;
+}
+
+bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &solid,
+                    const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context)
+{
+    if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
+    if (time.elapsed) {
+        for (unsigned i=local; i<count; ++i)
+            if (!pursue(i)) return false;
+    }
+    for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
+    if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
+    if (!session.setOtherBodies(bodies.get()+local,count-local)) return false;
+    return session.submit(collectors.get(),count,objects.get(),count+extraCount,solid,
+                          transparent,clearColor,hud,context);
+}
+}

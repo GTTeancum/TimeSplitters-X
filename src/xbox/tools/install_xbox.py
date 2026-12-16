@@ -66,7 +66,7 @@ def main():
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\")):
+                                                b"D:\\levels\\", b"D:\\roster.xrc")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if "-DTS_XBOX60_QA=1" in flags:
         print("This executable includes Xbox diagnostics.", flush=True)

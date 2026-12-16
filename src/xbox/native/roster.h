@@ -1,0 +1,66 @@
+#pragma once
+#include "session.h"
+
+namespace tsx {
+struct Destination {
+    enum Kind { Hold, Position, Waypoint, Actor, Item } kind = Hold;
+    unsigned index = 0;
+    Point point{};
+    bool run = true;
+};
+
+struct Participant {
+    unsigned character, team;
+    int startReference = -1;
+    float runSpeed = 8, turnSpeed = 8, acceleration = 0.25f;
+};
+
+struct Character {
+    Participant settings;
+    MotionPose pose{};
+    Inventory inventory{};
+    Destination goal{};
+    Point feet{};
+    float yaw = 0, speed = 0, vertical = 0, scale = 1;
+    unsigned model = 0, clipOffset = 0, contacts = 0;
+    unsigned blockedRoutes = 0, stationaryTicks = 0;
+    int nextWaypoint = -1;
+    uint16_t room = 0;
+    bool active = true, falling = false;
+};
+
+class Roster {
+    struct Definition { char name[48]; uint32_t female; float scale; };
+    MotionBank bank;
+    Session &session;
+    std::unique_ptr<Character[]> actors;
+    std::unique_ptr<Body[]> bodies;
+    std::unique_ptr<Placement[]> objects;
+    std::unique_ptr<Collector[]> collectors;
+    Matrix directions{}, colors{};
+    unsigned local = 0, count = 0, extraCapacity = 0;
+    FrameTime time{};
+    Float4 animate(Character &actor, unsigned clip, float speed, float turn);
+    bool walk(unsigned slot, Point destination, bool run);
+    bool pursue(unsigned slot);
+    bool place(unsigned slot);
+public:
+    explicit Roster(Session &s) : session(s) {}
+    ~Roster() { end(); }
+    void end();
+    bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
+               ItemNotify listener, void *context, const ControlProfile *profiles,
+               const Participant *members, unsigned size, unsigned motionBudget);
+    FrameTime begin();
+    void report() const;
+    bool submit(const Placement *extra, unsigned extraCount, const Pass &solid,
+                const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);
+    Character &actor(unsigned i) { return actors[i]; }
+    Inventory &equipment(unsigned i) {
+        return i<local ? session.game().equipment(i) : actors[i].inventory;
+    }
+    unsigned size() const { return count; }
+    unsigned playerCount() const { return local; }
+    unsigned motionBytes() const { return bank.residentBytes(); }
+};
+}

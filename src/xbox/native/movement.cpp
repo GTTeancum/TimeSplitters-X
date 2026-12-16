@@ -19,6 +19,7 @@ bool action(const Pad &pad, unsigned button, bool toggle, bool active)
 {
     return toggle ? active!=bool(pad.pressed&button) : bool(pad.held&button);
 }
+}
 
 Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors)
 {
@@ -49,7 +50,6 @@ Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contac
         if (delta.x*delta.x+delta.z*delta.z<0.000001f) break;
     }
     return p;
-}
 }
 
 void Movement::start(const World &world, const PlayerView &view)
