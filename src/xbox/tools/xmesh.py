@@ -177,6 +177,65 @@ def graph(data):
             + rooms + edges + faces + points)
 
 
+def collision(data):
+    """Flatten each room's ordered surfaces and bake floor planes for Xbox queries."""
+    root, = struct.unpack_from("<I", data, 4)
+    rooms, floors, walls, points = (bytearray() for _ in range(4))
+
+    def records(offset):
+        if offset:
+            for p in range(offset, len(data)-3, 4):
+                item, = struct.unpack_from("<I", data, p)
+                if not item:
+                    return
+                yield item
+            raise ValueError("Unterminated surface list")
+
+    def single(v):
+        return struct.unpack("<f", struct.pack("<f", v))[0]
+
+    for room, _, _ in objects(data):
+        floor_list, wall_list = struct.unpack_from("<II", data, root + 44*room + 8)
+        ground, barriers = [], []
+        first = len(floors)//28, len(walls)//28
+        for p in records(floor_list):
+            count, mask, flags = struct.unpack_from("<IHH", data, p)
+            if not 3 <= count <= 65535:
+                raise ValueError("Bad floor polygon")
+            xyz = [struct.unpack_from("<3f", data, p+8+12*j) for j in range(count)]
+            ground.extend(xyz)
+            a, b, c = xyz[:3]
+            # Round in the authored plane calculation order at shared edges.
+            u = [single(y-x) for x, y in zip(a, b)]
+            v = [single(y-x) for x, y in zip(b, c)]
+            normal = [single(single(u[i]*v[j])-single(u[j]*v[i]))
+                      for i, j in ((1, 2), (2, 0), (0, 1))]
+            if not normal[1]:
+                raise ValueError("Vertical floor plane")
+            x, y, z = [single(k*l) for k, l in zip(normal, a)]
+            constant = single(single(x+y)+z)
+            if all(pt[1] == a[1] for pt in xyz):
+                flags |= 16
+                constant = a[1]
+            floors.extend(struct.pack("<I3H2x4f", len(points)//8, count, mask, flags,
+                                      *normal, constant))
+            for x, _, z in xyz:
+                points.extend(struct.pack("<2f", x, z))
+        for p in records(wall_list):
+            mask, flags, x, low, z, high, ex, ey, ez, top = struct.unpack_from("<HH8f", data, p)
+            if (ey, top) != (low, high) or (x, z) == (ex, ez):
+                raise ValueError("Bad vertical wall")
+            walls.extend(struct.pack("<HH6f", mask, flags, x, z, ex, ez, low, high))
+            barriers.extend(((x, low, z), (ex, high, ez)))
+        rooms.extend(struct.pack("<II", *first))
+        for group in (ground, barriers):
+            axes = list(zip(*group)) if group else [(0,)]*3
+            rooms.extend(struct.pack("<6f", *(fn(axis) for fn in (min, max) for axis in axes)))
+    rooms.extend(struct.pack("<II48x", len(floors)//28, len(walls)//28))
+    return (struct.pack("<4s4I", b"XCL1", len(rooms)//56-1, len(floors)//28,
+                        len(walls)//28, len(points)//8) + rooms + floors + walls + points)
+
+
 def build(folder, output):
     directory = []
     with output.open("xb") as out:
@@ -188,6 +247,10 @@ def build(folder, output):
                         blob = graph(data)
                         out.write(bytes(-out.tell() % 2048))
                         directory.append((name.encode("ascii"), 0, out.tell(), len(blob)))
+                        out.write(blob)
+                        blob = collision(data)
+                        out.write(bytes(-out.tell() % 2048))
+                        directory.append((name.encode("ascii"), 0xffffffff, out.tell(), len(blob)))
                         out.write(blob)
                     for room, textures, obj in objects(data):
                         blob = mesh(data, textures, obj)

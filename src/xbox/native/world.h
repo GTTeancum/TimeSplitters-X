@@ -1,5 +1,5 @@
 #pragma once
-#include "rooms.h"
+#include "collision.h"
 
 namespace tsx {
 struct ModelRequest { const char *name; unsigned room; };
@@ -22,6 +22,7 @@ class World {
     MeshArchive archive;
     Textures textures;
     Rooms rooms;
+    Collision surfaces;
     Scene scene;
     std::unique_ptr<Resident[]> assets;
     std::unique_ptr<Instance[]> objects;
@@ -43,6 +44,10 @@ public:
                  const Placement *items, unsigned count);
     bool draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
     Rooms &graph() { return rooms; }
+    const Collision &collision() const { return surfaces; }
+    Ground groundAt(Point p, uint16_t mask) const;
+    unsigned roomAt(Point feet, float height, uint16_t mask) const;
+    Contact sweep(const Sweep &query) const;
     const Textures &art() const { return textures; }
     const SceneStats &stats() const { return scene.stats; }
     unsigned residentBytes() const { return geometryBytes + textures.residentBytes(); }

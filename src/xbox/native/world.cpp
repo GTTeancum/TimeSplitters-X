@@ -29,6 +29,8 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     members.reset();
     heads.reset();
     geometryBytes = 0;
+    if (!surfaces.load(archive,level,n,limits.geometryAndTextures)) return false;
+    geometryBytes = surfaces.residentBytes();
     modelCount = count;
     objectLimit = n + limits.instances;
     poseLimit = n + limits.joints;

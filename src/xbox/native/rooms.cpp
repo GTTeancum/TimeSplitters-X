@@ -64,6 +64,60 @@ bool Rooms::setOpen(unsigned id, bool open)
 }
 
 namespace {
+Point difference(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+float scalar(Point a, Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+Point cross(Point a, Point b)
+{
+    return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+}
+
+bool contains(const Point *vertices, unsigned count, Point p)
+{
+    Point last = difference(vertices[count-1],p), previous{};
+    for (unsigned i=0; i<count; ++i) {
+        const Point next = difference(vertices[i],p);
+        const Point axis = cross(last,next);
+        if (i && scalar(previous,axis)<0) return false;
+        previous = axis;
+        last = next;
+    }
+    return true;
+}
+}
+
+unsigned Rooms::follow(unsigned start, Point origin, Point delta) const
+{
+    if (!start || start>count) return 0;
+    unsigned current = start, previous = 0;
+    // Movement follows the authored link order. Door visibility is separate
+    // from physical collision with its moving surface.
+    for (unsigned hop=0; hop<count; ++hop) {
+        const Room &r = room[current-1];
+        unsigned next = current;
+        for (unsigned j=0; j<r.links; ++j) {
+            const Portal &p = portal[links[r.first+j]-1];
+            const bool forward = p.from==int(current);
+            const int target = forward ? p.to : p.from;
+            if (target<=0 || unsigned(target)==previous) continue;
+            const float side = scalar(difference(origin,points[p.first]),p.normal);
+            if (forward ? side>0 : side<0) continue;
+            const float denominator = scalar(delta,p.normal);
+            if (!denominator) continue;
+            const float t = -side/denominator;
+            if (!(t>0 && t<=1)) continue;
+            Point hit{origin.x+t*delta.x,origin.y+t*delta.y,origin.z+t*delta.z};
+            if (!contains(points+p.first,p.count,hit)) continue;
+            next = unsigned(target);
+            break;
+        }
+        if (next==current) break;
+        previous = current;
+        current = next;
+    }
+    return current;
+}
+
+namespace {
 bool empty(Clip c) { return c.left >= c.right || c.top >= c.bottom; }
 Clip aperture(const Camera &camera, Clip parent, const Point *vertices, unsigned count)
 {

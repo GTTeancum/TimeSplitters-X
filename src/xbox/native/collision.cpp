@@ -1,0 +1,182 @@
+#include "world.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <new>
+
+namespace tsx {
+namespace {
+XZ sub(XZ a, XZ b) { return {a.x-b.x,a.z-b.z}; }
+XZ mul(XZ a, float k) { return {a.x*k,a.z*k}; }
+float dot(XZ a, XZ b) { return a.x*b.x+a.z*b.z; }
+XZ right(XZ v) { return {v.z,-v.x}; }
+
+bool inside(const XZ *p, unsigned n, Point at)
+{
+    bool odd = false;
+    XZ prev = p[n-1];
+    for (unsigned i=0; i<n; ++i) {
+        XZ v = p[i];
+        const bool above = at.z <= v.z;
+        if (above != (at.z <= prev.z)) {
+            const bool side = (v.x-at.x)*(prev.z-v.z) <= (prev.x-v.x)*(v.z-at.z);
+            if (side == above) odd = !odd;
+        }
+        prev = v;
+    }
+    return odd;
+}
+
+// Endpoint contact uses the chord along the direction of travel. Preserve
+// the original tolerance for a character already touching the corner.
+float corner(XZ toPoint, XZ direction, float radius, XZ &normal)
+{
+    const float side = dot(right(toPoint),direction);
+    if (std::fabs(side)>radius) return FLT_MAX;
+    const float chord = std::sqrt((radius+side)*(radius-side));
+    const float t = dot(toPoint,direction)-chord;
+    if (t <= -0.00001f) {
+        normal = mul(direction,-1);
+        return t*t+side*side < radius*radius-0.00001f ? 0.f : FLT_MAX;
+    }
+    normal = sub(mul(right(direction),side),mul(direction,chord));
+    const float len = std::sqrt(dot(normal,normal));
+    if (len>0) normal = mul(normal,1.f/len);
+    return std::max(0.f,t);
+}
+}
+
+bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, unsigned budget)
+{
+    struct Header { char magic[4]; uint32_t rooms, floors, walls, points; };
+    static_assert(sizeof(Range)==56 && sizeof(Floor)==28 && sizeof(Barrier)==28 && sizeof(XZ)==8);
+    storage.reset();
+    bytes = count = 0;
+    MeshLocation loc;
+    if (!rooms || rooms>4096 || !archive.find(level,~0u,loc) ||
+        loc.size<sizeof(Header) || loc.size>budget) return false;
+    std::unique_ptr<uint8_t[]> block(new(std::nothrow) uint8_t[loc.size]);
+    if (!block || !archive.read(loc,block.get(),loc.size)) return false;
+    auto *h = reinterpret_cast<const Header *>(block.get());
+    if (std::memcmp(h->magic,"XCL1",4) || h->rooms!=rooms ||
+        sizeof(Header)+(rooms+1)*sizeof(Range)+uint64_t(h->floors)*sizeof(Floor)+
+        uint64_t(h->walls)*sizeof(Barrier)+uint64_t(h->points)*sizeof(XZ)!=loc.size) return false;
+    auto *r = reinterpret_cast<const Range *>(h+1);
+    if (r->floor || r->wall || r[rooms].floor!=h->floors || r[rooms].wall!=h->walls) return false;
+    for (unsigned i=0; i<rooms; ++i)
+        if (r[i].floor>r[i+1].floor || r[i].wall>r[i+1].wall) return false;
+    auto *f = reinterpret_cast<const Floor *>(r+rooms+1);
+    for (unsigned i=0; i<h->floors; ++i)
+        if (f[i].count<3 || f[i].first>h->points || f[i].count>h->points-f[i].first ||
+            !f[i].normal.y) return false;
+    storage.swap(block);
+    ranges = r;
+    floors = f;
+    walls = reinterpret_cast<const Barrier *>(f+h->floors);
+    points = reinterpret_cast<const XZ *>(walls+h->walls);
+    count = rooms;
+    bytes = loc.size;
+    return true;
+}
+
+void Collision::floorIn(unsigned room, Point p, uint16_t mask, Ground &best) const
+{
+    if (!room || room>count) return;
+    const Range &r = ranges[room-1];
+    if (p.x<r.floorMin.x || p.x>r.floorMax.x || p.z<r.floorMin.z || p.z>r.floorMax.z) return;
+    for (unsigned i=r.floor; i<ranges[room].floor; ++i) {
+        const auto &f = floors[i];
+        if (f.mask && !(f.mask & mask)) continue;
+        if ((f.flags & 16) && f.constant>=p.y) continue;
+        if (!inside(points+f.first,f.count,p)) continue;
+        const Point n = f.normal;
+        const float y = f.flags & 16 ? f.constant : (f.constant-n.x*p.x-n.z*p.z)/n.y;
+        if (best.height<y && y<p.y) best = {y,room,i,f.flags};
+    }
+}
+
+void Collision::collide(const Barrier &w, unsigned room, unsigned id,
+                        const Sweep &q, Contact &best)
+{
+    if (w.mask && !(w.mask & q.mask)) return;
+    const XZ pos{q.feet.x,q.feet.z}, end{pos.x+q.delta.x,pos.z+q.delta.z};
+    if (q.feet.y>=w.high || q.feet.y+q.height<=w.low ||
+        std::max(pos.x,end.x)+q.radius<=std::min(w.a.x,w.b.x) ||
+        std::min(pos.x,end.x)-q.radius>=std::max(w.a.x,w.b.x) ||
+        std::max(pos.z,end.z)+q.radius<=std::min(w.a.z,w.b.z) ||
+        std::min(pos.z,end.z)-q.radius>=std::max(w.a.z,w.b.z)) return;
+    const XZ edge = sub(w.b,w.a), rel = sub(pos,w.a);
+    const float lengthSq = dot(edge,edge), side = dot(right(edge),rel);
+    if (side<0) return;
+    const float projection = dot(rel,edge);
+    const XZ normal = lengthSq>0 ? mul(right(edge),1.f/std::sqrt(lengthSq)) : XZ{};
+    const float travelSq = dot(q.delta,q.delta);
+    if (travelSq>0 && (lengthSq==0 || dot(right(edge),q.delta)<0)) {
+        const float travel = std::sqrt(travelSq);
+        XZ hit = normal;
+        float distance;
+        if (projection<0 || projection>lengthSq || !lengthSq) {
+            XZ target = projection>lengthSq ? w.b : w.a;
+            distance = corner(sub(target,pos),mul(q.delta,1.f/travel),q.radius,hit);
+        } else {
+            const float start = dot(normal,rel), finish = dot(normal,sub(end,w.a));
+            distance = start>=q.radius && finish<q.radius ? start-q.radius : FLT_MAX;
+        }
+        if (distance<travel) {
+            const float fraction = distance/travel;
+            if (fraction>=best.fraction) return;
+            best.fraction = fraction;
+            best.impactNormal = hit;
+            best.impactRoom = room;
+            best.impactWall = id;
+        }
+    }
+    XZ offset = rel;
+    if (projection>0)
+        offset = projection>=lengthSq ? sub(rel,edge) : sub(rel,mul(edge,projection/lengthSq));
+    const float squared = dot(offset,offset);
+    if (squared<q.radius*q.radius && squared<best.distanceSquared) {
+        best.distanceSquared = squared;
+        best.nearestNormal = normal;
+        best.nearestRoom = room;
+        best.nearestWall = id;
+    }
+}
+
+void Collision::wallsIn(unsigned room, const Sweep &q, Contact &best) const
+{
+    if (!room || room>count) return;
+    const Range &r = ranges[room-1];
+    const Point p = q.feet;
+    if (p.y>=r.wallMax.y || p.y+q.height<=r.wallMin.y ||
+        p.x+std::max(q.delta.x,0.f)+q.radius<=r.wallMin.x ||
+        p.x+std::min(q.delta.x,0.f)-q.radius>=r.wallMax.x ||
+        p.z+std::max(q.delta.z,0.f)+q.radius<=r.wallMin.z ||
+        p.z+std::min(q.delta.z,0.f)-q.radius>=r.wallMax.z) return;
+    for (unsigned i=r.wall; i<ranges[room].wall; ++i) collide(walls[i],room,i,q,best);
+}
+
+Ground World::groundAt(Point p, uint16_t mask) const
+{
+    Ground result;
+    if (loaded)
+        for (unsigned i=1; i<=rooms.size(); ++i) surfaces.floorIn(i,p,mask,result);
+    return result;
+}
+
+unsigned World::roomAt(Point feet, float height, uint16_t mask) const
+{
+    const auto ground = groundAt({feet.x,feet.y+height,feet.z},mask);
+    if (!ground.room) return 0;
+    return rooms.follow(ground.room,{feet.x,ground.height,feet.z},{0,feet.y-ground.height,0});
+}
+
+Contact World::sweep(const Sweep &query) const
+{
+    Contact result;
+    result.distanceSquared = query.radius*query.radius;
+    if (loaded)
+        for (unsigned i=1; i<=rooms.size(); ++i) surfaces.wallsIn(i,query,result);
+    return result;
+}
+}
