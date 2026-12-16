@@ -58,15 +58,11 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         cues[total++]=220;
         cues[total++]=221;
     }
-    bool present[33]{};
-    present[match.map().startingChoice()] = true;
-    for (unsigned i=1; i<=32; ++i) if (setup.startChoices&(1u<<(i-1))) present[i] = true;
-    for (unsigned i=0; i<match.itemCount(); ++i) {
-        const auto &p = match.item(i);
-        if (p.category==2 && p.value<33) present[p.value] = true;
-    }
+    // NPCs need the same sound bank even when their equipment never
+    // appears in local hands. Pickups are already in the foreground set.
+    const uint32_t audible=match.foregroundChoices()|setup.npcStarts;
     bool burst=match.defenseCount()!=0, rebound=false;
-    for (unsigned i=1; i<=32; ++i) if (present[i])
+    for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {
             if (a.kind<2 || a.kind>12) continue;
             cues[total++]=a.cue;
@@ -76,6 +72,11 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (burst) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
+    char selection[96];
+    const int length=std::snprintf(selection,sizeof selection,
+        "[TS:assets] foregroundMask=%08x npcOnlyMask=%08x\n",
+        unsigned(match.foregroundChoices()),unsigned(audible & ~match.foregroundChoices()));
+    if (length>0 && unsigned(length)<sizeof selection) xboxLogWrite(selection,unsigned(length));
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;
     gain = sound.effects;

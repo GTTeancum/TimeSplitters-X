@@ -44,7 +44,7 @@ struct MatchSetup {
     World::Limits dynamic;
     unsigned timeLimitTicks = 0;
     unsigned scoreLimit = 0;
-    uint32_t startChoices = 0;
+    uint32_t playerStarts = 0, npcStarts = 0;
     const Challenge *scenario = nullptr;
 };
 
@@ -72,6 +72,7 @@ class Match {
     std::unique_ptr<ItemState[]> states;
     Inventory inventory[4]{};
     unsigned viewModels[33]{};
+    uint32_t playerChoices = 0;
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
     float spin = 0;
@@ -122,6 +123,7 @@ public:
     const Level &map() const { return level; }
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
+    uint32_t foregroundChoices() const { return playerChoices; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
     Point itemPosition(unsigned i) const { return states[i].anchor; }
     unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }

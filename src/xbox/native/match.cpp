@@ -195,15 +195,15 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
     // Resolve all selectable foreground models before the first frame. No
     // file access or GPU allocation on collection or hand changes.
-    uint32_t choices=setup.startChoices;
-    if (level.startingChoice()) choices|=1u<<(level.startingChoice()-1);
+    playerChoices=setup.playerStarts;
+    if (level.startingChoice()) playerChoices|=1u<<(level.startingChoice()-1);
     for (unsigned i=0;i<pickupCount;++i) {
         const auto &p=pickups[i];
-        if (p.category==2 && p.value && p.value<=32) choices|=1u<<(p.value-1);
+        if (p.category==2 && p.value && p.value<=32) playerChoices|=1u<<(p.value-1);
     }
     std::fill_n(viewModels,33,~0u);
     for (unsigned i=1;i<=32;++i)
-        if (choices&(1u<<(i-1))) viewModels[i]=modelIndex(level.viewModel(i).asset);
+        if (playerChoices&(1u<<(i-1))) viewModels[i]=modelIndex(level.viewModel(i).asset);
     // The model flags select authored wall and floor generation. Moving
     // door leaves belong to the separate panel set.
     auto solid=[](const PropLocation *p) {

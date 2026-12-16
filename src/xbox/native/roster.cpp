@@ -119,12 +119,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (unsigned i=0;i<waveCount;++i) {
         auto &w=waves[i];
         if (!registerModel(w.data.character,w)) return false;
-        if (w.data.choice) plan.startChoices|=1u<<(w.data.choice-1);
+        if (w.data.choice) plan.npcStarts|=1u<<(w.data.choice-1);
     }
     for (unsigned i=0;i<stand.header.sites;++i) {
         const auto &site=stand.sites[i];
         if (!registerModel(site.character,stand.models[i])) return false;
-        if (site.choice) plan.startChoices|=1u<<(site.choice-1);
+        if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
     uint16_t ids[89];
     unsigned n = 0;
@@ -157,7 +157,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     }
     for (unsigned i=0; i<size; ++i) {
         const auto choice = members[i].startingChoice;
-        if (choice) plan.startChoices |= 1u<<(choice-1);
+        if (choice) {
+            auto &mask=i<local ? plan.playerStarts : plan.npcStarts;
+            mask|=1u<<(choice-1);
+        }
     }
     if (!session.start(plan,sound,seed,listener,context,profiles)) return false;
     auto &match = session.game();
