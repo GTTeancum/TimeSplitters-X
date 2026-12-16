@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Build the Xbox version. Runs itself inside MSYS2's CLANG64 environment
-# (nxdk's wrappers need clang/lld from /clang64 and make from /usr/bin).
-#   src/xbox/build.sh            build everything (default.xbe + TimeSplitters.iso)
-#   src/xbox/build.sh runtime    compile only the runtime / platform objects
-#   src/xbox/build.sh -j8 ...    extra make arguments are passed through
+# Build the native Xbox HDD title from an MSYS2 shell.
 set -euo pipefail
-if [[ "${MSYSTEM:-}" != "CLANG64" ]]; then
-    here="$(cd "$(dirname "$0")" && pwd)"
-    exec env MSYSTEM=CLANG64 /c/msys64/usr/bin/bash -l "$here/build.sh" "$@"
-fi
+cd "$(dirname "$0")/../.."
 export NXDK_DIR="${NXDK_DIR:-/c/nxdk}"
 export PATH="$NXDK_DIR/bin:/clang64/bin:/mingw64/bin:/usr/bin:$PATH"
 unset INCLUDE LIB CPATH
-cd "$(dirname "$0")"
-jobs="-j$(nproc)"
-make NXDK_DIR="$NXDK_DIR" $jobs "$@"
+export TMPDIR="$PWD/build/xbox/native/tmp"
+mkdir -p "$TMPDIR"
+export TEMP="$(cygpath -m "$TMPDIR")"
+export TMP="$TEMP" PYTHONDONTWRITEBYTECODE=1
+export XDK_LIB_DIR="${XDK_LIB_DIR:-C:/XDK/Xbox/lib}"
+for lib in dsound.lib libcmt.lib; do
+    if [[ ! -f "$XDK_LIB_DIR/$lib" ]]; then
+        printf 'Missing Xbox audio dependency %s/%s\n' "$XDK_LIB_DIR" "$lib" >&2
+        exit 1
+    fi
+done
+exec make -f src/xbox/native/Makefile -j"$(nproc)" "$@"

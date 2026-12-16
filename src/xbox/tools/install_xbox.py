@@ -1,10 +1,11 @@
 """Prepare a local Xbox HDD installation from a verified TimeSplitters disc."""
 import argparse
-import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -53,15 +54,89 @@ def extract(iso, target):
     print(f"Verified {len(records)} files from the original disc", flush=True)
 
 
+def header(path, layout, magic):
+    with path.open("rb") as src:
+        raw = src.read(struct.calcsize(layout))
+    if len(raw) != struct.calcsize(layout) or raw[:4] != magic:
+        raise ValueError(f"Missing or incompatible {path.name} header")
+    return struct.unpack(layout, raw)[1:]
+
+
+def check_install(stage):
+    """Check the cross-file references the title needs before publishing."""
+    levels = stage / "levels"
+    music = stage / "music"
+    for path in music.glob("*.xmu"):
+        rate, samples, channels = header(path, "<4sIII", b"XMU1")
+        if (rate, channels) != (44100, 2) or not samples or path.stat().st_size != 16+4*samples:
+            raise ValueError(f"Invalid converted track {path.name}")
+    if len(list(music.glob("*.xmu"))) != 27:
+        raise ValueError("Missing converted music")
+    if header(stage / "effects.xsb", "<4sIII", b"XSB1") != (1215, 32, 16):
+        raise ValueError("Invalid sound bank directory")
+    clips, stride, start = header(stage / "motion.xan", "<4sIII", b"XAN1")
+    if not clips or (stride, start) != (64, 16):
+        raise ValueError("Invalid motion directory")
+    roster = stage / "roster.xrc"
+    if header(roster, "<4sI", b"XRC1") != (80,) or roster.stat().st_size != 8+80*56:
+        raise ValueError("Invalid character roster")
+    fonts = levels / "hud.xhf"
+    header(fonts, "<4s", b"XHF1")
+    if fonts.stat().st_size != 4+4*889:
+        raise ValueError("Invalid HUD metrics")
+    geometry = stage / "geometry.xms"
+    count, offset, stride = header(geometry, "<4sIII", b"XMSA")
+    if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
+        raise ValueError("Invalid geometry directory")
+    with geometry.open("rb") as src:
+        src.seek(offset)
+        entries = {}
+        for name, room, pos, size in struct.iter_unpack("<48sIII4x", src.read()):
+            key = (name.rstrip(b"\0"), room)
+            if key in entries or not size or pos % 2048 or pos+size > offset:
+                raise ValueError(f"Invalid geometry entry {key}")
+            entries[key] = pos
+        catalog = levels / "arcade.xar"
+        arenas, = header(catalog, "<4sI", b"XAR2")
+        data = catalog.read_bytes()
+        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+36*9:
+            raise ValueError("Invalid arena or campaign directory")
+        maps = [(n, False) for n, in struct.iter_unpack("<I36x", data[8:8+40*arenas])]
+        maps += [(n, True) for n, in struct.iter_unpack("<H34x", data[8+40*arenas:])]
+        for number, story in maps:
+            path = levels / f"{'s' if story else 'a'}{number}.xlv"
+            n, mode, _, tune = header(path, "<4s4I", b"XLV8")
+            if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
+                raise ValueError(f"Invalid level or music reference in {path.name}")
+            if story:
+                for suffix, magic, length in ((".xen", b"XEN1", 28), (".xrw", b"XRW1", 20)):
+                    sidecar = path.with_suffix(suffix)
+                    level, rows = header(sidecar, "<4sHH", magic)
+                    if level != n or sidecar.stat().st_size != 8+rows*length:
+                        raise ValueError(f"Invalid story table {sidecar.name}")
+            asset = f"bg/level{n}/level{n}.raw".encode("ascii")
+            for room, magic in ((0, b"XRG2"), (0xffffffff, b"XCL2")):
+                if (asset, room) not in entries:
+                    raise ValueError(f"Missing geometry for {path.name}")
+                src.seek(entries[asset, room])
+                if src.read(4) != magic:
+                    raise ValueError(f"Incompatible geometry for {path.name}")
+    print(f"Checked {arenas} arenas, 9 missions and {clips} motion entries", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, nargs="?", default=GAME / "disc/TimeSplitters.iso")
     args = parser.parse_args()
+    if sys.version_info < (3, 11):
+        raise ValueError("Use Python 3.11 or later")
+    if any(importlib.util.find_spec(name) is None for name in ("numpy", "PIL")):
+        raise ValueError("The installer needs NumPy and Pillow in the active Python environment")
     if not BUILD.resolve().is_relative_to(ROOT):
         raise ValueError("Build directory outside repository")
     xbe = BUILD / "native/default.xbe"
     if not xbe.is_file():
-        raise ValueError("Build the Xbox title with make -f src/xbox/native/Makefile first")
+        raise ValueError("Build the Xbox title with bash src/xbox/build.sh first")
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
@@ -106,6 +181,7 @@ def main():
                         str(source), str(stage / "motion.xan")], cwd=ROOT, env=env, check=True)
         subprocess.run([sys.executable, "-I", "-B", str(TOOLS / "xlevel.py"),
                         str(source), str(stage / "levels")], cwd=ROOT, env=env, check=True)
+        check_install(stage)
         for src in [xbe, *(ROOT / "src/xbox/assets" / name for name in
                            ("TitleMeta.xbx", "TitleImage.xbx", "SaveImage.xbx"))]:
             dst = stage / src.name

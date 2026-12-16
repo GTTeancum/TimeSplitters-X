@@ -35,7 +35,6 @@ NXDK_WIN  := $(shell cygpath -m $(NXDK_DIR))
 NXDK_LIBS := $(addprefix $(NXDK_WIN)/lib/, xboxkrnl/libxboxkrnl.lib libpdclib.lib winmm.lib libwinapi.lib \
     libnxdk_hal.lib libnxdk.lib libnxdk_automount_d.lib libpbkit.lib nxdk_usb.lib libxboxrt.lib libzlib.lib \
     libpng.lib libc++.lib libSDL2.lib)
-NXDK_LIBS += $(XDK_LIB_DIR)/dsound.lib $(XDK_LIB_DIR)/libcmt.lib
 CGC    := $(NXDK_DIR)/tools/cg/win/cgc.exe
 VP20   := $(NXDK_DIR)/tools/vp20compiler/vp20compiler.exe
 FP20   := $(NXDK_DIR)/tools/fp20compiler/fp20compiler.exe
@@ -77,7 +76,8 @@ $(VERTEX) $(PIXEL): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)
 $(OBJ)/native/material.obj: $(PIXEL)
 $(OUT)/main.exe: $(OBJECTS)
-	@printf '%s\n' $(patsubst $(OUT)/%,%,$(OBJECTS)) $(NXDK_LIBS) > $(OUT)/link.rsp
+	@printf '%s\n' $(patsubst $(OUT)/%,%,$(OBJECTS)) $(NXDK_LIBS) \
+	    '"$(XDK_LIB_DIR)/dsound.lib"' '"$(XDK_LIB_DIR)/libcmt.lib"' > $(OUT)/link.rsp
 	@cd $(OUT) && nxdk-link -include:_automount_d_drive -stack:0x40000 -map:main.map -out:main.exe @link.rsp
 
 CXBE := $(NXDK_DIR)/tools/cxbe/cxbe.exe
