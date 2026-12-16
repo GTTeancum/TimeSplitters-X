@@ -60,6 +60,7 @@ struct Flight {
 
 struct ActionStats {
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
+    unsigned candidates, samples, reused, parts, triangles, contacts;
 };
 
 struct Character {
@@ -101,7 +102,9 @@ class Roster {
     Flight flights[50]{};
     unsigned flying = 0;
     ActionStats actions{};
-    void updateActions();
+    bool updateActions();
+    bool sampleFailed = false;
+    float traceActor(unsigned slot, Point origin, Point delta, unsigned &region);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule);

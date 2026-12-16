@@ -36,6 +36,7 @@ class World {
     std::unique_ptr<unsigned[]> heads;
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
     unsigned geometryBytes = 0;
+    unsigned sampled = 0;
     bool loaded = false, frameReady = false;
     bool drawLayer(Commands &out, unsigned camera, unsigned id, unsigned layer, const Pass &pass);
 public:
@@ -46,6 +47,8 @@ public:
                         const char *const *effects, unsigned effectCount, Limits limits);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
+    void beginSampling() { sampled = 0; }
+    Joint *sample(const MotionPose &pose, const Mesh &mesh);
     bool draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }

@@ -8,7 +8,8 @@ enum class Shader : uint8_t { Plain = 0, Reflection = 2, Lit = 3, Skin = 4 };
 struct Part {
     int8_t kind, joint, parent, child, sibling, link;
     uint8_t flags, extra;
-    int8_t palette[3], reserved;
+    int8_t palette[3];
+    uint8_t region;
     uint16_t first, count;
 };
 
@@ -26,6 +27,7 @@ struct Draw {
 // Parent is an earlier rig entry, or a source palette slot for channel 255.
 struct RigBone { uint8_t channel, output; int16_t parent; };
 struct LocalBounds { float minX, minY, minZ, maxX, maxY, maxZ; };
+struct PartShape { struct Sphere { float x,y,z,radius; } slots[3]; };
 struct Mesh {
     uint32_t partCount, jointCount, lighting, drawCount;
     uint32_t vertexStart, vertexBytes, indexStart, indexBytes;
@@ -35,6 +37,12 @@ struct Mesh {
     const RigBone *rig() const { return reinterpret_cast<const RigBone *>(rigCount()+1); }
     const LocalBounds &bounds() const {
         return *reinterpret_cast<const LocalBounds *>(rig()+*rigCount());
+    }
+    const uint32_t *shapeCount() const {
+        return reinterpret_cast<const uint32_t *>(&bounds()+1);
+    }
+    const PartShape *shapes() const {
+        return reinterpret_cast<const PartShape *>(shapeCount()+1);
     }
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;

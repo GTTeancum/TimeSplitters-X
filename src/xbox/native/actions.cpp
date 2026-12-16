@@ -186,12 +186,21 @@ bool Roster::advanceFlight(Flight &f)
     const Point d = add({},f.velocity,float(ticks));
     float nearest = 2;
     unsigned target = ~0u;
+    unsigned region = 0;
     auto &game = session.game();
     for (unsigned i=0; i<count; ++i) {
         if (!actors[i].active || i==f.source) continue;
-        const float h = i<local && session.motion(i).crouching ? 1.4f : 1.8f;
-        const float t = contact(f.origin,d,actors[i].feet,h,0.09f);
-        if (t<nearest) { nearest=t; target=i; }
+        const auto &object = objects[i].object;
+        const auto &box = object.bounds;
+        const auto feet = actors[i].feet;
+        const float r = std::max(1.f,box.upper.x-feet.x);
+        const float y = std::min(feet.y-0.5f,box.lower.y);
+        const float h = std::max(feet.y+2.5f,box.upper.y)-y;
+        const float entry = contact(f.origin,d,{feet.x,y,feet.z},h,r*r);
+        if (entry>=nearest) continue;
+        unsigned part = 0;
+        const float t = traceActor(i,f.origin,d,part);
+        if (t<nearest) { nearest=t; target=i; region=part; }
     }
     for (unsigned i=0; i<game.defenseCount(); ++i) {
         if (game.defenseDamage(i)>=1) continue;
@@ -207,7 +216,13 @@ bool Roster::advanceFlight(Flight &f)
         const auto &victim = actors[target];
         const float yaw = victim.yaw*radians;
         const bool rear = d.x*std::sin(yaw)+d.z*std::cos(yaw)>0;
-        damage(target,{f.source,f.power,int(f.kind),0,false,rear});
+        ++actions.contacts;
+        float power = f.power*(region==2 ? 5.f : region>=3 ? 0.4f : 1.f);
+        if (rules.mode==7 && target<local && rules.difficulty<3) {
+            constexpr float cap[]{0.1f,0.2f,0.4f};
+            power = std::min(power,cap[rules.difficulty]);
+        }
+        damage(target,{f.source,power,int(f.kind),region,false,rear});
         return false;
     }
     if (target!=~0u) {
@@ -220,12 +235,25 @@ bool Roster::advanceFlight(Flight &f)
     return true;
 }
 
-void Roster::updateActions()
+bool Roster::updateActions()
 {
+    sampleFailed = false;
     for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
     unsigned out = 0;
     for (unsigned i=0; i<flying; ++i)
         if (advanceFlight(flights[i])) flights[out++] = flights[i];
     flying = out;
+    if (sampleFailed) return false;
+    for (unsigned i=0; i<count; ++i) {
+        if (!collectors[i].active || actors[i].active) continue;
+        // A lethal contact replaced the pose after collision. Resample its
+        // initial death frame in the same slots before any viewport draws.
+        Joint *dst = objects[i].object.sampled;
+        if (!place(i)) return false;
+        auto &object = objects[i].object;
+        if (dst && !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
+        object.sampled = dst;
+    }
+    return true;
 }
 }

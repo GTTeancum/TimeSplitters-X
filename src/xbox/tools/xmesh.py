@@ -1,6 +1,7 @@
 """Convert the disc's object and room meshes into independent Xbox draw buffers."""
 from pathlib import Path
 import struct
+import math
 import sys
 
 
@@ -173,7 +174,7 @@ def bind_pose(hierarchy, character):
     return slots
 
 
-def localize(vertices, begin, count, stride, palette, pose):
+def localize(vertices, begin, count, stride, palette, pose, clouds):
     # A draw uses just one palette. Convert shared vertices exactly once
     # after indexing, retaining the original model-space culling bounds.
     for p in range(begin, begin+count*stride, stride):
@@ -184,7 +185,9 @@ def localize(vertices, begin, count, stride, palette, pose):
         m = pose[slot]
         x, y, z = struct.unpack_from("<3f", vertices, p)
         x, y, z = x-m[3][0], y-m[3][1], z-m[3][2]
-        struct.pack_into("<3f", vertices, p, *(x*a+y*b+z*c for a,b,c in m[:3]))
+        point = tuple(x*a+y*b+z*c for a,b,c in m[:3])
+        struct.pack_into("<3f", vertices, p, *point)
+        clouds[index].append(point)
         if stride>=40:
             x, y, z = struct.unpack_from("<3f", vertices, p+12)
             struct.pack_into("<3f", vertices, p+12, *(x*a+y*b+z*c for a,b,c in m[:3]))
@@ -197,9 +200,15 @@ def mesh(data, textures, obj, character=None):
         raise ValueError("Invalid part table")
     skeleton = rig(data, base, parts, joints)
     pose = bind_pose(skeleton, character) if character and joints>1 else None
+    shapes = bytearray()
+    channels = {}
+    if pose:
+        for channel, slot, parent in struct.iter_unpack("<BBh", skeleton[4:]):
+            channels[slot] = channels[parent] if channel == 255 else channel
     vertices, indices, hierarchy, draws = (bytearray() for _ in range(4))
     low, high = [float("inf")]*3, [float("-inf")]*3
     for part in range(parts):
+        clouds = [[], [], []]
         p = base + part * 80
         kind, joint, parent, child, sibling, link, flags, extra = struct.unpack_from("<6b2B", data, p)
         palette = [joint, -1, -1]
@@ -264,12 +273,27 @@ def mesh(data, textures, obj, character=None):
                     start, = struct.unpack_from("<I", draws, offset+16)
                     count, = struct.unpack_from("<H", draws, offset+24)
                     width = {0: 28, 2: 28, 3: 40, 4: 44}[draws[offset+28]]
-                    localize(vertices, start, count, width, palette, pose)
-        hierarchy.extend(struct.pack("<6b2B3bxHH", kind, joint, parent, child, sibling, link,
-                                     flags, extra, *palette, first_draw, len(draws)//32 - first_draw))
+                    localize(vertices, start, count, width, palette, pose, clouds)
+        region = 0
+        if pose:
+            # Store one enclosing sphere per used palette slot. Taking the
+            # union of their boxes also encloses triangles spanning joints.
+            for cloud in clouds:
+                if not cloud:
+                    shapes.extend(struct.pack("<4f", 0, 0, 0, -1))
+                    continue
+                center = tuple((min(axis)+max(axis))*0.5 for axis in zip(*cloud))
+                radius = max(math.dist(center, point) for point in cloud)
+                shapes.extend(struct.pack("<4f", *center, radius+0.0001))
+            channel = channels[palette[1] if kind in (1, 2, 3) else joint]
+            region = (1,1,1,3,3,3,3,4,4,4,4,2,5,5,5,6,6,6)[channel]
+        hierarchy.extend(struct.pack("<6b2B3bBHH", kind, joint, parent, child, sibling, link,
+                                     flags, extra, *palette, region, first_draw, len(draws)//32 - first_draw))
     result = bytearray(32) + hierarchy + draws
     result.extend(skeleton)
     result.extend(struct.pack("<6f", *(low+high)) if vertices else bytes(24))
+    result.extend(struct.pack("<I", len(shapes)//48))
+    result.extend(shapes)
     vb = align(result, 64)
     result.extend(vertices)
     ib = align(result, 64)
@@ -398,7 +422,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS4", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS5", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

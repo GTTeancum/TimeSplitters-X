@@ -129,7 +129,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (unsigned i=0; i<size; ++i) {
         auto &a = actors[i];
         const Mesh *mesh = world.model(a.model);
-        if (!mesh || !*mesh->rigCount() || mesh->jointCount>32) { session.end(); return false; }
+        if (!mesh || !*mesh->rigCount() || !*mesh->shapeCount() || mesh->jointCount>32)
+            { session.end(); return false; }
         PlayerStart start{};
         if (i<local) {
             start.view = match.local().views[i];
@@ -200,6 +201,10 @@ void Roster::report() const
         "specialRequests=%u reloads=%u\n",actions.emitted,actions.peak,actions.exhausted,
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const int traces = std::snprintf(line,sizeof line,
+        "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
+        actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
+    if (traces>0 && unsigned(traces)<sizeof line) xboxLogWrite(line,unsigned(traces));
     if (count) {
         const auto &s = standings;
         const int length = std::snprintf(line,sizeof line,
@@ -381,9 +386,10 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
         for (unsigned i=local; i<count; ++i) decide(i);
         for (unsigned i=local; i<count; ++i)
             if (!pursue(i)) return false;
-        if (objective.outcome==ObjectiveState::Playing) updateActions();
     }
+    session.game().environment().beginSampling();
     for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
+    if (time.elapsed && objective.outcome==ObjectiveState::Playing && !updateActions()) return false;
     if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     if (!session.setOtherBodies(bodies.get()+local,count-local)) return false;
     if (time.elapsed && objective.outcome==ObjectiveState::Playing) {

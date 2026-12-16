@@ -19,6 +19,7 @@ struct Instance {
     unsigned jointCount;
     uint8_t playerMask;
     const MotionPose *motion = nullptr;
+    Joint *sampled = nullptr;
 };
 
 struct SceneStats {

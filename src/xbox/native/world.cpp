@@ -17,6 +17,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
                            const char *const *effects, unsigned effectCount, Limits limits)
 {
     loaded = frameReady = false;
+    sampled = 0;
     if ((count && !models) || (effectCount && !effects) || !archive.open() ||
         !textures.open() || !rooms.load(archive, level)) return false;
     const unsigned n = rooms.size();
@@ -77,6 +78,15 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     return true;
 }
 
+Joint *World::sample(const MotionPose &pose, const Mesh &mesh)
+{
+    if (!loaded || mesh.jointCount>poseLimit-sampled) return nullptr;
+    Joint *out = poses.get()+sampled;
+    if (!pose.evaluate(mesh,out,mesh.jointCount)) return nullptr;
+    sampled += mesh.jointCount;
+    return out;
+}
+
 bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                     const Placement *items, unsigned count)
 {
@@ -86,6 +96,9 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         !rooms.update(cameras, origins, players)) return false;
     if (!scene.prepare(cameras, players, objects.get(), n+count, prepared.get(), poses.get(), poseLimit))
         return false;
+    // Collision has already populated the first part of the same frame arena.
+    scene.stats.poseJoints = sampled;
+    sampled = 0;
     for (unsigned i = 0; i < n; ++i) {
         heads[i] = i;
         members[i] = {i, end};

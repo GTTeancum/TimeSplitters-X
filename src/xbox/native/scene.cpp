@@ -59,10 +59,11 @@ bool Scene::include(unsigned id, unsigned views)
     if (!mask) return true;
     if (!entry.pose) {
         if (!object.mesh || (!object.world && !object.motion) || !object.jointCount ||
-            object.jointCount > capacity - stats.poseJoints ||
+            (!object.sampled && object.jointCount > capacity - stats.poseJoints) ||
             (object.mesh->lighting && !object.lightDirections)) return false;
-        Joint *dst = poses + stats.poseJoints;
-        if (object.motion && !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
+        Joint *dst = object.sampled ? object.sampled : poses + stats.poseJoints;
+        if (!object.sampled && object.motion &&
+            !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
         for (unsigned i = 0; i < object.jointCount; ++i) {
             if (!object.motion) dst[i].world = object.world[i];
             if (!object.lightDirections) dst[i].lightDirections = {};
@@ -71,7 +72,7 @@ bool Scene::include(unsigned id, unsigned views)
             else dst[i].lightDirections = object.lightDirections[i];
         }
         entry.pose = dst;
-        stats.poseJoints += object.jointCount;
+        if (!object.sampled) stats.poseJoints += object.jointCount;
         ++stats.visibleObjects;
     }
     const unsigned before = entry.views;

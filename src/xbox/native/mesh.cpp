@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS4",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS5",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -66,12 +66,22 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
         m->indexBytes != loc.size - m->indexStart) return nullptr;
     if (*m->rigCount()>128 || (*m->rigCount() && *m->rigCount()!=m->jointCount) ||
         sizeof(Mesh)+m->partCount*sizeof(Part)+m->drawCount*sizeof(Draw)+4+
-        *m->rigCount()*sizeof(RigBone)+sizeof(LocalBounds)>m->vertexStart) return nullptr;
+        *m->rigCount()*sizeof(RigBone)+sizeof(LocalBounds)+4>m->vertexStart) return nullptr;
+    const unsigned shapes = *m->shapeCount();
+    if (shapes && (shapes!=m->partCount || !*m->rigCount() ||
+        reinterpret_cast<const uint8_t *>(m->shapes())-static_cast<const uint8_t *>(storage)
+        +shapes*sizeof(PartShape)>m->vertexStart)) return nullptr;
     const auto &b = m->bounds();
     if (!(b.minX<=b.maxX && b.minY<=b.maxY && b.minZ<=b.maxZ)) return nullptr;
     unsigned next = 0;
     for (unsigned i = 0; i < m->partCount; ++i) {
         const auto &part = m->parts()[i];
+        if (shapes) {
+            if (!part.region || part.region>6) return nullptr;
+            for (unsigned k=0; k<3; ++k)
+                if (m->shapes()[i].slots[k].radius>=0 &&
+                    unsigned(part.palette[k])>=m->jointCount) return nullptr;
+        }
         if (part.first != next || part.count > m->drawCount - next) return nullptr;
         for (unsigned j = 0; j < part.count; ++j) {
             const auto &d = m->draws()[next++];
@@ -83,6 +93,18 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
                 d.indexOffset > m->indexBytes || d.indexCount * 2u > m->indexBytes - d.indexOffset)
                 return nullptr;
             const auto *index = m->indices(d);
+            if (shapes && d.shader!=Shader::Skin &&
+                (unsigned(part.palette[0])>=m->jointCount ||
+                 !(m->shapes()[i].slots[0].radius>=0))) return nullptr;
+            if (shapes && d.shader==Shader::Skin) {
+                for (unsigned k=0; k<d.vertexCount; ++k) {
+                    float address;
+                    std::memcpy(&address,m->vertices(d)+k*44+40,4);
+                    if ((address!=0 && address!=4 && address!=8) ||
+                        unsigned(part.palette[unsigned(address)/4])>=m->jointCount ||
+                        !(m->shapes()[i].slots[unsigned(address)/4].radius>=0)) return nullptr;
+                }
+            }
             for (unsigned k = 0; k < d.indexCount; ++k)
                 if (index[k] >= d.vertexCount) return nullptr;
         }
