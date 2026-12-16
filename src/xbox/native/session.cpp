@@ -39,12 +39,22 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr uint16_t pickupCues[]{133,134,135,183,184,185,223,224,225,226,227,
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
-    const unsigned total = sound.count+n+3;
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total]);
+    unsigned total = sound.count+n+3;
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+64]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
     for (unsigned i=0; i<3; ++i) cues[sound.count+n+i] = uint16_t(198+i);
+    bool present[33]{};
+    present[match.map().startingChoice()] = true;
+    for (unsigned i=1; i<=32; ++i) if (setup.startChoices&(1u<<(i-1))) present[i] = true;
+    for (unsigned i=0; i<match.itemCount(); ++i) {
+        const auto &p = match.item(i);
+        if (p.category==2 && p.value<33) present[p.value] = true;
+    }
+    for (unsigned i=1; i<=32; ++i) if (present[i])
+        for (const auto &a : match.map().equipment(i).actions)
+            if (a.kind>=2 && a.kind<=7) cues[total++] = a.cue;
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;
@@ -230,6 +240,11 @@ FrameTime Session::begin()
     }
     pending = true;
     return time;
+}
+
+void Session::effect(unsigned cue, float left, float right)
+{
+    if (!audio.play(cue,{gain*left,gain*right,1},1)) ++counters.missedCues;
 }
 
 void Session::countdownCue(unsigned cue)

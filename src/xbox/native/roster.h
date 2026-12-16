@@ -35,6 +35,7 @@ struct Participant {
     unsigned skill = 2;
     bool autonomous = true;
     uint32_t respawnButton = RightTrigger;
+    unsigned startingChoice = 0;
 };
 
 struct Hit {
@@ -45,10 +46,27 @@ struct Hit {
     bool blast = false, fromBehind = false;
 };
 
+struct ActionState {
+    unsigned selected = 0, target = ~0u, reaction = 0;
+    unsigned age[2]{}, hand = 0;
+    bool aiming = false;
+};
+
+struct Flight {
+    Point origin, velocity;
+    unsigned source, kind, age;
+    float power;
+};
+
+struct ActionStats {
+    unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
+};
+
 struct Character {
     Participant settings;
     MotionPose pose{};
     Inventory inventory{};
+    ActionState action{};
     Destination goal{};
     Point feet{};
     float yaw = 0, speed = 0, vertical = 0, scale = 1;
@@ -80,11 +98,19 @@ class Roster {
     Rules rules{};
     ObjectiveState objective{};
     Standings standings{};
+    Flight flights[50]{};
+    unsigned flying = 0;
+    ActionStats actions{};
+    void updateActions();
+    void act(unsigned slot);
+    bool advanceFlight(Flight &flight);
+    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule);
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);
     bool advanceLives();
     bool respawn(unsigned slot);
+    void equipStart(unsigned slot);
     void updateObjectives();
     void escortDecision(unsigned slot);
     void lastStandDecision(unsigned slot);
@@ -108,6 +134,8 @@ public:
     Character &actor(unsigned i) { return actors[i]; }
     const ObjectiveState &objectives() const { return objective; }
     const Standings &scores() const { return standings; }
+    unsigned flightCount() const { return flying; }
+    const Flight &flight(unsigned i) const { return flights[i]; }
     void recordLoss(unsigned victim, unsigned source);
     bool damage(unsigned victim, const Hit &hit);
     Inventory &equipment(unsigned i) {

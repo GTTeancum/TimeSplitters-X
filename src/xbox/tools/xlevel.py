@@ -108,8 +108,19 @@ def pickup_catalog(image, number):
     for i in range(15):
         catalog.extend(struct.pack("<I", *image.read("I", 0x3661a0+8*i)))
     for i in range(33):
-        rank, _, right = image.read("3h", 0x3690f8+8*i)
+        rank, left, right = image.read("3h", 0x3690f8+8*i)
         catalog.extend(struct.pack("<Hh", rank, right))
+        if right < 0:
+            catalog.extend(bytes(60))
+            continue
+        base = 0x366218+400*right
+        group, capacity = image.read("Ii", base+16)
+        catalog.extend(struct.pack("<BBh", group, 2 if left >= 0 else 1, capacity))
+        for offset in (52, 188):
+            kind, _, press, repeat, delay, power, effect, speed, scatter, cost, _, cue = (
+                image.read("IiII5f2Ii", base+offset))
+            catalog.extend(struct.pack("<4H4f2H", kind, press, repeat, cost,
+                                       power, speed, scatter, delay, cue, 0))
     return catalog
 
 
@@ -146,7 +157,7 @@ def level_file(image, number, story, setup, data, path):
         level, x, z, radius, grace = image.read("I4f", 0x32c440+20*i)
         if level == number and not story:
             zone = x, z, radius, grace
-    header = struct.pack("<4s5Ii9I4f", b"XLV5", number, int(story), title, tune, color,
+    header = struct.pack("<4s5Ii9I4f", b"XLV6", number, int(story), title, tune, color,
                          sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//84, len(pickups)//44, len(escort)//4, *zone)
     with path.open("xb") as out:

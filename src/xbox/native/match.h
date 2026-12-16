@@ -44,6 +44,7 @@ struct MatchSetup {
     Matrix lightDirections, lightColors;
     unsigned timeLimitTicks = 0;
     unsigned scoreLimit = 0;
+    uint32_t startChoices = 0;
 };
 
 class Match {
@@ -104,6 +105,7 @@ public:
     unsigned defenseWaypoint(unsigned i) const { return bases[i].waypoint; }
     float defenseDamage(unsigned i) const { return bases[i].damage; }
     Point defensePosition(unsigned i) const { return props[bases[i].prop].source->position; }
+    float defenseContact(unsigned i, Point origin, Point delta) const;
     void damageDefense(unsigned i, float damage);
     World &environment() { return world; }
     bool render(Display &display, const Placement *dynamic, unsigned count,

@@ -1,0 +1,231 @@
+#include "roster.h"
+#include <algorithm>
+#include <cmath>
+
+namespace tsx {
+namespace {
+constexpr float radians = 0.01745329252f;
+Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
+float length2(Point a) { return a.x*a.x+a.y*a.y+a.z*a.z; }
+float unit(Random &rng) { return float(rng.next())*0x1p-32f; }
+
+// Intersect a finite vertical cylinder with the segment of this simulation update.
+float contact(Point p, Point d, Point feet, float height, float radius2)
+{
+    const auto v = minus(p,feet);
+    float lo = 0, hi = 1;
+    if (d.y) {
+        const float a = -v.y/d.y, b = (height-v.y)/d.y;
+        lo = std::max(lo,std::min(a,b));
+        hi = std::min(hi,std::max(a,b));
+    } else if (v.y<0 || v.y>height) return 2;
+    const float a = d.x*d.x+d.z*d.z;
+    const float b = v.x*d.x+v.z*d.z;
+    const float c = v.x*v.x+v.z*v.z-radius2;
+    if (a>0) {
+        const float disc = b*b-a*c;
+        if (disc<0) return 2;
+        const float step = std::sqrt(disc);
+        lo = std::max(lo,(-b-step)/a);
+        hi = std::min(hi,(-b+step)/a);
+    } else if (c>0) return 2;
+    return lo<=hi ? lo : 2;
+}
+}
+
+void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule)
+{
+    const unsigned n = rule.kind==4 ? 6 : 1;
+    const float spread = rule.scatter*(actors[slot].action.aiming && n==1 ? 0.1f : 1.f);
+    const float yaw = actors[slot].yaw*radians;
+    const Point side{std::cos(yaw),0,-std::sin(yaw)};
+    const Point up{side.z*direction.y,side.x*direction.z-side.z*direction.x,
+                   -side.x*direction.y};
+    auto &rng = session.sequence();
+    for (unsigned i=0; i<n; ++i) {
+        if (flying==50) { actions.exhausted += n-i; break; }
+        Point v = add(direction,side,spread*(2*unit(rng)-1));
+        v = add(v,up,spread*(2*unit(rng)-1));
+        flights[flying++] = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
+        ++actions.emitted;
+    }
+    actions.peak = std::max(actions.peak,flying);
+    // Mix a world event once for the shared output, using the closest local listener.
+    float volume = 0;
+    for (unsigned i=0; i<local; ++i) {
+        const float d = length2(minus(session.game().local().views[i].eye,origin));
+        volume = std::max(volume,1.f/std::sqrt(1.f+d*0.04f));
+    }
+    session.effect(rule.cue,volume,volume);
+}
+
+void Roster::act(unsigned slot)
+{
+    auto &a = actors[slot];
+    auto &state = a.action;
+    auto &inv = equipment(slot);
+    auto &game = session.game();
+    const auto &map = game.map();
+    const bool player = slot<local;
+    bool pressed = false, held = false, alternate = false, reload = false;
+    Point p{}, dir{};
+    if (player) {
+        const auto &buttons = session.profile(slot);
+        const auto &pad = session.input(slot);
+        const int step = (pad.pressed&buttons.next) ? 1 : (pad.pressed&buttons.previous) ? -1 : 0;
+        if (step) {
+            unsigned candidate = inv.selected;
+            for (unsigned j=0; j<33; ++j) {
+                candidate = (candidate+33+step)%33;
+                if (inv.owned[candidate]) { inv.selected=candidate; break; }
+            }
+        }
+        alternate = (pad.held&buttons.secondary)!=0;
+        const auto button = alternate ? buttons.secondary : buttons.primary;
+        held = (pad.held&button)!=0;
+        pressed = (pad.pressed&button)!=0;
+        reload = (pad.pressed&buttons.reload)!=0;
+        const auto &view = game.local().views[slot];
+        const auto &m = session.motion(slot);
+        state.aiming = m.aiming;
+        p = view.eye;
+        dir = view.direction();
+        if (state.aiming) {
+            PlayerView eye = view;
+            eye.yawOffset -= m.reticleX*view.fov*0.5f;
+            eye.pitchOffset -= m.reticleY*view.fov*0.5f;
+            dir = eye.direction();
+        }
+    }
+    if (inv.selected>32) return;
+    const auto &gear = map.equipment(inv.selected);
+    if (state.selected!=inv.selected) {
+        state.selected = inv.selected;
+        state.hand = 0;
+        state.age[0] = state.age[1] = 65535;
+    }
+    if (gear.primary<0) return;
+    const unsigned group = gear.group;
+    unsigned &loaded = inv.loaded[group], &reserve = inv.reserve[group];
+    const unsigned hands = inv.leftAvailable ? gear.hands : 1;
+    const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity)*hands : 0;
+    const auto &rule = gear.actions[alternate];
+    for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
+    if (capacity && (reload || loaded<rule.cost) && reserve && loaded<capacity) {
+        const unsigned transfer = std::min(capacity-loaded,reserve);
+        loaded += transfer;
+        reserve -= transfer;
+        ++actions.reloads;
+        state.age[0] = state.age[1] = 0;
+        return;
+    }
+    unsigned &stock = capacity ? loaded : reserve;
+    if (stock<rule.cost) {
+        if (!player || !inv.keepEmpty) {
+            unsigned best = 0;
+            for (unsigned i=1; i<=32; ++i) {
+                if (!inv.owned[i] || i==inv.selected) continue;
+                const auto &e = map.equipment(i);
+                if ((inv.loaded[e.group] || inv.reserve[e.group]) && e.rank<map.equipment(best).rank)
+                    best = i;
+            }
+            inv.selected = best;
+            if (!player && !best && a.goal.kind==Destination::Actor) a.goal = {};
+        }
+        return;
+    }
+    if (!player) {
+        if (!a.settings.autonomous) return;
+        const auto &goal = a.goal;
+        unsigned target = ~0u;
+        Point aim{};
+        if (goal.kind==Destination::Actor && goal.index<count && actors[goal.index].active &&
+            (!(rules.flags&1) || actors[goal.index].settings.team!=a.settings.team)) {
+            target = goal.index;
+            aim = actors[target].feet;
+            aim.y += target<local && session.motion(target).crouching ? 0.85f : 1.2f;
+        } else if (goal.kind==Destination::Base && goal.index<game.defenseCount()) {
+            target = count+goal.index;
+            aim = game.defensePosition(goal.index);
+        } else { state.target=~0u; return; }
+        p = a.feet;
+        p.y += 1.5f;
+        const auto delta = minus(aim,p);
+        const float square = length2(delta);
+        if (square<=0 || square>rule.speed*rule.speed*14400.f) { state.target=~0u; return; }
+        dir = add({},delta,1.f/std::sqrt(square));
+        const float yaw = a.yaw*radians;
+        if (dir.x*std::sin(yaw)+dir.z*std::cos(yaw)<=0 ||
+            game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
+        if (state.target!=target) {
+            constexpr float base[]{1.75f,0.35f,0.1f,0.05f,0.005f};
+            constexpr float range[]{1,0.6f,0.4f,0.2f,0.03f};
+            const unsigned skill = std::min(a.settings.skill,4u);
+            state.reaction = unsigned(60*(base[skill]+range[skill]*unit(session.sequence())));
+            state.target = target;
+        }
+        if (state.reaction>time.elapsed) { state.reaction-=time.elapsed; return; }
+        pressed = state.reaction!=0;
+        state.reaction = 0;
+        held = true;
+    }
+    if (!held && !pressed) return;
+    const unsigned hand = state.hand%hands;
+    if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
+    state.age[hand] = 0;
+    if (rule.kind<2 || rule.kind>7) { ++actions.specialRequests; return; }
+    stock -= rule.cost;
+    state.hand = (hand+1)%hands;
+    emit(slot,p,dir,rule);
+}
+
+bool Roster::advanceFlight(Flight &f)
+{
+    const unsigned ticks = std::min(time.elapsed,120u-f.age);
+    const Point d = add({},f.velocity,float(ticks));
+    float nearest = 2;
+    unsigned target = ~0u;
+    auto &game = session.game();
+    for (unsigned i=0; i<count; ++i) {
+        if (!actors[i].active || i==f.source) continue;
+        const float h = i<local && session.motion(i).crouching ? 1.4f : 1.8f;
+        const float t = contact(f.origin,d,actors[i].feet,h,0.09f);
+        if (t<nearest) { nearest=t; target=i; }
+    }
+    for (unsigned i=0; i<game.defenseCount(); ++i) {
+        if (game.defenseDamage(i)>=1) continue;
+        const float t = game.defenseContact(i,f.origin,d);
+        if (t<nearest) { nearest=t; target=count+i; }
+    }
+    const Point end = add(f.origin,d,std::min(1.f,nearest));
+    if (game.environment().collision().blocked(f.origin,end,114)) {
+        ++actions.stopped;
+        return false;
+    }
+    if (target<count) {
+        const auto &victim = actors[target];
+        const float yaw = victim.yaw*radians;
+        const bool rear = d.x*std::sin(yaw)+d.z*std::cos(yaw)>0;
+        damage(target,{f.source,f.power,int(f.kind),0,false,rear});
+        return false;
+    }
+    if (target!=~0u) {
+        game.damageDefense(target-count,f.power);
+        return false;
+    }
+    f.origin = end;
+    f.age += ticks;
+    if (f.age==120) { ++actions.expired; return false; }
+    return true;
+}
+
+void Roster::updateActions()
+{
+    for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
+    unsigned out = 0;
+    for (unsigned i=0; i<flying; ++i)
+        if (advanceFlight(flights[i])) flights[out++] = flights[i];
+    flying = out;
+}
+}

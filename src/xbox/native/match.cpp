@@ -213,6 +213,23 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     return true;
 }
 
+float Match::defenseContact(unsigned i, Point origin, Point delta) const
+{
+    const auto &b = items[bases[i].prop].object.bounds;
+    float start = 0, end = 1;
+    auto clip = [&](float x, float dx, float lower, float upper) {
+        if (!dx) return x>=lower && x<=upper;
+        const float a = (lower-x)/dx, c = (upper-x)/dx;
+        start = std::max(start,std::min(a,c));
+        end = std::min(end,std::max(a,c));
+        return start<=end;
+    };
+    if (!clip(origin.x,delta.x,b.lower.x,b.upper.x) ||
+        !clip(origin.y,delta.y,b.lower.y,b.upper.y) ||
+        !clip(origin.z,delta.z,b.lower.z,b.upper.z)) return 2;
+    return start;
+}
+
 void Match::damageDefense(unsigned i, float damage)
 {
     if (i>=baseCount || !(damage>0)) return;

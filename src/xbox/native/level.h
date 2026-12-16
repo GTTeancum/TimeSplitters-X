@@ -56,7 +56,18 @@ struct Pickup {
     unsigned model, category, value, group, amount;
     float height, roll, phase, scale;
 };
-struct EquipmentRule { uint16_t rank; int16_t primary; };
+struct ActionRule {
+    uint16_t kind, pressTicks, repeatTicks, cost;
+    float power, speed, scatter, delay;
+    uint16_t cue, reserved;
+};
+struct EquipmentRule {
+    uint16_t rank;
+    int16_t primary;
+    uint8_t group, hands;
+    int16_t capacity;
+    ActionRule actions[2];
+};
 struct SpawnRequest {
     unsigned slot, team;
     bool ai;
@@ -103,6 +114,7 @@ class Level {
     char geometry[48]{};
     bool located = false;
     unsigned bytes = 0;
+    unsigned startChoice = 0;
 public:
     bool open(unsigned number, Rules settings, unsigned budget);
     bool locate(const World &world);
@@ -130,8 +142,9 @@ public:
     unsigned pickupCount() const { return header ? header->pickups : 0; }
     const PickupLocation *pickup(unsigned i) const;
     unsigned limit(unsigned group) const { return catalog->capacity[group]; }
+    unsigned startingChoice() const { return startChoice; }
     const EquipmentRule &equipment(unsigned id) const { return catalog->equipment[id]; }
     bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
-                     unsigned &count, Random &rng) const;
+                     unsigned &count, Random &rng);
 };
 }

@@ -18,6 +18,8 @@ struct ControlProfile {
     uint32_t crouch = White, aim = LeftTrigger;
     bool invert = false, toggleAim = false, toggleCrouch = false;
     bool swapSticks = false, swapVertical = false, centre = false;
+    uint32_t primary = RightTrigger, secondary = Black, reload = X;
+    uint32_t previous = Left, next = Right;
 };
 
 class Controllers {

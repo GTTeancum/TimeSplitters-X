@@ -44,8 +44,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(Catalog)==4068);
-    if (std::memcmp(h->magic,"XLV5",4) || h->level!=number || h->story!=story ||
+    static_assert(sizeof(EquipmentRule)==64 && sizeof(Catalog)==6048);
+    if (std::memcmp(h->magic,"XLV6",4) || h->level!=number || h->story!=story ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
@@ -62,6 +62,13 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     const auto *table = reinterpret_cast<const Catalog *>(route+h->escortCount);
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
+    for (const auto &e : table->equipment) {
+        if (e.primary<0) continue;
+        if (e.group>=15 || !e.hands || e.hands>2 || e.capacity < -1) return false;
+        for (const auto &a : e.actions)
+            if (!a.cost || !a.pressTicks || !a.repeatTicks || a.cue>=1215 ||
+                !(a.speed>0 && a.speed<=32 && a.power>=0 && a.scatter>=0)) return false;
+    }
     for (unsigned i=0; i<h->arcs; ++i)
         if (links[i].from>=h->nodes || links[i].to>=h->nodes || links[i].link>=h->arcs)
             return false;
@@ -221,7 +228,7 @@ const PickupLocation *Level::pickup(unsigned i) const
 }
 
 bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
-                        unsigned &count, Random &rng) const
+                        unsigned &count, Random &rng)
 {
     count = 0;
     if (!header || (capacity && !out)) return false;
@@ -236,6 +243,11 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
     }
     if (preset>=18) return false;
     const auto *set = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
+    startChoice = 0;
+    if ((rules.flags&0x220)==0x200) {
+        startChoice = set[0] ? set[0] : 1;
+        if (startChoice>=33) return false;
+    }
     Random sequence = rng;
     unsigned bagModel = 0, bagCount = 0;
     for (unsigned i=0; i<pickupCount(); ++i) {

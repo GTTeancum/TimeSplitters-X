@@ -30,6 +30,19 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     return true;
 }
 
+void Roster::equipStart(unsigned slot)
+{
+    auto &inv = equipment(slot);
+    const auto &map = session.game().map();
+    unsigned choice = actors[slot].settings.startingChoice;
+    if (!choice && slot<local) choice = map.startingChoice();
+    if (!choice) return;
+    const auto &gear = map.equipment(choice);
+    inv.selected = choice;
+    inv.owned[choice] = true;
+    inv.reserve[gear.group] = map.limit(gear.group);
+}
+
 bool Roster::respawn(unsigned slot)
 {
     auto &game = session.game();
@@ -51,6 +64,7 @@ bool Roster::respawn(unsigned slot)
     const unsigned captures = inv.captures;
     inv = {};
     inv.captures = captures;
+    equipStart(slot);
     a.feet = start.view.feet;
     a.room = uint16_t(start.view.room);
     a.yaw = start.view.yaw;
@@ -59,6 +73,7 @@ bool Roster::respawn(unsigned slot)
     a.stationaryTicks = a.deathClip = 0;
     a.lastSource = ~0u;
     a.falling = a.respawnPending = false;
+    a.action = {};
     a.pose = {};
     a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
     a.pose.consumeTravel = true;

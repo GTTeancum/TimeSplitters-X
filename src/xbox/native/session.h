@@ -55,6 +55,8 @@ public:
     void end();
     FrameTime begin();
     const Pad &input(unsigned slot) const { return pads.get(profiles[slot].port); }
+    const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
+    void effect(unsigned cue, float left, float right);
     const Movement &motion(unsigned slot) const { return movement[slot]; }
     void solid(unsigned slot, bool enabled) { if (slot<bodyCount) bodies[slot].solid = enabled; }
     bool setOtherBodies(const Body *others, unsigned count);

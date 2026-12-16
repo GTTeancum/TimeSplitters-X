@@ -71,7 +71,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     local = setup.players;
     bool sets[2]{};
     for (unsigned i=0; i<size; ++i) {
-        if (members[i].character>=80 || !(members[i].runSpeed>0) ||
+        if (members[i].character>=80 || members[i].startingChoice>=33 || !(members[i].runSpeed>0) ||
             !(members[i].acceleration>0) || !(members[i].turnSpeed>0)) return false;
         const auto &def = table[members[i].character];
         if (!def.name[0] || def.name[47] || def.female>1 || !(def.scale>0)) return false;
@@ -100,6 +100,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         const auto *clip = bank.get(ids[i]);
         if (!clip || clip->bones!=18) return false;
     }
+    for (unsigned i=0; i<size; ++i) {
+        const auto choice = members[i].startingChoice;
+        if (choice) plan.startChoices |= 1u<<(choice-1);
+    }
     if (!session.start(plan,sound,seed,listener,context,profiles)) return false;
     directions = plan.lightDirections;
     colors = plan.lightColors;
@@ -109,6 +113,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     objective = {};
     objective.deadline = setup.timeLimitTicks;
     standings = {};
+    actions = {};
+    flying = 0;
     standings.scoreLimit = setup.scoreLimit;
     standings.remainingTicks = setup.timeLimitTicks;
     if (setup.rules.mode==4) {
@@ -136,6 +142,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             if (!map.playerStart(world,spot,1.8f,0.1f,start)) { session.end(); return false; }
         }
         occupied[i] = start.waypoint;
+        equipStart(i);
         a.feet = start.view.feet;
         a.yaw = start.view.yaw;
         a.room = uint16_t(start.view.room);
@@ -188,6 +195,11 @@ void Roster::report() const
         "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
         hits,absorbed,friendly,deaths,returns);
     if (lives>0 && unsigned(lives)<sizeof line) xboxLogWrite(line,unsigned(lives));
+    const int actionLength = std::snprintf(line,sizeof line,
+        "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
+        "specialRequests=%u reloads=%u\n",actions.emitted,actions.peak,actions.exhausted,
+        actions.stopped,actions.expired,actions.specialRequests,actions.reloads);
+    if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
     if (count) {
         const auto &s = standings;
         const int length = std::snprintf(line,sizeof line,
@@ -369,6 +381,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
         for (unsigned i=local; i<count; ++i) decide(i);
         for (unsigned i=local; i<count; ++i)
             if (!pursue(i)) return false;
+        if (objective.outcome==ObjectiveState::Playing) updateActions();
     }
     for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
     if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
