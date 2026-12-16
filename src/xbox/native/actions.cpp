@@ -180,6 +180,7 @@ void Roster::act(unsigned slot)
     state.age[hand] = 0;
     if (rule.kind<2 || rule.kind>12) { ++actions.specialRequests; return; }
     stock -= rule.cost;
+    state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
     emit(slot,p,dir,rule);
 }

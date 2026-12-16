@@ -74,6 +74,7 @@ class Match {
     PickupIndex pickupIndex;
     Inventory inventory[4]{};
     unsigned viewModels[33]{};
+    unsigned carriedModels[33]{};
     uint32_t playerChoices = 0;
     std::unique_ptr<Placement[]> items;
     float spin = 0;
@@ -129,6 +130,7 @@ public:
     unsigned itemCount() const { return pickupCount; }
     const PickupIndex &itemIndex() const { return pickupIndex; }
     uint32_t foregroundChoices() const { return playerChoices; }
+    unsigned carriedModel(unsigned choice) const { return choice<33 ? carriedModels[choice] : ~0u; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
     Point itemPosition(unsigned i) const { return states[i].anchor; }
     unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }

@@ -25,6 +25,39 @@ void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
     }
 }
 
+// The authored hand socket rotates local X onto Z, reverses Y and
+// rotates Z onto X. Both hands use the same axes with opposite Z offsets.
+void placeCarried(Instance &body,Bounds &bounds)
+{
+    auto &item=*body.carried;
+    const auto &b=item.mesh->bounds();
+    for (unsigned i=0;i<item.count;++i) {
+        auto &pose=item.hands[i];
+        pose.packet={};
+        const auto &hand=body.sampled[body.mesh->rig()[i ? 6 : 10].output].world.rows;
+        auto &r=pose.root.world.rows;
+        r[0]=hand[2];
+        r[1]={-hand[1].x,-hand[1].y,-hand[1].z,0};
+        r[2]=hand[0];
+        const float side=i ? -.00251f : .00251f;
+        auto origin=[&](float x,float y,float z,float w) {
+            return w+.115f*x-.0431f*y+side*z;
+        };
+        r[3]={origin(hand[0].x,hand[1].x,hand[2].x,hand[3].x),
+              origin(hand[0].y,hand[1].y,hand[2].y,hand[3].y),
+              origin(hand[0].z,hand[1].z,hand[2].z,hand[3].z),1};
+        auto extend=[&](float x,float y,float z,float t,float &lo,float &hi) {
+            lo=std::min(lo,t+std::min(x*b.minX,x*b.maxX)+std::min(y*b.minY,y*b.maxY)+
+                        std::min(z*b.minZ,z*b.maxZ));
+            hi=std::max(hi,t+std::max(x*b.minX,x*b.maxX)+std::max(y*b.minY,y*b.maxY)+
+                        std::max(z*b.minZ,z*b.maxZ));
+        };
+        extend(r[0].x,r[1].x,r[2].x,r[3].x,bounds.lower.x,bounds.upper.x);
+        extend(r[0].y,r[1].y,r[2].y,r[3].y,bounds.lower.y,bounds.upper.y);
+        extend(r[0].z,r[1].z,r[2].z,r[3].z,bounds.lower.z,bounds.upper.z);
+    }
+}
+
 // Horizontal root travel has already been applied by simulation. Character
 // bases are yaw plus translation, so only vertical root displacement remains.
 bool envelope(const MotionPose &pose,const Mesh &mesh,Bounds &box)
@@ -160,6 +193,13 @@ bool Scene::boundActor(unsigned id,unsigned &views)
     if (!object.sampled) {
         Bounds coarse;
         if (envelope(*object.motion,mesh,coarse)) {
+            if (object.carried) {
+                const auto &b=object.carried->mesh->bounds();
+                const float reach=.13f+std::max(std::abs(b.minX),std::abs(b.maxX))+
+                    std::max(std::abs(b.minY),std::abs(b.maxY))+std::max(std::abs(b.minZ),std::abs(b.maxZ));
+                coarse.lower.x-=reach; coarse.lower.y-=reach; coarse.lower.z-=reach;
+                coarse.upper.x+=reach; coarse.upper.y+=reach; coarse.upper.z+=reach;
+            }
             ++stats.poseChecks;
             views=visibleViews(coarse,views);
             if (!views) {
@@ -192,6 +232,7 @@ bool Scene::boundActor(unsigned id,unsigned &views)
         }
     }
     if (box.lower.x>box.upper.x) return false;
+    if (object.carried) placeCarried(object,box);
     object.bounds=box;
     ++stats.posedBounds;
     return true;
@@ -232,6 +273,21 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
                 stats.poseJoints+=object.jointCount;
             }
             packActor(*object.actor,*object.mesh,dst,*object.lightDirections,direction,dynamic);
+            if (auto *item=object.carried) {
+                const auto &l=object.actor->directions.rows;
+                for (unsigned i=0;i<item->count;++i) {
+                    auto &pose=item->hands[i];
+                    pose.packet.shared=(mask&(mask-1))!=0;
+                    auto &rows=pose.root.lightDirections.rows;
+                    for (unsigned axis=0;axis<3;++axis) {
+                        const auto &v=pose.root.world.rows[axis];
+                        rows[axis]={v.x*l[0].x+v.y*l[1].x+v.z*l[2].x,
+                                    v.x*l[0].y+v.y*l[1].y+v.z*l[2].y,
+                                    v.x*l[0].z+v.y*l[1].z+v.z*l[2].z,0};
+                    }
+                    rows[3]=l[3];
+                }
+            }
             entry.pose=dst;
         } else {
             if (object.jointCount!=1 || *object.mesh->shapeCount()) return false;

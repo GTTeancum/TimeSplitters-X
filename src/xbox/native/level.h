@@ -67,7 +67,7 @@ struct ActionRule {
     float power, speed, scatter, delay;
     uint16_t cue, poseFlags;
 };
-struct ViewModel { char asset[48]; Point offset; };
+struct ViewModel { char asset[48]; Point offset; char carried[48]; };
 struct EquipmentRule {
     uint16_t rank;
     int16_t primary;

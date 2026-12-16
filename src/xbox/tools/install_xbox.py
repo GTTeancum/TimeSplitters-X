@@ -122,23 +122,25 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVA")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVB")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
-                level_file.seek(-33*60, 2)
+                level_file.seek(-33*108, 2)
                 views = level_file.read()
-            for choice, (name,) in enumerate(struct.iter_unpack("<48s12x", views)):
+            for choice, (name, carried) in enumerate(struct.iter_unpack("<48s12x48s", views)):
                 if not choice:
                     continue
-                key = (name.rstrip(b"\0"), 0)
-                if key not in entries:
-                    raise ValueError(f"Missing foreground mesh {choice} in {path.name}")
-                if key not in checked_models:
+                for asset in (name, carried):
+                    key = (asset.rstrip(b"\0"), 0)
+                    if key not in entries:
+                        raise ValueError(f"Missing equipment mesh {choice} in {path.name}")
+                    if key in checked_models:
+                        continue
                     src.seek(entries[key])
                     parts, joints, _, draws = struct.unpack("<4I", src.read(16))
                     if not parts or not 1 <= joints <= 16 or not draws:
-                        raise ValueError(f"Invalid foreground mesh {key}")
+                        raise ValueError(f"Invalid equipment mesh {key}")
                     checked_models.add(key)
             if story:
                 for suffix, magic, length in ((".xen", b"XEN1", 28), (".xrw", b"XRW1", 20)):
@@ -208,7 +210,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-17")):
+                                                b"TSX-NATIVE-18")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

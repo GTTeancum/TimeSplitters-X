@@ -102,6 +102,8 @@ bool Match::place(unsigned index, const Point *drop)
         }
     }
     item.object = {mesh,b,&entry.pose,nullptr,colors,1,15};
+    if (pickup && pickup->category==2 && mesh->partCount==2 &&
+        carriedModel(pickup->value)==item.model) item.object.part=Instance::rootOnly;
     item.rooms = entry.rooms;
     item.roomCount = 0;
     const Rooms &rooms = world.graph();
@@ -178,7 +180,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     limits.links += 10*propCount;
     props.reset(new(std::nothrow) Prop[propCount]);
     items.reset(new(std::nothrow) Placement[propCount]);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+32]);
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+64]);
     if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -226,8 +228,14 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (p.category==2 && p.value && p.value<=32) playerChoices|=1u<<(p.value-1);
     }
     std::fill_n(viewModels,33,~0u);
-    for (unsigned i=1;i<=32;++i)
+    std::fill_n(carriedModels,33,~0u);
+    for (unsigned i=1;i<=32;++i) {
         if (playerChoices&(1u<<(i-1))) viewModels[i]=modelIndex(level.viewModel(i).asset);
+        if ((playerChoices|setup.npcStarts)&(1u<<(i-1))) {
+            carriedModels[i]=modelIndex(level.viewModel(i).carried);
+            list[carriedModels[i]].separateParts=true;
+        }
+    }
     // The model flags select authored wall and floor generation. Moving
     // door leaves belong to the separate panel set.
     auto solid=[](const PropLocation *p) {

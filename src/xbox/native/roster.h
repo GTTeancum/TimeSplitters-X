@@ -104,6 +104,7 @@ struct Hit {
 struct ActionState {
     unsigned selected = 0, target = ~0u, reaction = 0;
     unsigned age[2]{}, hand = 0;
+    unsigned flashes=0;
     bool aiming = false;
 };
 
@@ -128,6 +129,7 @@ struct Character {
     Participant settings;
     MotionPose pose{};
     ActorPalette palette;
+    Carried carried{};
     Clip actorClips[4]{};
     LightPair lighting{};
     Point ambientPosition{};
@@ -166,6 +168,7 @@ class Roster {
     Hud hudState{};
     Effects effects;
     struct Foreground {
+        unsigned carried=0, pairedActors=0;
         float phase[4]{};
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;

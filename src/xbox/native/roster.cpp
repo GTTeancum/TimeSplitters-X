@@ -355,8 +355,9 @@ void Roster::report() const
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int fg=std::snprintf(line,sizeof line,
-        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u\n",
-        foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing);
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u\n",
+        foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,
+        foreground.carried,foreground.pairedActors);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int particles=std::snprintf(line,sizeof line,
@@ -656,6 +657,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     // Complete all interactions in tick order. Only the last state needs
     // camera visibility, ambient queries, GPU submission and HUD painting.
     unsigned advanced=0;
+    if (time.elapsed) for (unsigned i=0;i<count;++i) actors[i].action.flashes=0;
     for (;;) {
         if (!simulateTick()) return false;
         advanced+=time.elapsed;
@@ -667,6 +669,23 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     time.elapsed=advanced;
     if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     auto &world=session.game().environment();
+    // Collection and switching can change the final choice after pose sampling.
+    for (unsigned i=0;i<count;++i) {
+        auto &a=actors[i];
+        auto &body=objects[i].object;
+        const auto &inv=equipment(i);
+        if (!a.active || !inv.selected || !(body.playerMask&((1u<<local)-1))) continue;
+        const unsigned id=session.game().carriedModel(inv.selected);
+        auto &item=a.carried;
+        item.mesh=world.model(id);
+        item.layers=world.modelLayers(id);
+        if (!item.mesh || !item.layers || *item.mesh->shapeCount()) return false;
+        item.count=inv.leftAvailable ? session.game().map().equipment(inv.selected).hands : 1;
+        item.flashes=a.action.selected==inv.selected ? a.action.flashes : 0;
+        body.carried=&item;
+        ++foreground.carried;
+        foreground.pairedActors+=item.count==2;
+    }
     world.clearLights();
     for (unsigned i=0;i<flying && i<20;++i) {
         const auto &f=flights[i];

@@ -128,13 +128,14 @@ def pickup_catalog(image, number):
     for i in range(33):
         left, right = image.read("hh", 0x3690f8+8*i+2)
         if right < 0:
-            catalog.extend(bytes(60))
+            catalog.extend(bytes(108))
             continue
         if left >= 0 and left != right:
             raise ValueError("Mismatched paired view models")
         base = 0x366218+400*right
-        model, = image.read("I", base)
-        catalog.extend(struct.pack("<48s3f", image.model(model)[2], *image.read("3f", base+32)))
+        model, carried = image.read("II", base)
+        catalog.extend(struct.pack("<48s3f48s", image.model(model)[2], *image.read("3f", base+32),
+                                   image.model(carried)[2]))
     return catalog
 
 
@@ -330,7 +331,7 @@ def level_file(image, number, story, setup, data, path, boxes):
             zone = x, z, radius, grace
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
-    header = struct.pack("<4s5I9I4f48s", b"XLVA", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48s", b"XLVB", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset)

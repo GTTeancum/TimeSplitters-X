@@ -359,10 +359,12 @@ bool World::prepareLists()
             const unsigned mask=views&member.views&item.views;
             if (!mask) continue;
             const unsigned part=objects[id].part;
-            if (part && (part>=objects[id].mesh->partCount || !item.layers[0].parts ||
+            if (part && ((part!=Instance::rootOnly && part>=objects[id].mesh->partCount) || !item.layers[0].parts ||
                          !item.layers[1].parts)) return false;
-            const bool opaque=item.layers[0].range(part).count!=0;
-            const bool alpha=item.layers[1].range(part).count!=0;
+            const auto *held=objects[id].carried;
+            const unsigned heldPart=held && !held->flashes ? Instance::rootOnly : 0;
+            const bool opaque=item.layers[0].range(part).count || (held && held->layers[0].range(heldPart).count);
+            const bool alpha=item.layers[1].range(part).count || (held && held->layers[1].range(heldPart).count);
             if (!opaque && !alpha) continue;
             if (cursor==linkLimit) return false;
             const unsigned lane=(cursor-list.first)&31;
@@ -533,6 +535,20 @@ bool World::draw(Commands &out, unsigned camera)
                     const Visit visit{&object,item.pose,clip,camera};
                     ++scene.stats.roomVisits;
                     if (!scene.replay(out,visit,item.layers[layer])) return false;
+                    auto *held=object.carried;
+                    if (!held || !held->layers[layer].whole.count) continue;
+                    Instance model{};
+                    model.mesh=held->mesh;
+                    model.jointCount=1;
+                    model.lightColors=object.lightColors;
+                    for (unsigned hand=0;hand<held->count;++hand) {
+                        model.part=held->flashes&(1u<<hand) ? 0 : Instance::rootOnly;
+                        if (!held->layers[layer].range(model.part).count) continue;
+                        model.rigid=&held->hands[hand];
+                        const Visit child{&model,&model.rigid->root,clip,camera};
+                        if (!scene.replay(out,child,held->layers[layer])) return false;
+                        ++scene.stats.carriedPasses;
+                    }
                 }
             }
         }

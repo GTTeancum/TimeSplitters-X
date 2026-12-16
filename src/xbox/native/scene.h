@@ -11,7 +11,15 @@ struct Camera {
     Float4 planes[6]; // inward facing world-space planes
 };
 
+struct MeshLayer;
+struct Carried {
+    const Mesh *mesh;
+    const MeshLayer *layers;
+    unsigned count, flashes;
+    RigidPose hands[2];
+};
 struct Instance {
+    static constexpr unsigned rootOnly=~0u;
     const Mesh *mesh;
     Bounds bounds;
     RigidPose *rigid;
@@ -24,12 +32,13 @@ struct Instance {
     ActorPalette *actor = nullptr;
     Clip *actorClips = nullptr;
     unsigned part=0; // Zero selects the entire mesh. Damage states select one child.
+    Carried *carried=nullptr;
 };
 
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
-    unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
+    unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws, carriedPasses;
     unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
@@ -56,7 +65,9 @@ struct MeshLayer {
     GlassGroup *glass=nullptr;
     Range whole;
     Pass pass{};
-    const Range &range(unsigned part) const { return part ? parts[part] : whole; }
+    const Range &range(unsigned part) const {
+        return part ? parts[part==Instance::rootOnly ? 0 : part] : whole;
+    }
     bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
               bool sky,bool separateParts,LinkStats &stats);
 };
