@@ -20,11 +20,13 @@ bool action(const Pad &pad, unsigned button, bool toggle, bool active)
     return toggle ? active!=bool(pad.pressed&button) : bool(pad.held&button);
 }
 
-Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts)
+Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors)
 {
     for (unsigned pass=0; pass<3; ++pass) {
-        const Contact hit = world.sweep({p,delta,radius,height,0xffff});
-        if (hit.nearestRoom) {
+        const Sweep query{p,delta,radius,height,0xffff};
+        Contact hit = world.sweep(query);
+        actors.collide(query,hit);
+        if (hit.overlapping()) {
             const float push = 0.005f+(1-std::sqrt(hit.distanceSquared)/radius)*ticks*(4.f/60);
             p.x += hit.nearestNormal.x*push;
             p.z += hit.nearestNormal.z*push;
@@ -36,7 +38,7 @@ Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contac
         }
         p.x += delta.x*hit.fraction;
         p.z += delta.z*hit.fraction;
-        if (!hit.impactRoom) break;
+        if (!hit.blocked()) break;
         ++contacts;
         const XZ normal = hit.impactNormal;
         p.x += normal.x*0.001f;
@@ -58,7 +60,7 @@ void Movement::start(const World &world, const PlayerView &view)
 }
 
 void Movement::update(const World &world, PlayerView &view, const Pad &pad,
-                      const ControlProfile &controls, float ticks)
+                      const ControlProfile &controls, float ticks, Actors actors)
 {
     if (!(ticks>0)) return;
     crouching = action(pad,controls.crouch,controls.toggleCrouch,crouching);
@@ -106,7 +108,7 @@ void Movement::update(const World &world, PlayerView &view, const Pad &pad,
                 momentum = {n.x*(8.f/60)/len,n.z*(8.f/60)/len};
         }
     }
-    Point next = slide(world,old,{momentum.x*ticks,momentum.z*ticks},ticks,contacts);
+    Point next = slide(world,old,{momentum.x*ticks,momentum.z*ticks},ticks,contacts,actors);
     if (falling) vertical = std::max(-0.6f,vertical-0.01f*ticks);
     next.y += (falling ? vertical : -0.02f)*ticks;
     const auto ground = world.groundAt({next.x,old.y+step,next.z},0xffff);

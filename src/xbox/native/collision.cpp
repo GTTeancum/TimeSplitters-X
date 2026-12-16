@@ -144,6 +144,43 @@ void Collision::collide(const Barrier &w, unsigned room, unsigned id,
     }
 }
 
+void Actors::collide(const Sweep &q, Contact &best) const
+{
+    if (self>=count || !bodies[self].solid) return;
+    const float travelSq = dot(q.delta,q.delta);
+    const float travel = std::sqrt(travelSq);
+    const XZ direction = travel>0 ? mul(q.delta,1/travel) : XZ{};
+    for (unsigned i=0; i<count; ++i) {
+        const auto &body = bodies[i];
+        if (i==self || !body.solid || q.feet.y>=body.feet.y+body.height ||
+            q.feet.y+q.height<=body.feet.y) continue;
+        const float scale = (body.local || bodies[self].local) ? 1.f : 0.5f;
+        const float sum = (body.radius+q.radius)*scale;
+        const XZ offset{body.feet.x-q.feet.x,body.feet.z-q.feet.z};
+        const float d2 = dot(offset,offset);
+        if (d2<sum*sum) {
+            const float distance = std::sqrt(d2);
+            const float depth = std::max(0.f,distance/scale-body.radius);
+            if (depth*depth<best.distanceSquared) {
+                best.distanceSquared = depth*depth;
+                best.nearestRoom = 0;
+                best.nearestActor = i;
+                best.nearestNormal = distance>0 ? mul(offset,-1/distance)
+                    : XZ{self<i ? -1.f : 1.f,0};
+            }
+        } else if (travel>0 && dot(offset,q.delta)>0 && d2<(sum+travel)*(sum+travel)) {
+            XZ normal{};
+            const float distance = corner(offset,direction,sum,normal);
+            if (distance<best.fraction*travel) {
+                best.fraction = distance/travel;
+                best.impactRoom = 0;
+                best.impactActor = i;
+                best.impactNormal = normal;
+            }
+        }
+    }
+}
+
 void Collision::wallsIn(unsigned room, const Sweep &q, Contact &best) const
 {
     if (!room || room>count) return;

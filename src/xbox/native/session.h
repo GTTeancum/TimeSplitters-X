@@ -27,6 +27,9 @@ class Session {
     Controllers pads;
     ControlProfile profiles[4]{};
     Movement movement[4]{};
+    // The authored character pool includes four local slots and 104 other slots.
+    Body bodies[108]{};
+    unsigned bodyCount = 0;
     unsigned disconnected[4]{};
     unsigned frozen = 0;
     Random random;
@@ -50,6 +53,9 @@ public:
     FrameTime begin();
     const Pad &input(unsigned slot) const { return pads.get(profiles[slot].port); }
     const Movement &motion(unsigned slot) const { return movement[slot]; }
+    void solid(unsigned slot, bool enabled) { if (slot<bodyCount) bodies[slot].solid = enabled; }
+    bool setOtherBodies(const Body *others, unsigned count);
+    Actors obstacles(unsigned slot) const { return {bodies,bodyCount,slot}; }
     void freezePlayers(unsigned mask) { frozen = mask; }
     void resetMovement(unsigned slot);
     bool submit(const Collector *actors, unsigned actorCount, const Placement *objects,

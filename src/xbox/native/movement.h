@@ -12,6 +12,6 @@ struct Movement {
     unsigned contacts = 0, landings = 0;
     void start(const World &world, const PlayerView &view);
     void update(const World &world, PlayerView &view, const Pad &pad,
-                const ControlProfile &controls, float ticks);
+                const ControlProfile &controls, float ticks, Actors actors);
 };
 }

@@ -21,6 +21,19 @@ struct Contact {
     XZ impactNormal{}, nearestNormal{};
     unsigned impactRoom = 0, nearestRoom = 0;
     unsigned impactWall = 0, nearestWall = 0;
+    unsigned impactActor = ~0u, nearestActor = ~0u;
+    bool blocked() const { return impactRoom || impactActor!=~0u; }
+    bool overlapping() const { return nearestRoom || nearestActor!=~0u; }
+};
+struct Body {
+    Point feet;
+    float radius, height;
+    bool solid, local;
+};
+struct Actors {
+    const Body *bodies;
+    unsigned count, self;
+    void collide(const Sweep &query, Contact &best) const;
 };
 struct Barrier {
     uint16_t mask, flags;

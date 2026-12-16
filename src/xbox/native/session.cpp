@@ -27,6 +27,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Drop the old sample pool before reserving the next level's GPU pages.
     if (!audio.preload(nullptr,0,0) || !match.load(display,setup,random)) return false;
     frozen = 0;
+    bodyCount = setup.players;
     for (unsigned i=0; i<setup.players; ++i) {
         profiles[i] = controls ? controls[i] : ControlProfile{i};
         disconnected[i] = 0;
@@ -55,8 +56,22 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
 
 void Session::resetMovement(unsigned slot)
 {
-    if (slot<match.local().count)
+    if (slot<match.local().count) {
+        bodies[slot] = {match.local().views[slot].feet,0.5f,1.8f,true,true};
         movement[slot].start(match.environment(),match.local().views[slot]);
+    }
+}
+
+bool Session::setOtherBodies(const Body *others, unsigned count)
+{
+    const unsigned local = match.local().count;
+    if (!active || count>108-local || (count && !others)) return false;
+    for (unsigned i=0; i<count; ++i) {
+        bodies[local+i] = others[i];
+        bodies[local+i].local = false;
+    }
+    bodyCount = local+count;
+    return true;
 }
 
 void Session::pause(bool enabled)
@@ -131,12 +146,15 @@ FrameTime Session::begin()
         counters.longestUpdate = std::max<unsigned>(counters.longestUpdate,elapsed);
         counters.skippedTicks += elapsed-time.elapsed;
         auto &players = match.local();
+        for (unsigned i=0; i<players.count; ++i) bodies[i].feet = players.views[i].feet;
         for (unsigned i=0; i<players.count; ++i) {
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
             if (frozen & (1u<<i)) continue;
             players.views[i].advanceZoom(float(time.elapsed));
-            movement[i].update(match.environment(),players.views[i],pad,profiles[i],float(time.elapsed));
+            movement[i].update(match.environment(),players.views[i],pad,profiles[i],
+                               float(time.elapsed),obstacles(i));
+            bodies[i].feet = players.views[i].feet;
         }
     }
     pending = true;
