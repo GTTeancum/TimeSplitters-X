@@ -129,6 +129,8 @@ public:
     const Level &map() const { return level; }
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
+    unsigned radarBagCount() const { return bagCount; }
+    unsigned radarBag(unsigned i) const { return bagLocations[i]; }
     const PickupIndex &itemIndex() const { return pickupIndex; }
     uint32_t foregroundChoices() const { return playerChoices; }
     unsigned carriedModel(unsigned choice) const { return choice<33 ? carriedModels[choice] : ~0u; }

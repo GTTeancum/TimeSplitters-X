@@ -367,6 +367,10 @@ void Roster::report() const
         hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords,
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
+    const int radar=std::snprintf(line,sizeof line,
+        "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",
+        hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
+    if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
     const int fg=std::snprintf(line,sizeof line,
         "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,

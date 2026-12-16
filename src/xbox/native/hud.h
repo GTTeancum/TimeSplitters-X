@@ -31,17 +31,25 @@ struct Hud {
         bool layout(const Hud &hud,const Textures &textures,unsigned index,const char *text);
     };
     struct Radar {
-        struct Spot { float x,y; uint32_t color; };
-        Spot spots[108];
+        static constexpr unsigned capacity=128;
+        static_assert(capacity%Geometry::billboardCount==0);
+        Geometry::BillboardBatch markers[capacity/Geometry::billboardCount];
         unsigned count;
+        void add(float x,float y,uint32_t color)
+        {
+            const unsigned i=count++;
+            markers[i/Geometry::billboardCount].put(i%Geometry::billboardCount,x,y,1,1,0,color);
+        }
     };
     struct Gameplay {
         Label rank,score,notice,paused,resume;
         Radar radar[4];
-        struct Edge { float x,y; } ring[17];
+        Geometry::SpriteVertex fan[18];
+        ConstantPacket fanPacket{},sizePacket{};
     };
     std::unique_ptr<Gameplay> gameplay;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
+    unsigned radarBatches=0, radarEdge=0, radarObjectives=0;
     bool ready=false;
     Status status[4]{};
     uint32_t atlas[4]{}, icons[15]{}, spot = Textures::None;

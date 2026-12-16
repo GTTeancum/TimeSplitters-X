@@ -178,14 +178,10 @@ void Geometry::releaseCorners(void *data)
     if (data) MmFreeContiguousMemory(data);
 }
 
-bool Geometry::beginBillboards(Commands &out,const View &view,bool smoke)
+namespace {
+void bindCorners(Commands &out)
 {
-    if (!out.corners || !out.reserve(60) || !setView(out,view)) return false;
     const auto address=uint32_t(reinterpret_cast<uintptr_t>(out.corners))&0x03ffffffu;
-    // Smoke needs its center inside the frustum. A spark may overlap an
-    // edge even when its center lies outside. Inactive lanes have zero area.
-    const Float4 limits{.00001f,smoke ? 1.f : 1.e30f,0,0};
-    constants(out,30,&limits,1);
     set(out,NV097_SET_TRANSFORM_PROGRAM_START,billboardStart);
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
     for (unsigned i=0;i<16;++i) {
@@ -195,6 +191,66 @@ bool Geometry::beginBillboards(Commands &out,const View &view,bool smoke)
     }
     set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET,address);
     set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,address+16);
+}
+}
+
+bool Geometry::beginBillboards(Commands &out,const View &view,bool smoke)
+{
+    if (!out.corners || !out.reserve(60) || !setView(out,view)) return false;
+    // Smoke needs its center inside the frustum. A spark may overlap an
+    // edge even when its center lies outside. Inactive lanes have zero area.
+    const Float4 limits{.00001f,smoke ? 1.f : 1.e30f,0,0};
+    constants(out,30,&limits,1);
+    bindCorners(out);
+    return true;
+}
+
+bool Geometry::radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &packet,
+                        float x,float y,float radius)
+{
+    // Overlay already installed identity projection. Only the center and
+    // scale change across players. Share a single closed 16-triangle fan.
+    constexpr unsigned payload=18*7;
+    if (!out.reserve(11+payload+5+3)) return false;
+    const Float4 viewport[]={{radius,radius*(480.f/224),1,1},{x-.5f,y*(480.f/224)-.5f,0,0}};
+    constants(out,28,viewport,2);
+    packet.shared=true;
+    return sharedCommands(out,&packet,payload+5,[&] {
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_TRIANGLE_FAN);
+        header(out,0x40000000u|0x1818u,payload);
+        std::memcpy(out.cursor,fan,payload*4);
+        out.cursor+=payload;
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    });
+}
+
+bool Geometry::radarMarkers(Commands &out,ConstantPacket &sizes)
+{
+    // All markers share the same pixel footprint and opacity. Corner Y
+    // runs upwards in the resident quad, while HUD coordinates run down.
+    constexpr unsigned words=BillboardBatch::rowWords(billboardCount);
+    if (!out.corners || !out.reserve(23+7+words+3)) return false;
+    bindCorners(out);
+    const Float4 limits{.00001f,2,0,0};
+    constants(out,30,&limits,1);
+    sizes.shared=true;
+    return sharedCommands(out,&sizes,words,[&] {
+        Float4 rows[8];
+        for (auto &r:rows) r={2,-480.f/224,128.f/255,1};
+        constants(out,67,rows,8);
+        constants(out,75,rows,8);
+    });
+}
+
+bool Geometry::radarBatch(Commands &out,const BillboardBatch &batch,unsigned count)
+{
+    if (!count || count>billboardCount || !out.reserve(BillboardBatch::rowWords(2*count)+6))
+        return false;
+    for (unsigned i=0;i<2*count;i+=8)
+        constants(out,35+i,batch.world+i,2*count-i<8 ? 2*count-i : 8);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+    set(out,0x40000000u|NV097_DRAW_ARRAYS,(count*4-1)<<24);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
     return true;
 }
 

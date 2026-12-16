@@ -7,6 +7,13 @@
 #include <xmmintrin.h>
 
 namespace tsx {
+namespace {
+uint32_t playerColor(const Participant &p)
+{
+    constexpr uint32_t palette[]={0x107f10,0x7f1010,0x203f7f,0x7f7f00,0x107f10};
+    return p.hudColor ? p.hudColor&0xffffff : palette[p.team<=4 ? p.team : 0];
+}
+}
 const char *const Hud::assets[20] = {
     "textures/misc/font09.qpm", "textures/misc/font07.qpm",
     "textures/misc/newsfont.qpm", "textures/misc/squarefont.qpm",
@@ -41,6 +48,7 @@ bool Hud::open(const Textures &textures)
     for (unsigned i=0;i<15;++i)
         icons[i] = assets[i+5] ? textures.find(assets[i+5]) : Textures::None;
     frames=radarSources=radarDots=sharedLabels=labelReplays=0;
+    radarBatches=radarEdge=radarObjectives=0;
     ready=false;
     gameplay.reset();
     return spot!=Textures::None;
@@ -54,9 +62,10 @@ bool Hud::openGameplay(const Textures &textures)
     gameplay.reset(new (std::nothrow) Gameplay);
     if (!gameplay) return false;
     auto &g=*gameplay;
+    g.fan[0]={0,0,1,0x7f006400,0,0,1};
     for (unsigned i=0;i<=16;++i) {
         const float angle=i*0.392699082f;
-        g.ring[i]={std::cos(angle),.5f*std::sin(angle)};
+        g.fan[i+1]={std::cos(angle),.5f*std::sin(angle),1,0x00006400,0,0,1};
     }
     return g.rank.layout(*this,textures,2,"RANK") &&
         g.score.layout(*this,textures,2,"SCORE") && g.paused.layout(*this,textures,0,"PAUSED") &&
@@ -96,7 +105,7 @@ void Hud::prepare(Roster &r)
     ready=false;
     if (!gameplay || !r.local || r.local>4 || r.count>BodyPool::capacity) return;
     auto &radar=gameplay->radar;
-    static_assert(BodyPool::capacity<=sizeof radar[0].spots/sizeof(Radar::Spot));
+    static_assert(BodyPool::capacity+20<=Radar::capacity);
     if (r.rules.mode==6) {
         char buf[32];
         if (r.time.level<r.stand.noticeUntil)
@@ -107,14 +116,16 @@ void Hud::prepare(Roster &r)
     ++frames;
     ready=true;
     if (!(r.rules.flags&2)) return;
-    // One actor stream, one camera per SSE lane. Keep roster order for
-    // overlapping dots and emit the local marker last in each viewport.
+    // The original draws the local marker before the roster and objectives.
+    // The fan and marker sizes live through all views of this display.
+    gameplay->fanPacket=gameplay->sizePacket={};
     float x[4]{},z[4]{},c[4]{},s[4]{};
     unsigned live=0;
     for (unsigned v=0;v<r.local;++v) {
         radar[v].count=0;
         if (!r.actors[v].active) continue;
         live|=1u<<v;
+        radar[v].add(0,0,0x7f7f7f);
         const auto &view=r.session.game().local().views[v];
         const float yaw=(view.yaw+view.yawOffset)*0.01745329252f;
         x[v]=view.feet.x;
@@ -123,29 +134,45 @@ void Hud::prepare(Roster &r)
         s[v]=std::sin(yaw);
     }
     const auto ox=_mm_loadu_ps(x),oz=_mm_loadu_ps(z),cs=_mm_loadu_ps(c),sn=_mm_loadu_ps(s);
-    const auto radius=_mm_set1_ps(r.local>2 ? 40.f : 50.f);
-    const auto limit=_mm_mul_ps(radius,radius),unit=_mm_set1_ps(50.f);
-    for (unsigned i=0;live && i<r.count;++i) {
-        const auto &a=r.actors[i];
-        if (!a.active) continue;
-        unsigned lanes=i<r.local ? live&~(1u<<i) : live;
-        if (!lanes) continue;
-        ++radarSources;
-        const auto dx=_mm_div_ps(_mm_sub_ps(_mm_set1_ps(a.feet.x),ox),unit);
-        const auto dz=_mm_div_ps(_mm_sub_ps(_mm_set1_ps(a.feet.z),oz),unit);
+    if (!live) return;
+    // World range is 50 in every layout. Pixel radius is applied only
+    // in the shader. Positive world X is left at zero heading.
+    const auto range=_mm_set1_ps(50.f);
+    const auto limit=_mm_mul_ps(range,range);
+    auto project=[&](Point p,unsigned lanes,uint32_t color,bool objective) {
+        const auto dx=_mm_sub_ps(_mm_set1_ps(p.x),ox);
+        const auto dz=_mm_sub_ps(_mm_set1_ps(p.z),oz);
         const auto d2=_mm_add_ps(_mm_mul_ps(dx,dx),_mm_mul_ps(dz,dz));
-        const auto scale=_mm_div_ps(radius,_mm_sqrt_ps(_mm_max_ps(limit,d2)));
+        const unsigned edge=unsigned(_mm_movemask_ps(_mm_cmpge_ps(d2,limit)));
+        const auto scale=_mm_div_ps(_mm_set1_ps(-1),_mm_sqrt_ps(_mm_max_ps(limit,d2)));
         float u[4],v[4];
         _mm_storeu_ps(u,_mm_mul_ps(_mm_sub_ps(_mm_mul_ps(dx,cs),_mm_mul_ps(dz,sn)),scale));
         _mm_storeu_ps(v,_mm_mul_ps(_mm_add_ps(_mm_mul_ps(dx,sn),_mm_mul_ps(dz,cs)),scale));
         while (lanes) {
             const unsigned j=__builtin_ctz(lanes);
             lanes&=lanes-1;
-            const unsigned team=r.actors[j].settings.team;
-            auto &dest=radar[j];
-            dest.spots[dest.count++]={u[j],v[j],team && team==a.settings.team ? 0x80008000u : 0x80800000u};
+            const bool outside=(edge&(1u<<j))!=0;
+            radar[j].add(u[j],v[j]*.5f,outside ? 0x505050 : color);
+            radarEdge+=outside;
+            radarObjectives+=objective;
             ++radarDots;
         }
+    };
+    for (unsigned i=0;i<r.count;++i) {
+        const auto &a=r.actors[i];
+        const unsigned lanes=i<r.local ? live&~(1u<<i) : live;
+        if (!a.active || !lanes) continue;
+        ++radarSources;
+        project(a.feet,lanes,(r.rules.flags&1) ? playerColor(a.settings) : 0x7f1010,false);
+    }
+    if (r.time.level&16) {
+        const auto &game=r.session.game();
+        for (unsigned i=0;i<game.radarBagCount();++i) {
+            const auto id=game.radarBag(i);
+            if (game.available(id)) project(game.itemPosition(id),live,0x7f7f7f,true);
+        }
+        if (r.rules.mode==4 && r.objective.escort<r.count && r.actors[r.objective.escort].active)
+            project(r.actors[r.objective.escort].feet,live,0x7f7f7f,true);
     }
 }
 
@@ -239,19 +266,24 @@ struct Canvas {
     }
     void radar(float x,float y,float radius,const Hud::Radar &dots)
     {
-        Vertex center{x,y,1,0x7f006400,0,0,1};
-        Vertex edge{x+radius,y,1,0x00006400,0,0,1};
-        for (int i=1;i<=16;++i) {
-            const auto &p=hud.gameplay->ring[i];
-            Vertex next{x+radius*p.x,y+radius*p.y,1,0x00006400,0,0,1};
-            push(plain,center,edge,next,center);
-            edge=next;
+        flush();
+        if (!ok) return;
+        auto &g=*hud.gameplay;
+        current=plain;
+        ok=bind(0) && Geometry::radarFan(out,g.fan,g.fanPacket,x,y,radius);
+        current=hud.spot;
+        ok=ok && bind(0) && Geometry::radarMarkers(out,g.sizePacket);
+        if (!ok) return;
+        ++hud.batches;
+        constexpr unsigned n=Geometry::billboardCount;
+        for (unsigned i=0;i<dots.count;i+=n) {
+            const unsigned size=std::min(n,dots.count-i);
+            if (!Geometry::radarBatch(out,dots.markers[i/n],size)) { ok=false; return; }
+            ++hud.radarBatches;
+            ++hud.batches;
+            hud.quads+=size;
         }
-        for (unsigned i=0;i<dots.count;++i) {
-            const auto &p=dots.spots[i];
-            rect(x+p.x-2,y-p.y*.5f-1,4,2,p.color,p.color,hud.spot);
-        }
-        rect(x-2,y-1,4,2,white,white,hud.spot);
+        ok=Geometry::overlay(out);
     }
 };
 }
@@ -339,9 +371,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
             b.text(0,buf,320,24,1);
         }
     } else if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
-        constexpr uint32_t palette[]={0x107f10,0x7f1010,0x203f7f,0x7f7f00,0x107f10};
-        uint32_t rgb=a.settings.hudColor ? a.settings.hudColor&0xffffff :
-                     palette[a.settings.team<=4 ? a.settings.team : 0];
+        const uint32_t rgb=playerColor(a.settings);
         int y=win.top+(sy ? 14 : 26);
         int score=r.standings.teams[a.teamRank].score;
         if (st.score!=score) { st.score=score; st.scoreTicks=304; }

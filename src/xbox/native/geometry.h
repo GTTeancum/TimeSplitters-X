@@ -75,6 +75,10 @@ struct Geometry {
     static void releaseCorners(void *data);
     static bool beginBillboards(Commands &out,const View &view,bool smoke);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
+    static bool radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &packet,
+                         float x,float y,float radius);
+    static bool radarMarkers(Commands &out,ConstantPacket &sizes);
+    static bool radarBatch(Commands &out,const BillboardBatch &batch,unsigned count);
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static constexpr unsigned textWords(unsigned count) {

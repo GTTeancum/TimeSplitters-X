@@ -318,10 +318,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         return false;
     for (unsigned i=0; i<propCount; ++i) {
         if (!place(i)) return false;
-        if (mode==5 && props[i].pickup && props[i].pickup->category==1) {
+        if ((mode==1 || mode==5) && props[i].pickup && props[i].pickup->category==1) {
             if (bagCount>=20) return false;
             bagLocations[bagCount++] = i-(propCount-pickupCount);
-            items[i].object.playerMask = 0;
+            if (mode==5) items[i].object.playerMask = 0;
         }
         const auto *p = props[i].source;
         const bool defense=destructible(p);
