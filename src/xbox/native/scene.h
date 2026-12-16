@@ -4,7 +4,7 @@
 
 namespace tsx {
 struct Bounds { Float4 lower, upper; };
-struct MovingLight { Float4 position, color; };
+struct MovingLight { Float4 position, color; bool burst=false; };
 struct Camera {
     View view;
     Clip viewport;
@@ -44,7 +44,7 @@ struct Visit {
 class Scene {
     const Camera *cameras;
     Instance *objects;
-    MovingLight moving[20];
+    MovingLight moving[32];
     unsigned movingCount = 0;
     bool nearestLight(Instance &object, Float4 &direction) const;
     Prepared *ready;
@@ -58,7 +58,7 @@ public:
     void invalidateState() { materials = {}; currentCamera = 4; currentPose = nullptr; currentPart = nullptr; }
     SceneStats stats{};
     void clearLights() { movingCount=0; }
-    void addLight(MovingLight light) { if (movingCount<20) moving[movingCount++]=light; }
+    void addLight(MovingLight light) { if (movingCount<32) moving[movingCount++]=light; }
     bool prepare(const Camera *views, unsigned count, Instance *instances, unsigned size,
                  Prepared *scratch, Joint *storage, unsigned slots);
     // Room traversal supplies the union of potential player masks per

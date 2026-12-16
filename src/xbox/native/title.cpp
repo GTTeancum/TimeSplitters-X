@@ -191,7 +191,7 @@ bool play(Display &video,Audio &audio,const Arcade &game)
     transparent.blend=Blend::Alpha;
     transparent.depthWrite=false;
     bool paused=false;
-    while (roster.objectives().outcome==ObjectiveState::Playing) {
+    while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
         auto time=roster.begin();
         if (!time.interfaceTicks) return false;
         unsigned key=0;
@@ -201,6 +201,7 @@ bool play(Display &video,Audio &audio,const Arcade &game)
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
+        if (roster.objectives().outcome!=ObjectiveState::Playing) continue;
         if (paused && (key&BackButton)) break;
         if (key&StartButton) session.pause(paused=!paused);
     }

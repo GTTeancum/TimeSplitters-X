@@ -226,7 +226,16 @@ bool Roster::advanceFlight(Flight &f)
         return false;
     }
     if (target!=~0u) {
-        game.damageDefense(target-count,f.power);
+        const unsigned base=target-count;
+        game.damageDefense(base,f.power);
+        if (game.defenseDamage(base)>=1) {
+            const bool blue=game.defenseModel(base)==201;
+            if (blue) {
+                session.effect(24,1,1);
+                delayedCues[base]=10;
+            } else session.effect(98+session.sequence().next()%6,1,1);
+            effects.explode(game.defenseCenter(base),blue ? 2 : 5,local,session.sequence());
+        }
         return false;
     }
     f.origin = end;

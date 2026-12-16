@@ -104,6 +104,11 @@ public:
     unsigned defenseWaypoint(unsigned i) const { return bases[i].waypoint; }
     float defenseDamage(unsigned i) const { return bases[i].damage; }
     Point defensePosition(unsigned i) const { return props[bases[i].prop].source->position; }
+    unsigned defenseModel(unsigned i) const { return props[bases[i].prop].source->model; }
+    Point defenseCenter(unsigned i) const {
+        const auto &b=items[bases[i].prop].object.bounds;
+        return {.5f*(b.lower.x+b.upper.x),.5f*(b.lower.y+b.upper.y),.5f*(b.lower.z+b.upper.z)};
+    }
     float defenseContact(unsigned i, Point origin, Point delta) const;
     void damageDefense(unsigned i, float damage);
     World &environment() { return world; }

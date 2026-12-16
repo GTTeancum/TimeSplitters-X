@@ -40,11 +40,16 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+64]);
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+64+8]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
     for (unsigned i=0; i<3; ++i) cues[sound.count+n+i] = uint16_t(198+i);
+    if (match.defenseCount()) {
+        cues[total++]=24;
+        cues[total++]=25;
+        for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
+    }
     bool present[33]{};
     present[match.map().startingChoice()] = true;
     for (unsigned i=1; i<=32; ++i) if (setup.startChoices&(1u<<(i-1))) present[i] = true;

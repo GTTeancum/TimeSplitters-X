@@ -56,11 +56,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
-    if (setup.effectCount>65515 || (setup.effectCount && !setup.effects)) return false;
-    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+20]);
+    if (setup.effectCount>65514 || (setup.effectCount && !setup.effects)) return false;
+    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+21]);
     if (!art) return false;
     if (setup.effectCount) std::copy_n(setup.effects,setup.effectCount,art.get());
     for (auto name : Hud::assets) if (name) art[plan.effectCount++] = name;
+    art[plan.effectCount++]=Effects::asset;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += size;
@@ -114,7 +115,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
-    if (!hudState.open(world.art())) { session.end(); return false; }
+    if (!hudState.open(world.art()) || !effects.open(world.art())) { session.end(); return false; }
+    for (auto &cue : delayedCues) cue=0;
     objective = {};
     objective.deadline = setup.timeLimitTicks;
     standings = {};
@@ -213,6 +215,11 @@ void Roster::report() const
     const int ui = std::snprintf(line,sizeof line,"[TS:hud] views=%u quads=%u batches=%u\n",
                                  hudState.views,hudState.quads,hudState.batches);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
+    const auto &fx=effects.stats;
+    const int particles=std::snprintf(line,sizeof line,
+        "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u\n",
+        fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights);
+    if (particles>0 && unsigned(particles)<sizeof line) xboxLogWrite(line,unsigned(particles));
     if (count) {
         const auto &light=session.game().environment().ambientReport();
         const int ambient=std::snprintf(line,sizeof line,
@@ -274,8 +281,9 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
 FrameTime Roster::begin()
 {
     if (!count) return {};
+    if (objective.outcome!=ObjectiveState::Playing) session.freezePlayers((1u<<local)-1);
     time = session.begin();
-    if (!time.elapsed) return time;
+    if (!time.elapsed || objective.outcome!=ObjectiveState::Playing) return time;
     for (unsigned i=0; i<local; ++i) {
         auto &a = actors[i];
         if (!a.active) continue;
@@ -399,7 +407,9 @@ bool Roster::place(unsigned slot)
 bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context)
 {
     auto &r = *static_cast<Roster *>(context);
-    return r.hudState.draw(out,camera,slot,r) &&
+    auto &game=r.session.game();
+    return r.effects.draw(out,camera,game.environment().art(),game.local().views[slot].fov) &&
+           r.hudState.draw(out,camera,slot,r) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }
 
@@ -408,8 +418,18 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
 {
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     if (time.elapsed) {
+        effects.advance(time.elapsed);
+        for (auto &cue : delayedCues) if (cue) {
+            cue-=std::min(cue,unsigned(time.elapsed));
+            if (!cue) session.effect(25,1,1);
+        }
+    }
+    const bool playing=time.elapsed && objective.outcome==ObjectiveState::Playing;
+    if (playing) {
         if (!advanceLives()) return false;
         updateObjectives();
+    }
+    if (playing && objective.outcome==ObjectiveState::Playing) {
         for (unsigned i=0; i<count; ++i)
             actors[i].protectionSeconds = std::max(0.f,actors[i].protectionSeconds-time.elapsed/60.f);
         for (unsigned i=local; i<count; ++i) decide(i);
@@ -424,7 +444,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
     if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();
-    } else if (time.elapsed) rankRound();
+    } else if (playing) rankRound();
     auto &world=session.game().environment();
     world.clearLights();
     for (unsigned i=0;i<flying && i<20;++i) {
@@ -441,6 +461,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
         }
         world.addLight({{f.origin.x,f.origin.y,f.origin.z,1},color});
     }
+    effects.light(world);
     extraOverlay = hud;
     overlayContext = context;
     return session.submit(objects.get(),count+extraCount,solid,

@@ -1,6 +1,7 @@
 #pragma once
 #include "session.h"
 #include "hud.h"
+#include "effects.h"
 
 namespace tsx {
 struct Destination {
@@ -94,6 +95,8 @@ struct Character {
 class Roster {
     friend struct Hud;
     Hud hudState{};
+    Effects effects;
+    unsigned delayedCues[10]{};
     Display::Overlay extraOverlay = nullptr;
     void *overlayContext = nullptr;
     static bool drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context);
@@ -146,6 +149,7 @@ public:
                 const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);
     Character &actor(unsigned i) { return actors[i]; }
     const ObjectiveState &objectives() const { return objective; }
+    bool finishingEffects() const { return effects.pending(); }
     const Standings &scores() const { return standings; }
     unsigned flightCount() const { return flying; }
     const Flight &flight(unsigned i) const { return flights[i]; }

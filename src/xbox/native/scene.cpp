@@ -35,19 +35,36 @@ bool Scene::nearestLight(Instance &object, Float4 &direction) const
     Float4 anchor=object.motion ? object.motion->base.rows[3] : object.world->rows[3];
     if (object.motion) anchor.y+=1;
     unsigned best=0;
+    float burstGain=0;
+    unsigned burst=0;
     float minimum=FLT_MAX;
     for (unsigned i=0;i<movingCount;++i) {
         auto p=moving[i].position;
         float x=p.x-anchor.x, y=p.y-anchor.y, z=p.z-anchor.z;
         float d=x*x+y*y+z*z;
+        if (moving[i].burst) {
+            if (d<=1e-10f) continue;
+            float gain=d<=16 ? 1 : 1/(.5f*std::sqrt(d)-1);
+            const auto &c=moving[i].color;
+            gain*=std::max(c.x,std::max(c.y,c.z));
+            if (gain>burstGain) { burstGain=gain; burst=i; }
+            continue;
+        }
         if (d>=minimum) continue;
         minimum=d;
         direction={x,y,z,0};
         best=i;
     }
-    if (!(minimum>1e-10f && minimum<FLT_MAX)) return false;
     float distance=std::sqrt(minimum);
-    float gain=distance<=3 ? 1 : 1/(distance-2);
+    float gain=minimum<=1e-10f || minimum==FLT_MAX ? 0 : distance<=3 ? 1 : 1/(distance-2);
+    if (burstGain>gain) {
+        best=burst;
+        auto p=moving[best].position;
+        direction={p.x-anchor.x,p.y-anchor.y,p.z-anchor.z,0};
+        distance=std::sqrt(direction.x*direction.x+direction.y*direction.y+direction.z*direction.z);
+        gain=distance<=4 ? 1 : 1/(.5f*distance-1);
+    }
+    if (!gain) return false;
     float scale=1/distance;
     direction.x*=scale;
     direction.y*=scale;
