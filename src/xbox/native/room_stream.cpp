@@ -3,9 +3,11 @@
 
 namespace tsx {
 bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
-                     bool sky,bool separateParts,LinkStats &stats)
+                     bool sky,bool separateParts,LinkStats &stats,MaterialBank &materials,MaterialIndex &index)
 {
-    pass=levelPass(layer);
+    auto pass=levelPass(layer);
+    bank=&materials;
+    raster=materials.raster[layer+2*unsigned(sky)];
     whole={};
     if (separateParts) {
         const unsigned bytes=mesh.partCount*sizeof(Range);
@@ -26,6 +28,14 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
         MeshRun run{};
         MaterialState state{};
         const Draw *previous=nullptr;
+        auto finish=[&]() {
+            // Interior material transitions are already in the mesh. Only
+            // the entry and exit bindings cross the CPU submission boundary.
+            if (run.draws && !materials.link(index,previous->texture,state.binding,budget,run.last))
+                return false;
+            runs[groups-1]=run;
+            return true;
+        };
         for (unsigned i=0;i<mesh.drawCount;++i) {
             Draw &d=mesh.draws()[i];
             if (d.layer!=layer) continue;
@@ -46,9 +56,9 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                 const unsigned words=unsigned(out.cursor-scratch);
                 if (words<=Geometry::layoutWords) {
                     if (phase && !Geometry::linkNext(mesh,*previous,d,scratch,words)) return false;
-                    if (phase && run.last.program!=binding.program) {
+                    if (phase && state.binding.program!=binding.program) {
                         ++whole.programChanges;
-                        const bool changedAlpha=run.last.program && binding.program;
+                        const bool changedAlpha=state.binding.program && binding.program;
                         if (changedAlpha) ++whole.alphaChanges;
                         if (separateParts) {
                             ++parts[d.part].programChanges;
@@ -56,7 +66,6 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                         }
                     }
                     state=next;
-                    run.last=binding;
                     ++run.draws;
                     run.triangles+=d.indexCount/3;
                     run.packetWords+=d.packetWords()-Geometry::linkedPrefix(*previous,d)+words;
@@ -72,7 +81,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                     continue;
                 }
             }
-            if (phase && groups) runs[groups-1]=run;
+            if (phase && groups && !finish()) return false;
             if (phase && groups>=count) return false;
             if (phase && separateParts) {
                 auto &span=parts[d.part];
@@ -82,7 +91,8 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             ++groups;
             run={};
             run.first=i;
-            run.initial=run.last=binding;
+            if (phase && !materials.link(index,d.texture,binding,budget,run.initial)) return false;
+            run.last=run.initial;
             previous=&d;
             out.cursor=scratch;
             state={};
@@ -90,8 +100,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
         }
         if (phase) {
             if (groups!=count) return false;
-            runs[groups-1]=run;
-            return true;
+            return finish();
         }
         count=groups;
         if (!count) return true;
@@ -156,7 +165,7 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass)
             if (g.missing==d.vertexCount/4) { ++stats.glassSkipped; continue; }
             if (g.missing || g.fading) group=&g;
         }
-        if (!submit(commands,run.initial,layer.pass,visit,d,group)) return false;
+        if (!submit(commands,run.initial,layer,visit,d,group)) return false;
         if (visit.object->actor) ++stats.characterRuns;
         else if (d.shader==Shader::Room) ++stats.roomRuns;
         else ++stats.modelRuns;

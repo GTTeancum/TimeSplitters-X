@@ -50,6 +50,7 @@ class World {
     std::unique_ptr<RoomList[]> lists;
     MeshArchive archive;
     Textures textures;
+    MaterialBank materialBank;
     Rooms rooms;
     Collision surfaces;
     Scene scene;
@@ -137,6 +138,7 @@ public:
     unsigned roomAt(Point feet, float height, uint16_t mask) const;
     Contact sweep(const Sweep &query) const;
     const Textures &art() const { return textures; }
+    const MaterialBank &materials() const { return materialBank; }
     const SceneStats &stats() const { return scene.stats; }
     const AmbientStats &ambientReport() const { return ambientStats; }
     Float4 ambient(Point anchor, unsigned room);

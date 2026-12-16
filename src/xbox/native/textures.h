@@ -41,6 +41,8 @@ public:
     ~Textures();
     bool open();
     uint32_t find(const char *name) const;
+    unsigned firstNamed() const { return numbered; }
+    unsigned nameCount() const { return named; }
     void beginSelection();
     bool select(uint32_t id);
     bool select(const Mesh &mesh);

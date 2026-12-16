@@ -37,7 +37,7 @@ struct SceneStats {
     unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
-    unsigned linkedPrograms, linkedAlphaChanges;
+    unsigned linkedPrograms, linkedAlphaChanges, materialCalls;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
@@ -47,9 +47,9 @@ struct SceneStats {
 // material changes and geometry in the mesh allocation up to one return.
 struct MeshRun {
     uint32_t first, draws, triangles, packetWords, linkedWords;
-    TextureBinding initial, last;
+    MaterialKey initial, last;
 };
-static_assert(sizeof(MeshRun)==52);
+static_assert(sizeof(MeshRun)==28);
 struct MeshLayer {
     struct Range {
         unsigned first=0, count=0, programChanges=0, alphaChanges=0;
@@ -59,12 +59,13 @@ struct MeshLayer {
     std::unique_ptr<Range[]> parts;
     GlassGroup *glass=nullptr;
     Range whole;
-    Pass pass{};
+    const MaterialBank *bank=nullptr;
+    uint32_t raster=0;
     const Range &range(unsigned part) const {
         return part ? parts[part==Instance::rootOnly ? 0 : part] : whole;
     }
     bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
-              bool sky,bool separateParts,LinkStats &stats);
+              bool sky,bool separateParts,LinkStats &stats,MaterialBank &materials,MaterialIndex &index);
 };
 
 // Camera-independent inputs for a room, model, actor or attachment.
@@ -111,7 +112,7 @@ class Scene {
     Prepared *ready;
     Joint *poses;
     unsigned cameraCount, objectCount, capacity;
-    MaterialState materials;
+    ResidentState materials;
     unsigned currentCamera = 4;
     const Joint *currentJoint = nullptr;
     bool modelLit = false;
@@ -138,7 +139,7 @@ public:
                  void *context=nullptr, unsigned slot=0);
     bool replay(Commands &commands,const Visit &visit,unsigned pass);
 private:
-    bool submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
+    bool submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
                 const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);
 };
 }

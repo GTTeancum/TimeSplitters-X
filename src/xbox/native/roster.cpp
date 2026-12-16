@@ -185,7 +185,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art()) || !effects.open(world.art(),setup.players)) {
+    if (!hudState.openGameplay(world.art()) || !effects.open(world,setup.players)) {
         session.end();
         return false;
     }
@@ -366,6 +366,9 @@ void Roster::report() const
         foreground.carried,foreground.pairedActors);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    const int materials=std::snprintf(line,sizeof line,
+        "[TS:overlayMaterials] hudCalls=%u effectCalls=%u\n",hudState.materialCalls,fx.materialCalls);
+    if (materials>0 && unsigned(materials)<sizeof line) xboxLogWrite(line,unsigned(materials));
     const int particles=std::snprintf(line,sizeof line,
         "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u batchWords=%u\n",
         fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights,fx.billboardWords);

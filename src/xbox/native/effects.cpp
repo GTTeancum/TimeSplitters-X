@@ -115,22 +115,21 @@ struct Projection {
 };
 }
 
-bool Effects::open(const Textures &art,unsigned players)
+bool Effects::open(const World &world,unsigned players)
 {
     if (!players || players>4) return false;
     viewCount=players;
     active=firstTrail=trailCount=serial=puffCount=0;
     stats={};
-    Draw draw{};
-    draw.material[0]=draw.material[1]=1;
-    draw.texture=art.find(asset);
-    if (draw.texture==Textures::None || !sparkBinding.resolve(art,draw,levelPass(1))) return false;
-    draw.texture=art.find(smokeAsset);
-    if (draw.texture==Textures::None || !smokeBinding.resolve(art,draw,levelPass(1))) return false;
-    for (unsigned i=0;i<4;++i) {
-        draw.texture=art.find(streakAssets[i]);
-        if (draw.texture==Textures::None || !streakBindings[i].resolve(art,draw,levelPass(1))) return false;
-    }
+    materials=&world.materials();
+    auto resolve=[&](const char *name,MaterialKey &key) {
+        const auto id=world.art().find(name);
+        key=materials->overlay(id);
+        return id!=Textures::None && key.program()!=3;
+    };
+    if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding)) return false;
+    for (unsigned i=0;i<4;++i)
+        if (!resolve(streakAssets[i],streakBindings[i])) return false;
     streaks.reset();
     streaks.reset(new(std::nothrow) StreakView[players]);
     if (!streaks) return false;
@@ -489,9 +488,7 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
     // Keep projected depth and perspective-correct UVs at each end.
     // All four textures use the additive world pass with depth writes off.
     constexpr uint32_t colors[]={0x80ffffffu,0x80ff3030u,0x8030ff30u,0x806080ffu};
-    Pass pass=levelPass(1);
-    pass.blend=Blend::Add;
-    MaterialState state{};
+    ResidentState state{};
     Geometry::SpriteVertex vertices[4*64];
     unsigned index=0,line=0;
     while (index<list.count) {
@@ -509,8 +506,9 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
             }
             ++count;
         } while (count<64 && index<list.count && list.quads[index].style==style);
-        if (!out.reserve(128+5+28*count) ||
-            !state.bind(out,streakBindings[style],pass,camera.viewport) ||
+        if (!out.reserve(ResidentState::maxWords+5+28*count) ||
+            !state.bind(out,*materials,streakBindings[style],materials->raster[MaterialBank::Additive],
+                        camera.viewport,stats.materialCalls) ||
             !Geometry::sprites(out,vertices,count)) return false;
         ++stats.streakBatches;
     }
@@ -522,14 +520,15 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
     if (slot>=viewCount) return false;
     const auto &list=frame->lists[slot];
     if (!list.count) return drawStreaks(out,camera,slot);
-    MaterialState state{};
+    ResidentState state{};
     Geometry::BillboardBatch batch;
     const Float4 *rows=list.screen;
     for (unsigned i=0;i<list.count;++i) {
         const bool smoke=i>=list.bursts;
         if (!i || i==list.bursts) {
-            if (!Geometry::beginBillboards(out,camera.view,smoke) || !out.reserve(128) ||
-                !state.bind(out,smoke ? smokeBinding : sparkBinding,levelPass(1),camera.viewport))
+            if (!Geometry::beginBillboards(out,camera.view,smoke) || !out.reserve(ResidentState::maxWords) ||
+                !state.bind(out,*materials,smoke ? smokeBinding : sparkBinding,
+                            materials->raster[MaterialBank::Transparent],camera.viewport,stats.materialCalls))
                 return false;
         }
         auto &span=frame->spans[list.indices[i]];

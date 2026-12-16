@@ -293,9 +293,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     }
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
-                    "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u sourcePagesBytes=%u\n",
+                    "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u "
+                    "sourcePagesBytes=%u materialBytes=%u\n",
                     world.residentBytes(),world.residentPacketBytes(),world.packetOverhead(),
-                    world.art().residentBytes(),world.art().sourcePageBytes());
+                    world.art().residentBytes(),world.art().sourcePageBytes(),world.materials().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,
                     "[TS:mesh] allocations=%u pageBytesSaved=%u allocationSplits=%u linearLinks=%u sharedBases=%u\n",

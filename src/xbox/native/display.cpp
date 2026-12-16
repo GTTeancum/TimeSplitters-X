@@ -195,9 +195,10 @@ void Display::report()
         Decimal((submits.compiledDraws+submits.characterDraws+submits.modelDraws)*perFrame).text,
         Decimal(submits.linkedWords*perFrame).text,Decimal(submits.liveStateWords*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:materials] linkedProgramChangesPerFrame=%s linkedAlphaChangesPerFrame=%s\n",
+        "[TS:materials] linkedProgramChangesPerFrame=%s linkedAlphaChangesPerFrame=%s "
+        "residentCallsPerFrame=%s\n",
         Decimal(submits.linkedPrograms*perFrame).text,
-        Decimal(submits.linkedAlphaChanges*perFrame).text));
+        Decimal(submits.linkedAlphaChanges*perFrame).text,Decimal(submits.materialCalls*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:models] poseUploadsPerFrame=%s poseReusesPerFrame=%s "
         "posePacketsPerFrame=%s poseReplaysPerFrame=%s\n",
@@ -442,6 +443,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.modelPackets += stats.modelPackets;
     submits.modelReplays += stats.modelReplays;
     submits.liveStateWords += stats.liveStateWords;
+    submits.materialCalls += stats.materialCalls;
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;
     submits.animatedProps += stats.animatedProps;

@@ -1,5 +1,8 @@
 #include "material.h"
 #include <pbkit/pbkit.h>
+#include <xboxkrnl/xboxkrnl.h>
+#include <cstring>
+#include <new>
 
 namespace tsx {
 namespace {
@@ -85,19 +88,16 @@ bool MaterialState::bind(Commands &out, const Textures &textures, const Draw &dr
     return target.resolve(textures,draw,pass) && bind(out,target,pass,clip);
 }
 
-bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &pass,Clip clip)
+namespace {
+void writeProgram(uint32_t *&p,unsigned before,unsigned after)
 {
-    if (clip.left < 0 || clip.top < 0 || clip.right > 640 || clip.bottom > 480 ||
-        clip.left >= clip.right || clip.top >= clip.bottom || !out.fits(128) ||
-        target.program>TextureBinding::ExtendedTexture) return false;
-    auto *p = out.cursor;
     auto emit = [&](unsigned method, uint32_t value) {
         put(p, method, value);
         p += 2;
     };
-    const bool textured=target.program!=TextureBinding::Vertex;
-    const bool reset=binding.program==TextureBinding::Unknown;
-    if (reset || textured!=(binding.program!=TextureBinding::Vertex)) {
+    const bool textured=after!=TextureBinding::Vertex;
+    const bool reset=before>TextureBinding::ExtendedTexture;
+    if (reset || textured!=(before!=TextureBinding::Vertex)) {
         emit(NV097_SET_SHADER_STAGE_PROGRAM,textured ? sample2D : 0);
         if (!textured) emit(NV097_SET_TEXTURE_CONTROL0,0);
         emit(NV097_SET_COMBINER_COLOR_ICW,textured ?
@@ -110,9 +110,19 @@ bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &
     }
     // The converter retains extended alpha in 8-bit surfaces. Switching
     // between the two encodings changes just the alpha product scale.
-    if (binding.program!=target.program)
+    if (before!=after)
         emit(NV097_SET_COMBINER_ALPHA_OCW,
-             target.program==TextureBinding::ExtendedTexture ? fullAlpha : doubleAlpha);
+             after==TextureBinding::ExtendedTexture ? fullAlpha : doubleAlpha);
+}
+
+void writeSurface(uint32_t *&p,const TextureBinding &binding,const TextureBinding &target)
+{
+    auto emit = [&](unsigned method, uint32_t value) {
+        put(p, method, value);
+        p += 2;
+    };
+    const bool reset=binding.program==TextureBinding::Unknown;
+    const bool textured=target.program!=TextureBinding::Vertex;
     if (textured) {
         const uint32_t address=target.u|(target.v<<8)|(3u<<16);
         if (binding.offset!=target.offset || binding.format!=target.format || reset ||
@@ -131,7 +141,14 @@ bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &
             emit(NV097_SET_TEXTURE_FILTER,target.minFilter==1 ? 0x01012000u :
                  target.minFilter==6 ? 0x02062000u : 0x02022000u);
     }
-    binding=target;
+}
+
+void writeRaster(uint32_t *&p,uint32_t &raster,const Pass &pass)
+{
+    auto emit = [&](unsigned method, uint32_t value) {
+        put(p, method, value);
+        p += 2;
+    };
     const uint32_t key = unsigned(pass.blend) | (unsigned(pass.cutout) << 2) |
         (unsigned(pass.depthTest) << 3) | (unsigned(pass.depthWrite) << 4) |
         (unsigned(pass.threshold) << 8);
@@ -156,6 +173,10 @@ bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &
             NV097_SET_COLOR_MASK_GREEN_WRITE_ENABLE | NV097_SET_COLOR_MASK_BLUE_WRITE_ENABLE |
             NV097_SET_COLOR_MASK_ALPHA_WRITE_ENABLE);
     }
+}
+
+void writeClip(uint32_t *&p,uint32_t &clipX,uint32_t &clipY,Clip clip)
+{
     const uint32_t x = uint32_t(clip.left) | (uint32_t(clip.right-1) << 16);
     const uint32_t y = uint32_t(clip.top) | (uint32_t(clip.bottom-1) << 16);
     if (x != clipX || y != clipY) {
@@ -165,7 +186,162 @@ bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &
         for (unsigned i = 0; i < 8; ++i) *p++ = x;
         for (unsigned i = 0; i < 8; ++i) *p++ = y;
     }
-    out.cursor = p;
+}
+}
+
+bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &pass,Clip clip)
+{
+    if (clip.left < 0 || clip.top < 0 || clip.right > 640 || clip.bottom > 480 ||
+        clip.left >= clip.right || clip.top >= clip.bottom || !out.fits(128) ||
+        target.program>TextureBinding::ExtendedTexture) return false;
+    auto *p = out.cursor;
+    writeProgram(p,binding.program,target.program);
+    writeSurface(p,binding,target);
+    binding=target;
+    writeRaster(p,raster,pass);
+    writeClip(p,clipX,clipY,clip);
+    out.cursor=p;
+    return true;
+}
+
+struct MaterialBank::Page {
+    Page *previous;
+    uint32_t words[1023];
+};
+
+MaterialBank::~MaterialBank() { release(); }
+
+void MaterialBank::release()
+{
+    overlays.reset();
+    named=0;
+    while (pages) {
+        auto *page=pages;
+        pages=page->previous;
+        MmFreeContiguousMemory(page);
+    }
+    used=pageBytes=0;
+}
+
+bool MaterialBank::store(const uint32_t *words,unsigned count,unsigned &budget,uint32_t &call)
+{
+    static_assert(sizeof(Page)==4096);
+    if (!count || count>=1023) return false;
+    if (!pages || used+count+1>1023) {
+        if (budget<sizeof(Page)) return false;
+        auto *memory=MmAllocateContiguousMemoryEx(sizeof(Page),0,0x03ffafffu,4096,PAGE_READWRITE);
+        if (!memory) return false;
+        auto *page=new(memory) Page;
+        page->previous=pages;
+        pages=page;
+        used=0;
+        budget-=sizeof(Page);
+        pageBytes+=sizeof(Page);
+    }
+    auto *dst=pages->words+used;
+    std::memcpy(dst,words,count*sizeof(uint32_t));
+    dst[count]=0x00020000u;
+    call=(uint32_t(reinterpret_cast<uintptr_t>(dst))&0x03ffffffu)|2u;
+    used+=count+1;
+    return true;
+}
+
+bool MaterialBank::beginAfterFence(unsigned &budget)
+{
+    release();
+    uint32_t words[128];
+    for (unsigned before=0;before<4;++before) {
+        for (unsigned after=0;after<3;++after) {
+            if (before==after) continue;
+            auto *p=words;
+            writeProgram(p,before,after);
+            if (!store(words,unsigned(p-words),budget,transition[before][after])) return false;
+        }
+    }
+    for (unsigned mode=0;mode<Modes;++mode) {
+        auto pass=levelPass(mode==Additive ? 1 : mode&1);
+        if (mode==SkyOpaque || mode==Overlay) pass.depthTest=pass.depthWrite=false;
+        if (mode==Additive) pass.blend=Blend::Add;
+        auto *p=words;
+        uint32_t previous=~0u;
+        writeRaster(p,previous,pass);
+        if (!store(words,unsigned(p-words),budget,raster[mode])) return false;
+    }
+    return true;
+}
+
+bool MaterialBank::surface(const TextureBinding &binding,unsigned &budget,uint32_t &call)
+{
+    uint32_t words[128];
+    auto *p=words;
+    writeSurface(p,{},binding);
+    return store(words,unsigned(p-words),budget,call);
+}
+
+bool MaterialBank::linkOverlays(const Textures &art,const char *const *names,unsigned count,
+                                unsigned &budget)
+{
+    if (!count) return true;
+    const unsigned bytes=art.nameCount()*sizeof(MaterialKey);
+    if (bytes>budget) return false;
+    overlays.reset(new(std::nothrow) MaterialKey[art.nameCount()]);
+    if (!overlays) return false;
+    budget-=bytes;
+    named=art.nameCount();
+    firstNamed=art.firstNamed();
+    Draw draw{};
+    draw.material[0]=draw.material[1]=1;
+    for (unsigned i=0;i<count;++i) {
+        draw.texture=art.find(names[i]);
+        if (draw.texture-firstNamed>=named) return false;
+        auto &key=overlays[draw.texture-firstNamed];
+        if (key.program()!=3) continue;
+        TextureBinding binding;
+        uint32_t call;
+        if (!binding.resolve(art,draw,levelPass(1)) || !surface(binding,budget,call)) return false;
+        key.value=(call&~3u)|binding.program;
+    }
+    return true;
+}
+
+bool MaterialBank::link(MaterialIndex &index,unsigned texture,const TextureBinding &binding,
+                        unsigned &budget,MaterialKey &key)
+{
+    if (binding.program==TextureBinding::Vertex) { key.value=0; return true; }
+    if (texture>=65536 || binding.program>TextureBinding::ExtendedTexture) return false;
+    // Mesh passes use linear filtering. Mip selection and alpha encoding
+    // are fixed per texture, leaving four possible address mode pairs.
+    auto &group=index.groups[texture>>8];
+    if (!group) {
+        constexpr unsigned bytes=1024*sizeof(uint32_t);
+        if (budget<bytes) return false;
+        group.reset(new(std::nothrow) uint32_t[1024]{});
+        if (!group) return false;
+        budget-=bytes;
+        index.bytes+=bytes;
+    }
+    auto &call=group[4*(texture&255)+(binding.u==3)+2*(binding.v==3)];
+    if (!call && !surface(binding,budget,call)) return false;
+    key.value=(call&~3u)|binding.program;
+    return true;
+}
+
+bool ResidentState::bind(Commands &out,const MaterialBank &bank,MaterialKey target,uint32_t pass,
+                     Clip clip,unsigned &calls)
+{
+    if (!out.fits(maxWords) || clip.left<0 || clip.top<0 || clip.right>640 || clip.bottom>480 ||
+        clip.left>=clip.right || clip.top>=clip.bottom || target.program()>2) return false;
+    auto *p=out.cursor;
+    // Calls return before the next one starts. Mesh packets never call
+    // these routines internally, so the GPU needs only one return address.
+    if (binding.program()!=target.program())
+        *p++=bank.transition[binding.program()][target.program()];
+    if (target.value && binding.value!=target.value) *p++=target.call();
+    binding=target;
+    if (raster!=pass) { *p++=pass; raster=pass; }
+    calls+=unsigned(p-out.cursor);
+    writeClip(p,clipX,clipY,clip);
+    out.cursor=p;
     return true;
 }
 }

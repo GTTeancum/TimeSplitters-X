@@ -29,7 +29,7 @@ bool Hud::open(const Textures &textures)
                  std::fread(fonts,sizeof fonts,1,file)==1;
     std::fclose(file);
     if (!valid) return false;
-    views = quads = batches = glyphs = textWords = 0;
+    views = quads = batches = glyphs = textWords = materialCalls = 0;
     for (unsigned i=0;i<4;++i) {
         status[i] = {};
         atlas[i] = textures.find(assets[i]);
@@ -157,6 +157,8 @@ struct Canvas {
     const Textures &art;
     Hud &hud;
     Clip clip;
+    const MaterialBank *materials=nullptr;
+    ResidentState resident{};
     MaterialState state{};
     Vertex vertices[4*64];
     unsigned count = 0;
@@ -166,6 +168,11 @@ struct Canvas {
 
     bool bind(unsigned words)
     {
+        if (materials)
+            return out.reserve(ResidentState::maxWords+words) &&
+                resident.bind(out,*materials,materials->overlay(current),
+                              materials->raster[MaterialBank::Overlay],clip,hud.materialCalls);
+        // The title menu owns its textures independently of level residency.
         Draw d{};
         d.texture = current;
         d.material[0] = d.material[1] = 1;
@@ -288,7 +295,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
     auto &game=r.session.game();
     auto &inv=r.equipment(slot);
     const auto &a=r.actors[slot];
-    Canvas b{out,game.environment().art(),*this,camera.viewport};
+    Canvas b{out,game.environment().art(),*this,camera.viewport,&game.environment().materials()};
     const auto win=GameWindow::player(slot,r.local);
     int sx=r.local>2, sy=r.local>1;
     int left=win.left+(32>>sx), w=160>>sx, h=8>>sy;

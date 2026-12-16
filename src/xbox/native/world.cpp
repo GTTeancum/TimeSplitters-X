@@ -113,8 +113,10 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     residentProps=nullptr;
     propCount=propLinks=0;
     geometryBytes = packetBytes = indexPayload = 0;
-    if (!surfaces.load(archive,level,n,limits.geometryAndTextures)) return false;
-    geometryBytes = surfaces.residentBytes();
+    unsigned remaining=limits.geometryAndTextures;
+    if (!materialBank.beginAfterFence(remaining)) return false;
+    if (!surfaces.load(archive,level,n,remaining)) return false;
+    geometryBytes = surfaces.residentBytes()+(limits.geometryAndTextures-remaining);
     modelCount = count;
     objectLimit = n + limits.instances;
     poseLimit = limits.joints;
@@ -137,6 +139,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         if (!textures.select(textures.find(effects[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
     unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
+    if (!materialBank.linkOverlays(textures,effects,effectCount,available)) return false;
     // Each nonempty room starts one block. Each further block requires
     // another 32 memberships beyond that room's first entry.
     const unsigned total=n+count+unsigned(sky!=nullptr);
@@ -153,12 +156,16 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     available-=bytes;
     if (!loadGlass(available)) return false;
     streamStats={};
-    for (unsigned i=0;i<total;++i) {
-        const bool separate=i>=n && i<n+count && models[i-n].separateParts;
-        for (unsigned layer=0;layer<2;++layer)
-            if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,
-                                       i==n+count,separate,streamStats))
-                return false;
+    {
+        MaterialIndex materialIndex;
+        for (unsigned i=0;i<total;++i) {
+            const bool separate=i>=n && i<n+count && models[i-n].separateParts;
+            for (unsigned layer=0;layer<2;++layer)
+                if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,
+                                           i==n+count,separate,streamStats,materialBank,materialIndex))
+                    return false;
+        }
+        available+=materialIndex.bytes;
     }
     geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;
     objects.reset(new (std::nothrow) Instance[objectLimit]);

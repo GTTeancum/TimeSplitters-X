@@ -54,8 +54,9 @@ private:
     std::unique_ptr<Float4[]> screen;
     unsigned rowsPerView=0, viewCount=0;
     unsigned firstTrail=0, trailCount=0, serial=0, puffCount=0;
-    TextureBinding smokeBinding, sparkBinding;
-    TextureBinding streakBindings[4];
+    const MaterialBank *materials=nullptr;
+    MaterialKey smokeBinding, sparkBinding;
+    MaterialKey streakBindings[4];
     // Screen-space corners use logical 640 by 224 coordinates. Only
     // elongated streaks require separate endpoint depths and divisors.
     struct Quad { int16_t x[4],y[4]; uint16_t z,style; };
@@ -82,9 +83,9 @@ public:
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, depthAccepted;
         unsigned projected, projectedViews, sharedSpans, peakRows, storage;
-        unsigned movingSegments, streakQuads, pulseQuads, streakBatches;
+        unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
     } stats{};
-    bool open(const Textures &art,unsigned players);
+    bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);

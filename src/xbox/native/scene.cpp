@@ -321,7 +321,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     return true;
 }
 
-bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
+bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
                    const Visit &visit, const Draw &d,GlassGroup *glass)
 {
     const auto &object = *visit.object;
@@ -342,13 +342,14 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
                              loadModel ? Geometry::modelWords(lit)+3 : 0;
     const unsigned geometryWords=glass ? Geometry::glassWords(d,*glass)+3 : 1;
-    if (!commands.reserve(30+128+poseWords+geometryWords)) return false;
+    if (!commands.reserve(30+ResidentState::maxWords+poseWords+geometryWords)) return false;
     Commands pending = commands;
-    MaterialState state = materials;
+    ResidentState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
         return false;
     auto *beforeState=pending.cursor;
-    if (!state.bind(pending,binding,pass,visit.clip)) return false;
+    unsigned calls=0;
+    if (!state.bind(pending,*layer.bank,binding,layer.raster,visit.clip,calls)) return false;
     const unsigned stateWords=unsigned(pending.cursor-beforeState);
     if (loadActor) {
         auto *start=pending.cursor;
@@ -384,6 +385,7 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     currentCamera = visit.camera;
     materials = state;
     stats.liveStateWords+=stateWords;
+    stats.materialCalls+=calls;
     ++stats.draws;
     if (!glass) stats.residentWords+=d.packetWords();
     stats.triangles += d.indexCount / 3 - (glass ? 2*glass->missing : 0);
