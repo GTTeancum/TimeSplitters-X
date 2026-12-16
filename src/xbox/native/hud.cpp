@@ -40,7 +40,7 @@ bool Hud::open(const Textures &textures)
     spot = textures.find(assets[4]);
     for (unsigned i=0;i<15;++i)
         icons[i] = assets[i+5] ? textures.find(assets[i+5]) : Textures::None;
-    frames=radarSources=radarDots=sharedLabels=0;
+    frames=radarSources=radarDots=sharedLabels=labelReplays=0;
     ready=false;
     gameplay.reset();
     return spot!=Textures::None;
@@ -70,6 +70,7 @@ bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const 
     const float du=1.f/a.pitchWidth,dv=1.f/a.pitchHeight;
     const auto &f=hud.fonts[index];
     const unsigned half=index==2;
+    packet={};
     count=0;
     font=index;
     width=0;
@@ -77,9 +78,14 @@ bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const 
         if (s[n]<32 || s[n]>126) return false;
         const auto &g=f.glyphs[s[n]-32];
         const int k=s[n+1]>=32 && s[n+1]<=126 ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
-        if ((g.w>>half) && (g.h>>half))
-            quads[count++]={float(width),float(g.top>>half),float(g.w>>half),float(g.h>>half),
-                            g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv};
+        if ((g.w>>half) && (g.h>>half)) {
+            const float x=float(width),y=float(g.top>>half);
+            const float right=x+(g.w>>half),bottom=y+(g.h>>half);
+            const float u=g.x*du,v=g.y*dv,u1=(g.x+g.w)*du,v1=(g.y+g.h)*dv;
+            auto *p=vertices+4*count++;
+            p[0]={x,y,u,v}; p[1]={right,y,u1,v};
+            p[2]={right,bottom,u1,v1}; p[3]={x,bottom,u,v1};
+        }
         width+=(g.w+g.spacing+k)>>half;
     }
     return true;
@@ -156,6 +162,7 @@ struct Canvas {
     unsigned count = 0;
     uint32_t current = plain;
     bool ok = true;
+    bool textLayout = false;
 
     bool bind(unsigned words)
     {
@@ -170,7 +177,10 @@ struct Canvas {
     void flush()
     {
         if (!ok || !count) return;
-        ok = bind(5+28*count) && Geometry::sprites(out,vertices,count);
+        ok = bind(5+28*count+(textLayout ? Geometry::layoutWords : 0));
+        if (ok && textLayout) Geometry::spriteLayout(out);
+        textLayout=false;
+        ok = ok && Geometry::sprites(out,vertices,count);
         if (ok) { hud.quads += count; ++hud.batches; }
         count = 0;
     }
@@ -195,28 +205,25 @@ struct Canvas {
         if (!line.layout(hud,art,index,s)) { ok=false; return; }
         label(line,x,y,align,false);
     }
-    void label(const Hud::Label &line,int x,int y,int align=1,bool shared=true)
+    void label(Hud::Label &line,int x,int y,int align=1,bool shared=true)
     {
         x-=(line.width-1)*align/2;
         flush();
-        if (!ok) return;
+        if (!ok || !line.count) return;
         if (shared) ++hud.sharedLabels;
-        constexpr uint32_t outline=0x80000000;
-        for (unsigned i=0;i<line.count;++i) {
-            const auto &g=line.quads[i];
-            rect(x+g.x,y+g.y,g.w,g.h,outline,outline,hud.atlas[line.font],g.u,g.v,g.right,g.lower);
-        }
-        if (!count) return;
-        const unsigned words=Geometry::textWords(count);
-        ok=bind(words) && Geometry::outlined(out,vertices,count,white);
+        current=hud.atlas[line.font];
+        if (!bind(Geometry::textWords(line.count))) { ok=false; return; }
+        const auto *start=out.cursor;
+        if (out.canReplay(line.packet,5+16*line.count)) ++hud.labelReplays;
+        ok=Geometry::outlined(out,line.vertices,line.count,x,y,line.packet,!textLayout);
         if (!ok) return;
-        hud.quads+=5*count;
+        textLayout=true;
+        hud.quads+=5*line.count;
         hud.batches+=5;
-        hud.glyphs+=count;
-        hud.textWords+=words;
-        count=0;
+        hud.glyphs+=line.count;
+        hud.textWords+=unsigned(out.cursor-start);
     }
-    void panel(int x,int y,int w,uint32_t rgb,const Hud::Label &title,const char *number)
+    void panel(int x,int y,int w,uint32_t rgb,Hud::Label &title,const char *number)
     {
         rect(x,y,w,9,0x70000000|rgb,0x70000000|rgb);
         rect(x,y+9,w,13,0x70000000|rgb,0x08000000|rgb);

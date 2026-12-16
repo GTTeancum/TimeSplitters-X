@@ -1,0 +1,17 @@
+// Each vertex holds local pixel coordinates and atlas UVs. The same
+// string can be placed in any viewport and drawn in either text color.
+struct Input { float4 xyuv : POSITION; };
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[35] : C0)
+{
+    Output o;
+    float2 pixel=v.xyuv.xy+k[30].xy;
+    o.position=float4(pixel*k[28].xy+k[29].xy,k[34].yy);
+    o.color=k[30].zzzw;
+    o.tex=float4(v.xyuv.zw,k[34].xy);
+    return o;
+}

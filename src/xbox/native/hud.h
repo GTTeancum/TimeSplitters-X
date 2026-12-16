@@ -24,8 +24,8 @@ struct Hud {
     };
     Font fonts[4];
     struct Label {
-        struct Quad { float x,y,w,h,u,v,right,lower; };
-        Quad quads[64];
+        Float4 vertices[4*64];
+        ConstantPacket packet{};
         unsigned count, font;
         int width;
         bool layout(const Hud &hud,const Textures &textures,unsigned index,const char *text);
@@ -41,7 +41,7 @@ struct Hud {
         struct Edge { float x,y; } ring[17];
     };
     std::unique_ptr<Gameplay> gameplay;
-    unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0;
+    unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
     bool ready=false;
     Status status[4]{};
     uint32_t atlas[4]{}, icons[15]{}, spot = Textures::None;

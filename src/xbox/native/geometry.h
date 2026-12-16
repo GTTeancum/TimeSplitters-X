@@ -78,10 +78,12 @@ struct Geometry {
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static constexpr unsigned textWords(unsigned count) {
-        // Jump, outline and return, four translations and calls, reset, fill.
-        return 1+(5+28*count)+1+4*8+7+(5+28*count);
+        // Layout, one skipped subroutine with RETURN, five constant updates and calls.
+        return 8+2+(5+16*count)+5*8;
     }
-    static bool outlined(Commands &out,SpriteVertex *vertices,unsigned count,uint32_t fill);
+    static bool outlined(Commands &out,const Float4 *vertices,unsigned count,int x,int y,
+                         ConstantPacket &packet,bool switchLayout);
+    static void spriteLayout(Commands &out);
     static bool install(Commands &out);
     static bool linkDraws(Mesh &mesh);
     // A program selection (2 words) and the complete vertex format (17).

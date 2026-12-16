@@ -23,10 +23,14 @@ constexpr uint32_t room[] = {
 constexpr uint32_t billboard[] = {
 #include "billboard.inl"
 };
+constexpr uint32_t glyph[] = {
+#include "glyph.inl"
+};
 constexpr unsigned actorStart = (sizeof plain + sizeof reflection + sizeof lit)/16;
 constexpr unsigned roomStart = actorStart+sizeof actor/16;
 constexpr unsigned billboardStart = roomStart+sizeof room/16;
-constexpr unsigned words = billboardStart*4+sizeof billboard/4;
+constexpr unsigned glyphStart = billboardStart+sizeof billboard/16;
+constexpr unsigned words = glyphStart*4+sizeof glyph/4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
 constexpr unsigned program(Shader shader)
 {
@@ -81,6 +85,7 @@ bool Geometry::install(Commands &out)
     upload(out, actor);
     upload(out, room);
     upload(out, billboard);
+    upload(out, glyph);
     const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
     constants(out, 33, literals, 2);
     return true;
@@ -219,7 +224,7 @@ bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacke
     return true;
 }
 
-static void inlineLayout(Commands &out)
+void Geometry::spriteLayout(Commands &out)
 {
     set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(Shader::Room));
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
@@ -238,7 +243,7 @@ bool Geometry::overlay(Commands &out)
     const Float4 screen[] = {{1,480.f/224.f,1,1},{-0.5f,-0.5f,0,0}};
     constants(out,89,identity,4);
     constants(out,28,screen,2);
-    inlineLayout(out);
+    spriteLayout(out);
     return true;
 }
 
@@ -254,27 +259,34 @@ bool Geometry::sprites(Commands &out, const SpriteVertex *vertices, unsigned cou
     return true;
 }
 
-bool Geometry::outlined(Commands &out,SpriteVertex *vertices,unsigned count,uint32_t fill)
+bool Geometry::outlined(Commands &out,const Float4 *vertices,unsigned count,int x,int y,
+                        ConstantPacket &packet,bool switchLayout)
 {
     if (!out.owner || !count || count>64 || !out.fits(textWords(count))) return false;
-    // Keep the whole string in one committed span. The four non-nested
-    // calls finish before a rewind can reuse the outline's inline vertices.
-    auto *jump=out.cursor++;
-    const uint32_t address=uint32_t(reinterpret_cast<uintptr_t>(out.cursor))&0x03ffffffu;
-    if (!sprites(out,vertices,count)) return false;
-    *out.cursor++=0x00020000u;
-    *jump=(uint32_t(reinterpret_cast<uintptr_t>(out.cursor))&0x03ffffffu)|1u;
-    // Overlay uses the identity matrix. Translating its last row offsets
-    // the glyphs in game pixels before viewport scaling and pixel centering.
-    constexpr Float4 offsets[]={{-1,0,0,1},{1,0,0,1},{0,-1,0,1},{0,1,0,1}};
-    for (const auto &offset:offsets) {
-        constants(out,92,&offset,1);
-        *out.cursor++=address|2u;
+    if (switchLayout) {
+        // Overlay starts with only position, color and UV enabled.
+        constexpr unsigned f=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+        set(out,NV097_SET_TRANSFORM_PROGRAM_START,glyphStart);
+        set(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,f|(4u<<4));
+        set(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT+12,f);
+        set(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT+36,f);
     }
-    constexpr Float4 origin{0,0,0,1};
-    constants(out,92,&origin,1);
-    for (unsigned i=0;i<4*count;++i) vertices[i].color=fill;
-    return sprites(out,vertices,count);
+    constexpr float white=128.f/255.f;
+    const float left=float(x),top=float(y);
+    const Float4 passes[]={{left-1,top,0,white},{left+1,top,0,white},
+                           {left,top-1,0,white},{left,top+1,0,white},{left,top,white,white}};
+    packet.shared=true;
+    for (const auto &pass:passes) {
+        constants(out,30,&pass,1);
+        if (!sharedCommands(out,&packet,5+16*count,[&] {
+            set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+            header(out,0x40000000u | 0x1818u,16*count);
+            std::memcpy(out.cursor,vertices,64*count);
+            out.cursor+=16*count;
+            set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+        })) return false;
+    }
+    return true;
 }
 
 namespace {
@@ -369,7 +381,7 @@ bool Geometry::glass(Commands &out,const Mesh &mesh,const Draw &d,GlassGroup &gr
         if (group.fading) {
             // Keep the camera constants and the original translucent order.
             // Inline only during the fade so no live vertex buffer is edited.
-            inlineLayout(out);
+            spriteLayout(out);
             set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
             header(out,0x40000000u|0x1818u,28*(panes-group.missing));
             constexpr unsigned order[]={1,3,2,0};
