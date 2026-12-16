@@ -2,7 +2,11 @@
 #include "collision.h"
 
 namespace tsx {
-struct ModelRequest { const char *name; unsigned room; };
+struct ModelRequest {
+    const char *name;
+    unsigned room;
+    unsigned placed = 0; // Additional authored instances outside the dynamic pool.
+};
 struct Placement {
     Instance object;
     unsigned model;
@@ -46,6 +50,9 @@ public:
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }
+    const Mesh *model(unsigned id) const {
+        return loaded && id<modelCount ? assets[rooms.size()+id].mesh : nullptr;
+    }
     Ground groundAt(Point p, uint16_t mask) const;
     unsigned roomAt(Point feet, float height, uint16_t mask) const;
     Contact sweep(const Sweep &query) const;

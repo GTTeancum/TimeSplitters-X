@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS2",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS3",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -65,8 +65,10 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
         m->vertexBytes > m->indexStart - m->vertexStart ||
         m->indexBytes != loc.size - m->indexStart) return nullptr;
     if (*m->rigCount()>128 || (*m->rigCount() && *m->rigCount()!=m->jointCount) ||
-        reinterpret_cast<const uint8_t *>(m->rig()+*m->rigCount()) >
-            reinterpret_cast<const uint8_t *>(m)+m->vertexStart) return nullptr;
+        sizeof(Mesh)+m->partCount*sizeof(Part)+m->drawCount*sizeof(Draw)+4+
+        *m->rigCount()*sizeof(RigBone)+sizeof(LocalBounds)>m->vertexStart) return nullptr;
+    const auto &b = m->bounds();
+    if (!(b.minX<=b.maxX && b.minY<=b.maxY && b.minZ<=b.maxZ)) return nullptr;
     unsigned next = 0;
     for (unsigned i = 0; i < m->partCount; ++i) {
         const auto &part = m->parts()[i];

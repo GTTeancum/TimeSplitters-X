@@ -116,6 +116,7 @@ def mesh(data, textures, obj):
     if base < 0 or not parts:
         raise ValueError("Invalid part table")
     vertices, indices, hierarchy, draws = (bytearray() for _ in range(4))
+    low, high = [float("inf")]*3, [float("-inf")]*3
     for part in range(parts):
         p = base + part * 80
         kind, joint, parent, child, sibling, link, flags, extra = struct.unpack_from("<6b2B", data, p)
@@ -164,6 +165,9 @@ def mesh(data, textures, obj):
                             index = len(unique)
                             unique[row] = index
                             vertices.extend(row)
+                            for axis, value in enumerate(struct.unpack_from("<3f", row)):
+                                low[axis] = min(low[axis], value)
+                                high[axis] = max(high[axis], value)
                         strip.append(index)
                     start += length
                     for i in range(2, length):
@@ -176,6 +180,7 @@ def mesh(data, textures, obj):
                                      flags, extra, *palette, first_draw, len(draws)//32 - first_draw))
     result = bytearray(32) + hierarchy + draws
     result.extend(rig(data, base, parts, joints))
+    result.extend(struct.pack("<6f", *(low+high)) if vertices else bytes(24))
     vb = align(result, 64)
     result.extend(vertices)
     ib = align(result, 64)
@@ -298,7 +303,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS2", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS3", len(directory), offset, 64))
 
 
 if __name__ == "__main__":

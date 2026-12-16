@@ -25,6 +25,7 @@ struct Draw {
 
 // Parent is an earlier rig entry, or a source palette slot for channel 255.
 struct RigBone { uint8_t channel, output; int16_t parent; };
+struct LocalBounds { float minX, minY, minZ, maxX, maxY, maxZ; };
 struct Mesh {
     uint32_t partCount, jointCount, lighting, drawCount;
     uint32_t vertexStart, vertexBytes, indexStart, indexBytes;
@@ -32,6 +33,9 @@ struct Mesh {
     const Draw *draws() const { return reinterpret_cast<const Draw *>(parts() + partCount); }
     const uint32_t *rigCount() const { return reinterpret_cast<const uint32_t *>(draws()+drawCount); }
     const RigBone *rig() const { return reinterpret_cast<const RigBone *>(rigCount()+1); }
+    const LocalBounds &bounds() const {
+        return *reinterpret_cast<const LocalBounds *>(rig()+*rigCount());
+    }
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;
     }

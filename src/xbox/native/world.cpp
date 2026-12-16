@@ -53,6 +53,11 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         geometryBytes += bytes;
         slot.mesh = archive.load(loc, slot.storage, bytes);
         if (!slot.mesh || !textures.select(*slot.mesh)) return false;
+        if (request.placed) {
+            if (!slot.mesh->jointCount || slot.mesh->jointCount>128 ||
+                request.placed > (65535+n-poseLimit)/slot.mesh->jointCount) return false;
+            poseLimit += request.placed*slot.mesh->jointCount;
+        }
     }
     for (unsigned i = 0; i < effectCount; ++i)
         if (!textures.select(textures.find(effects[i]))) return false;
