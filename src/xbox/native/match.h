@@ -75,7 +75,7 @@ class Match {
     Inventory inventory[4]{};
     unsigned viewModels[33]{};
     unsigned carriedModels[33]{};
-    unsigned flightModels[5]{};
+    unsigned flightModels[10]{};
     uint32_t playerChoices = 0;
     std::unique_ptr<Placement[]> items;
     float spin = 0;
@@ -133,7 +133,7 @@ public:
     uint32_t foregroundChoices() const { return playerChoices; }
     unsigned carriedModel(unsigned choice) const { return choice<33 ? carriedModels[choice] : ~0u; }
     bool placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
-                     unsigned kind,const Matrix &root);
+                     unsigned kind,const Matrix &root,unsigned piece=0);
     const Pickup &item(unsigned i) const { return pickups[i]; }
     Point itemPosition(unsigned i) const { return states[i].anchor; }
     unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }

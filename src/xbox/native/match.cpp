@@ -156,27 +156,34 @@ bool Match::place(unsigned index, const Point *drop)
 namespace {
 constexpr const char *flightAssets[]={
     "ob/rocket1/rocket1.raw","ob/grenade1/grenade1.raw","ob/grenade2/grenade2.raw",
-    "ob/brick/brick.raw","ob/tnt/tnt.raw"
+    "ob/brick/brick.raw","ob/tnt/tnt.raw","ob/remotemine/remotemine.raw",
+    "ob/timedmine/timedmine.raw","ob/proximitymine/proximityminebase.raw",
+    "ob/proximitymine/proximitymineclip.raw","ob/proximitymine/proximityminemine.raw"
 };
-unsigned flightAsset(unsigned kind)
+unsigned flightAsset(unsigned kind,unsigned piece)
 {
+    if (ActionRule::attached(kind)) return 5+(kind-14)+(kind==16 ? piece : 0);
     if (ActionRule::timedThrow(kind)) return 4;
     return kind==19 ? 3 : kind<10 ? 0 : kind==10 ? 1 : 2;
 }
 }
 
 bool Match::placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
-                        unsigned kind,const Matrix &root)
+                        unsigned kind,const Matrix &root,unsigned piece)
 {
-    if (!room || !ActionRule::movingModel(kind)) return false;
-    const unsigned id=flightModels[flightAsset(kind)];
+    if (!room || !ActionRule::movingModel(kind) || piece>=ActionRule::pieces(kind)) return false;
+    const unsigned id=flightModels[flightAsset(kind,piece)];
     const auto *mesh=world.model(id);
-    if (!mesh || mesh->jointCount!=1 || bool(mesh->lighting)!=ActionRule::thrown(kind) ||
+    const unsigned joints=kind==15 ? 3 : kind==16 && piece!=1 ? 2 : 1;
+    if (!mesh || mesh->jointCount!=joints || mesh->partCount!=joints ||
+        bool(mesh->lighting)!=(ActionRule::thrown(kind) || ActionRule::attached(kind)) ||
         *mesh->shapeCount()) return false;
     pose={};
     pose.root.world=root;
     item={{mesh,rotatedBounds(mesh->bounds(),root),&pose,nullptr,{},1,15},id,&room,1};
     item.object.actorClips=windows;
+    // These models have an empty parent and one rigid draw group per child.
+    if (joints>1) item.object.part=kind==15 ? piece+1 : 1;
     return true;
 }
 
@@ -279,8 +286,12 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             list[carriedModels[i]].separateParts=true;
             for (const auto &rule:level.equipment(i).actions) {
                 if (!ActionRule::movingModel(rule.kind)) continue;
-                const unsigned asset=flightAsset(rule.kind);
-                flightModels[asset]=modelIndex(flightAssets[asset]);
+                for (unsigned piece=0;piece<ActionRule::pieces(rule.kind);++piece) {
+                    const unsigned asset=flightAsset(rule.kind,piece);
+                    const unsigned id=modelIndex(flightAssets[asset]);
+                    flightModels[asset]=id;
+                    if (ActionRule::attached(rule.kind)) list[id].separateParts=true;
+                }
             }
         }
     }

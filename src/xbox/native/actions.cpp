@@ -55,6 +55,19 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
             if (rule.kind<10) {
                 flight.axis={0,1,0};
                 flight.angle=a.yaw+180.f;
+            } else if (ActionRule::attached(rule.kind)) {
+                flight.rotation.y=a.yaw;
+                if (rule.kind==14) {
+                    // The controller retains only the newest twenty per owner.
+                    unsigned owned=0;
+                    for (unsigned i=flying-1;i>0;--i) {
+                        auto &old=flights[i-1];
+                        if (old.kind==14 && old.source==slot && old.attachment.linked && ++owned==20) {
+                            old.attachment.linked=false;
+                            break;
+                        }
+                    }
+                }
             } else if (ActionRule::thrown(rule.kind)) {
                 flight.angularVelocity={(unit(rng)-.5f)*70,0,(unit(rng)-.5f)*70};
                 if (rule.kind==19) flight.velocity.y+=alternate ? .2f : .05f;
@@ -133,6 +146,23 @@ void Roster::act(unsigned slot)
     const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity)*hands : 0;
     const auto &rule = gear.actions[alternate];
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
+    if (rule.kind==14 && alternate) {
+        if (pressed && state.age[0]>=rule.pressTicks) {
+            unsigned selected=0;
+            for (unsigned i=0;i<flying;++i) {
+                auto &f=flights[i];
+                if (f.kind!=14 || f.source!=slot || !f.attachment.linked) continue;
+                f.attachment.triggered=true;
+                ++selected;
+            }
+            if (selected) {
+                state.age[0]=0;
+                actions.manual+=selected;
+                session.effect(195,1,1);
+            }
+        }
+        return;
+    }
     if (capacity && (reload || loaded<rule.cost) && reserve && loaded<capacity) {
         const unsigned transfer = std::min(capacity-loaded,reserve);
         loaded += transfer;
@@ -143,6 +173,12 @@ void Roster::act(unsigned slot)
     }
     unsigned &stock = capacity ? loaded : reserve;
     if (stock<rule.cost) {
+        if (player && rule.kind==14) {
+            // Keep secondary input available after the last placement.
+            for (unsigned i=0;i<flying;++i)
+                if (flights[i].source==slot && flights[i].kind==14 && flights[i].attachment.linked)
+                    return;
+        }
         if (!player || !inv.keepEmpty) {
             unsigned best = 0;
             for (unsigned i=1; i<=32; ++i) {
@@ -197,7 +233,7 @@ void Roster::act(unsigned slot)
     state.age[hand] = 0;
     if (!rule.supported()) { ++actions.specialRequests; return; }
     stock -= rule.cost;
-    if (!ActionRule::thrown(rule.kind)) state.flashes|=1u<<hand;
+    if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
     emit(slot,p,dir,rule,alternate);
 }
@@ -251,6 +287,7 @@ BodyPool::Candidates Roster::contactCandidates(Point from,Point to,float radius)
 
 bool Roster::advanceFlight(Flight &f)
 {
+    if (ActionRule::attached(f.kind)) return advanceAttachment(f);
     if (ActionRule::thrown(f.kind)) return advanceThrown(f);
     if (f.kind>=8) return advanceBurstFlight(f);
     const unsigned ticks = std::min(time.elapsed,120u-f.age);

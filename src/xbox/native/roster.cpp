@@ -31,6 +31,8 @@ void Roster::end()
     report();
     session.end();
     effects=Effects{};
+    flying=0;
+    flights.reset();
     flightPoses.reset();
     count = 0;
 }
@@ -60,8 +62,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     const unsigned capacity=size+(stand.header.sites ? LastStand::limit : waveCount ? 10 : 0);
     const unsigned modelSlots=size+waveCount+stand.header.sites;
     if (capacity>BodyPool::capacity || setup.modelCount>65535-modelSlots ||
-        setup.dynamic.instances>65535-capacity-flightLimit ||
-        setup.dynamic.links>65535-setup.players*(capacity+flightLimit) ||
+        setup.dynamic.instances>65535-capacity-flightPieces ||
+        setup.dynamic.links>65535-setup.players*(capacity+flightPieces) ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
     objects.reset();
@@ -87,15 +89,16 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
-    plan.dynamic.instances += capacity+flightLimit;
-    plan.dynamic.links += setup.players*(capacity+flightLimit);
+    plan.dynamic.instances += capacity+flightPieces;
+    plan.dynamic.links += setup.players*(capacity+flightPieces);
     plan.dynamic.joints += 32*capacity;
     std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+modelSlots]);
     actors.reset(new(std::nothrow) Character[capacity]{});
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
     collectors.reset(new(std::nothrow) Collector[capacity]{});
-    flightPoses.reset(new(std::nothrow) FlightPose[flightLimit]);
-    if (!models || !actors || !objects || !collectors || !flightPoses) return false;
+    flightPoses.reset(new(std::nothrow) FlightPose[flightPieces]);
+    flights.reset(new(std::nothrow) Flight[flightLimit]);
+    if (!models || !actors || !objects || !collectors || !flightPoses || !flights) return false;
     if (setup.modelCount) std::copy_n(setup.models,setup.modelCount,models.get());
     plan.models = models.get();
     local = setup.players;
@@ -377,6 +380,10 @@ void Roster::report() const
     const int timed=std::snprintf(line,sizeof line,
         "[TS:timedProps] thrown=%u bursts=%u embers=%u\n",actions.timedThrows,actions.timedBursts,fx.embers);
     if (timed>0 && unsigned(timed)<sizeof line) xboxLogWrite(line,unsigned(timed));
+    const int mounts=std::snprintf(line,sizeof line,
+        "[TS:attachments] mounted=%u released=%u remote=%u proximity=%u\n",
+        actions.mounted,actions.released,actions.manual,actions.proximity);
+    if (mounts>0 && unsigned(mounts)<sizeof line) xboxLogWrite(line,unsigned(mounts));
     const int materials=std::snprintf(line,sizeof line,
         "[TS:overlayMaterials] hudCalls=%u effectCalls=%u\n",hudState.materialCalls,fx.materialCalls);
     if (materials>0 && unsigned(materials)<sizeof line) xboxLogWrite(line,unsigned(materials));
@@ -744,7 +751,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
         r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0);
-        r.effects.prepareStreaks(cameras,r.session.game().local().views,r.flights,r.flying,r.time.level);
+        r.effects.prepareStreaks(cameras,r.session.game().local().views,r.flights.get(),r.flying,r.time.level);
         r.hudState.prepare(r);
     };
     effects.light(world);

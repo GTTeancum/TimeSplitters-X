@@ -66,10 +66,12 @@ struct ActionRule {
     uint16_t kind, pressTicks, repeatTicks, cost;
     float power, speed, scatter, delay;
     uint16_t cue, poseFlags;
+    static constexpr bool attached(unsigned type) { return type>=14 && type<=16; }
+    static constexpr unsigned pieces(unsigned type) { return type==16 ? 3 : type==15 ? 2 : 1; }
     static constexpr bool timedThrow(unsigned type) { return type==17 || type==18; }
     static constexpr bool thrown(unsigned type) { return timedThrow(type) || type==19; }
     static constexpr bool movingModel(unsigned type) {
-        return (type>=8 && type<=12) || thrown(type);
+        return (type>=8 && type<=12) || attached(type) || thrown(type);
     }
     bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };

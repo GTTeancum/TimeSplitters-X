@@ -102,8 +102,41 @@ const Joint *Roster::contactPose(unsigned slot)
     return object.sampled;
 }
 
+static Point posedVertex(const Character &object,unsigned id)
+{
+    const auto &mesh=*object.contactMesh;
+    const auto *v=mesh.vertices(mesh.draws()[0])+44*id;
+    Point p;
+    float address;
+    std::memcpy(&p,v,sizeof p);
+    std::memcpy(&address,v+40,4);
+    const unsigned joint=mesh.rig()[(unsigned(address)-35)/3].output;
+    return transform(object.sampled[joint].world,p);
+}
+
+bool Roster::followAttachment(Flight &f)
+{
+    auto &m=f.attachment;
+    const auto &a=actors[m.host];
+    if (!a.active || a.respawns!=m.generation || a.model!=m.model || !contactPose(m.host))
+        return false;
+    const auto p=posedVertex(a,m.vertices[0]);
+    const auto q=posedVertex(a,m.vertices[1]);
+    const auto r=posedVertex(a,m.vertices[2]);
+    const auto w=m.weights;
+    f.origin={w.x*p.x+w.y*q.x+w.z*r.x,w.x*p.y+w.y*q.y+w.z*r.y,w.x*p.z+w.y*q.z+w.z*r.z};
+    const auto n=cross(difference(q,p),difference(r,p));
+    const auto square=dot(n,n);
+    if (square>1e-16f) {
+        const float scale=m.facing/std::sqrt(square);
+        m.normal={n.x*scale,n.y*scale,n.z*scale};
+    }
+    f.room=a.room;
+    return true;
+}
+
 float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
-                         const Point *previous,Point *normal)
+                         const Point *previous,Point *normal,Flight::Attachment *mount)
 {
     auto &object = actors[slot];
     const auto &mesh = *object.contactMesh;
@@ -111,20 +144,13 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
     if (!contactPose(slot)) return 2;
     // All materials share the character's vertex pool. A contact query
     // follows the original part order independently of GPU material order.
-    const auto *data=mesh.vertices(mesh.draws()[0]);
     Point cache[16];
     uint16_t tags[16];
     std::memset(tags,0xff,sizeof tags);
     auto vertex = [&](unsigned id) {
         const unsigned key=id&15;
         if (tags[key]!=id) {
-            const auto *v=data+44*id;
-            Point p;
-            float address;
-            std::memcpy(&p,v,sizeof p);
-            std::memcpy(&address,v+40,4);
-            const unsigned joint=mesh.rig()[(unsigned(address)-35)/3].output;
-            cache[key]=transform(object.sampled[joint].world,p);
+            cache[key]=posedVertex(object,id);
             tags[key]=uint16_t(id);
         }
         return cache[key];
@@ -151,6 +177,17 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
                     const Point n=cross(difference(b,a),difference(c,a));
                     const float scale=(dot(delta,n)>0 ? -1.f : 1.f)/std::sqrt(dot(n,n));
                     *normal={n.x*scale,n.y*scale,n.z*scale};
+                    if (mount) {
+                        // Retain the hit triangle across animation, even when
+                        // its three corners use different skeletal channels.
+                        const Point hit{origin.x+t*delta.x,origin.y+t*delta.y,origin.z+t*delta.z};
+                        const auto local=difference(hit,a);
+                        const float u=dot(cross(local,difference(c,a)),n)/dot(n,n);
+                        const float v=dot(cross(difference(b,a),local),n)/dot(n,n);
+                        mount->weights={1-u-v,u,v};
+                        mount->facing=scale<0 ? -1.f : 1.f;
+                        for (unsigned j=0;j<3;++j) mount->vertices[j]=mesh.index(draw,k+j);
+                    }
                 }
             }
         }

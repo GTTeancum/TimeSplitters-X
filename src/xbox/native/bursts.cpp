@@ -9,10 +9,10 @@ Point offset(Point p,Point d,float t)
 }
 float dot(Point a,Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
 
-Matrix thrownPose(const Flight &f)
+Matrix propPose(Point origin,Point rotation)
 {
     constexpr float radians=.017453292519943295f;
-    const auto [x,y,z]=f.rotation;
+    const auto [x,y,z]=rotation;
     const float sx=std::sin(x*radians),cx=std::cos(x*radians);
     const float sy=std::sin(y*radians),cy=std::cos(y*radians);
     const float sz=std::sin(z*radians),cz=std::cos(z*radians);
@@ -20,7 +20,15 @@ Matrix thrownPose(const Flight &f)
     return {{{cz*cy+sz*sx*sy,sz*cx,-cz*sy+sz*sx*cy,0},
              {-sz*cy+cz*sx*sy,cz*cx,sz*sy+cz*sx*cy,0},
              {cx*sy,-sx,cx*cy,0},
-             {f.origin.x,f.origin.y,f.origin.z,1}}};
+             {origin.x,origin.y,origin.z,1}}};
+}
+
+Point socket(const Matrix &m,Point p)
+{
+    const auto *r=m.rows;
+    return {r[3].x+p.x*r[0].x+p.y*r[1].x+p.z*r[2].x,
+            r[3].y+p.x*r[0].y+p.y*r[1].y+p.z*r[2].y,
+            r[3].z+p.x*r[0].z+p.y*r[1].z+p.z*r[2].z};
 }
 }
 
@@ -236,17 +244,205 @@ bool Roster::advanceThrown(Flight &f)
     return true;
 }
 
+bool Roster::advanceProximity(Flight &f)
+{
+    auto &m=f.attachment;
+    auto &world=session.game().environment();
+    const auto root=propPose(f.origin,f.rotation);
+    auto &clip=m.clip;
+    auto &core=m.core;
+    auto move=[&](Flight::Attachment::Piece &part) {
+        const auto next=world.graph().follow(part.room,part.center,part.velocity);
+        if (next) part.room=uint16_t(next);
+        part.center=offset(part.center,part.velocity,1);
+        part.velocity.y-=.006f;
+    };
+    // Local sockets from the base mesh. The pieces acquire independent
+    // rooms when they leave the parent, even across a portal boundary.
+    if (m.stage<2) {
+        clip.center=socket(root,{.000674f,.163311f,-.055302f});
+        clip.rotation=f.rotation;
+        clip.room=f.room;
+    } else {
+        move(clip);
+        clip.rotation.x+=16;
+        clip.rotation.z-=12;
+        if (m.normal.y>.95f && clip.center.y<m.floor) {
+            clip.center.y=m.floor;
+            clip.velocity=offset({},clip.velocity,.5f);
+            clip.velocity.y=-clip.velocity.y;
+        }
+    }
+    if (m.stage<4) {
+        core.center=socket(root,{0,.088052f,0});
+        core.rotation=f.rotation;
+        core.room=f.room;
+    } else {
+        const Point end=offset(core.center,core.velocity,1);
+        if (world.glassLeft()) hitGlass(core.center,end,f.power);
+        if (f.elapsedSeconds>.65f || world.collision().blocked(core.center,end,48)) {
+            burstAt(f,core.center,0);
+            ++actions.proximity;
+            return false;
+        }
+        move(core);
+    }
+    switch (m.stage) {
+    case 0:
+        if (f.elapsedSeconds>3) { ++m.stage; f.elapsedSeconds=0; }
+        break;
+    case 1: {
+        auto nearby=contactCandidates(f.origin,f.origin,5);
+        for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+            if (!actors[i].active) continue;
+            auto p=actors[i].feet;
+            p.y+=1;
+            const Point d=offset(p,f.origin,-1);
+            if (dot(d,d)<25 && !world.collision().blocked(f.origin,p,0xfffd)) {
+                ++m.stage;
+                break;
+            }
+        }
+        break;
+    }
+    case 2: {
+        auto random=[&]() { return float(session.sequence().next())*0x1p-32f; };
+        m.floor=f.origin.y;
+        clip.velocity={.1f*(m.normal.x+random()-.5f),.1f*(1+random()),
+                       .1f*(m.normal.z+random()-.5f)};
+        ++m.stage;
+        break;
+    }
+    case 3:
+        if (f.elapsedSeconds>.75f) {
+            core.velocity={.08f*m.normal.x,.15f*m.normal.y,.08f*m.normal.z};
+            f.elapsedSeconds=0;
+            ++m.stage;
+        }
+        break;
+    case 4: ++m.stage; break;
+    }
+    if (m.sounds < unsigned(f.elapsedSeconds*.5f)) {
+        ++m.sounds;
+        session.effect(193,1,1);
+    }
+    return true;
+}
+
+bool Roster::advanceAttachment(Flight &f)
+{
+    auto &m=f.attachment;
+    auto &world=session.game().environment();
+    ++f.age;
+    f.elapsedSeconds+=1.f/60;
+    if (f.kind==14 && m.linked && f.settled && f.source>=local && f.source<count &&
+        actors[f.source].active && f.elapsedSeconds>2.65f) {
+        const auto delta=offset(f.origin,actors[f.source].feet,-1);
+        m.triggered=dot(delta,delta)>49 || f.elapsedSeconds>6;
+    }
+    if (m.triggered || (f.kind==15 && f.elapsedSeconds>=6)) {
+        burstAt(f,f.origin,0);
+        return false;
+    }
+    if (f.settled && m.host!=~0u) {
+        if (m.host>=count || !followAttachment(f)) {
+            m.host=~0u;
+            f.settled=false;
+            ++actions.released;
+        } else f.origin=offset(f.origin,m.normal,.015f);
+    }
+    if (!f.settled) {
+        const auto before=f.origin,end=offset(before,f.velocity,1);
+        SegmentHit hit{};
+        bool contact=world.collision().blocked(before,end,112,&hit);
+        auto nearby=contactCandidates(before,end,contactRadius);
+        for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+            if (!actors[i].active || i==f.source) continue;
+            unsigned region=0;
+            Point normal{};
+            Flight::Attachment candidate{};
+            const float t=traceActor(i,before,f.velocity,region,nullptr,&normal,&candidate);
+            if (t>hit.fraction) continue;
+            hit={t,normal};
+            m.host=i;
+            m.generation=actors[i].respawns;
+            m.model=actors[i].model;
+            m.weights=candidate.weights;
+            m.facing=candidate.facing;
+            for (unsigned j=0;j<3;++j) m.vertices[j]=candidate.vertices[j];
+            contact=true;
+        }
+        f.origin=offset(before,f.velocity,hit.fraction);
+        if (world.glassLeft()) hitGlass(before,f.origin,f.power);
+        if (contact) {
+            m.normal=hit.normal;
+            f.origin=offset(f.origin,m.normal,.015f);
+            f.velocity={};
+            f.settled=true;
+            ++actions.mounted;
+            session.effect(194,1,1);
+        } else {
+            f.velocity.y-=1.f/120;
+            f.rotation.y+=12;
+        }
+        followFlight(f,before);
+    }
+    if (f.settled) {
+        const auto n=m.normal;
+        constexpr float degrees=57.295779513f;
+        f.rotation={degrees*std::atan2(n.z,n.y),0,
+                    -degrees*std::atan2(n.x,std::sqrt(n.y*n.y+n.z*n.z))};
+    }
+    if (f.kind==16) return advanceProximity(f);
+    if (f.kind==15) {
+        f.spin+=.1f;
+        f.angle+=f.spin;
+        if (f.angle>360) f.angle-=360;
+        if (int(m.sounds)<int(2*f.elapsedSeconds-1)) {
+            ++m.sounds;
+            if (m.sounds<=10) session.effect(m.sounds==10 ? 192 : 191,1,1);
+        }
+    }
+    return true;
+}
+
 bool Roster::placeFlights(unsigned &placements)
 {
     // Simulation may compact the pool several times before a display.
     // Publish stable pose and clip addresses only after the final tick.
+    unsigned used=0;
     for (unsigned i=0;i<flying;++i) {
         const auto &f=flights[i];
         if (!ActionRule::movingModel(f.kind)) continue;
-        auto &entry=flightPoses[i];
+        if (ActionRule::attached(f.kind)) {
+            const auto &m=f.attachment;
+            const auto base=propPose(f.origin,f.rotation);
+            for (unsigned piece=0;piece<ActionRule::pieces(f.kind);++piece) {
+                auto &entry=flightPoses[used++];
+                auto transform=base;
+                const uint16_t *room=&f.room;
+                if (f.kind==15 && !piece) {
+                    const float a=f.angle*.017453292519943295f;
+                    const float c=std::cos(a),s=std::sin(a);
+                    const auto x=base.rows[0],z=base.rows[2];
+                    transform.rows[0]={c*x.x-s*z.x,c*x.y-s*z.y,c*x.z-s*z.z,0};
+                    transform.rows[2]={s*x.x+c*z.x,s*x.y+c*z.y,s*x.z+c*z.z,0};
+                } else if (f.kind==16 && piece) {
+                    const auto &part=piece==1 ? m.clip : m.core;
+                    room=&part.room;
+                    transform=propPose(part.center,part.rotation);
+                }
+                if (!session.game().placeFlight(objects[placements],entry.pose,entry.windows,
+                                                *room,f.kind,transform,piece)) return false;
+                ++placements;
+                ++actions.flightPlacements;
+            }
+            continue;
+        }
+        auto &entry=flightPoses[used++];
         if (ActionRule::thrown(f.kind)) {
             if (!session.game().placeFlight(objects[placements],entry.pose,entry.windows,f.room,
-                                            f.kind,thrownPose(f))) return false;
+                                            f.kind,propPose(f.origin,f.rotation))) return false;
             if (f.fadeTicks) entry.pose.root.world.rows[3].w=float(f.fadeTicks)/200;
             ++actions.flightPlacements;
             ++placements;

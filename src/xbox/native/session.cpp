@@ -43,7 +43,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
-    constexpr unsigned extraCues=32*2+2+4+4+4+6+5;
+    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -70,17 +70,19 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // NPCs need the same sound bank even when their equipment never
     // appears in local hands. Pickups are already in the foreground set.
     const uint32_t audible=match.foregroundChoices()|setup.npcStarts;
-    bool burst=match.defenseCount()!=0, rebound=false, thrown=false;
+    bool burst=match.defenseCount()!=0, rebound=false, thrown=false, attached=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {
             if (!a.supported()) continue;
             cues[total++]=a.cue;
             thrown|=a.kind==19;
+            attached|=ActionRule::attached(a.kind);
             burst|=(a.kind>=8 && a.kind<=12) || ActionRule::timedThrow(a.kind);
             rebound|=a.kind==10 || ActionRule::timedThrow(a.kind);
         }
     if (thrown) cues[total++]=136;
-    if (burst) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
+    if (attached) for (unsigned id=191;id<=195;++id) cues[total++]=uint16_t(id);
+    if (burst || attached) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     char selection[96];

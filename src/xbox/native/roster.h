@@ -121,6 +121,14 @@ struct Flight {
     unsigned sparkHandle=0;
     float elapsedSeconds=0;
     bool settled=false;
+    struct Attachment {
+        unsigned host=~0u, generation=0, model=0, stage=0, sounds=0;
+        unsigned vertices[3]{};
+        Point weights{}, normal{0,1,0};
+        float facing=1, floor=0;
+        struct Piece { Point center{}, velocity{}, rotation{}; uint16_t room=0; } clip, core;
+        bool triggered=false, linked=true;
+    } attachment{};
 };
 
 struct ActionStats {
@@ -130,6 +138,7 @@ struct ActionStats {
     unsigned bursts, rebounds, pulses, affected, obstructed;
     unsigned flightPlacements, flightCrossings;
     unsigned throws, settled, faded, timedThrows, timedBursts;
+    unsigned mounted, released, manual, proximity;
 };
 
 struct Character {
@@ -218,7 +227,8 @@ class Roster {
     ObjectiveState objective{};
     Standings standings{};
     static constexpr unsigned flightLimit=Effects::flightLimit;
-    Flight flights[flightLimit]{};
+    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16);
+    std::unique_ptr<Flight[]> flights;
     struct FlightPose { RigidPose pose; Clip windows[4]; };
     std::unique_ptr<FlightPose[]> flightPoses;
     bool placeFlights(unsigned &placements);
@@ -233,6 +243,8 @@ class Roster {
     bool advanceBurstFlight(Flight &f);
     void burstAt(const Flight &f,Point center,unsigned style);
     bool advanceThrown(Flight &f);
+    bool advanceAttachment(Flight &f);
+    bool advanceProximity(Flight &f);
     void followFlight(Flight &f,Point before);
     void advanceBursts();
     void hitBase(unsigned base,float power);
@@ -242,7 +254,9 @@ class Roster {
     bool sampleFailed = false;
     const Joint *contactPose(unsigned slot);
     float traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
-                     const Point *previous=nullptr,Point *normal=nullptr);
+                     const Point *previous=nullptr,Point *normal=nullptr,
+                     Flight::Attachment *mount=nullptr);
+    bool followAttachment(Flight &f);
     bool moveZombie(unsigned slot,Point destination);
     void swipeZombie(unsigned slot);
     void act(unsigned slot);
