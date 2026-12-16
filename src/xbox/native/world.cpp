@@ -10,7 +10,74 @@ constexpr unsigned end = ~0u;
 }
 World::Resident::~Resident()
 {
-    if (storage) MmFreeContiguousMemory(storage);
+    if (allocation) MmFreeContiguousMemory(allocation);
+}
+
+bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned count,
+                       const char *skyName, unsigned budget)
+{
+    const unsigned n=rooms.size(), total=n+count+(skyName ? 1 : 0);
+    struct Entry { MeshLocation loc; unsigned slot, offset; };
+    std::unique_ptr<Entry[]> plan(new(std::nothrow) Entry[total]);
+    assets.reset(new(std::nothrow) Resident[total]);
+    if (!plan || !assets) return false;
+    meshGroups=meshSavings=meshSplits=0;
+    for (unsigned i=0;i<total;++i) {
+        const ModelRequest request=i<n ? ModelRequest{level,i+1} :
+                                   i==n+count ? ModelRequest{skyName,0} : models[i-n];
+        auto &entry=plan[i];
+        entry.slot=i;
+        entry.offset=0;
+        if (!archive.find(request.name,request.room,entry.loc) ||
+            !entry.loc.size || entry.loc.size>0x04000000u) return false;
+    }
+    std::sort(plan.get(),plan.get()+total,[](const Entry &a,const Entry &b) {
+        return a.loc.offset<b.loc.offset;
+    });
+    // Read in archive order. Never split an individual GPU packet or vertex
+    // array across physical allocations. Keep large meshes on their own.
+    for (unsigned first=0;first<total;) {
+        unsigned last=first, used=0;
+        while (last<total) {
+            auto &entry=plan[last];
+            const unsigned bytes=(entry.loc.size+63u)&~63u;
+            if (used && used+bytes>128u*1024) break;
+            entry.offset=used;
+            used+=bytes;
+            ++last;
+        }
+        auto &owner=assets[plan[first].slot];
+        unsigned groupBytes=0;
+        for (;;) {
+            const auto &tail=plan[last-1];
+            unsigned bytes=(tail.offset+tail.loc.size+4095u)&~4095u;
+            if (bytes>budget-geometryBytes) return false;
+            owner.allocation=MmAllocateContiguousMemoryEx(bytes,0,0x03ffafffu,4096,PAGE_READWRITE);
+            if (owner.allocation) {
+                geometryBytes+=bytes;
+                groupBytes=bytes;
+                ++meshGroups;
+                break;
+            }
+            if (last-first==1) return false;
+            last=first+(last-first)/2;
+            ++meshSplits;
+        }
+        for (;first<last;++first) {
+            const auto &entry=plan[first];
+            auto *data=static_cast<uint8_t *>(owner.allocation)+entry.offset;
+            auto &slot=assets[entry.slot];
+            slot.mesh=archive.load(entry.loc,data,entry.loc.size);
+            if (!slot.mesh || !Geometry::linkDraws(*reinterpret_cast<Mesh *>(data)) ||
+                !textures.select(*slot.mesh)) return false;
+            meshSavings+=(entry.loc.size+4095u)&~4095u;
+            packetBytes+=slot.mesh->indexBytes;
+            for (unsigned j=0;j<slot.mesh->drawCount;++j)
+                indexPayload+=2u*slot.mesh->draws()[j].indexCount;
+        }
+        meshSavings-=groupBytes;
+    }
+    return true;
 }
 
 bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
@@ -46,32 +113,14 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     linkLimit = n + limits.links;
     textures.beginSelection();
     if (!textures.loadAfterFence(0)) return false;
-    const unsigned residentCount = n + count + (skyName ? 1 : 0);
-    assets.reset(new (std::nothrow) Resident[residentCount]);
-    if (!assets) return false;
-    for (unsigned i = 0; i < residentCount; ++i) {
-        const ModelRequest request = i < n ? ModelRequest{level, i+1} :
-                                     i == n+count ? ModelRequest{skyName,0} : models[i-n];
-        MeshLocation loc;
-        if (!archive.find(request.name, request.room, loc)) return false;
-        const unsigned bytes = (loc.size + 4095u) & ~4095u;
-        if (bytes > limits.geometryAndTextures - geometryBytes) return false;
-        auto &slot = assets[i];
-        // NV2A reads both the linked draw packets and their vertex arrays.
-        // The CPU retains read access to the same indices for contact queries.
-        slot.storage = MmAllocateContiguousMemoryEx(bytes, 0, 0x03ffafffu, 4096, PAGE_READWRITE);
-        if (!slot.storage) return false;
-        geometryBytes += bytes;
-        slot.mesh = archive.load(loc, slot.storage, bytes);
-        if (!slot.mesh || !Geometry::linkDraws(*static_cast<Mesh *>(slot.storage)) ||
-            !textures.select(*slot.mesh)) return false;
-        packetBytes+=slot.mesh->indexBytes;
-        for (unsigned j=0;j<slot.mesh->drawCount;++j)
-            indexPayload+=2u*slot.mesh->draws()[j].indexCount;
-        if (i==n+count) {
-            if (!slot.mesh->jointCount || slot.mesh->jointCount>2 || slot.mesh->lighting) return false;
-            sky = slot.mesh;
-        }
+    if (!loadMeshes(level,models,count,skyName,limits.geometryAndTextures)) return false;
+    if (skyName) {
+        sky=assets[n+count].mesh;
+        if (!sky->jointCount || sky->jointCount>2 || sky->lighting) return false;
+    }
+    for (unsigned i=0;i<count;++i) {
+        const auto &request=models[i];
+        const auto &slot=assets[n+i];
         if (request.placed) {
             if (!slot.mesh->jointCount || slot.mesh->jointCount>128 ||
                 request.placed > (65535+n-poseLimit)/slot.mesh->jointCount) return false;

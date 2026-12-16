@@ -21,7 +21,7 @@ struct AmbientStats {
 // residency. No model or texture I/O is allowed while traversing a view.
 class World {
     struct Resident {
-        void *storage = nullptr;
+        void *allocation = nullptr; // Only the first mesh in each group owns it.
         const Mesh *mesh = nullptr;
         ~Resident();
     };
@@ -53,6 +53,9 @@ class World {
     }
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
     unsigned geometryBytes = 0, packetBytes = 0, indexPayload = 0;
+    unsigned meshGroups = 0, meshSavings = 0, meshSplits = 0;
+    bool loadMeshes(const char *level, const ModelRequest *models, unsigned count,
+                    const char *skyName, unsigned budget);
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
     bool drawLayer(Commands &out, unsigned camera, unsigned id, unsigned layer, const Pass &pass);
@@ -89,5 +92,8 @@ public:
     unsigned residentBytes() const { return geometryBytes + textures.residentBytes(); }
     unsigned residentPacketBytes() const { return packetBytes; }
     unsigned packetOverhead() const { return packetBytes-indexPayload; }
+    unsigned meshAllocations() const { return meshGroups; }
+    unsigned meshBytesSaved() const { return meshSavings; }
+    unsigned meshAllocationSplits() const { return meshSplits; }
 };
 }

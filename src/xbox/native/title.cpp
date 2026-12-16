@@ -224,7 +224,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     Events events{};
     Fence fence{video};
     SessionSound sound{nullptr,0,4u<<20,1,1};
-    char line[160];
+    char line[224];
     int n=std::snprintf(line,sizeof line,"[TS:load] level=%u mode=%u players=%u bots=%u\n",
                         setup.number,game.mode,game.players,size-game.players);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
@@ -240,6 +240,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u sourcePagesBytes=%u\n",
                     world.residentBytes(),world.residentPacketBytes(),world.packetOverhead(),
                     world.art().residentBytes(),world.art().sourcePageBytes());
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    n=std::snprintf(line,sizeof line,
+                    "[TS:mesh] allocations=%u pageBytesSaved=%u allocationSplits=%u\n",
+                    world.meshAllocations(),world.meshBytesSaved(),world.meshAllocationSplits());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
