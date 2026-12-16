@@ -1,5 +1,6 @@
 #include "roster.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -76,7 +77,8 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         a.feet=start.view.feet;
         a.room=uint16_t(start.view.room);
         a.yaw=start.view.yaw;
-        a.pose.current={bank.get(a.clipOffset+3),0,a.scale};
+        if (stand.header.level==8 && !site.choice) a.zombie.clip=518;
+        a.pose.current={bank.get(a.zombie.clip ? a.zombie.clip : a.clipOffset+3),0,a.scale};
         a.pose.consumeTravel=true;
         bodies[slot]={a.feet,.5f,1.8f,true,false};
         collectors[slot]={a.feet,&a.inventory,true,false,2};
@@ -89,6 +91,55 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
     // A blocked group keeps its pending spawn for the next simulation tick.
     ++stand.occupiedStarts;
     return true;
+}
+
+bool Roster::moveZombie(unsigned slot,Point destination)
+{
+    constexpr float radians=0.01745329252f;
+    auto &a=actors[slot];
+    auto &z=a.zombie;
+    auto &layer=a.pose.current;
+    const float dt=time.elapsed/60.f;
+    auto start=[&](unsigned clip) {
+        z={};
+        z.clip=clip;
+        layer={bank.get(clip),0,a.scale};
+    };
+    if (z.clip>=526) {
+        if (layer.seconds<layer.clip->duration())
+            return applyTravel(slot,layer.travel(dt,1,false));
+        start(518);
+        return applyTravel(slot,{});
+    }
+    const float dx=destination.x-a.feet.x,dz=destination.z-a.feet.z;
+    const float limit=a.settings.turnSpeed*time.elapsed;
+    if (dx || dz)
+        a.yaw+=std::clamp(std::remainder(std::atan2(dx,dz)/radians-a.yaw,360.f),-limit,limit);
+    auto &rng=session.sequence();
+    if (a.goal.kind==Destination::Actor && a.goal.index<local && actors[a.goal.index].active) {
+        const auto target=actors[a.goal.index].feet;
+        const float x=target.x-a.feet.x,y=target.y-a.feet.y,r=target.z-a.feet.z;
+        if (x*x+y*y+r*r<6.25f && std::fabs(std::remainder(std::atan2(x,r)/radians-a.yaw,360.f))<20 &&
+            !session.game().environment().collision().blocked(
+                {a.feet.x,a.feet.y+1,a.feet.z},{target.x,target.y+1,target.z},56)) {
+            session.effect(171+(rng.next()&1),1,1);
+            // The upper half of the original selection range shares clip 529.
+            const unsigned choice=rng.next()>>30;
+            start(choice<2 ? 526+choice : 529);
+            ++stand.swipes;
+            return applyTravel(slot,{});
+        }
+    }
+    if (dx*dx+dz*dz<0.0001f) {
+        if (z.clip!=518) start(518);
+        layer.advance(dt,1,true);
+        return applyTravel(slot,{});
+    }
+    if (z.clip==518 || layer.seconds>=layer.clip->duration()) {
+        const float p=float(rng.next())*0x1p-32f;
+        start(p<.45f ? 513 : p<.9f ? 514 : 515);
+    }
+    return applyTravel(slot,layer.travel(dt,2,false));
 }
 
 bool Roster::advanceStand()

@@ -126,13 +126,16 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (!registerModel(site.character,stand.models[i])) return false;
         if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
-    uint16_t ids[89];
+    uint16_t ids[96];
     unsigned n = 0;
     ids[n++] = 471;
     for (unsigned set=0; set<2; ++set) {
         if (!sets[set]) continue;
         for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
         for (unsigned id=566; id<=585; ++id) ids[n++] = uint16_t(id+21*set);
+    }
+    if (stand.header.level==8) {
+        for (unsigned id : {513,514,515,518,526,527,529}) ids[n++]=uint16_t(id);
     }
     if (setup.rules.mode==7) {
         unsigned roles=0;
@@ -363,6 +366,11 @@ void Roster::report() const
             "[TS:stand] wave=%u spawns=%u extras=%u peak=%u occupiedStarts=%u lastBonus=%u\n",
             stand.number,stand.spawns,stand.extras,stand.peak,stand.occupiedStarts,stand.bonus);
         if (wave>0 && unsigned(wave)<sizeof line) xboxLogWrite(line,unsigned(wave));
+        if (stand.header.level==8) {
+            const int zombies=std::snprintf(line,sizeof line,
+                "[TS:zombies] swipes=%u sweeps=%u hits=%u\n",stand.swipes,stand.sweeps,stand.swipeHits);
+            if (zombies>0 && unsigned(zombies)<sizeof line) xboxLogWrite(line,unsigned(zombies));
+        }
     }
     if (rules.mode==4 || rules.mode==6) {
         const auto &game = session.game();
@@ -467,7 +475,9 @@ bool Roster::pursue(unsigned slot)
     }
     a.nextWaypoint = next;
     const Point old = a.feet;
-    if (!walk(slot,target,goal.run)) return false;
+    if (a.zombie.clip) {
+        if (!moveZombie(slot,target)) return false;
+    } else if (!walk(slot,target,goal.run)) return false;
     const float x=a.feet.x-old.x, y=a.feet.y-old.y, z=a.feet.z-old.z;
     if (goal.kind!=Destination::Hold && x*x+y*y+z*z<0.0025f)
         a.stationaryTicks += time.elapsed;

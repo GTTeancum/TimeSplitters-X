@@ -74,6 +74,7 @@ struct LastStand {
     Batch batches[30]{};
     unsigned index=0,number=1,batch=0,repetition=0,issued=0,spawns=0,extras=0;
     unsigned peak=0,occupiedStarts=0,bonus=0,noticeUntil=0;
+    unsigned swipes=0,sweeps=0,swipeHits=0;
     float elapsed=0,delay=0,interval=0,extraDelay=-1;
     bool read(unsigned level,bool alternate);
 };
@@ -153,6 +154,11 @@ struct Character {
     bool holdPost=false, patrolled=false, triggered=false, alerted=false;
     int wave=-1;
     unsigned defenseTarget=~0u;
+    struct ZombieMotion {
+        Point previous{};
+        unsigned clip=0;
+        bool tracking=false, connected=false;
+    } zombie;
 };
 
 class Roster {
@@ -213,7 +219,11 @@ class Roster {
     ActionStats actions{};
     bool updateActions();
     bool sampleFailed = false;
-    float traceActor(unsigned slot, Point origin, Point delta, unsigned &region);
+    const Joint *contactPose(unsigned slot);
+    float traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
+                     const Point *previous=nullptr);
+    bool moveZombie(unsigned slot,Point destination);
+    void swipeZombie(unsigned slot);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule);

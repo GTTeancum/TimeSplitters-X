@@ -63,6 +63,10 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
 void Roster::act(unsigned slot)
 {
     auto &a = actors[slot];
+    if (a.zombie.clip) {
+        if (a.zombie.clip>=526 && !a.zombie.connected) swipeZombie(slot);
+        return;
+    }
     auto &state = a.action;
     auto &inv = equipment(slot);
     auto &game = session.game();
