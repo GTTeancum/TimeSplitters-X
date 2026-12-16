@@ -68,7 +68,7 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
             auto *data=static_cast<uint8_t *>(owner.allocation)+entry.offset;
             auto &slot=assets[entry.slot];
             slot.mesh=archive.load(entry.loc,data,entry.loc.size,entry.slot<n);
-            if (!slot.mesh || !Geometry::linkDraws(*reinterpret_cast<Mesh *>(data)) ||
+            if (!slot.mesh || !Geometry::linkDraws(*slot.mesh) ||
                 !textures.select(*slot.mesh)) return false;
             meshSavings+=(entry.loc.size+4095u)&~4095u;
             packetBytes+=slot.mesh->indexBytes;

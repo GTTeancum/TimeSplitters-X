@@ -53,6 +53,10 @@ struct Geometry {
     static bool outlined(Commands &out,SpriteVertex *vertices,unsigned count,uint32_t fill);
     static bool install(Commands &out);
     static bool linkDraws(Mesh &mesh);
+    // A program selection (2 words) and the complete vertex format (17).
+    static constexpr unsigned layoutWords=19;
+    static bool linkNext(Mesh &mesh,const Draw &previous,const Draw &next,
+                         const uint32_t *material,unsigned words);
     static bool setView(Commands &out, const View &view);
     static constexpr unsigned actorWords = 54*4 + 7*3 + 2*19;
     static bool setActor(Commands &out,ActorPalette &actor,const Matrix &colors);

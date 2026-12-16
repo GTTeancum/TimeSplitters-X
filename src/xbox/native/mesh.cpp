@@ -53,11 +53,11 @@ bool MeshArchive::read(MeshLocation loc, void *storage, uint32_t capacity)
     return true;
 }
 
-const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool room)
+Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool room)
 {
     if ((reinterpret_cast<uintptr_t>(storage) & 63) || loc.size < sizeof(Mesh) ||
         !read(loc, storage, capacity)) return nullptr;
-    const auto *m = static_cast<const Mesh *>(storage);
+    auto *m = static_cast<Mesh *>(storage);
     if (room && (m->jointCount || m->lighting)) return nullptr;
     if (!m->partCount || m->partCount > 65535 || m->drawCount > 65535 ||
         ((m->vertexStart | m->indexStart) & 63) ||

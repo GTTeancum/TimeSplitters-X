@@ -304,6 +304,7 @@ bool linkDraw(Commands &out, const Mesh &mesh, const Draw &d)
             format |= stride | ((d.shader == Shader::Skin || d.shader == Shader::Actor ? 4u : 3u) << 4);
         *out.cursor++ = format;
     }
+    if (out.cursor-start!=Geometry::layoutWords) return false;
     set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET, base);
     set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 8, base + 12);
     set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + 12, base + 24);
@@ -330,10 +331,27 @@ bool Geometry::linkDraws(Mesh &mesh)
 {
     for (unsigned i=0;i<mesh.drawCount;++i) {
         const Draw &d=mesh.draws()[i];
-        auto *p=reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(&mesh)+mesh.indexStart+d.indexOffset);
+        auto *p=mesh.packet(d);
         Commands out{p,p+d.packetWords()};
         if (!linkDraw(out,mesh,d)) return false;
     }
+    return true;
+}
+
+bool Geometry::linkNext(Mesh &mesh,const Draw &previous,const Draw &next,
+                        const uint32_t *material,unsigned words)
+{
+    // Entries in a run share their shader and vertex layout. Place the
+    // material delta immediately before the next draw's array offsets.
+    // Only the run head receives a CALL. Forward jumps preserve its return
+    // address until the last packet, including across interleaved layers.
+    if (words>layoutWords || previous.shader!=next.shader || previous.layer!=next.layer ||
+        previous.indexOffset>=next.indexOffset) return false;
+    auto *tail=mesh.packet(previous)+previous.packetWords()-1;
+    auto *entry=mesh.packet(next)+layoutWords-words;
+    if (*tail!=0x00020000u) return false;
+    std::memcpy(entry,material,words*sizeof(uint32_t));
+    *tail=(uint32_t(reinterpret_cast<uintptr_t>(entry))&0x03ffffffu)|1u;
     return true;
 }
 

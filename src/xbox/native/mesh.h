@@ -72,6 +72,10 @@ struct Mesh {
         return reinterpret_cast<const uint32_t *>(reinterpret_cast<const uint8_t *>(this)
                                                   + indexStart + d.indexOffset);
     }
+    uint32_t *packet(const Draw &d) {
+        return reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(this)
+                                            + indexStart + d.indexOffset);
+    }
     // CPU contact and ambient queries read exactly the same triangles as NV2A.
     unsigned index(const Draw &d,unsigned i) const {
         const auto *p=packet(d);
@@ -97,6 +101,6 @@ public:
     bool find(const char *asset, uint32_t room, MeshLocation &out);
     bool read(MeshLocation location, void *storage, uint32_t capacity);
     // The caller owns contiguous GPU-visible storage until its last use retires.
-    const Mesh *load(MeshLocation location, void *storage, uint32_t capacity, bool room);
+    Mesh *load(MeshLocation location, void *storage, uint32_t capacity, bool room);
 };
 }

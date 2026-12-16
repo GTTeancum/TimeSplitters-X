@@ -180,6 +180,11 @@ void Display::report()
         Decimal(submits.roomVisits*perFrame).text,Decimal(submits.modelRuns*perFrame).text,
         Decimal(submits.modelDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:submission] meshCallsPerFrame=%s linkedDrawsPerFrame=%s residentMaterialWordsPerFrame=%s\n",
+        Decimal((submits.roomRuns+submits.characterRuns+submits.modelRuns)*perFrame).text,
+        Decimal((submits.compiledDraws+submits.characterDraws+submits.modelDraws)*perFrame).text,
+        Decimal(submits.linkedWords*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:characters] runsPerFrame=%s precompiledDrawsPerFrame=%s\n",
         Decimal(submits.characterRuns*perFrame).text,Decimal(submits.characterDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
@@ -394,6 +399,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.roomVisits += stats.roomVisits;
     submits.modelRuns += stats.modelRuns;
     submits.modelDraws += stats.modelDraws;
+    submits.linkedWords += stats.linkedWords;
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;
     submits.animatedProps += stats.animatedProps;

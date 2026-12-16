@@ -29,23 +29,22 @@ struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
-    unsigned memberships, passEntries, modelRuns, modelDraws;
+    unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
 };
 
-// The first draw sets camera-dependent state. The tail contains only
-// material changes and calls into resident geometry, with no nested calls.
+// Only the first draw needs live camera and pose state. The GPU follows
+// material changes and geometry in the mesh allocation up to one return.
 struct MeshRun {
-    uint32_t first, offset, words, draws, triangles, packetWords;
+    uint32_t first, draws, triangles, packetWords, linkedWords;
     MaterialState finalState;
 };
 struct MeshLayer {
     std::unique_ptr<MeshRun[]> runs;
-    std::unique_ptr<uint32_t[]> stream;
     unsigned count=0;
     Pass pass{};
-    bool link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky);
+    bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky);
 };
 
 // A single frame, including all four cameras. All backing arrays belong

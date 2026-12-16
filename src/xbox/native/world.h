@@ -22,7 +22,7 @@ struct AmbientStats {
 class World {
     struct Resident {
         void *allocation = nullptr; // Only the first mesh in each group owns it.
-        const Mesh *mesh = nullptr;
+        Mesh *mesh = nullptr; // Writable during level linking, published as const.
         ~Resident();
     };
     struct Member { unsigned object, next, views=15; };
