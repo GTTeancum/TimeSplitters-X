@@ -1,0 +1,23 @@
+// Each quad references three consecutive constants. Signed corners and
+// unit texture coordinates live in one immutable Xbox vertex buffer.
+struct Input {
+    float3 corner : POSITION;
+    float4 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[83] : C0)
+{
+    Output o;
+    float b=v.corner.z;
+    float4 p=k[b], axes=k[b+1];
+    p.xy+=v.corner.x*axes.xy+v.corner.y*axes.zw;
+    o.position.xyz=p.xyz*k[28].xyz+k[29].xyz;
+    o.position.w=p.w;
+    o.color=k[b+2];
+    o.tex=v.tex;
+    return o;
+}

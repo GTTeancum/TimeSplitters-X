@@ -124,6 +124,7 @@ Display::~Display()
     if (!active) return;
     report();
     pb_kill();
+    Geometry::releaseCorners(corners);
 }
 
 void Display::report()
@@ -194,6 +195,8 @@ bool Display::open()
     pb_ts_set_depth_format(NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
     pb_size(pushBytes);
     if (pb_init()!=0) return false;
+    corners=Geometry::createCorners();
+    if (!corners) { pb_kill(); return false; }
     xboxLogToScreen(false);
     pb_show_front_screen();
     pb_ts_rewind(0);
@@ -229,7 +232,7 @@ bool Display::acquire(unsigned words)
     start = pb_begin();
     const unsigned available = unsigned(limit-start);
     const unsigned requested = words>blockWords ? words : blockWords;
-    commands = {start,start+(available<requested ? available : requested),this,generation};
+    commands = {start,start+(available<requested ? available : requested),this,generation,corners};
     return commands.fits(words);
 }
 

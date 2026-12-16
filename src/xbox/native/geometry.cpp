@@ -1,5 +1,6 @@
 #include "geometry.h"
 #include <pbkit/pbkit.h>
+#include <xboxkrnl/xboxkrnl.h>
 #include <cstring>
 #include <xmmintrin.h>
 
@@ -23,13 +24,18 @@ constexpr uint32_t actor[] = {
 constexpr uint32_t room[] = {
 #include "room.inl"
 };
-constexpr unsigned words = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin + sizeof actor + sizeof room) / 4;
+constexpr uint32_t billboard[] = {
+#include "billboard.inl"
+};
+constexpr unsigned roomStart = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin + sizeof actor)/16;
+constexpr unsigned billboardStart = roomStart+sizeof room/16;
+constexpr unsigned words = billboardStart*4+sizeof billboard/4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
 constexpr unsigned program(Shader shader)
 {
     switch (shader) {
     case Shader::Plain: return 0;
-    case Shader::Room: return (words-sizeof room/4)/4;
+    case Shader::Room: return roomStart;
     case Shader::Reflection: return sizeof plain / 16;
     case Shader::Lit: return (sizeof plain + sizeof reflection) / 16;
     case Shader::Actor: return (sizeof plain + sizeof reflection + sizeof lit + sizeof skin) / 16;
@@ -92,6 +98,7 @@ bool Geometry::install(Commands &out)
     upload(out, skin);
     upload(out, actor);
     upload(out, room);
+    upload(out, billboard);
     const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
     constants(out, 33, literals, 2);
     return true;
@@ -152,6 +159,73 @@ bool Geometry::setPose(Commands &out, Shader shader, const View &view, const Joi
     }
     if (lighting) constants(out, 24, lightColors.rows, 4);
     if (shader==Shader::Reflection) constants(out, 30, pose[part.palette[0]].world.rows, 3);
+    return true;
+}
+
+namespace {
+struct Corner { float x,y,base; Float4 tex; };
+static_assert(sizeof(Corner)==28);
+}
+
+void *Geometry::createCorners()
+{
+    auto *data=static_cast<Corner *>(MmAllocateContiguousMemoryEx(
+        billboardCount*4*sizeof(Corner),0,0x03ffafffu,4096,PAGE_READWRITE));
+    if (!data) return nullptr;
+    for (unsigned i=0;i<billboardCount;++i) {
+        const float base=float(35+3*i);
+        data[4*i+0]={-1, 1,base,{0,0,0,1}};
+        data[4*i+1]={ 1, 1,base,{1,0,0,1}};
+        data[4*i+2]={ 1,-1,base,{1,1,0,1}};
+        data[4*i+3]={-1,-1,base,{0,1,0,1}};
+    }
+    return data;
+}
+
+void Geometry::releaseCorners(void *data)
+{
+    if (data) MmFreeContiguousMemory(data);
+}
+
+bool Geometry::beginBillboards(Commands &out,const View &view)
+{
+    if (!out.corners || !out.reserve(34)) return false;
+    const auto address=uint32_t(reinterpret_cast<uintptr_t>(out.corners))&0x03ffffffu;
+    const Float4 viewport[]={view.scale,view.bias};
+    constants(out,28,viewport,2);
+    set(out,NV097_SET_TRANSFORM_PROGRAM_START,billboardStart);
+    header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
+    for (unsigned i=0;i<16;++i) {
+        unsigned format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+        if (!i || i==9) format|=(sizeof(Corner)<<8)|((i ? 4u : 3u)<<4);
+        *out.cursor++=format;
+    }
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET,address);
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,address+12);
+    return true;
+}
+
+void Geometry::BillboardBatch::put(unsigned i,float x,float y,float z,Float4 axes,uint32_t argb)
+{
+    constexpr float unit=1.f/255;
+    rows[3*i]={x,y,z,1};
+    rows[3*i+1]=axes;
+    rows[3*i+2]={((argb>>16)&255)*unit,((argb>>8)&255)*unit,
+                 (argb&255)*unit,(argb>>24)*unit};
+}
+
+bool Geometry::BillboardBatch::submit(Commands &out,unsigned count) const
+{
+    if (!count || count>billboardCount || !out.fits(words(count))) return false;
+    // The actor palette is dead after the last world draw in this viewport.
+    // Each later viewport rebinds its first actor before consuming that range.
+    for (unsigned i=0;i<count*3;i+=8) {
+        const unsigned left=count*3-i;
+        constants(out,35+i,rows+i,left<8 ? left : 8);
+    }
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+    set(out,0x40000000u|NV097_DRAW_ARRAYS,(count*4-1)<<24);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
     return true;
 }
 

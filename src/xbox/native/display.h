@@ -26,6 +26,7 @@ class Display {
     friend struct Commands;
     uint32_t *head = nullptr, *start = nullptr;
     Commands commands{};
+    void *corners = nullptr;
     uint32_t generation = 1;
     bool active = false, installed = false;
     unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;

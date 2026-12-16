@@ -335,8 +335,8 @@ void Roster::report() const
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int particles=std::snprintf(line,sizeof line,
-        "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u\n",
-        fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights);
+        "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u batchWords=%u\n",
+        fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights,fx.billboardWords);
     if (particles>0 && unsigned(particles)<sizeof line) xboxLogWrite(line,unsigned(particles));
     const int smoke=std::snprintf(line,sizeof line,
         "[TS:trails] emitted=%u peak=%u replaced=%u quadsAcrossViews=%u "

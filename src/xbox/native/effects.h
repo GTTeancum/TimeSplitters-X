@@ -44,7 +44,7 @@ public:
     static constexpr const char *asset="textures/misc/explo_03c.qpm";
     static constexpr const char *smokeAsset="textures/misc/smoke01b.qpm";
     struct Stats {
-        unsigned spawned, peak, replaced, submitted, batches, lights;
+        unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeDrawn;
         unsigned smokeCandidates, smokeCulled;
     } stats{};

@@ -241,7 +241,7 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,const Textur
 {
     const unsigned viewBit=1u<<slot;
     if (!active && !(smokeViews&viewBit)) return true;
-    if (!Geometry::overlay(out) || !out.reserve(30) || !Geometry::setView(out,camera.view)) return false;
+    if (!Geometry::beginBillboards(out,camera.view)) return false;
     const auto &view=camera.view;
     const auto *m=view.projectionView.rows;
     MaterialState state{};
@@ -251,13 +251,15 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,const Textur
     Pass pass{};
     pass.blend=Blend::Alpha;
     pass.depthWrite=false;
-    Geometry::SpriteVertex buffer[64];
+    Geometry::BillboardBatch buffer;
     unsigned count=0;
     auto flush=[&]() {
         if (!count) return true;
-        if (!out.reserve(133+28*count) || !state.bind(out,art,draw,pass,camera.viewport) ||
-            !Geometry::sprites(out,buffer,count)) return false;
+        const unsigned words=buffer.words(count);
+        if (!out.reserve(128+words) || !state.bind(out,art,draw,pass,camera.viewport) ||
+            !buffer.submit(out,count)) return false;
         ++stats.batches;
+        stats.billboardWords+=words;
         stats.submitted+=count;
         count=0;
         return true;
@@ -281,12 +283,8 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,const Textur
             if (size<2) continue;
             float dx=size/view.scale.x, dy=-(size/2)*(480.f/224)/view.scale.y;
             if (x+dx< -1 || x-dx>1 || y+dy< -1 || y-dy>1) continue;
-            auto *v=buffer+4*count++;
-            v[0]={x-dx,y+dy,z,s.color,0,0,1};
-            v[1]={x+dx,y+dy,z,s.color,1,0,1};
-            v[2]={x+dx,y-dy,z,s.color,1,1,1};
-            v[3]={x-dx,y-dy,z,s.color,0,1,1};
-            if (count==16 && !flush()) return false;
+            buffer.put(count++,x,y,z,{dx,0,0,dy},s.color);
+            if (count==Geometry::billboardCount && !flush()) return false;
         }
     }
     if (!flush()) return false;
@@ -316,13 +314,9 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,const Textur
             const uint32_t color=smokeColors[t.style]|(alpha<<24);
             const float dx=size/view.scale.x, dy=-size*(240.f/224)/view.scale.y;
             const float ax=s.cosine*dx, ay=s.sine*dy, bx=s.sine*dx, by=s.cosine*dy;
-            auto *v=buffer+4*count++;
-            v[0]={x-ax-bx,y+by-ay,z,color,0,0,1};
-            v[1]={x+ax-bx,y+by+ay,z,color,1,0,1};
-            v[2]={x+ax+bx,y-by+ay,z,color,1,1,1};
-            v[3]={x-ax+bx,y-by-ay,z,color,0,1,1};
+            buffer.put(count++,x,y,z,{ax,ay,-bx,by},color);
             ++stats.smokeDrawn;
-            if (count==16 && !flush()) return false;
+            if (count==Geometry::billboardCount && !flush()) return false;
         }
     }
     return flush();

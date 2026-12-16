@@ -25,11 +25,24 @@ struct Commands {
     uint32_t *cursor, *end;
     class Display *owner = nullptr;
     uint32_t generation = 0;
+    const void *corners = nullptr;
     bool fits(unsigned words) const { return end - cursor >= words; }
     bool reserve(unsigned words);
 };
 
 struct Geometry {
+    static constexpr unsigned billboardCount=16;
+    struct BillboardBatch {
+        Float4 rows[billboardCount*3];
+        void put(unsigned index,float x,float y,float z,Float4 axes,uint32_t argb);
+        static constexpr unsigned words(unsigned count) {
+            return 12*count+3*((3*count+7)/8)+6;
+        }
+        bool submit(Commands &out,unsigned count) const;
+    };
+    static void *createCorners();
+    static void releaseCorners(void *data);
+    static bool beginBillboards(Commands &out,const View &view);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
