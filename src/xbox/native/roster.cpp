@@ -76,13 +76,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
-    if (setup.effectCount>65509 || (setup.effectCount && !setup.effects)) return false;
-    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+26]);
+    if (setup.effectCount>65508 || (setup.effectCount && !setup.effects)) return false;
+    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+27]);
     if (!art) return false;
     if (setup.effectCount) std::copy_n(setup.effects,setup.effectCount,art.get());
     for (auto name : Hud::assets) if (name) art[plan.effectCount++] = name;
     art[plan.effectCount++]=Effects::asset;
     art[plan.effectCount++]=Effects::smokeAsset;
+    art[plan.effectCount++]=Effects::starAsset;
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
@@ -373,6 +374,9 @@ void Roster::report() const
         "[TS:flightProps] placements=%u roomChanges=%u throws=%u settled=%u faded=%u\n",
         actions.flightPlacements,actions.flightCrossings,actions.throws,actions.settled,actions.faded);
     if (moving>0 && unsigned(moving)<sizeof line) xboxLogWrite(line,unsigned(moving));
+    const int timed=std::snprintf(line,sizeof line,
+        "[TS:timedProps] thrown=%u bursts=%u embers=%u\n",actions.timedThrows,actions.timedBursts,fx.embers);
+    if (timed>0 && unsigned(timed)<sizeof line) xboxLogWrite(line,unsigned(timed));
     const int materials=std::snprintf(line,sizeof line,
         "[TS:overlayMaterials] hudCalls=%u effectCalls=%u\n",hudState.materialCalls,fx.materialCalls);
     if (materials>0 && unsigned(materials)<sizeof line) xboxLogWrite(line,unsigned(materials));

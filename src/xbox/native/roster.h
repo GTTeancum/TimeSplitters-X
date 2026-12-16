@@ -118,6 +118,9 @@ struct Flight {
     float angle=0, spin=0;
     Point rotation{}, angularVelocity{};
     unsigned fadeTicks=0;
+    unsigned sparkHandle=0;
+    float elapsedSeconds=0;
+    bool settled=false;
 };
 
 struct ActionStats {
@@ -126,7 +129,7 @@ struct ActionStats {
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned bursts, rebounds, pulses, affected, obstructed;
     unsigned flightPlacements, flightCrossings;
-    unsigned throws, settled, faded;
+    unsigned throws, settled, faded, timedThrows, timedBursts;
 };
 
 struct Character {
@@ -228,6 +231,7 @@ class Roster {
     std::unique_ptr<BurstTick[]> bursts;
     unsigned burstCursor=0;
     bool advanceBurstFlight(Flight &f);
+    void burstAt(const Flight &f,Point center,unsigned style);
     bool advanceThrown(Flight &f);
     void followFlight(Flight &f,Point before);
     void advanceBursts();

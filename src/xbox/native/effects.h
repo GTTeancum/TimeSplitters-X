@@ -23,6 +23,14 @@ private:
     struct Puff {
         Point center;
         float spin, previousAngle;
+        float driftX,driftZ;
+        void drift(unsigned ticks)
+        {
+            const float seconds=float(ticks)/60;
+            center.x+=driftX*seconds;
+            center.y-=1.15f*seconds;
+            center.z+=driftZ*seconds;
+        }
     };
     // The disc allows 100 particle groups with 100 trail samples each.
     static constexpr unsigned sampleLimit=100;
@@ -53,9 +61,12 @@ private:
     std::unique_ptr<Frame> frame;
     std::unique_ptr<Float4[]> screen;
     unsigned rowsPerView=0, viewCount=0;
-    unsigned firstTrail=0, trailCount=0, serial=0, puffCount=0;
+    uint8_t order[trailLimit]{}, vacant[trailLimit]{};
+    unsigned trailCount=0, serial=0, puffCount=0;
+    static constexpr unsigned ember=5;
+    void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
-    MaterialKey smokeBinding, sparkBinding;
+    MaterialKey smokeBinding, sparkBinding, starBinding;
     MaterialKey streakBindings[4];
     // Screen-space corners use logical 640 by 224 coordinates. Only
     // elongated streaks require separate endpoint depths and divisors.
@@ -75,6 +86,7 @@ public:
     static constexpr unsigned flightTicks=180;
     static constexpr const char *asset="textures/misc/explo_03c.qpm";
     static constexpr const char *smokeAsset="textures/misc/smoke01b.qpm";
+    static constexpr const char *starAsset="textures/misc/star.qpm";
     static constexpr const char *streakAssets[]={
         "textures/misc/beam_soft_col1_128x64c.qpm","textures/misc/glow_redc.qpm",
         "textures/misc/plasma_001b.qpm","textures/misc/glow_004b.qpm"};
@@ -84,11 +96,13 @@ public:
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, depthAccepted;
         unsigned projected, projectedViews, sharedSpans, peakRows, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
+        unsigned embers;
     } stats{};
     bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);
+    void timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,bool moving);
     void advance(unsigned ticks);
     void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance);
     void prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,

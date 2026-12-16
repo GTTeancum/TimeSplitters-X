@@ -11,8 +11,8 @@ constexpr Definition definitions[]={
     {255,88,56,500},{255,88,56,200},{56,88,255,500},
     {40,40,255,500},{255,40,40,400},{40,255,40,400}
 };
-// Trail styles 1, 4, 5 and 6 in Xbox ARGB order.
-constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f};
+// Trail styles 1, 4, 5, 6, 2 and 3 in Xbox ARGB order.
+constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f,0x005f4f4f,0x005f6f2f};
 float rotation[2048];
 
 // Four lanes hold x, y, z and w. Bound the homogeneous coordinates directly
@@ -119,7 +119,7 @@ bool Effects::open(const World &world,unsigned players)
 {
     if (!players || players>4) return false;
     viewCount=players;
-    active=firstTrail=trailCount=serial=puffCount=0;
+    active=trailCount=serial=puffCount=0;
     stats={};
     materials=&world.materials();
     auto resolve=[&](const char *name,MaterialKey &key) {
@@ -127,7 +127,8 @@ bool Effects::open(const World &world,unsigned players)
         key=materials->overlay(id);
         return id!=Textures::None && key.program()!=3;
     };
-    if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding)) return false;
+    if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding) ||
+        !resolve(starAsset,starBinding)) return false;
     for (unsigned i=0;i<4;++i)
         if (!resolve(streakAssets[i],streakBindings[i])) return false;
     streaks.reset();
@@ -136,8 +137,8 @@ bool Effects::open(const World &world,unsigned players)
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
     if (!frame) frame.reset(new(std::nothrow) Frame);
-    // One emission at age 1, then at most one per period through age 179.
-    // Use the same split-screen reduction for storage and event generation.
+    // Long smoke trails set the storage bound. An ember group lasts only
+    // 42 ticks and fits at every split-screen emission rate.
     period=players==1 ? 1 : players==2 ? 2 : 4;
     trailCapacity=std::min(sampleLimit,1+(flightTicks-2)/period);
     const unsigned total=trailLimit*trailCapacity;
@@ -147,7 +148,10 @@ bool Effects::open(const World &world,unsigned players)
     samples.reset(new(std::nothrow) Puff[total]);
     screen.reset(new(std::nothrow) Float4[players*rowsPerView]);
     if (!groups || !trails || !frame || !samples || !screen) return false;
-    for (unsigned i=0;i<trailLimit;++i) trails[i].samples=samples.get()+i*trailCapacity;
+    for (unsigned i=0;i<trailLimit;++i) {
+        trails[i]={samples.get()+i*trailCapacity,0,0,0,0};
+        vacant[i]=uint8_t(i);
+    }
     stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
                   sizeof(Puff)*total+sizeof(Float4)*players*rowsPerView+sizeof(StreakView)*players;
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
@@ -160,16 +164,37 @@ void Effects::trail(Point center,unsigned kind,unsigned age,Random &random,
     if (kind<8 || kind>12 || !age) return;
     const unsigned style=kind<10 ? 0 : kind-9;
     if ((age-1)%((style ? 3u : 1u)*period)) return;
+    emitTrail(center,style,random,handle);
+}
+
+void Effects::timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,
+                         bool moving)
+{
+    if (!age) return;
+    if (moving && (age-1)%(6*period)==0) emitTrail(center,4,random,smoke);
+    // The authored rate is 80 samples per second before split-screen scaling.
+    const unsigned rate=80/period;
+    const unsigned n=age==1 ? 1 : ((age-1)*rate)/60-((age-2)*rate)/60;
+    for (unsigned i=0;i<n;++i) emitTrail(center,ember,random,stars);
+}
+
+void Effects::emitTrail(Point center,unsigned style,Random &random,unsigned &handle)
+{
     Trail *t=handle ? &trails[handle%trailLimit] : nullptr;
-    if (!t || t->serial!=handle || t->count==trailCapacity) {
+    if (!t || t->serial!=handle || t->count==trailCapacity || (style==ember && t->age>=42)) {
         if (trailCount==trailLimit) {
-            puffCount-=trails[firstTrail].count;
-            firstTrail=(firstTrail+1)%trailLimit;
+            const unsigned oldest=order[0];
+            puffCount-=trails[oldest].count;
             --trailCount;
+            for (unsigned i=0;i<trailCount;++i) order[i]=order[i+1];
+            vacant[trailCount]=uint8_t(oldest);
             ++stats.smokeReplaced;
         }
-        handle=serial++ + trailLimit;
-        t=&trails[handle%trailLimit];
+        const unsigned slot=vacant[trailCount];
+        order[trailCount]=uint8_t(slot);
+        if (serial>=~0u/trailLimit-1) serial=0;
+        handle=(++serial)*trailLimit+slot;
+        t=&trails[slot];
         t->serial=handle;
         t->count=t->age=0;
         t->style=style;
@@ -180,24 +205,39 @@ void Effects::trail(Point center,unsigned kind,unsigned age,Random &random,
     p={};
     p.center=center;
     p.spin=(float(random.next())*0x1p-32f-.5f)*(style ? 70.f : 100.f);
-    // The three velocity ranges are zero for these styles, but the shared
-    // random stream also drives subsequent gameplay events.
-    for (unsigned i=0;i<3;++i) random.next();
+    const float x=float(random.next())*0x1p-32f-.5f;
+    random.next();
+    const float z=float(random.next())*0x1p-32f-.5f;
+    if (style==ember) {
+        p.driftX=.5f*x;
+        p.driftZ=.5f*z;
+        p.drift(t->age);
+        ++stats.embers;
+    }
     ++stats.smokeEmitted;
     stats.smokePeak=std::max(stats.smokePeak,puffCount);
 }
 
 void Effects::advanceSmoke(unsigned ticks)
 {
-    // FIFO order makes expiration independent of the number of cameras.
-    while (trailCount && ticks>=330u-trails[firstTrail].age) {
-        puffCount-=trails[firstTrail].count;
-        trails[firstTrail].serial=0;
-        firstTrail=(firstTrail+1)%trailLimit;
-        --trailCount;
+    // Short-lived stars can expire before older smoke. Compact only the
+    // ordered indices. Live handles and their sample addresses stay fixed.
+    unsigned keep=0,free=trailCount;
+    for (unsigned i=0;i<trailCount;++i) {
+        const auto slot=order[i];
+        auto &t=trails[slot];
+        t.age+=ticks;
+        if (t.age<(t.style==ember ? 42u : 330u)) {
+            if (t.style==ember)
+                for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
+            order[keep++]=slot;
+        } else {
+            puffCount-=t.count;
+            t.serial=0;
+            vacant[--free]=slot;
+        }
     }
-    for (unsigned i=0;i<trailCount;++i)
-        trails[(firstTrail+i)%trailLimit].age+=ticks;
+    trailCount=keep;
 }
 
 void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance)
@@ -257,15 +297,16 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     SmokeClip clip[4];
     for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
     for (unsigned i=0;i<trailCount;++i) {
-        const unsigned slot=(firstTrail+i)%trailLimit;
+        const unsigned slot=order[i];
         auto &t=trails[slot];
         // The age offset depends on the current trail length. Keep only
         // simulation state between frames, including across a pause.
         float ages[sampleLimit];
+        const bool star=t.style==ember;
         unsigned first=t.count,end=0;
         for (unsigned j=0;j<t.count;++j) {
-            const float age=t.age-30.f*j/t.count;
-            if (age<=0 || age>=300) continue;
+            const float age=star ? float(t.age) : t.age-30.f*j/t.count;
+            if (!star && (age<=0 || age>=300)) continue;
             first=std::min(first,j);
             end=j+1;
             ages[j]=age;
@@ -274,6 +315,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             const float angle=p.spin*(age/60.f);
             const float delta=angle-p.previousAngle;
             p.previousAngle=angle;
+            if (star) continue;
             p.center.x+=delta*.002f;
             p.center.z+=delta*.002f;
             p.center.y+=std::fabs(delta)*(t.style ? .015f : .005f);
@@ -295,6 +337,8 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             }
             append(slot,first,limit-first,mask,[&](unsigned j) {
                 const float age=ages[first+j];
+                if (star) return projection.sample<true>(t.samples[first+j].center,4,
+                                                         1-age/42,1+age/42,mask,rows,j);
                 const float opacity=std::min(1.f,std::min(age/30.f,(300-age)/180.f));
                 return projection.sample<true>(t.samples[first+j].center,100,opacity,
                                                1+1.2f*(age/300.f),mask,rows,j);
@@ -525,13 +569,17 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
     const Float4 *rows=list.screen;
     for (unsigned i=0;i<list.count;++i) {
         const bool smoke=i>=list.bursts;
-        if (!i || i==list.bursts) {
-            if (!Geometry::beginBillboards(out,camera.view,smoke) || !out.reserve(ResidentState::maxWords) ||
-                !state.bind(out,*materials,smoke ? smokeBinding : sparkBinding,
+        auto &span=frame->spans[list.indices[i]];
+        const auto binding=smoke ? (trails[span.trail].style==ember ? starBinding : smokeBinding)
+                                 : sparkBinding;
+        const bool layout=!i || i==list.bursts;
+        if (layout && !Geometry::beginBillboards(out,camera.view,smoke)) return false;
+        if (layout || state.binding.value!=binding.value) {
+            if (!out.reserve(ResidentState::maxWords) ||
+                !state.bind(out,*materials,binding,
                             materials->raster[MaterialBank::Transparent],camera.viewport,stats.materialCalls))
                 return false;
         }
-        auto &span=frame->spans[list.indices[i]];
         const unsigned count=span.count;
         // A rewind can expire an earlier camera's world packet. Recreate
         // only its world rows, never the camera projections.

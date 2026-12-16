@@ -99,20 +99,21 @@ def check_install(stage):
             entries[key] = pos
             if room == 0:
                 graph_sizes[key] = size
-        for model in ("rocket1", "grenade1", "grenade2", "brick"):
+        for model in ("rocket1", "grenade1", "grenade2", "brick", "tnt"):
             key = (f"ob/{model}/{model}.raw".encode("ascii"), 0)
             if key not in entries:
                 raise ValueError(f"Missing moving prop {model}")
             src.seek(entries[key])
             parts, joints, lighting, draws = struct.unpack("<4I", src.read(16))
-            if (parts, joints, lighting) != (1, 1, int(model == "brick")) or not draws:
+            lit = model in ("brick", "tnt")
+            if (parts, joints, lighting) != (1, 1, int(lit)) or not draws:
                 raise ValueError(f"Invalid moving prop {model}")
-            if model == "brick":
+            if lit:
                 src.seek(entries[key]+32+16*parts)
                 for _ in range(draws):
                     shader, layer = struct.unpack("<28xBB2x", src.read(32))
                     if shader != 3 or layer != 0:
-                        raise ValueError("Expected an opaque lit brick before fading")
+                        raise ValueError(f"Expected an opaque lit draw in {model}")
         catalog = levels / "arcade.xar"
         arenas, = header(catalog, "<4sI", b"XAR2")
         data = catalog.read_bytes()

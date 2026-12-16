@@ -73,11 +73,11 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     bool burst=match.defenseCount()!=0, rebound=false, thrown=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {
-            if (a.kind<2 || (a.kind>12 && a.kind!=19)) continue;
+            if (!a.supported()) continue;
             cues[total++]=a.cue;
             thrown|=a.kind==19;
-            burst|=a.kind>=8 && a.kind<=12;
-            rebound|=a.kind==10;
+            burst|=(a.kind>=8 && a.kind<=12) || ActionRule::timedThrow(a.kind);
+            rebound|=a.kind==10 || ActionRule::timedThrow(a.kind);
         }
     if (thrown) cues[total++]=136;
     if (burst) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);

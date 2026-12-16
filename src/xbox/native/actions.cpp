@@ -49,15 +49,16 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         v = add(v,up,spread*(2*unit(rng)-1));
         auto &flight=flights[flying++];
         flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
-        if (rule.kind>=8) {
+        if (ActionRule::movingModel(rule.kind)) {
             const auto &a=actors[slot];
             flight.room=uint16_t(session.game().environment().graph().follow(a.room,a.feet,minus(origin,a.feet)));
             if (rule.kind<10) {
                 flight.axis={0,1,0};
                 flight.angle=a.yaw+180.f;
-            } else if (rule.kind==19) {
+            } else if (ActionRule::thrown(rule.kind)) {
                 flight.angularVelocity={(unit(rng)-.5f)*70,0,(unit(rng)-.5f)*70};
-                flight.velocity.y+=alternate ? .2f : .05f;
+                if (rule.kind==19) flight.velocity.y+=alternate ? .2f : .05f;
+                else ++actions.timedThrows;
                 ++actions.throws;
             } else {
                 flight.axis={0,0,1};
@@ -194,9 +195,9 @@ void Roster::act(unsigned slot)
     const unsigned hand = state.hand%hands;
     if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
     state.age[hand] = 0;
-    if (rule.kind<2 || (rule.kind>12 && rule.kind!=19)) { ++actions.specialRequests; return; }
+    if (!rule.supported()) { ++actions.specialRequests; return; }
     stock -= rule.cost;
-    if (rule.kind!=19) state.flashes|=1u<<hand;
+    if (!ActionRule::thrown(rule.kind)) state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
     emit(slot,p,dir,rule,alternate);
 }
@@ -250,7 +251,7 @@ BodyPool::Candidates Roster::contactCandidates(Point from,Point to,float radius)
 
 bool Roster::advanceFlight(Flight &f)
 {
-    if (f.kind==19) return advanceThrown(f);
+    if (ActionRule::thrown(f.kind)) return advanceThrown(f);
     if (f.kind>=8) return advanceBurstFlight(f);
     const unsigned ticks = std::min(time.elapsed,120u-f.age);
     const Point d = add({},f.velocity,float(ticks));

@@ -38,6 +38,17 @@ void Roster::hitBase(unsigned base,float power)
     effects.explode(game.defenseCenter(base),blue ? 2 : 5,session.sequence());
 }
 
+void Roster::burstAt(const Flight &f,Point center,unsigned style)
+{
+    auto &rng=session.sequence();
+    session.effect(98+rng.next()%6,1,1);
+    effects.explode(center,style,rng);
+    // Each flight can publish only one event before leaving the pool.
+    auto &batch=bursts[burstCursor];
+    batch.events[batch.count++]={center,f.source,f.kind};
+    ++actions.bursts;
+}
+
 bool Roster::advanceBurstFlight(Flight &f)
 {
     auto &game=session.game();
@@ -77,15 +88,8 @@ bool Roster::advanceBurstFlight(Flight &f)
     if (game.environment().glassLeft()) hitGlass(f.origin,offset(f.origin,d,hit.fraction),f.power);
     if ((impact && !timed) || f.age>=Effects::flightTicks) {
         const Point center=offset(f.origin,d,impact ? hit.fraction : 0);
-        auto &rng=session.sequence();
-        session.effect(98+rng.next()%6,1,1);
         const unsigned style=accelerating ? 0 : timed ? 4 : f.kind==11 ? 2 : 3;
-        effects.explode(center,style,rng);
-        // Each flight can generate at most one event before leaving the
-        // 50-slot pool. Gameplay survives replacement of visual particles.
-        auto &batch=bursts[burstCursor];
-        batch.events[batch.count++]={center,f.source,f.kind};
-        ++actions.bursts;
+        burstAt(f,center,style);
         return false;
     }
     if (impact) {
@@ -136,6 +140,24 @@ void Roster::followFlight(Flight &f,Point before)
 bool Roster::advanceThrown(Flight &f)
 {
     ++f.age;
+    const bool timed=ActionRule::timedThrow(f.kind);
+    if (timed) {
+        // Preserve the original single-precision clock and comparison at
+        // the start of each tick, including while the model is stationary.
+        f.elapsedSeconds+=1.f/60;
+        if (f.elapsedSeconds>=(f.kind==17 ? 1.7f : 1.f)) {
+            ++actions.timedBursts;
+            burstAt(f,f.origin,4);
+            return false;
+        }
+        if (f.settled) {
+            f.rotation=f.angularVelocity;
+            f.rotation.x+=90;
+            f.angularVelocity=offset({},f.angularVelocity,.95f);
+            effects.timedTrail(f.origin,f.age,session.sequence(),f.trailHandle,f.sparkHandle,false);
+            return true;
+        }
+    }
     if (f.fadeTicks) {
         if (--f.fadeTicks) return true;
         ++actions.faded;
@@ -144,23 +166,26 @@ bool Roster::advanceThrown(Flight &f)
     auto &world=session.game().environment();
     const auto before=f.origin,d=f.velocity;
     Point from=before;
-    from.y-=.07f;
+    const float inset=timed ? 0.f : .07f;
+    from.y-=inset;
     const auto to=offset(from,d,1);
     SegmentHit hit{};
     bool impact=world.collision().blocked(from,to,112,&hit);
     unsigned target=count,region=0;
-    auto nearby=contactCandidates(from,to,contactRadius);
-    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
-        ++actions.bodyCandidates;
-        if (!actors[i].active || i==f.source) continue;
-        Point normal{};
-        unsigned part=0;
-        const float t=traceActor(i,from,d,part,nullptr,&normal);
-        if (t>hit.fraction) continue;
-        hit={t,normal};
-        target=i;
-        region=part;
-        impact=true;
+    if (!timed) {
+        auto nearby=contactCandidates(from,to,contactRadius);
+        for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+            ++actions.bodyCandidates;
+            if (!actors[i].active || i==f.source) continue;
+            Point normal{};
+            unsigned part=0;
+            const float t=traceActor(i,from,d,part,nullptr,&normal);
+            if (t>hit.fraction) continue;
+            hit={t,normal};
+            target=i;
+            region=part;
+            impact=true;
+        }
     }
     const auto end=offset(from,d,hit.fraction);
     if (world.glassLeft()) hitGlass(from,end,f.power);
@@ -180,10 +205,16 @@ bool Roster::advanceThrown(Flight &f)
         }
         const auto n=hit.normal;
         f.origin=offset(end,n,.01f);
-        f.origin.y+=.07f;
+        f.origin.y+=inset;
         const auto reflected=offset(d,n,-2*dot(d,n));
-        f.velocity={.4f*reflected.x,.5f*reflected.y,.4f*reflected.z};
-        if (target==count && n.y>.8f && dot(f.velocity,f.velocity)<.0064f) {
+        f.velocity=timed ? offset({},reflected,.7f) :
+                           Point{.4f*reflected.x,.5f*reflected.y,.4f*reflected.z};
+        if (timed && dot(f.velocity,f.velocity)<.0025f) {
+            f.velocity={};
+            f.angularVelocity=f.rotation;
+            f.settled=true;
+            ++actions.settled;
+        } else if (!timed && target==count && n.y>.8f && dot(f.velocity,f.velocity)<.0064f) {
             constexpr float degrees=57.295779513f;
             f.rotation.x=90+degrees*std::atan2(n.z,n.y);
             f.rotation.z=-degrees*std::atan2(n.x,std::sqrt(n.y*n.y+n.z*n.z));
@@ -194,12 +225,14 @@ bool Roster::advanceThrown(Flight &f)
             f.velocity.y-=1.f/120;
             f.angularVelocity=offset({},f.angularVelocity,.9f);
             f.angularVelocity.x=-f.angularVelocity.x;
-            session.effect(136,1,1);
+            if (!timed) session.effect(136,1,1);
+            else if (f.rebounds<4) session.effect(179+f.rebounds,1,1);
             ++f.rebounds;
             ++actions.rebounds;
         }
     }
     followFlight(f,before);
+    if (timed) effects.timedTrail(f.origin,f.age,session.sequence(),f.trailHandle,f.sparkHandle,true);
     return true;
 }
 
@@ -209,9 +242,9 @@ bool Roster::placeFlights(unsigned &placements)
     // Publish stable pose and clip addresses only after the final tick.
     for (unsigned i=0;i<flying;++i) {
         const auto &f=flights[i];
-        if (f.kind<8 || (f.kind>12 && f.kind!=19)) continue;
+        if (!ActionRule::movingModel(f.kind)) continue;
         auto &entry=flightPoses[i];
-        if (f.kind==19) {
+        if (ActionRule::thrown(f.kind)) {
             if (!session.game().placeFlight(objects[placements],entry.pose,entry.windows,f.room,
                                             f.kind,thrownPose(f))) return false;
             if (f.fadeTicks) entry.pose.root.world.rows[3].w=float(f.fadeTicks)/200;

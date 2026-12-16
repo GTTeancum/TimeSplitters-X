@@ -66,6 +66,12 @@ struct ActionRule {
     uint16_t kind, pressTicks, repeatTicks, cost;
     float power, speed, scatter, delay;
     uint16_t cue, poseFlags;
+    static constexpr bool timedThrow(unsigned type) { return type==17 || type==18; }
+    static constexpr bool thrown(unsigned type) { return timedThrow(type) || type==19; }
+    static constexpr bool movingModel(unsigned type) {
+        return (type>=8 && type<=12) || thrown(type);
+    }
+    bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };
 struct ViewModel { char asset[48]; Point offset; char carried[48]; };
 struct EquipmentRule {
