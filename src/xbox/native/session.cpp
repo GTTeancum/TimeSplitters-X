@@ -333,13 +333,13 @@ bool Session::collect(const Collector *actors, unsigned actorCount)
 
 bool Session::submit(const Placement *objects,
                      unsigned count, const Pass &solid, const Pass &transparent,
-                     uint32_t clearColor, Display::Overlay hud, void *context)
+                     uint32_t clearColor, Display::GameOverlay overlay)
 {
     if (!active || !pending || remaining) return false;
     pending = false;
     counters.audio = audio.service();
     display.recordSimulation(time.level-frameStartTick,__builtin_ia32_rdtsc()-frameStartCycles);
     return match.render(display,objects,count,solid,transparent,clearColor,display.nextFrame(),
-                        time.level,hud,context);
+                        time.level,overlay);
 }
 }

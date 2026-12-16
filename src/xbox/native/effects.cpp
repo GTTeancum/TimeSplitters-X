@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <new>
+#include <xmmintrin.h>
 
 namespace tsx {
 namespace {
@@ -13,12 +14,41 @@ constexpr Definition definitions[]={
 // Trail styles 1, 4, 5 and 6 in Xbox ARGB order.
 constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f};
 float rotation[2048];
+
+// Four lanes hold x, y, z and w. Bound the homogeneous coordinates directly
+// using the same multiply/add order as draw(). This keeps boundary samples
+// even when a span straddles the eye or a near-plane edge.
+struct SmokeClip {
+    __m128 rows[4];
+    void load(const Camera &camera)
+    {
+        for (unsigned i=0;i<4;++i)
+            rows[i]=_mm_loadu_ps(&camera.view.projectionView.rows[i].x);
+    }
+    bool intersects(Point low,Point high) const
+    {
+        const auto x0=_mm_mul_ps(rows[0],_mm_set1_ps(low.x));
+        const auto x1=_mm_mul_ps(rows[0],_mm_set1_ps(high.x));
+        const auto y0=_mm_mul_ps(rows[1],_mm_set1_ps(low.y));
+        const auto y1=_mm_mul_ps(rows[1],_mm_set1_ps(high.y));
+        const auto z0=_mm_mul_ps(rows[2],_mm_set1_ps(low.z));
+        const auto z1=_mm_mul_ps(rows[2],_mm_set1_ps(high.z));
+        auto minimum=_mm_add_ps(_mm_min_ps(x0,x1),_mm_min_ps(y0,y1));
+        auto maximum=_mm_add_ps(_mm_max_ps(x0,x1),_mm_max_ps(y0,y1));
+        minimum=_mm_add_ps(_mm_add_ps(minimum,_mm_min_ps(z0,z1)),rows[3]);
+        maximum=_mm_add_ps(_mm_add_ps(maximum,_mm_max_ps(z0,z1)),rows[3]);
+        const auto w=_mm_shuffle_ps(maximum,maximum,_MM_SHUFFLE(3,3,3,3));
+        const auto outside=_mm_or_ps(_mm_cmpgt_ps(minimum,w),
+                                     _mm_cmplt_ps(maximum,_mm_sub_ps(_mm_setzero_ps(),w)));
+        return !_mm_movemask_ps(outside);
+    }
+};
 }
 
 bool Effects::open(const Textures &art)
 {
     active=0;
-    firstTrail=trailCount=serial=puffCount=0;
+    firstTrail=trailCount=serial=puffCount=spans=smokeViews=0;
     stats={};
     texture=art.find(asset);
     smokeTexture=art.find(smokeAsset);
@@ -38,7 +68,7 @@ void Effects::trail(Point center,unsigned kind,unsigned age,unsigned players,Ran
     const unsigned period=(style ? 3u : 1u)*(players==1 ? 1u : players==2 ? 2u : 4u);
     if ((age-1)%period) return;
     Trail *t=handle ? &trails[handle%trailLimit] : nullptr;
-    if (!t || t->serial!=handle || t->count==100) {
+    if (!t || t->serial!=handle || t->count==sampleLimit) {
         if (trailCount==trailLimit) {
             puffCount-=trails[firstTrail].count;
             firstTrail=(firstTrail+1)%trailLimit;
@@ -77,13 +107,18 @@ void Effects::advanceSmoke(unsigned ticks)
         trails[(firstTrail+i)%trailLimit].age+=ticks;
 }
 
-void Effects::prepareSmoke()
+void Effects::prepareSmoke(const Camera *cameras,unsigned players,bool advance)
 {
+    spans=smokeViews=0;
+    if (!puffCount) return;
+    SmokeClip clip[4];
+    for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
     for (unsigned i=0;i<trailCount;++i) {
-        auto &t=trails[(firstTrail+i)%trailLimit];
+        const unsigned slot=(firstTrail+i)%trailLimit;
+        auto &t=trails[slot];
         // The authored half-second offset uses the current group length,
         // so even earlier samples change phase while a trail grows.
-        for (unsigned j=0;j<t.count;++j) {
+        if (advance) for (unsigned j=0;j<t.count;++j) {
             auto &p=t.samples[j];
             p.age=t.age-30.f*j/t.count;
             if (p.age<=0 || p.age>=300) { p.opacity=0; continue; }
@@ -97,6 +132,29 @@ void Effects::prepareSmoke()
             p.center.z+=delta*.002f;
             p.center.y+=std::fabs(delta)*(t.style ? .015f : .005f);
             p.opacity=std::min(1.f,std::min(p.age/30.f,(300-p.age)/180.f));
+        }
+        // Live ages form a single interval in each trail. Remove both
+        // inactive ends once, including when the simulation is paused.
+        unsigned first=0,end=t.count;
+        while (first<end && !t.samples[first].opacity) ++first;
+        while (end>first && !t.samples[end-1].opacity) --end;
+        stats.smokeCandidates+=(end-first)*players;
+        for (;first<end;first+=spanLength) {
+            const unsigned limit=std::min(end,first+spanLength);
+            Point low=t.samples[first].center,high=low;
+            for (unsigned j=first+1;j<limit;++j) {
+                const auto p=t.samples[j].center;
+                low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
+                high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
+            }
+            unsigned mask=0;
+            for (unsigned v=0;v<players;++v) {
+                if (clip[v].intersects(low,high)) mask|=1u<<v;
+                else stats.smokeCulled+=limit-first;
+            }
+            if (!mask) continue;
+            smokeViews|=mask;
+            visible[spans++]={uint8_t(slot),uint8_t(first),uint8_t(limit),uint8_t(mask)};
         }
     }
 }
@@ -179,9 +237,10 @@ void Effects::light(World &world)
     }
 }
 
-bool Effects::draw(Commands &out,const Camera &camera,const Textures &art,float fov)
+bool Effects::draw(Commands &out,const Camera &camera,unsigned slot,const Textures &art,float fov)
 {
-    if (!active && !puffCount) return true;
+    const unsigned viewBit=1u<<slot;
+    if (!active && !(smokeViews&viewBit)) return true;
     if (!Geometry::overlay(out) || !out.reserve(30) || !Geometry::setView(out,camera.view)) return false;
     const auto &view=camera.view;
     const auto *m=view.projectionView.rows;
@@ -231,12 +290,14 @@ bool Effects::draw(Commands &out,const Camera &camera,const Textures &art,float 
         }
     }
     if (!flush()) return false;
+    if (!(smokeViews&viewBit)) return true;
     draw.texture=smokeTexture;
-    for (unsigned i=0;i<trailCount;++i) {
-        const auto &t=trails[(firstTrail+i)%trailLimit];
-        for (unsigned j=0;j<t.count;++j) {
+    for (unsigned i=0;i<spans;++i) {
+        const auto range=visible[i];
+        if (!(range.views&viewBit)) continue;
+        const auto &t=trails[range.trail];
+        for (unsigned j=range.first;j<range.end;++j) {
             const auto &s=t.samples[j];
-            if (!s.opacity) continue;
             const auto &p=s.center;
             const float w=p.x*m[0].w+p.y*m[1].w+p.z*m[2].w+m[3].w;
             if (w<=0) continue;

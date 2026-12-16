@@ -319,7 +319,7 @@ bool Display::menu(Overlay paint, void *context, unsigned tick)
 bool Display::renderPlayers(World &world, const PlayerView *players, unsigned number,
                             const Placement *items, unsigned count, const Pass &solid,
                             const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,
-                            uint32_t tick, Overlay overlay, void *context)
+                            uint32_t tick, GameOverlay overlay)
 {
     ViewSet views;
     const auto before = cycles();
@@ -329,13 +329,13 @@ bool Display::renderPlayers(World &world, const PlayerView *players, unsigned nu
     }
     submits.prepareCycles += cycles()-before;
     return render(world,views.cameras,views.origins,views.count,items,count,solid,transparent,
-                  clearColor,gameFrame,tick,overlay,context);
+                  clearColor,gameFrame,tick,overlay);
 }
 
 bool Display::render(World &world, const Camera *cameras, const RoomCamera *origins,
                      unsigned players, const Placement *items, unsigned count,
                      const Pass &solid, const Pass &transparent, uint32_t clearColor,
-                     uint32_t gameFrame, uint32_t tick, Overlay overlay, void *context)
+                     uint32_t gameFrame, uint32_t tick, GameOverlay overlay)
 {
     if (!active || !gameFrame || gameFrame==lastSubmitted) return false;
     auto before = cycles();
@@ -343,6 +343,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
         ++submits.errors;
         return false;
     }
+    if (overlay.prepare) overlay.prepare(cameras,players,overlay.context);
     submits.prepareCycles += cycles()-before;
     const auto beforeWait = submits.ownershipCycles;
     before = cycles();
@@ -353,7 +354,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     }
     for (unsigned view=0; view<players; ++view) {
         if (!world.draw(commands,view,solid,transparent) ||
-            (overlay && !overlay(commands,cameras[view],view,context))) {
+            (overlay.draw && !overlay.draw(commands,cameras[view],view,overlay.context))) {
             flush();
             ++submits.errors;
             return false; // never present a partially rendered scene

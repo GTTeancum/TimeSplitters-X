@@ -79,7 +79,7 @@ public:
     bool collect(const Collector *actors, unsigned actorCount);
     bool submit(const Placement *objects,
                 unsigned count, const Pass &solid, const Pass &transparent,
-                uint32_t clearColor, Display::Overlay hud, void *context);
+                uint32_t clearColor, Display::GameOverlay overlay);
     Match &game() { return match; }
     Random &sequence() { return random; }
     const SessionStats &stats() const { return counters; }

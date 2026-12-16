@@ -49,16 +49,20 @@ public:
     // Call before replacing any asset memory referenced by submitted commands.
     void drain();
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);
+    struct GameOverlay {
+        void (*prepare)(const Camera *,unsigned,void *);
+        Overlay draw;
+        void *context;
+    };
     bool menu(Overlay paint, void *context, unsigned tick);
     bool renderPlayers(World &world, const PlayerView *players, unsigned number,
                        const Placement *items, unsigned count, const Pass &solid,
                        const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,
-                       uint32_t tick, Overlay overlay = nullptr, void *context = nullptr);
+                       uint32_t tick, GameOverlay overlay);
     bool render(World &world, const Camera *cameras, const RoomCamera *origins,
                 unsigned players, const Placement *items, unsigned count,
                 const Pass &solid, const Pass &transparent, uint32_t clearColor,
-                uint32_t gameFrame, uint32_t tick, Overlay overlay = nullptr,
-                void *context = nullptr);
+                uint32_t gameFrame, uint32_t tick, GameOverlay overlay);
     ScanStats displayed() { collect(); return scans; }
     uint32_t nextFrame() const { return lastSubmitted==0xffffffffu ? 1u : lastSubmitted+1; }
     SubmitStats submission() const { return submits; }

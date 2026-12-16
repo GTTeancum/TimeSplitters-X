@@ -328,7 +328,7 @@ bool Match::animateProp(unsigned i)
 
 bool Match::render(Display &display, const Placement *dynamic, unsigned count,
                    const Pass &solid, const Pass &transparent, uint32_t clearColor,
-                   uint32_t gameFrame, uint32_t tick, Display::Overlay overlay, void *context)
+                   uint32_t gameFrame, uint32_t tick, Display::GameOverlay overlay)
 {
     if (!players.count || count>capacity || (count && !dynamic)) return false;
     if (propsDirty) {
@@ -337,6 +337,6 @@ bool Match::render(Display &display, const Placement *dynamic, unsigned count,
         propsDirty=false;
     }
     return display.renderPlayers(world,players.views,players.count,dynamic,count,
-                                 solid,transparent,clearColor,gameFrame,tick,overlay,context);
+                                 solid,transparent,clearColor,gameFrame,tick,overlay);
 }
 }
