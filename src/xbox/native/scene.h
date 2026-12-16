@@ -30,7 +30,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
-    unsigned modelLoads, modelReuses;
+    unsigned modelLoads, modelReuses, liveStateWords;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
 };
@@ -39,8 +39,9 @@ struct SceneStats {
 // material changes and geometry in the mesh allocation up to one return.
 struct MeshRun {
     uint32_t first, draws, triangles, packetWords, linkedWords;
-    MaterialState finalState;
+    TextureBinding initial, last;
 };
+static_assert(sizeof(MeshRun)==52);
 struct MeshLayer {
     std::unique_ptr<MeshRun[]> runs;
     unsigned count=0;
@@ -97,9 +98,9 @@ public:
     bool boundActor(unsigned id);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
-    bool replay(Commands &commands, const Textures &textures, const Visit &visit, const MeshLayer &layer);
+    bool replay(Commands &commands,const Visit &visit,const MeshLayer &layer);
 private:
-    bool submit(Commands &commands, const Textures &textures, const Pass &pass,
+    bool submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
                 const Visit &visit, const Draw &draw);
 };
 }

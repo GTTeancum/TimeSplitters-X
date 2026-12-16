@@ -23,12 +23,20 @@ inline Pass levelPass(unsigned layer)
     }
     return pass;
 }
+// A binding is valid for the lifetime of the fenced texture allocation.
+// Program 0 disables sampling. 255 forces the first program after a reset.
+struct TextureBinding {
+    uint32_t offset=0, format=0, control=0;
+    uint8_t program=255, u=0, v=0, minFilter=0;
+    bool resolve(const Textures &textures,const Draw &draw,const Pass &pass);
+};
+static_assert(sizeof(TextureBinding)==16);
 struct MaterialState {
-    int program = -1;
-    uint32_t offset = 0, format = 0, filter = 0, address = 0;
+    TextureBinding binding{};
     uint32_t clipX = ~0u, clipY = ~0u;
     uint32_t raster = ~0u;
     bool bind(Commands &out, const Textures &textures, const Draw &draw,
               const Pass &pass, Clip clip);
+    bool bind(Commands &out,const TextureBinding &target,const Pass &pass,Clip clip);
 };
 }

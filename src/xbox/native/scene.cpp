@@ -198,7 +198,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     return true;
 }
 
-bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pass,
+bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
                    const Visit &visit, const Draw &d)
 {
     const auto &object = *visit.object;
@@ -222,7 +222,9 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     MaterialState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
         return false;
-    if (!state.bind(pending, textures, d, pass, visit.clip)) return false;
+    auto *beforeState=pending.cursor;
+    if (!state.bind(pending,binding,pass,visit.clip)) return false;
+    const unsigned stateWords=unsigned(pending.cursor-beforeState);
     if (loadActor) {
         auto *start=pending.cursor;
         if (!Geometry::setActor(pending,*object.actor,object.lightColors)) return false;
@@ -244,6 +246,7 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     } else if (joint) ++stats.modelReuses;
     currentCamera = visit.camera;
     materials = state;
+    stats.liveStateWords+=stateWords;
     ++stats.draws;
     stats.residentWords+=d.packetWords();
     stats.triangles += d.indexCount / 3;

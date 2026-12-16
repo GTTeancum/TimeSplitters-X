@@ -180,10 +180,11 @@ void Display::report()
         Decimal(submits.roomVisits*perFrame).text,Decimal(submits.modelRuns*perFrame).text,
         Decimal(submits.modelDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:submission] meshCallsPerFrame=%s linkedDrawsPerFrame=%s residentMaterialWordsPerFrame=%s\n",
+        "[TS:submission] meshCallsPerFrame=%s linkedDrawsPerFrame=%s "
+        "residentMaterialWordsPerFrame=%s liveStateWordsPerFrame=%s\n",
         Decimal((submits.roomRuns+submits.characterRuns+submits.modelRuns)*perFrame).text,
         Decimal((submits.compiledDraws+submits.characterDraws+submits.modelDraws)*perFrame).text,
-        Decimal(submits.linkedWords*perFrame).text));
+        Decimal(submits.linkedWords*perFrame).text,Decimal(submits.liveStateWords*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:models] poseUploadsPerFrame=%s poseReusesPerFrame=%s\n",
         Decimal(submits.modelLoads*perFrame).text,Decimal(submits.modelReuses*perFrame).text));
@@ -405,6 +406,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.linkedWords += stats.linkedWords;
     submits.modelLoads += stats.modelLoads;
     submits.modelReuses += stats.modelReuses;
+    submits.liveStateWords += stats.liveStateWords;
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;
     submits.animatedProps += stats.animatedProps;

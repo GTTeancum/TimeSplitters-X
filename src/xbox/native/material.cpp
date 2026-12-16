@@ -65,46 +65,63 @@ uint32_t *program9(uint32_t *p)
 constexpr auto programs = std::array{program0, program1, program2, program3, program4, program5, program6, program7, program8, program9};
 }
 
+bool TextureBinding::resolve(const Textures &textures,const Draw &draw,const Pass &pass)
+{
+    if (draw.texture==Textures::None) {
+        *this={};
+        program=0;
+        return true;
+    }
+    Surface surface{};
+    if (!textures.surface(draw.texture,surface)) return false;
+    const int mode = int(pass.combine);
+    program=!pass.textureAlpha ? 1+mode*2 : (surface.flags&1) ? 7+mode : 2+mode*2;
+    offset=surface.address;
+    format=surface.format;
+    control=surface.control;
+    u=draw.material[0] ? 3 : 1;
+    v=draw.material[1] ? 3 : 1;
+    minFilter=!pass.linear ? 1 : surface.levels>1 ? 6 : 2;
+    return true;
+}
+
 bool MaterialState::bind(Commands &out, const Textures &textures, const Draw &draw,
                          const Pass &pass, Clip clip)
 {
+    TextureBinding target;
+    return target.resolve(textures,draw,pass) && bind(out,target,pass,clip);
+}
+
+bool MaterialState::bind(Commands &out,const TextureBinding &target,const Pass &pass,Clip clip)
+{
     if (clip.left < 0 || clip.top < 0 || clip.right > 640 || clip.bottom > 480 ||
-        clip.left >= clip.right || clip.top >= clip.bottom || !out.fits(128)) return false;
-    const bool sampled = draw.texture != Textures::None;
-    Surface surface{};
-    if (sampled && !textures.surface(draw.texture, surface)) return false;
-    const int mode = int(pass.combine);
-    const int shader = !sampled ? 0 : !pass.textureAlpha ? 1 + mode*2 :
-                       (surface.flags & 1) ? 7 + mode : 2 + mode*2;
+        clip.left >= clip.right || clip.top >= clip.bottom || !out.fits(128) ||
+        target.program>=programs.size()) return false;
     auto *p = out.cursor;
     auto emit = [&](unsigned method, uint32_t value) {
         put(p, method, value);
         p += 2;
     };
-    if (program != shader) {
-        p = programs[shader](p);
-        if (!sampled) {
+    if (binding.program!=target.program) {
+        p = programs[target.program](p);
+        if (!target.program) {
             emit(NV097_SET_SHADER_STAGE_PROGRAM, 0);
             emit(NV097_SET_TEXTURE_CONTROL0, 0);
-            format = 0;
         }
-        program = shader;
     }
-    if (sampled) {
-        if (offset != surface.address || format != surface.format) {
-            offset = surface.address;
-            format = surface.format;
-            emit(NV097_SET_TEXTURE_OFFSET, offset);
-            emit(NV097_SET_TEXTURE_FORMAT, format);
-            emit(NV097_SET_TEXTURE_CONTROL0, surface.control);
+    if (target.program) {
+        if (binding.offset!=target.offset || binding.format!=target.format) {
+            emit(NV097_SET_TEXTURE_OFFSET, target.offset);
+            emit(NV097_SET_TEXTURE_FORMAT, target.format);
+            emit(NV097_SET_TEXTURE_CONTROL0, target.control);
         }
-        const uint32_t wrap = (draw.material[0] ? 3u : 1u) |
-                              (draw.material[1] ? 3u : 1u) << 8 | (3u << 16);
-        const uint32_t sampling = !pass.linear ? 0x01012000u :
-                                  surface.levels > 1 ? 0x02062000u : 0x02022000u;
-        if (address != wrap) emit(NV097_SET_TEXTURE_ADDRESS, address = wrap);
-        if (filter != sampling) emit(NV097_SET_TEXTURE_FILTER, filter = sampling);
+        if (binding.u!=target.u || binding.v!=target.v)
+            emit(NV097_SET_TEXTURE_ADDRESS,target.u | (target.v<<8) | (3u<<16));
+        if (binding.minFilter!=target.minFilter)
+            emit(NV097_SET_TEXTURE_FILTER,target.minFilter==1 ? 0x01012000u :
+                 target.minFilter==6 ? 0x02062000u : 0x02022000u);
     }
+    binding=target;
     const uint32_t key = unsigned(pass.blend) | (unsigned(pass.cutout) << 2) |
         (unsigned(pass.depthTest) << 3) | (unsigned(pass.depthWrite) << 4) |
         (unsigned(pass.threshold) << 8);

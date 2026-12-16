@@ -86,7 +86,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         scene.invalidateState();
         const Visit visit{&model,pose,close.viewport,0};
         for (unsigned layer=0;layer<2;++layer)
-            if (!scene.replay(out,game.environment().art(),visit,layers[layer])) return false;
+            if (!scene.replay(out,visit,layers[layer])) return false;
     }
     ++foreground.views;
     foreground.paired+=hands==2;

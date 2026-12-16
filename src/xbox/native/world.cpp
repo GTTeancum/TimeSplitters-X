@@ -334,7 +334,7 @@ bool World::drawSky(Commands &out, unsigned camera)
     object.jointCount = sky->jointCount;
     const Visit visit{&object,pose,windows[camera],camera};
     for (unsigned layer=0;layer<2;++layer)
-        if (!scene.replay(out,textures,visit,layers[2*(rooms.size()+modelCount)+layer])) return false;
+        if (!scene.replay(out,visit,layers[2*(rooms.size()+modelCount)+layer])) return false;
     scene.invalidateState();
     return true;
 }
@@ -363,7 +363,7 @@ bool World::draw(Commands &out, unsigned camera)
                 const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
                 const Visit visit{&object,item.pose,clip,camera};
                 ++scene.stats.roomVisits;
-                if (!scene.replay(out,textures,visit,item.layers[layer])) return false;
+                if (!scene.replay(out,visit,item.layers[layer])) return false;
             }
         }
     }

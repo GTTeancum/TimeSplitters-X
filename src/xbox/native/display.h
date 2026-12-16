@@ -18,7 +18,7 @@ struct SubmitStats {
     uint64_t visibleRooms, roomRuns, compiledDraws, paletteReplays, palettePackets;
     uint64_t characterRuns, characterDraws;
     uint64_t memberships, passEntries, roomVisits, modelRuns, modelDraws, linkedWords;
-    uint64_t modelLoads, modelReuses;
+    uint64_t modelLoads, modelReuses, liveStateWords;
     uint64_t residentProps, visibleProps, animatedProps;
     uint64_t posedBounds, adjacentViews;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;

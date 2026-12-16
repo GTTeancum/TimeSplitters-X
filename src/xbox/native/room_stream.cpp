@@ -12,10 +12,13 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
     for (unsigned phase=0;phase<2;++phase) {
         unsigned groups=0;
         MeshRun run{};
+        MaterialState state{};
         const Draw *previous=nullptr;
         for (unsigned i=0;i<mesh.drawCount;++i) {
             const Draw &d=mesh.draws()[i];
             if (d.layer!=layer) continue;
+            TextureBinding binding;
+            if (!binding.resolve(textures,d,pass)) return false;
             uint32_t scratch[128];
             Commands out{scratch,scratch+128};
             if (previous && d.shader==previous->shader &&
@@ -23,12 +26,13 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                  mesh.parts()[d.part].palette[0]==mesh.parts()[previous->part].palette[0])) {
                 // Keep the old final state intact if the new material needs
                 // a longer program change than the packet prefix can hold.
-                auto next=run.finalState;
-                if (!next.bind(out,textures,d,pass,placeholder)) return false;
+                auto next=state;
+                if (!next.bind(out,binding,pass,placeholder)) return false;
                 const unsigned words=unsigned(out.cursor-scratch);
                 if (words<=Geometry::layoutWords) {
                     if (phase && !Geometry::linkNext(mesh,*previous,d,scratch,words)) return false;
-                    run.finalState=next;
+                    state=next;
+                    run.last=binding;
                     ++run.draws;
                     run.triangles+=d.indexCount/3;
                     run.packetWords+=d.packetWords()-Geometry::layoutWords+words;
@@ -42,9 +46,11 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             ++groups;
             run={};
             run.first=i;
+            run.initial=run.last=binding;
             previous=&d;
             out.cursor=scratch;
-            if (!run.finalState.bind(out,textures,d,pass,placeholder)) return false;
+            state={};
+            if (!state.bind(out,binding,pass,placeholder)) return false;
         }
         if (phase) {
             if (groups!=count) return false;
@@ -62,23 +68,22 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
     return false;
 }
 
-bool Scene::replay(Commands &commands, const Textures &textures, const Visit &visit, const MeshLayer &layer)
+bool Scene::replay(Commands &commands,const Visit &visit,const MeshLayer &layer)
 {
     if (visit.camera>=cameraCount) return false;
     const Mesh &mesh=*visit.object->mesh;
     for (unsigned i=0;i<layer.count;++i) {
         const MeshRun &run=layer.runs[i];
         const Draw &d=mesh.draws()[run.first];
-        if (!submit(commands,textures,layer.pass,visit,d)) return false;
+        if (!submit(commands,run.initial,layer.pass,visit,d)) return false;
         if (visit.object->actor) ++stats.characterRuns;
         else if (d.shader==Shader::Room) ++stats.roomRuns;
         else ++stats.modelRuns;
         if (!run.draws) continue;
         stats.linkedWords+=run.linkedWords;
-        const auto x=materials.clipX, y=materials.clipY;
-        materials=run.finalState;
-        materials.clipX=x;
-        materials.clipY=y;
+        // Linked commands change the texture binding only. The live
+        // portal clip and layer raster state carry through unchanged.
+        materials.binding=run.last;
         if (visit.object->actor) stats.characterDraws+=run.draws;
         else if (d.shader==Shader::Room) stats.compiledDraws+=run.draws;
         else stats.modelDraws+=run.draws;
