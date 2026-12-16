@@ -39,12 +39,12 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr uint16_t pickupCues[]{133,134,135,183,184,185,223,224,225,226,227,
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
-    const unsigned total = sound.count+n+(setup.rules.mode==6);
+    const unsigned total = sound.count+n+3;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
-    if (setup.rules.mode==6) cues[total-1] = 200;
+    for (unsigned i=0; i<3; ++i) cues[sound.count+n+i] = uint16_t(198+i);
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;
@@ -213,7 +213,7 @@ FrameTime Session::begin()
         for (unsigned i=0; i<players.count; ++i) {
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
-            if (frozen & (1u<<i)) continue;
+            if (!bodies[i].solid || (frozen & (1u<<i))) continue;
             players.views[i].advanceZoom(float(time.elapsed));
             movement[i].update(match.environment(),players.views[i],pad,profiles[i],
                                float(time.elapsed),obstacles(i));
@@ -232,9 +232,9 @@ FrameTime Session::begin()
     return time;
 }
 
-void Session::countdownCue()
+void Session::countdownCue(unsigned cue)
 {
-    if (!audio.play(200,{gain,gain,1},1)) ++counters.missedCues;
+    if (!audio.play(cue,{gain,gain,1},1)) ++counters.missedCues;
 }
 
 void Session::event(const ItemEvent &item, void *context)
@@ -250,16 +250,19 @@ void Session::event(const ItemEvent &item, void *context)
     s.listener(item,s.recipient);
 }
 
-bool Session::submit(const Collector *actors, unsigned actorCount, const Placement *objects,
+bool Session::collect(const Collector *actors, unsigned actorCount)
+{
+    if (!active || !pending) return false;
+    return !time.elapsed || match.tickItems(float(time.elapsed),time.level,actors,actorCount,
+                                            random,event,this);
+}
+
+bool Session::submit(const Placement *objects,
                      unsigned count, const Pass &solid, const Pass &transparent,
                      uint32_t clearColor, Display::Overlay hud, void *context)
 {
     if (!active || !pending) return false;
     pending = false;
-    if (time.elapsed) {
-        if (!match.tickItems(float(time.elapsed),time.level,actors,actorCount,random,event,this))
-            return false;
-    }
     counters.audio = audio.service();
     return match.render(display,objects,count,solid,transparent,clearColor,display.nextFrame(),
                         time.level,hud,context);

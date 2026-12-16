@@ -20,7 +20,6 @@ void Roster::updateObjectives()
                 return;
             }
         }
-        if (o.deadline && time.level>=o.deadline) o.outcome = ObjectiveState::TimeExpired;
     } else if (rules.mode==6) {
         while (o.base<game.defenseCount() && game.defenseDamage(o.base)>=1) ++o.base;
         if (game.defenseCount() && o.base==game.defenseCount()) {
@@ -48,7 +47,7 @@ void Roster::updateObjectives()
                     }
                 }
             }
-            if (equipment(i).health<=0) a.active = false;
+            if (a.active && equipment(i).health<=0) recordLoss(i,~0u);
             if (!a.active) {
                 until = 0;
                 o.eliminated |= 1u<<i;

@@ -10,10 +10,22 @@ struct Destination {
 };
 
 struct ObjectiveState {
-    enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost };
+    enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost, ScoreReached };
     Outcome outcome = Playing;
     unsigned escort = ~0u, routeIndex = 0, base = 0;
     unsigned deadline = 0, outsideUntil[4]{}, eliminated = 0;
+};
+
+struct Standing {
+    unsigned id;
+    int score;
+};
+
+struct Standings {
+    Standing individuals[108]{}, teams[108]{};
+    unsigned teamCount = 0, carrier = ~0u, firstPoint = ~0u;
+    unsigned scoreLimit = 0, remainingTicks = 0, secondsNotice = 0, pointsNotice = 0;
+    unsigned timeWarnings = 0, scoreWarnings = 0, revisions = 0;
 };
 
 struct Participant {
@@ -33,7 +45,9 @@ struct Character {
     float yaw = 0, speed = 0, vertical = 0, scale = 1;
     unsigned model = 0, clipOffset = 0, contacts = 0;
     unsigned blockedRoutes = 0, stationaryTicks = 0;
-    unsigned kills = 0, choices = 0, routeFailures = 0;
+    unsigned kills = 0, deaths = 0, choices = 0, routeFailures = 0;
+    unsigned possessionTicks = 0, rank = 0, teamRank = 0;
+    int score = 0;
     float recoveryThreshold = 0, protectionSeconds = 0;
     int nextWaypoint = -1;
     uint16_t room = 0;
@@ -53,6 +67,9 @@ class Roster {
     FrameTime time{};
     Rules rules{};
     ObjectiveState objective{};
+    Standings standings{};
+    void scoreRound();
+    void rankRound();
     void updateObjectives();
     void escortDecision(unsigned slot);
     void lastStandDecision(unsigned slot);
@@ -75,6 +92,8 @@ public:
                 const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);
     Character &actor(unsigned i) { return actors[i]; }
     const ObjectiveState &objectives() const { return objective; }
+    const Standings &scores() const { return standings; }
+    void recordLoss(unsigned victim, unsigned source);
     Inventory &equipment(unsigned i) {
         return i<local ? session.game().equipment(i) : actors[i].inventory;
     }

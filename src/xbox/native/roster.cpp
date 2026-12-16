@@ -104,6 +104,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     const auto &world = match.environment();
     objective = {};
     objective.deadline = setup.timeLimitTicks;
+    standings = {};
+    standings.scoreLimit = setup.scoreLimit;
+    standings.remainingTicks = setup.timeLimitTicks;
     if (setup.rules.mode==4) {
         for (unsigned i=local; i<size; ++i) {
             if (members[i].team!=1) continue;
@@ -140,6 +143,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (!session.setOtherBodies(bodies.get()+local,size-local)) { session.end(); return false; }
     count = size;
     rules = setup.rules;
+    rankRound();
     if (rules.mode>=1 && rules.mode<=5 && rules.mode!=4) {
         for (unsigned i=local; i<count; ++i) {
             auto &a = actors[i];
@@ -169,6 +173,14 @@ void Roster::report() const
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (count) {
+        const auto &s = standings;
+        const int length = std::snprintf(line,sizeof line,
+            "[TS:round] mode=%u outcome=%u ranksUpdated=%u teams=%u bestScore=%d "
+            "remaining=%u timeWarnings=%u scoreWarnings=%u\n",rules.mode,unsigned(objective.outcome),
+            s.revisions,s.teamCount,s.teams[0].score,s.remainingTicks,s.timeWarnings,s.scoreWarnings);
+        if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+    }
     if (rules.mode==4 || rules.mode==6) {
         const auto &game = session.game();
         const int length = std::snprintf(line,sizeof line,
@@ -344,7 +356,11 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
     for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
     if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     if (!session.setOtherBodies(bodies.get()+local,count-local)) return false;
-    return session.submit(collectors.get(),count,objects.get(),count+extraCount,solid,
+    if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
+        if (!session.collect(collectors.get(),count)) return false;
+        scoreRound();
+    } else if (time.elapsed) rankRound();
+    return session.submit(objects.get(),count+extraCount,solid,
                           transparent,clearColor,hud,context);
 }
 }

@@ -134,6 +134,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     items.reset();
     transforms.reset();
     baseCount = propCount = pickupCount = capacity = 0;
+    bagCount = bagDelay = 0;
     if (!level.open(setup.number,setup.rules,setup.levelBudget)) return false;
     Random sequence = rng;
     const unsigned maxItems = level.pickupCount()*2;
@@ -190,6 +191,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     Matrix *pose = transforms.get();
     for (unsigned i=0; i<propCount; ++i) {
         if (!place(i,pose,setup)) return false;
+        if (mode==5 && props[i].pickup && props[i].pickup->category==1) {
+            if (bagCount>=20) return false;
+            bagLocations[bagCount++] = i-(propCount-pickupCount);
+            items[i].object.playerMask = 0;
+        }
         const auto *p = props[i].source;
         if (mode==6 && p && (p->model==201 || p->model==202)) {
             const int spot = level.nearest(p->position);

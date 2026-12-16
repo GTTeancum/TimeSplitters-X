@@ -65,9 +65,10 @@ public:
     int followItem(unsigned slot, unsigned item, Point &destination);
     Actors obstacles(unsigned slot) const { return {bodies,bodyCount,slot}; }
     void freezePlayers(unsigned mask) { frozen = mask; }
-    void countdownCue();
+    void countdownCue(unsigned cue = 200);
     void resetMovement(unsigned slot);
-    bool submit(const Collector *actors, unsigned actorCount, const Placement *objects,
+    bool collect(const Collector *actors, unsigned actorCount);
+    bool submit(const Placement *objects,
                 unsigned count, const Pass &solid, const Pass &transparent,
                 uint32_t clearColor, Display::Overlay hud, void *context);
     Match &game() { return match; }

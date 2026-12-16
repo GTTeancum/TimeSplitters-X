@@ -76,6 +76,34 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 }
 }
 
+void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
+{
+    if (!bagCount) return;
+    unsigned visible = 0;
+    for (unsigned i=0; i<bagCount; ++i) if (available(bagLocations[i])) ++visible;
+    if (visible>=2) return;
+    // The Knockout timer advances once per update with fewer than two bags in play.
+    if (bagDelay) { --bagDelay; return; }
+    const unsigned start = rng.next()%bagCount;
+    for (unsigned j=0; j<bagCount; ++j) {
+        const unsigned id = bagLocations[(start+j)%bagCount];
+        const auto &p = pickups[id];
+        bool occupied = false;
+        for (unsigned i=0; i<bagCount; ++i) {
+            const unsigned other = bagLocations[i];
+            if (available(other) && pickups[other].location->waypoint==p.location->waypoint)
+                occupied = true;
+        }
+        if (occupied) continue;
+        items[propCount-pickupCount+id].object.playerMask = 15;
+        bagDelay = 180;
+        Point pos = level.waypoint(p.location->waypoint).position;
+        pos.y += p.height;
+        notify({ItemEvent::Returned,id,~0u,200,~0u,pos,false},context);
+        return;
+    }
+}
+
 // Actors are ordered by slot, local players first. The first successful
 // collection wins even when multiple players reach the same item in one tick.
 bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors,
@@ -86,6 +114,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
     for (unsigned a=players.count; a<count; ++a)
         if (actors[a].active && !actors[a].inventory) return false;
     const unsigned first = propCount-pickupCount;
+    if (mode==5) spawnBag(rng,notify,context);
     for (unsigned i=0; i<pickupCount; ++i) {
         auto &placement = items[first+i];
         auto &state = states[i];

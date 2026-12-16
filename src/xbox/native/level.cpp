@@ -237,9 +237,19 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
     if (preset>=18) return false;
     const auto *set = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
     Random sequence = rng;
+    unsigned bagModel = 0, bagCount = 0;
     for (unsigned i=0; i<pickupCount(); ++i) {
         const auto *p = pickup(i);
-        if (!p || (rules.mode==5 && p->category==1)) continue;
+        if (!p) continue;
+        if (rules.mode==5 && p->category==1) {
+            if (bagCount==20) continue;
+            if (!bagCount) bagModel = unsigned(p->model);
+            if (bagModel<320 || bagModel>384 || count>=capacity) return false;
+            ++bagCount;
+            out[count++] = {p,catalog->names[bagModel-320],bagModel,1,0,5,0,
+                            bagModel==325 ? 0.17f : 0.47f,0,0,1};
+            continue;
+        }
         const int code = p->model;
         unsigned id = 0, value = 0, group = p->settings[1], amount = 0;
         bool paired = false;

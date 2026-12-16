@@ -127,7 +127,8 @@ Destination Roster::choose(unsigned slot, Destination rejected)
         if (!eligible(i) || (i<local && actors[i].protectionSeconds>4)) continue;
         const float d = distanceSquared(a.feet,actors[i].feet);
         if (d==0) continue;
-        const float score = float(actors[i].kills ? actors[i].kills : 1)/std::sqrt(d);
+        const int kills = rules.mode==3 ? actors[i].score : int(actors[i].kills);
+        const float score = float(kills ? kills : 1)/std::sqrt(d);
         if (score<best) { best=score; result={Destination::Actor,i}; }
     }
     return result;

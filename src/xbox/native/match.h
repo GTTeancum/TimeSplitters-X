@@ -43,6 +43,7 @@ struct MatchSetup {
     World::Limits dynamic;
     Matrix lightDirections, lightColors;
     unsigned timeLimitTicks = 0;
+    unsigned scoreLimit = 0;
 };
 
 class Match {
@@ -74,6 +75,8 @@ class Match {
     struct Base { unsigned prop, waypoint; float damage; };
     Base bases[10]{};
     unsigned baseCount = 0;
+    unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
+    void spawnBag(Random &rng, ItemNotify notify, void *context);
     bool place(unsigned index, Matrix *pose, const MatchSetup &setup);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
