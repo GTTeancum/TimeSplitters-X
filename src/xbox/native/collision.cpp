@@ -91,7 +91,8 @@ void Collision::floorIn(unsigned room, Point p, uint16_t mask, Ground &best) con
         if (!inside(points+f.first,f.count,p)) continue;
         const Point n = f.normal;
         const float y = f.flags & 16 ? f.constant : (f.constant-n.x*p.x-n.z*p.z)/n.y;
-        if (best.height<y && y<p.y) best = {y,room,i,f.flags};
+        if (best.height<y && y<p.y)
+            best = {y,room,i,f.flags,(f.flags&16) ? Point{0,1,0} : n};
     }
 }
 

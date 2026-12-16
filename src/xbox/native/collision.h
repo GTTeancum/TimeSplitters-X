@@ -8,6 +8,7 @@ struct Ground {
     float height = -FLT_MAX;
     unsigned room = 0, polygon = 0;
     uint16_t flags = 0;
+    Point normal{0,1,0};
 };
 struct Sweep {
     Point feet;

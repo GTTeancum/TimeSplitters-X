@@ -9,16 +9,29 @@ extern "C" unsigned int pb_vbl_count(void);
 
 namespace tsx {
 bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
-                    ItemNotify notify, void *context)
+                    ItemNotify notify, void *context, const ControlProfile *controls)
 {
-    if ((sound.count && !sound.cues) || sound.count>1215 || !notify) return false;
+    if ((sound.count && !sound.cues) || sound.count>1215 || !notify ||
+        !setup.players || setup.players>4) return false;
+    unsigned used = 0;
+    for (unsigned i=0; i<setup.players; ++i) {
+        const unsigned port = controls ? controls[i].port : i;
+        if (port>=4 || (used & (1u<<port))) return false;
+        used |= 1u<<port;
+    }
     end();
     counters = {};
     random.seed(seed);
-    if (!display.open() || !audio.open()) return false;
+    if (!display.open() || !audio.open() || !pads.open()) return false;
     display.resetMeasurements();
     // Drop the old sample pool before reserving the next level's GPU pages.
     if (!audio.preload(nullptr,0,0) || !match.load(display,setup,random)) return false;
+    frozen = 0;
+    for (unsigned i=0; i<setup.players; ++i) {
+        profiles[i] = controls ? controls[i] : ControlProfile{i};
+        disconnected[i] = 0;
+        resetMovement(i);
+    }
     constexpr uint16_t pickupCues[]{133,134,135,183,184,185,223,224,225,226,227,
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
@@ -32,11 +45,18 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     gain = sound.effects;
     listener = notify;
     recipient = context;
+    pads.poll();
     time = {};
     measuringPause = false;
     active = resume = true;
     lastBlank = pb_vbl_count();
     return true;
+}
+
+void Session::resetMovement(unsigned slot)
+{
+    if (slot<match.local().count)
+        movement[slot].start(match.environment(),match.local().views[slot]);
 }
 
 void Session::pause(bool enabled)
@@ -63,6 +83,14 @@ void Session::closeSegment()
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    for (unsigned i=0; i<match.local().count; ++i) {
+        const auto &m = movement[i];
+        const int bytes = std::snprintf(line,sizeof line,
+            "[TS:player] slot=%u port=%u disconnectedUpdates=%u contacts=%u landings=%u "
+            "room=%u falling=%u\n",i,profiles[i].port,disconnected[i],m.contacts,
+            m.landings,match.local().views[i].room,unsigned(m.falling));
+        if (bytes>0 && unsigned(bytes)<sizeof line) xboxLogWrite(line,unsigned(bytes));
+    }
     display.resetMeasurements();
 }
 
@@ -96,11 +124,20 @@ FrameTime Session::begin()
     time.interfaceTicks = std::min<uint32_t>(elapsed,5);
     time.elapsed = paused ? 0 : time.interfaceTicks;
     time.level += time.elapsed;
+    pads.poll();
     if (!paused) {
         ++counters.updates;
         counters.lateUpdates += elapsed>2;
         counters.longestUpdate = std::max<unsigned>(counters.longestUpdate,elapsed);
         counters.skippedTicks += elapsed-time.elapsed;
+        auto &players = match.local();
+        for (unsigned i=0; i<players.count; ++i) {
+            const auto &pad = input(i);
+            if (!pad.attached) ++disconnected[i];
+            if (frozen & (1u<<i)) continue;
+            players.views[i].advanceZoom(float(time.elapsed));
+            movement[i].update(match.environment(),players.views[i],pad,profiles[i],float(time.elapsed));
+        }
     }
     pending = true;
     return time;
@@ -126,9 +163,6 @@ bool Session::submit(const Collector *actors, unsigned actorCount, const Placeme
     if (!active || !pending) return false;
     pending = false;
     if (time.elapsed) {
-        auto &players = match.local();
-        for (unsigned i=0; i<players.count; ++i)
-            players.views[i].advanceZoom(float(time.elapsed));
         if (!match.tickItems(float(time.elapsed),time.level,actors,actorCount,random,event,this))
             return false;
     }

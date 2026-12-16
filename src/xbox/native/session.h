@@ -1,6 +1,7 @@
 #pragma once
 #include "audio.h"
 #include "match.h"
+#include "movement.h"
 
 namespace tsx {
 struct FrameTime {
@@ -17,12 +18,17 @@ struct SessionSound {
     float effects, music;
 };
 
-// One simulation clock and audio mix for every viewport. The caller advances
-// player and bot state between begin and submit, using the same elapsed time.
+// One simulation clock and audio mix for every viewport. Player positions
+// are current when begin returns, before bot decisions and item contacts.
 class Session {
     Display &display;
     Audio &audio;
     Match match;
+    Controllers pads;
+    ControlProfile profiles[4]{};
+    Movement movement[4]{};
+    unsigned disconnected[4]{};
+    unsigned frozen = 0;
     Random random;
     SessionStats counters{};
     FrameTime time{};
@@ -38,10 +44,14 @@ public:
     Session(Display &video, Audio &mixer) : display(video), audio(mixer) {}
     ~Session() { end(); }
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
-               ItemNotify notify, void *context);
+               ItemNotify notify, void *context, const ControlProfile *controls = nullptr);
     void pause(bool enabled);
     void end();
     FrameTime begin();
+    const Pad &input(unsigned slot) const { return pads.get(profiles[slot].port); }
+    const Movement &motion(unsigned slot) const { return movement[slot]; }
+    void freezePlayers(unsigned mask) { frozen = mask; }
+    void resetMovement(unsigned slot);
     bool submit(const Collector *actors, unsigned actorCount, const Placement *objects,
                 unsigned count, const Pass &solid, const Pass &transparent,
                 uint32_t clearColor, Display::Overlay hud, void *context);

@@ -1,0 +1,75 @@
+#include "controls.h"
+#include <SDL.h>
+
+namespace tsx {
+Controllers::~Controllers()
+{
+    for (auto *pad : devices) if (pad) SDL_GameControllerClose(pad);
+    if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+}
+
+bool Controllers::open()
+{
+    if (initialized) return true;
+    initialized = SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)==0;
+    return initialized;
+}
+
+void Controllers::poll()
+{
+    if (!initialized) return;
+    SDL_PumpEvents();
+    SDL_GameControllerUpdate();
+    SDL_FlushEvents(SDL_JOYAXISMOTION,SDL_CONTROLLERDEVICEREMAPPED);
+    for (auto &pad : devices) {
+        if (!pad || SDL_GameControllerGetAttached(pad)) continue;
+        SDL_GameControllerClose(pad);
+        pad = nullptr;
+    }
+    const int count = SDL_NumJoysticks();
+    for (int i=0; i<count; ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        const auto id = SDL_JoystickGetDeviceInstanceID(i);
+        if (id<0 || SDL_GameControllerFromInstanceID(id)) continue;
+        auto *pad = SDL_GameControllerOpen(i);
+        if (!pad) continue;
+        int port = SDL_GameControllerGetPlayerIndex(pad);
+        if (port<0 || port>=4 || devices[port]) {
+            port = 0;
+            while (port<4 && devices[port]) ++port;
+        }
+        if (port<4) devices[port] = pad;
+        else SDL_GameControllerClose(pad);
+    }
+    static constexpr SDL_GameControllerButton buttons[]{
+        SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,
+        SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
+        SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,SDL_CONTROLLER_BUTTON_LEFTSTICK,
+        SDL_CONTROLLER_BUTTON_RIGHTSTICK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_BACK,
+        SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+        SDL_CONTROLLER_BUTTON_DPAD_LEFT,SDL_CONTROLLER_BUTTON_DPAD_RIGHT
+    };
+    for (unsigned i=0; i<4; ++i) {
+        auto *device = devices[i];
+        auto &p = pads[i];
+        const unsigned old = p.held;
+        p = {};
+        if (!device) { p.released = old; continue; }
+        p.attached = true;
+        for (unsigned j=0; j<14; ++j)
+            if (SDL_GameControllerGetButton(device,buttons[j])) p.held |= 1u<<(j<6 ? j : j+2);
+        if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERLEFT)>8000) p.held |= LeftTrigger;
+        if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>8000) p.held |= RightTrigger;
+        auto stick = [device](SDL_GameControllerAxis id) {
+            const int v = SDL_GameControllerGetAxis(device,id);
+            return float(v)/(v<0 ? 32768.f : 32767.f);
+        };
+        p.lx = stick(SDL_CONTROLLER_AXIS_LEFTX);
+        p.ly = -stick(SDL_CONTROLLER_AXIS_LEFTY);
+        p.rx = stick(SDL_CONTROLLER_AXIS_RIGHTX);
+        p.ry = -stick(SDL_CONTROLLER_AXIS_RIGHTY);
+        p.pressed = p.held & ~old;
+        p.released = old & ~p.held;
+    }
+}
+}
