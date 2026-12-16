@@ -1,6 +1,7 @@
 #include "textures.h"
 #include <pbkit/pbkit.h>
 #include <xboxkrnl/xboxkrnl.h>
+#include <algorithm>
 #include <cstring>
 #include <new>
 
@@ -38,7 +39,7 @@ void Textures::release(Page &p)
     if (!p.data) return;
     MmFreeContiguousMemory(p.data);
     p.data = nullptr;
-    used -= allocation(p.bytes);
+    used -= allocation(p.packed);
 }
 
 Textures::~Textures()
@@ -56,6 +57,7 @@ bool Textures::open()
     std::fclose(file);
     file = nullptr;
     entries.reset();
+    offsets.reset();
     names.reset();
     pages.reset();
     numbered = named = pageCount = 0;
@@ -72,9 +74,10 @@ bool Textures::readIndex()
         !h.ids || h.ids > 65535 || h.names > 4096 || !h.pages || h.pages > 256) return false;
     const unsigned count = h.ids + h.names;
     entries.reset(new (std::nothrow) Texture[count]);
+    offsets.reset(new (std::nothrow) uint32_t[count]);
     names.reset(new (std::nothrow) Name[h.names]);
     pages.reset(new (std::nothrow) Page[h.pages]{});
-    if (!entries || !names || !pages ||
+    if (!entries || !offsets || !names || !pages ||
         std::fread(entries.get(), sizeof(Texture), count, file) != count ||
         std::fread(names.get(), sizeof(Name), h.names, file) != h.names) return false;
     for (unsigned i = 1; i < h.names; ++i)
@@ -96,6 +99,7 @@ bool Textures::readIndex()
     numbered = h.ids;
     named = h.names;
     pageCount = h.pages;
+    beginSelection();
     return true;
 }
 
@@ -114,12 +118,12 @@ uint32_t Textures::find(const char *name) const
 }
 void Textures::beginSelection()
 {
-    for (unsigned i = 0; i < pageCount; ++i) pages[i].requested = false;
+    std::fill_n(offsets.get(), numbered + named, None);
 }
 bool Textures::select(uint32_t id)
 {
     if (id >= numbered + named) return false;
-    pages[entries[id].page].requested = true;
+    if (offsets[id] == None) offsets[id] = None - 1;
     return true;
 }
 bool Textures::select(const Mesh &mesh)
@@ -130,29 +134,80 @@ bool Textures::select(const Mesh &mesh)
     }
     return true;
 }
-uint32_t Textures::requiredBytes() const
+uint32_t Textures::sourcePageBytes() const
 {
     uint32_t bytes = 0;
     for (unsigned i = 0; i < pageCount; ++i)
-        if (pages[i].requested) bytes += allocation(pages[i].bytes);
+        if (pages[i].data) bytes += allocation(pages[i].bytes);
     return bytes;
 }
 bool Textures::loadAfterFence(uint32_t budget)
 {
-    if (!file || requiredBytes() > budget) return false;
-    for (unsigned i = 0; i < pageCount; ++i)
-        if (!pages[i].requested) release(pages[i]);
+    if (!file) return false;
+    for (unsigned i = 0; i < pageCount; ++i) {
+        release(pages[i]);
+        pages[i].packed = 0;
+    }
+    unsigned count = 0;
+    for (unsigned i = 0; i < numbered + named; ++i) count += offsets[i] != None;
+    if (!count) return true;
+    std::unique_ptr<uint32_t[]> ids(new (std::nothrow) uint32_t[count]);
+    if (!ids) return false;
+    for (unsigned i = 0, j = 0; i < numbered + named; ++i)
+        if (offsets[i] != None) ids[j++] = i;
+    std::sort(ids.get(), ids.get() + count, [this](unsigned a, unsigned b) {
+        const Texture &x = entries[a], &y = entries[b];
+        return x.page == y.page ? x.offset < y.offset : x.page < y.page;
+    });
+
+    // Plan in disk order before committing any contiguous memory.
+    const Texture *last = nullptr;
+    for (unsigned i = 0; i < count; ++i) {
+        const Texture &t = entries[ids[i]];
+        Page &p = pages[t.page];
+        if (last && last->page == t.page && last->offset == t.offset) {
+            if (last->bytes != t.bytes) return false;
+            offsets[ids[i]] = offsets[ids[i-1]];
+            continue;
+        }
+        if (last && last->page == t.page && last->offset + last->bytes > t.offset)
+            return false;
+        offsets[ids[i]] = (p.packed + 127u) & ~127u;
+        p.packed = offsets[ids[i]] + t.bytes;
+        last = &t;
+    }
+    uint32_t needed = 0;
+    for (unsigned i = 0; i < pageCount; ++i) needed += allocation(pages[i].packed);
+    if (needed > budget) return false;
+    auto discard = [this]() {
+        __asm__ volatile("sfence" ::: "memory");
+        for (unsigned i = 0; i < pageCount; ++i) release(pages[i]);
+        return false;
+    };
     for (unsigned i = 0; i < pageCount; ++i) {
         Page &p = pages[i];
-        if (!p.requested || p.data) continue;
+        if (!p.packed) continue;
         p.data = static_cast<uint8_t *>(MmAllocateContiguousMemoryEx(
-            allocation(p.bytes), 0, 0x03ffafffu, 4096, PAGE_READWRITE | PAGE_WRITECOMBINE));
-        if (!p.data) return false;
-        used += allocation(p.bytes);
-        if (std::fseek(file, p.offset, SEEK_SET) || std::fread(p.data, 1, p.bytes, file) != p.bytes) {
-            release(p);
-            return false;
+            allocation(p.packed), 0, 0x03ffafffu, 4096, PAGE_READWRITE | PAGE_WRITECOMBINE));
+        if (!p.data) return discard();
+        used += allocation(p.packed);
+    }
+    // Read adjacent mip chains together, skipping aliases and unused gaps.
+    for (unsigned i = 0; i < count;) {
+        const unsigned id = ids[i++];
+        const Texture &first = entries[id];
+        const Page &p = pages[first.page];
+        uint32_t end = first.offset + first.bytes;
+        while (i < count) {
+            const Texture &next = entries[ids[i]];
+            if (next.page != first.page ||
+                next.offset - first.offset != offsets[ids[i]] - offsets[id]) break;
+            end = next.offset + next.bytes;
+            ++i;
         }
+        const uint32_t bytes = end - first.offset;
+        if (std::fseek(file, p.offset + first.offset, SEEK_SET) ||
+            std::fread(p.data + offsets[id], 1, bytes, file) != bytes) return discard();
     }
     __asm__ volatile("sfence" ::: "memory");
     return true;
@@ -163,8 +218,8 @@ bool Textures::surface(uint32_t id, Surface &out) const
     if (id >= numbered + named) return false;
     const auto &t = entries[id];
     const auto *data = pages[t.page].data;
-    if (!data) return false;
-    out.address = uint32_t(reinterpret_cast<uintptr_t>(data + t.offset)) & 0x03ffffffu;
+    if (!data || offsets[id] >= pages[t.page].packed) return false;
+    out.address = uint32_t(reinterpret_cast<uintptr_t>(data + offsets[id])) & 0x03ffffffu;
     out.format = 0x2au | (formats[t.format] << 8) | (uint32_t(t.levels) << 16) |
                  (uint32_t(__builtin_ctz(t.pitchWidth)) << 20) |
                  (uint32_t(__builtin_ctz(t.pitchHeight)) << 24);

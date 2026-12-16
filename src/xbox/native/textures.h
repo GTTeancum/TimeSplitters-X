@@ -16,17 +16,18 @@ struct Surface {
     uint8_t levels, flags;
 };
 
-// The index remains resident. Pages are requested while assembling a level
-// or menu and released only after the last frame using them has retired.
+// Disk pages bound individual GPU allocations. Only selected payloads
+// occupy memory, with aliases sharing the same packed offset.
 class Textures {
     struct Name { char text[48]; };
     struct Page {
         uint32_t offset, bytes;
         uint8_t *data;
-        bool requested;
+        uint32_t packed;
     };
     std::FILE *file = nullptr;
     std::unique_ptr<Texture[]> entries;
+    std::unique_ptr<uint32_t[]> offsets;
     std::unique_ptr<Name[]> names;
     std::unique_ptr<Page[]> pages;
     uint32_t numbered = 0, named = 0, pageCount = 0, used = 0;
@@ -43,7 +44,7 @@ public:
     void beginSelection();
     bool select(uint32_t id);
     bool select(const Mesh &mesh);
-    uint32_t requiredBytes() const;
+    uint32_t sourcePageBytes() const;
     bool loadAfterFence(uint32_t budget);
     bool surface(uint32_t id, Surface &out) const;
     uint32_t residentBytes() const { return used; }

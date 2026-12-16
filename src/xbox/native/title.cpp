@@ -237,8 +237,9 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     Pass solid{},transparent{};
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
-                    "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u\n",
-                    world.residentBytes(),world.residentPacketBytes(),world.packetOverhead());
+                    "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u sourcePagesBytes=%u\n",
+                    world.residentBytes(),world.residentPacketBytes(),world.packetOverhead(),
+                    world.art().residentBytes(),world.art().sourcePageBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
