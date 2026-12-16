@@ -425,6 +425,22 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();
     } else if (time.elapsed) rankRound();
+    auto &world=session.game().environment();
+    world.clearLights();
+    for (unsigned i=0;i<flying && i<20;++i) {
+        const auto &f=flights[i];
+        Float4 color{};
+        switch (f.kind) {
+        case 2: case 3: case 4: color={1,1,.4f,0}; break;
+        case 5: color={1,0,0,0}; break;
+        case 6: color={0,1,0,0}; break;
+        case 7: color={0,0,1,0}; break;
+        case 8: color={1,1,.5f,0}; break;
+        case 10: case 11: case 17: case 18: color={.3f,.3f,.1f,0}; break;
+        default: continue;
+        }
+        world.addLight({{f.origin.x,f.origin.y,f.origin.z,1},color});
+    }
     extraOverlay = hud;
     overlayContext = context;
     return session.submit(objects.get(),count+extraCount,solid,

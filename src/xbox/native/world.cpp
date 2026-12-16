@@ -20,6 +20,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     loaded = frameReady = false;
     sky = nullptr;
     ambientStats = {};
+    scene.clearLights();
     sampled = 0;
     if ((count && !models) || (effectCount && !effects) || !archive.open() ||
         !textures.open() || !rooms.load(archive, level)) return false;

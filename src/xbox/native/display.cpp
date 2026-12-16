@@ -131,14 +131,14 @@ void Display::report()
     write(std::snprintf(line,sizeof line,
         "[TS:submit] frames=%u errors=%u prepareMs=%s drawMs=%s rewindWithinDrawMs=%s "
         "targetWaitMs=%s presentMs=%s blocks=%s words=%s rewinds=%u waits=%u "
-        "draws=%s triangles=%s sharedPoses=%s joints=%s\n",
+        "draws=%s triangles=%s sharedPoses=%s joints=%s dynamicLit=%s\n",
         submits.frames,submits.errors,Decimal(submits.prepareCycles*ms).text,
         Decimal(submits.drawCycles*ms).text,Decimal(submits.rewindCycles*ms).text,
         Decimal(submits.ownershipCycles*ms).text,Decimal(submits.presentCycles*ms).text,
         Decimal(submits.blocks*perFrame).text,Decimal(submits.words*perFrame).text,
         submits.rewinds,submits.readerWaits,Decimal(submits.draws*perFrame).text,
         Decimal(submits.triangles*perFrame).text,Decimal(submits.sharedPoses*perFrame).text,
-        Decimal(submits.joints*perFrame).text));
+        Decimal(submits.joints*perFrame).text,Decimal(submits.dynamicLit*perFrame).text));
 }
 
 bool Display::open()
@@ -319,6 +319,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.triangles += stats.triangles;
     submits.sharedPoses += stats.sharedPoses;
     submits.joints += stats.poseJoints;
+    submits.dynamicLit += stats.dynamicLit;
     return finish(gameFrame,tick);
 }
 }

@@ -59,6 +59,8 @@ public:
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
     void beginSampling() { sampled = 0; }
+    void clearLights() { scene.clearLights(); }
+    void addLight(MovingLight light) { scene.addLight(light); }
     Joint *sample(const MotionPose &pose, const Mesh &mesh);
     bool draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
     Rooms &graph() { return rooms; }

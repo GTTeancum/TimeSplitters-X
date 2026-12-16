@@ -1,5 +1,7 @@
 #include "scene.h"
 #include <algorithm>
+#include <cmath>
+#include <cfloat>
 
 namespace tsx {
 namespace {
@@ -27,7 +29,35 @@ bool visible(const Camera &camera, const Bounds &bounds)
 }
 }
 
-bool Scene::prepare(const Camera *views, unsigned count, const Instance *instances, unsigned size,
+bool Scene::nearestLight(Instance &object, Float4 &direction) const
+{
+    if (!movingCount || !object.mesh->lighting) return false;
+    Float4 anchor=object.motion ? object.motion->base.rows[3] : object.world->rows[3];
+    if (object.motion) anchor.y+=1;
+    unsigned best=0;
+    float minimum=FLT_MAX;
+    for (unsigned i=0;i<movingCount;++i) {
+        auto p=moving[i].position;
+        float x=p.x-anchor.x, y=p.y-anchor.y, z=p.z-anchor.z;
+        float d=x*x+y*y+z*z;
+        if (d>=minimum) continue;
+        minimum=d;
+        direction={x,y,z,0};
+        best=i;
+    }
+    if (!(minimum>1e-10f && minimum<FLT_MAX)) return false;
+    float distance=std::sqrt(minimum);
+    float gain=distance<=3 ? 1 : 1/(distance-2);
+    float scale=1/distance;
+    direction.x*=scale;
+    direction.y*=scale;
+    direction.z*=scale;
+    auto c=moving[best].color;
+    object.lightColors.rows[2]={c.x*gain,c.y*gain,c.z*gain,0};
+    return true;
+}
+
+bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, unsigned size,
                     Prepared *scratch, Joint *storage, unsigned slots)
 {
     if (!views || !count || count > 4 || (size && (!instances || !scratch || !storage))) return false;
@@ -47,7 +77,7 @@ bool Scene::prepare(const Camera *views, unsigned count, const Instance *instanc
 bool Scene::include(unsigned id, unsigned views)
 {
     if (id >= objectCount) return false;
-    const auto &object = objects[id];
+    auto &object = objects[id];
     auto &entry = ready[id];
     unsigned mask = views & object.playerMask & ((1u << cameraCount) - 1u) & ~entry.views;
     for (unsigned i = 0; i < cameraCount; ++i) {
@@ -64,12 +94,21 @@ bool Scene::include(unsigned id, unsigned views)
         Joint *dst = object.sampled ? object.sampled : poses + stats.poseJoints;
         if (!object.sampled && object.motion &&
             !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
+        Float4 direction{};
+        const bool dynamic=nearestLight(object,direction);
+        if (dynamic) ++stats.dynamicLit;
         for (unsigned i = 0; i < object.jointCount; ++i) {
             if (!object.motion) dst[i].world = object.world[i];
             if (!object.lightDirections) dst[i].lightDirections = {};
             else if (object.motion)
                 dst[i].lightDirections = jointLights(dst[i].world,*object.lightDirections);
             else dst[i].lightDirections = object.lightDirections[i];
+            if (dynamic) {
+                for (unsigned axis=0;axis<3;++axis) {
+                    const auto &v=dst[i].world.rows[axis];
+                    dst[i].lightDirections.rows[axis].z=v.x*direction.x+v.y*direction.y+v.z*direction.z;
+                }
+            }
         }
         entry.pose = dst;
         if (!object.sampled) stats.poseJoints += object.jointCount;

@@ -4,6 +4,7 @@
 
 namespace tsx {
 struct Bounds { Float4 lower, upper; };
+struct MovingLight { Float4 position, color; };
 struct Camera {
     View view;
     Clip viewport;
@@ -24,6 +25,7 @@ struct Instance {
 
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
+    unsigned dynamicLit;
 };
 
 // A single frame, including all four cameras. All backing arrays belong
@@ -41,7 +43,10 @@ struct Visit {
 
 class Scene {
     const Camera *cameras;
-    const Instance *objects;
+    Instance *objects;
+    MovingLight moving[20];
+    unsigned movingCount = 0;
+    bool nearestLight(Instance &object, Float4 &direction) const;
     Prepared *ready;
     Joint *poses;
     unsigned cameraCount, objectCount, capacity;
@@ -52,7 +57,9 @@ class Scene {
 public:
     void invalidateState() { materials = {}; currentCamera = 4; currentPose = nullptr; currentPart = nullptr; }
     SceneStats stats{};
-    bool prepare(const Camera *views, unsigned count, const Instance *instances, unsigned size,
+    void clearLights() { movingCount=0; }
+    void addLight(MovingLight light) { if (movingCount<20) moving[movingCount++]=light; }
+    bool prepare(const Camera *views, unsigned count, Instance *instances, unsigned size,
                  Prepared *scratch, Joint *storage, unsigned slots);
     // Room traversal supplies the union of potential player masks per
     // instance. Only visible instances need a pose. Intersect each portal
