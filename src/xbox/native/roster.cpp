@@ -56,6 +56,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
+    if (setup.effectCount>65515 || (setup.effectCount && !setup.effects)) return false;
+    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+20]);
+    if (!art) return false;
+    if (setup.effectCount) std::copy_n(setup.effects,setup.effectCount,art.get());
+    for (auto name : Hud::assets) if (name) art[plan.effectCount++] = name;
+    plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += size;
     plan.dynamic.links += size;
@@ -110,6 +116,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
+    if (!hudState.open(world.art())) { session.end(); return false; }
     objective = {};
     objective.deadline = setup.timeLimitTicks;
     standings = {};
@@ -205,6 +212,9 @@ void Roster::report() const
         "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
     if (traces>0 && unsigned(traces)<sizeof line) xboxLogWrite(line,unsigned(traces));
+    const int ui = std::snprintf(line,sizeof line,"[TS:hud] views=%u quads=%u batches=%u\n",
+                                 hudState.views,hudState.quads,hudState.batches);
+    if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     if (count) {
         const auto &s = standings;
         const int length = std::snprintf(line,sizeof line,
@@ -374,6 +384,13 @@ bool Roster::place(unsigned slot)
     return true;
 }
 
+bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context)
+{
+    auto &r = *static_cast<Roster *>(context);
+    return r.hudState.draw(out,camera,slot,r) &&
+           (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
+}
+
 bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &solid,
                     const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context)
 {
@@ -396,7 +413,9 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();
     } else if (time.elapsed) rankRound();
+    extraOverlay = hud;
+    overlayContext = context;
     return session.submit(objects.get(),count+extraCount,solid,
-                          transparent,clearColor,hud,context);
+                          transparent,clearColor,drawOverlay,this);
 }
 }

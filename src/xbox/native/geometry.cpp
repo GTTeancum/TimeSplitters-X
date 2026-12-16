@@ -113,6 +113,36 @@ bool Geometry::setPose(Commands &out, const View &view, const Joint *pose,
     return true;
 }
 
+bool Geometry::overlay(Commands &out)
+{
+    if (!out.reserve(52)) return false;
+    const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
+    const Float4 screen[] = {{1,480.f/224.f,1,1},{-0.5f,-0.5f,0,0}};
+    constants(out,0,identity,4);
+    constants(out,28,screen,2);
+    set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(Shader::Plain));
+    header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
+    for (unsigned i=0; i<16; ++i) {
+        unsigned format = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+        if (i==0 || i==9) format |= 3u<<4;
+        if (i==3) format = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_D3D | (4u<<4);
+        *out.cursor++ = format;
+    }
+    return true;
+}
+
+bool Geometry::sprites(Commands &out, const SpriteVertex *vertices, unsigned count)
+{
+    static_assert(sizeof(SpriteVertex)==28);
+    if (!count || count>72 || !out.fits(5+28*count)) return false;
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+    header(out,0x40000000u | 0x1818u,28*count); // NV097 inline array
+    std::memcpy(out.cursor,vertices,112*count);
+    out.cursor += 28*count;
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    return true;
+}
+
 bool Geometry::draw(Commands &out, const Mesh &mesh, const Draw &d)
 {
     const unsigned pairs = d.indexCount / 2;

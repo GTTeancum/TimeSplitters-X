@@ -1,5 +1,6 @@
 #pragma once
 #include "session.h"
+#include "hud.h"
 
 namespace tsx {
 struct Destination {
@@ -36,6 +37,7 @@ struct Participant {
     bool autonomous = true;
     uint32_t respawnButton = RightTrigger;
     unsigned startingChoice = 0;
+    uint32_t hudColor = 0; // RGB, zero selects the match palette
 };
 
 struct Hit {
@@ -86,6 +88,11 @@ struct Character {
 };
 
 class Roster {
+    friend struct Hud;
+    Hud hudState{};
+    Display::Overlay extraOverlay = nullptr;
+    void *overlayContext = nullptr;
+    static bool drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context);
     struct Definition { char name[48]; uint32_t female; float scale; };
     MotionBank bank;
     Session &session;

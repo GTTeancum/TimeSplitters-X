@@ -23,6 +23,9 @@ struct Commands {
 };
 
 struct Geometry {
+    struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
+    static bool overlay(Commands &out);
+    static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static bool install(Commands &out);
     static bool setView(Commands &out, const View &view);
     static bool setPose(Commands &out, const View &view, const Joint *pose,

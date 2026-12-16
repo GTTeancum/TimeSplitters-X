@@ -164,9 +164,23 @@ def level_file(image, number, story, setup, data, path):
         out.write(header+pads+arcs+starts+props+pickups+escort+pickup_catalog(image, number))
 
 
+def hud_fonts(image, path):
+    with path.open("xb") as out:
+        out.write(b"XHF1")
+        for index in range(4):
+            atlas, metrics, pairs = image.read("3I", 0x3198a8+24*index)
+            for glyph in range(96):
+                x, y, right, bottom, top = image.read("4Hb", atlas+10*glyph)
+                left, trailing, advance = image.read("3i", metrics+12*glyph)
+                out.write(struct.pack("<4B4b", x, y, right-x, bottom-y,
+                                      top, left, trailing, advance))
+            out.write(struct.pack("<121b", *image.read("121i", pairs)))
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     target.mkdir()
+    hud_fonts(image, target / "hud.xhf")
     with (source / "PAK/MISC.PAK").open("rb") as f:
         magic, table, size = struct.unpack("<4sII", f.read(12))
         if magic != b"P4CK" or size%60:
