@@ -36,6 +36,9 @@ struct PropLocation {
     float yaw;
     int32_t extra;
     char asset[48];
+    uint32_t doorRoom;
+    Point extent;
+    float slide, lift;
 };
 struct PickupLocation {
     uint32_t modes;

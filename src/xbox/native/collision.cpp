@@ -96,6 +96,23 @@ void Collision::floorIn(unsigned room, Point p, uint16_t mask, Ground &best) con
     }
 }
 
+void Collision::panel(Point center, Point extent, float c, float s)
+{
+    if (panelCount+4>14*4) return;
+    auto corner=[&](float x,float z) {
+        return XZ{center.x+c*x+s*z,center.z-s*x+c*z};
+    };
+    const float w=extent.x*.5f, d=extent.z*.5f, h=extent.y*.5f;
+    XZ points[4]={corner(-w,-d),corner(w,-d),corner(w,d),corner(-w,d)};
+    for (unsigned i=0;i<4;++i)
+        panels[panelCount++]={0,0,points[i],points[(i+1)%4],center.y-h,center.y+h};
+}
+
+void Collision::sweepPanels(const Sweep &q, Contact &best) const
+{
+    for (unsigned i=0;i<panelCount;++i) collide(panels[i],~0u,i,q,best);
+}
+
 bool Collision::blocked(Point a, Point b, uint16_t mask) const
 {
     const Point d{b.x-a.x,b.y-a.y,b.z-a.z};
@@ -105,6 +122,17 @@ bool Collision::blocked(Point a, Point b, uint16_t mask) const
         return low.x<=h.x && low.y<=h.y && low.z<=h.z &&
                high.x>=l.x && high.y>=l.y && high.z>=l.z;
     };
+    for (unsigned i=0;i<panelCount;++i) {
+        const auto &w=panels[i];
+        if (high.y<w.low || low.y>w.high) continue;
+        XZ edge=sub(w.b,w.a), offset{w.a.x-a.x,w.a.z-a.z};
+        float det=d.x*edge.z-d.z*edge.x;
+        if (!det) continue;
+        float t=(offset.x*edge.z-offset.z*edge.x)/det;
+        float u=(offset.x*d.z-offset.z*d.x)/det;
+        float y=a.y+t*d.y;
+        if (t>0 && t<1 && u>=0 && u<=1 && y>=w.low && y<=w.high) return true;
+    }
     for (unsigned room=0; room<count; ++room) {
         const auto &r = ranges[room];
         if (intersects(r.wallMin,r.wallMax)) {
@@ -253,8 +281,10 @@ Contact World::sweep(const Sweep &query) const
 {
     Contact result;
     result.distanceSquared = query.radius*query.radius;
-    if (loaded)
+    if (loaded) {
         for (unsigned i=1; i<=rooms.size(); ++i) surfaces.wallsIn(i,query,result);
+        surfaces.sweepPanels(query,result);
+    }
     return result;
 }
 }

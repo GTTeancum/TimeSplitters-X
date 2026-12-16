@@ -50,6 +50,7 @@ public:
     Matrix illuminate(Point position, LightPair &pair, unsigned ticks) const;
     bool update(const Camera *cameras, const RoomCamera *origins, unsigned players);
     bool setOpen(unsigned id, bool open);
+    bool connect(unsigned a, unsigned b, bool open);
     unsigned follow(unsigned start, Point origin, Point delta) const;
     unsigned size() const { return count; }
     const Room &get(unsigned id) const { return room[id-1]; }

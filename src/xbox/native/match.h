@@ -78,12 +78,28 @@ class Match {
     struct Base { unsigned prop, waypoint; float damage; };
     Base bases[10]{};
     unsigned baseCount = 0;
+    struct Door {
+        unsigned prop, held;
+        bool opening, locked;
+        float fraction;
+        Matrix rest;
+        Bounds bounds;
+    };
+    Door doors[14]{};
+    unsigned doorCount=0, doorStage=0, doorMoves=0, linkMisses=0, difficulty=0;
+    bool initDoors();
+    void positionDoors(unsigned ticks);
+    void route(unsigned a,unsigned b,bool enable=false);
     unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
     void spawnBag(Random &rng, ItemNotify notify, void *context);
     bool place(unsigned index, Matrix *pose, const Point *drop = nullptr);
     void moveBag(unsigned i, const Point *drop = nullptr);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
+    bool advanceDoors(unsigned ticks);
+    bool interact(unsigned player);
+    bool setDoor(unsigned id,bool open,bool locked);
+    void reportDoors() const;
     void advanceItems(float gameTicks, uint32_t levelTicks);
     bool tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors, unsigned count,
                    Random &rng, ItemNotify notify, void *context);

@@ -20,6 +20,7 @@ struct ControlProfile {
     bool swapSticks = false, swapVertical = false, centre = false;
     uint32_t primary = RightTrigger, secondary = Black, reload = X;
     uint32_t previous = Left, next = Right;
+    uint32_t interact = A;
 };
 
 class Controllers {

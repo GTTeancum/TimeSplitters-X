@@ -27,7 +27,7 @@ uint32_t Rules::spawnMask() const
 bool Level::open(unsigned number, Rules settings, unsigned budget)
 {
     static_assert(sizeof(Header)==124 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
-                  sizeof(Start)==12 && sizeof(PropLocation)==84 && sizeof(PickupLocation)==44);
+                  sizeof(Start)==12 && sizeof(PropLocation)==108 && sizeof(PickupLocation)==44);
     if (!number || number>28 || !settings.creationMask()) return false;
     const bool story = settings.mode==7 && number!=1;
     char path[64];
@@ -45,7 +45,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(EquipmentRule)==64 && sizeof(Catalog)==6048);
-    if (std::memcmp(h->magic,"XLV7",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    if (std::memcmp(h->magic,"XLV8",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
@@ -84,7 +84,11 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
         }
     }
     for (unsigned i=0; i<h->starts; ++i) if (places[i].waypoint>=h->nodes) return false;
-    for (unsigned i=0; i<h->props; ++i) if (objects[i].asset[47]) return false;
+    for (unsigned i=0; i<h->props; ++i) {
+        const auto &p=objects[i];
+        if (p.asset[47] || (p.doorRoom && (p.extra<=0 || p.extra>14 ||
+            !(p.extent.x>0 && p.extent.y>0 && p.extent.z>0)))) return false;
+    }
     for (unsigned i=0; i<h->pickups; ++i) if (items[i].waypoint>=h->nodes) return false;
     std::snprintf(geometry,sizeof geometry,"bg/level%u/level%u.raw",number,number);
     memory.swap(data);

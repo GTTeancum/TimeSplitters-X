@@ -66,6 +66,7 @@ public:
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }
+    Collision &collision() { return surfaces; }
     const Mesh *model(unsigned id) const {
         return loaded && id<modelCount ? assets[rooms.size()+id].mesh : nullptr;
     }

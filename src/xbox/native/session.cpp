@@ -40,7 +40,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+64+8]);
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+64+9]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
@@ -50,6 +50,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         cues[total++]=25;
         for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     }
+    if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
+    if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
     bool present[33]{};
     present[match.map().startingChoice()] = true;
     for (unsigned i=1; i<=32; ++i) if (setup.startChoices&(1u<<(i-1))) present[i] = true;
@@ -190,6 +192,7 @@ void Session::closeSegment()
 void Session::end()
 {
     if (active) {
+        match.reportDoors();
         closeSegment();
         audio.stopMusic();
         audio.preload(nullptr,0,0);
@@ -219,6 +222,7 @@ FrameTime Session::begin()
     time.level += time.elapsed;
     pads.poll();
     if (!paused) {
+        if (match.advanceDoors(time.elapsed)) effect(45,1,1);
         ++counters.updates;
         counters.lateUpdates += elapsed>2;
         counters.longestUpdate = std::max<unsigned>(counters.longestUpdate,elapsed);
@@ -229,6 +233,7 @@ FrameTime Session::begin()
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
+            if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9,1,1);
             players.views[i].advanceZoom(float(time.elapsed));
             movement[i].update(match.environment(),players.views[i],pad,profiles[i],
                                float(time.elapsed),obstacles(i));

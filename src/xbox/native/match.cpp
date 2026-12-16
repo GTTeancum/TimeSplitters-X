@@ -135,6 +135,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     display.drain();
     spin = 0;
     mode = setup.rules.mode;
+    difficulty = setup.rules.difficulty;
     number = setup.number;
     story = mode==7;
     for (auto &inv : inventory) inv = {};
@@ -217,7 +218,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         const auto &obj = items[i].object;
         pose += obj.jointCount*(obj.lightDirections ? 2u : 1u);
     }
-    if (!level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
+    if (!initDoors() || !level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
     rng = sequence;
     return true;
 }

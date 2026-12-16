@@ -1,6 +1,7 @@
 """Resolve fixed-level setup and navigation records from the verified USA disc."""
 from pathlib import Path
 import struct
+import math
 import sys
 
 
@@ -124,7 +125,35 @@ def pickup_catalog(image, number):
     return catalog
 
 
-def level_file(image, number, story, setup, data, path):
+def volumes(archive):
+    result = {}
+    with archive.open("rb") as f:
+        magic, table, size = struct.unpack("<4sII", f.read(12))
+        if magic != b"P4CK" or size % 60:
+            raise ValueError("Invalid background archive")
+        f.seek(table)
+        for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size)):
+            name = raw.partition(b"\0")[0].decode("ascii")
+            if not name.startswith("bg/level") or not length:
+                continue
+            if flags or length < 16:
+                raise ValueError("Invalid level volume header")
+            f.seek(start+12)
+            offset, = struct.unpack("<I", f.read(4))
+            if not offset:
+                continue
+            if offset+4 > length:
+                raise ValueError("Invalid volume offset")
+            f.seek(start+offset)
+            count, = struct.unpack("<I", f.read(4))
+            if offset+4+44*count > length:
+                raise ValueError("Invalid volume count")
+            result[name] = {row[0]: row[1:] for row in
+                            struct.iter_unpack("<II9f", f.read(44*count))}
+    return result
+
+
+def level_file(image, number, story, setup, data, path, boxes):
     title, code, tune, sky, glow, color = image.read("IIIiII", 0x333920+24*(number-1))
     if code != number:
         raise ValueError("Unexpected level metadata")
@@ -138,6 +167,20 @@ def level_file(image, number, story, setup, data, path):
             modes, model, x, y, z, yaw, extra = image.read("II4fi", setup[field]+28*i)
             kind, flags, name = image.model(model)
             props.extend(struct.pack("<4I4fi48s", modes, model, kind, flags, x, y, z, yaw, extra, name))
+            props.extend(bytes(24))
+    # Local-space travel for the sliding and lifting leaves. Some closed
+    # scenery uses a door model with no travel in the original setup.
+    travel = {169: (-1.5, 0), 170: (0.7, 0), 171: (0, 1.9), 172: (0, 1.9),
+              173: (-1.5, 0), 192: (2, 0), 193: (-2.75, 0), 280: (1.1, 0), 282: (0, 3)}
+    for i in range(setup[7]):
+        modes, model, volume, door = image.read("4I", setup[6]+16*i)
+        room, x, y, z, w, h, depth, pitch, yaw, roll = boxes[volume]
+        if pitch or roll or not door or model == 170:
+            raise ValueError("Unsupported door geometry")
+        dx, dy = travel.get(model, (0, 2.75 if model in (174,175,179,180,181,182,183) else 0))
+        kind, flags, name = image.model(model)
+        props.extend(struct.pack("<4I4fi48sI5f", modes, model, kind, flags, x, y, z,
+                                 math.degrees(yaw), door, name, room, w, h, depth, dx, dy))
     for i in range(setup[5]):
         row = list(image.read("Ii9I", setup[4]+48*i))
         row[6] = ids[row[6]]
@@ -159,9 +202,9 @@ def level_file(image, number, story, setup, data, path):
             zone = x, z, radius, grace
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
-    header = struct.pack("<4s5I9I4f48s", b"XLV7", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48s", b"XLV8", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
-                         len(starts)//12, len(props)//84, len(pickups)//44, len(escort)//4,
+                         len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset)
     with path.open("xb") as out:
         out.write(header+pads+arcs+starts+props+pickups+escort+pickup_catalog(image, number))
@@ -185,6 +228,7 @@ def build(source, target):
     target.mkdir()
     hud_fonts(image, target / "hud.xhf")
     arenas = []
+    boxes = volumes(source / "PAK/BG.PAK")
     with (source / "PAK/MISC.PAK").open("rb") as f:
         magic, table, size = struct.unpack("<4sII", f.read(12))
         if magic != b"P4CK" or size%60:
@@ -202,7 +246,8 @@ def build(source, target):
                     raise ValueError("Unsupported waypoint format")
                 f.seek(pos)
                 path = target / f"{'s' if story else 'a'}{number}.xlv"
-                level_file(image, number, story, setup, f.read(length), path)
+                level_file(image, number, story, setup, f.read(length), path,
+                           boxes.get(f"bg/level{number}/level{number}.raw", {}))
                 if story:
                     continue
                 modes = 0

@@ -55,6 +55,8 @@ class Collision {
     const Range *ranges = nullptr;
     const Floor *floors = nullptr;
     const Barrier *walls = nullptr;
+    Barrier panels[14*4]{};
+    unsigned panelCount=0;
     const XZ *points = nullptr;
     unsigned count = 0, bytes = 0;
 public:
@@ -64,6 +66,9 @@ public:
     void floorIn(unsigned room, Point p, uint16_t mask, Ground &best) const;
     void wallsIn(unsigned room, const Sweep &query, Contact &best) const;
     bool blocked(Point from, Point to, uint16_t mask) const;
+    void clearPanels() { panelCount=0; }
+    void panel(Point center, Point extent, float cosine, float sine);
+    void sweepPanels(const Sweep &query, Contact &best) const;
     static void collide(const Barrier &wall, unsigned room, unsigned id,
                         const Sweep &query, Contact &best);
 };

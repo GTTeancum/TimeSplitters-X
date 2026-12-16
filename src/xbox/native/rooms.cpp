@@ -122,6 +122,18 @@ Matrix Rooms::illuminate(Point position, LightPair &pair, unsigned ticks) const
     return colors;
 }
 
+bool Rooms::connect(unsigned a, unsigned b, bool open)
+{
+    if (!a || !b || a>count || b>count) return false;
+    const Room &r=get(a);
+    for (unsigned i=0;i<r.links;++i) {
+        unsigned id=links[r.first+i];
+        const auto &p=portal[id-1];
+        if (p.from==int(b) || p.to==int(b)) return setOpen(id,open);
+    }
+    return false;
+}
+
 bool Rooms::setOpen(unsigned id, bool open)
 {
     if (!id || id > portals) return false;
