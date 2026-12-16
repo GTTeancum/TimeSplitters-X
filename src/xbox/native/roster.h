@@ -85,7 +85,7 @@ struct Flight {
     Point origin, velocity;
     unsigned source, kind, age;
     float power;
-    unsigned rebounds=0;
+    unsigned rebounds=0, trailHandle=0;
 };
 
 struct ActionStats {

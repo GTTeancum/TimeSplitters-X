@@ -65,12 +65,13 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
-    if (setup.effectCount>65514 || (setup.effectCount && !setup.effects)) return false;
-    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+21]);
+    if (setup.effectCount>65513 || (setup.effectCount && !setup.effects)) return false;
+    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+22]);
     if (!art) return false;
     if (setup.effectCount) std::copy_n(setup.effects,setup.effectCount,art.get());
     for (auto name : Hud::assets) if (name) art[plan.effectCount++] = name;
     art[plan.effectCount++]=Effects::asset;
+    art[plan.effectCount++]=Effects::smokeAsset;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += capacity;
@@ -310,6 +311,10 @@ void Roster::report() const
         "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u\n",
         fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights);
     if (particles>0 && unsigned(particles)<sizeof line) xboxLogWrite(line,unsigned(particles));
+    const int smoke=std::snprintf(line,sizeof line,
+        "[TS:trails] emitted=%u peak=%u replaced=%u quadsAcrossViews=%u\n",
+        fx.smokeEmitted,fx.smokePeak,fx.smokeReplaced,fx.smokeDrawn);
+    if (smoke>0 && unsigned(smoke)<sizeof line) xboxLogWrite(line,unsigned(smoke));
     if (count) {
         const auto &light=session.game().environment().ambientReport();
         const int ambient=std::snprintf(line,sizeof line,
@@ -590,6 +595,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
         }
         world.addLight({{f.origin.x,f.origin.y,f.origin.z,1},color});
     }
+    if (advanced) effects.prepareSmoke();
     effects.light(world);
     extraOverlay = hud;
     overlayContext = context;

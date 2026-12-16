@@ -92,6 +92,7 @@ bool Roster::advanceBurstFlight(Flight &f)
             f.velocity=offset({},f.velocity,.99f);
         }
     }
+    effects.trail(f.origin,f.kind,f.age,local,session.sequence(),f.trailHandle);
     return true;
 }
 
