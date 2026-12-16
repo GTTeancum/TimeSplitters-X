@@ -26,14 +26,19 @@ class World {
         Mesh *mesh = nullptr; // Writable during level linking, published as const.
         ~Resident();
     };
-    struct Member { unsigned object, next, views=15; };
+    struct Member {
+        unsigned object, next;
+        uint16_t views=15, slot=0;
+    };
     struct RoomList {
         unsigned head, tail;
-        unsigned first[2], count[2];
+        unsigned first, firstBlock, blocks;
     };
-    // One entry per visible membership and populated pass. The low 24
-    // bits hold the instance and the top byte selects its cameras.
-    static constexpr unsigned objectMask=0xffffff;
+    // One ordered sequence per room. Each camera and pass addresses only
+    // its own entries, without four copies of the object or command list.
+    struct DrawBlock { uint32_t selected[2][4]; };
+    unsigned blockLimit=0;
+    std::unique_ptr<DrawBlock[]> blocks;
     std::unique_ptr<uint32_t[]> draws;
     std::unique_ptr<RoomList[]> lists;
     MeshArchive archive;
@@ -78,6 +83,7 @@ class World {
                     const char *skyName, unsigned budget);
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
+    bool prepareProp(unsigned member);
     bool prepareLists();
     bool drawSky(Commands &out, unsigned camera);
 public:

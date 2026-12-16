@@ -32,6 +32,7 @@ struct SceneStats {
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
     unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
+    unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
     unsigned linkedPrograms, linkedAlphaChanges;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned residentProps, visibleProps, animatedProps;
@@ -104,8 +105,8 @@ public:
     bool prepare(const Camera *views, unsigned count, Instance *instances, unsigned size,
                  Prepared *scratch, Joint *storage, unsigned slots);
     // Room traversal supplies the union of potential player masks per
-    // instance. Only visible instances need a pose. Intersect each portal
-    // separately when submitting so a second clip never loses geometry.
+    // instance. Only visible instances need a pose. Prop owners and actor
+    // windows determine the final per-camera clip before submission.
     using Animate = bool (*)(void *,unsigned);
     bool boundActor(unsigned id,unsigned &views);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,

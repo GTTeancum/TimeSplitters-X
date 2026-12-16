@@ -105,6 +105,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     prepared.reset();
     poses.reset();
     members.reset();
+    blocks.reset();
     draws.reset();
     lists.reset();
     residentProps=nullptr;
@@ -127,17 +128,19 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         if (!textures.select(textures.find(effects[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
     unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
-    // Link the two material passes for every mesh once. Each membership
-    // contributes at most one draw-list entry per pass across all views.
+    // Each nonempty room starts one block. Each further block requires
+    // another 32 memberships beyond that room's first entry.
     const unsigned total=n+count+unsigned(sky!=nullptr);
     const unsigned layerCount=2*total;
-    const unsigned bytes=layerCount*sizeof(MeshLayer)+2*linkLimit*sizeof(uint32_t)+
-                         n*sizeof(RoomList);
-    if (bytes>available || objectLimit>objectMask) return false;
+    blockLimit=n+limits.links/32;
+    const unsigned bytes=layerCount*sizeof(MeshLayer)+linkLimit*sizeof(uint32_t)+
+                         n*sizeof(RoomList)+blockLimit*sizeof(DrawBlock);
+    if (bytes>available) return false;
     layers.reset(new (std::nothrow) MeshLayer[layerCount]);
-    draws.reset(new (std::nothrow) uint32_t[2*linkLimit]);
+    draws.reset(new (std::nothrow) uint32_t[linkLimit]);
+    blocks.reset(new (std::nothrow) DrawBlock[blockLimit]);
     lists.reset(new (std::nothrow) RoomList[n]);
-    if (!layers || !draws || !lists) return false;
+    if (!layers || !draws || !blocks || !lists) return false;
     available-=bytes;
     if (!loadGlass(available)) return false;
     for (unsigned i=0;i<total;++i) {
@@ -188,7 +191,9 @@ bool World::bindProps(const Placement *items,unsigned count,Scene::Animate anima
             if (room>=n || used==linkLimit) return false;
             auto &list=lists[room];
             if (list.tail==end) list.tail=used;
-            members[used]={n+i,list.head};
+            // The links for one prop are consecutive in placement order,
+            // even though each room has a different traversal chain.
+            members[used]={n+i,list.head,0,uint16_t(j)};
             list.head=used++;
         }
     }
@@ -251,7 +256,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
                     }
                 if (used==linkLimit) return false;
                 auto &head=dynamicHead(owner[v]-1);
-                members[used]={base+i,head,group};
+                members[used]={base+i,head,uint16_t(group)};
                 head=used++;
                 mask&=~group;
             }
@@ -274,52 +279,109 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
     return frameReady;
 }
 
+bool World::prepareProp(unsigned member)
+{
+    const unsigned id=members[member].object;
+    const unsigned n=rooms.size(), slot=id-n;
+    auto &item=prepared[id];
+    item.considered=true;
+    const auto &p=residentProps[slot];
+    if (!p.object.playerMask) return true;
+    objects[id]=p.object;
+    objects[id].mesh=assets[n+p.model].mesh;
+    item.layers=modelLayers(p.model);
+    if (p.roomCount==1) {
+        members[member].views=15;
+        return scene.include(id,rooms.viewMask(p.rooms[0]),animateProp,propContext,slot);
+    }
+    auto *links=members.get()+(member-members[member].slot);
+    unsigned mask=0;
+    for (unsigned j=0;j<p.roomCount;++j) {
+        const unsigned views=rooms.viewMask(p.rooms[j]);
+        links[j].views=uint16_t(views);
+        mask|=views;
+    }
+    if (!scene.include(id,mask,animateProp,propContext,slot)) return false;
+    if (!item.views) return true;
+
+    // propSetRoom chooses one visible room per player. The smallest
+    // portal depth wins, with the first candidate winning equal depths.
+    // Select all four owners before any room can queue the prop.
+    unsigned owners[4]{};
+    int depths[4]{};
+    unsigned assigned=0;
+    for (unsigned j=0;j<p.roomCount;++j) {
+        unsigned candidates=links[j].views&item.views;
+        links[j].views=0;
+        for (;candidates;candidates&=candidates-1) {
+            const unsigned v=__builtin_ctz(candidates), bit=1u<<v;
+            const int depth=rooms.visibility(v,p.rooms[j]).depth;
+            if (assigned&bit) {
+                ++scene.stats.duplicatePropRooms;
+                if (depth>=depths[v]) continue;
+            }
+            assigned|=bit;
+            depths[v]=depth;
+            owners[v]=j;
+        }
+    }
+    for (;assigned;assigned&=assigned-1) {
+        const unsigned v=__builtin_ctz(assigned);
+        links[owners[v]].views|=uint16_t(1u<<v);
+        ++scene.stats.propOwners;
+    }
+    return true;
+}
+
 bool World::prepareLists()
 {
     const unsigned n=rooms.size();
-    unsigned cursor[2]={0,linkLimit};
+    unsigned cursor=0,used=0;
     for (unsigned row=0;row<rooms.activeRooms();++row) {
         const unsigned roomId=rooms.activeRoom(row);
         const unsigned i=roomId-1;
         const unsigned views=rooms.viewMask(roomId);
         auto &list=lists[i];
-        list.first[0]=cursor[0];
-        list.first[1]=cursor[1];
+        list.first=cursor;
+        list.firstBlock=used;
         prepared[i].layers=layers.get()+2*i;
         if (!scene.include(i,views)) return false;
         // Keep authored props, dynamic actors and room geometry in their
-        // original order. A prop spanning rooms keeps each portal's clip.
+        // original order. Both passes address this same sequence.
         for (unsigned k=list.head;k!=end;k=members[k].next) {
             ++scene.stats.memberships;
             const auto &member=members[k];
             const unsigned id=member.object;
             auto &item=prepared[id];
-            if (id>=n && id<n+propCount && !item.considered) {
-                item.considered=true;
-                const auto &p=residentProps[id-n];
-                if (!p.object.playerMask) continue;
-                unsigned mask=views;
-                for (unsigned j=0;j<p.roomCount;++j)
-                    if (p.rooms[j]!=i+1) mask|=rooms.viewMask(p.rooms[j]);
-                objects[id]=p.object;
-                objects[id].mesh=assets[n+p.model].mesh;
-                item.layers=modelLayers(p.model);
-                if (!scene.include(id,mask,animateProp,propContext,id-n)) return false;
-            }
+            if (id>=n && id<n+propCount && !item.considered && !prepareProp(k)) return false;
             const unsigned mask=views&member.views&item.views;
             if (!mask) continue;
-            for (unsigned layer=0;layer<2;++layer) {
-                const unsigned part=objects[id].part;
-                if (part && (!item.layers[layer].parts || part>=objects[id].mesh->partCount)) return false;
-                if (!item.layers[layer].range(part).count) continue;
-                if (cursor[layer]>=(layer+1)*linkLimit) return false;
-                draws[cursor[layer]++]=id|(mask<<24);
+            const unsigned part=objects[id].part;
+            if (part && (part>=objects[id].mesh->partCount || !item.layers[0].parts ||
+                         !item.layers[1].parts)) return false;
+            const bool opaque=item.layers[0].range(part).count!=0;
+            const bool alpha=item.layers[1].range(part).count!=0;
+            if (!opaque && !alpha) continue;
+            if (cursor==linkLimit) return false;
+            const unsigned lane=(cursor-list.first)&31;
+            if (!lane) {
+                if (used==blockLimit) return false;
+                blocks[used++]={};
             }
+            draws[cursor++]=id;
+            auto &block=blocks[used-1];
+            const unsigned bit=1u<<lane;
+            for (unsigned m=mask;m;m&=m-1) {
+                const unsigned v=__builtin_ctz(m);
+                if (opaque) block.selected[0][v]|=bit;
+                if (alpha) block.selected[1][v]|=bit;
+            }
+            scene.stats.passEntries+=unsigned(opaque)+unsigned(alpha);
         }
-        for (unsigned layer=0;layer<2;++layer)
-            list.count[layer]=cursor[layer]-list.first[layer];
+        list.blocks=used-list.firstBlock;
     }
-    scene.stats.passEntries=cursor[0]+cursor[1]-linkLimit;
+    scene.stats.scheduledObjects=cursor;
+    scene.stats.drawBlocks=used;
     return true;
 }
 
@@ -451,7 +513,6 @@ bool World::draw(Commands &out, unsigned camera)
     if (!n) return false;
     scene.invalidateState();
     if (sky && !drawSky(out,camera)) return false;
-    const unsigned bit=1u<<(24+camera);
     for (unsigned i = 0; i < n; ++i) {
         const unsigned id = rooms.at(camera, i);
         const auto &list=lists[id-1];
@@ -459,16 +520,18 @@ bool World::draw(Commands &out, unsigned camera)
         // clips within it. Actor windows inherit that same invariant.
         const Clip portal=rooms.visibility(camera,id).clip;
         for (unsigned layer=0;layer<2;++layer) {
-            const uint32_t *span=draws.get()+list.first[layer];
-            for (unsigned j=0;j<list.count[layer];++j) {
-                if (!(span[j]&bit)) continue;
-                const unsigned index=span[j]&objectMask;
-                const auto &item=prepared[index];
-                const auto &object=objects[index];
-                const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
-                const Visit visit{&object,item.pose,clip,camera};
-                ++scene.stats.roomVisits;
-                if (!scene.replay(out,visit,item.layers[layer])) return false;
+            for (unsigned j=0;j<list.blocks;++j) {
+                uint32_t selected=blocks[list.firstBlock+j].selected[layer][camera];
+                const auto *span=draws.get()+list.first+32*j;
+                for (;selected;selected&=selected-1) {
+                    const unsigned index=span[__builtin_ctz(selected)];
+                    const auto &item=prepared[index];
+                    const auto &object=objects[index];
+                    const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
+                    const Visit visit{&object,item.pose,clip,camera};
+                    ++scene.stats.roomVisits;
+                    if (!scene.replay(out,visit,item.layers[layer])) return false;
+                }
             }
         }
     }

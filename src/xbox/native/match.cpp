@@ -105,11 +105,26 @@ bool Match::place(unsigned index, const Point *drop)
     item.rooms = entry.rooms;
     item.roomCount = 0;
     const Rooms &rooms = world.graph();
-    for (unsigned id=1; id<=rooms.size() && item.roomCount<10; ++id) {
-        const auto &r = rooms.get(id);
-        if (b.upper.x<r.lower.x || b.upper.y<r.lower.y || b.upper.z<r.lower.z ||
-            b.lower.x>r.upper.x || b.lower.y>r.upper.y || b.lower.z>r.upper.z) continue;
-        entry.rooms[item.roomCount++] = uint16_t(id);
+    // Room membership uses the yaw-rotated local center and the original
+    // mesh extents. Keep the larger animated bounds above for culling only.
+    const auto &box=mesh->bounds();
+    const float x=(box.minX+box.maxX)*.5f, z=(box.minZ+box.maxZ)*.5f;
+    const Point center{p.x+c*x+s*z,p.y+(box.minY+box.maxY)*.5f,p.z-s*x+c*z};
+    const bool volume=!pickup && (entry.source->kind==4 || entry.source->kind==256);
+    const unsigned home=volume ? 0 : world.roomAt(center,.1f,0xffff);
+    if (home) {
+        entry.rooms[item.roomCount++]=uint16_t(home);
+    } else {
+        const auto model=pickup ? pickup->model : entry.source->model;
+        const float radius=std::max(box.maxX-box.minX,box.maxZ-box.minZ)*(model==310 ? 1.f : .5f);
+        const float halfHeight=(box.maxY-box.minY)*.5f;
+        for (unsigned id=1; id<=rooms.size() && item.roomCount<10; ++id) {
+            const auto &r=rooms.get(id);
+            if (center.x+radius<r.lower.x || center.y+halfHeight<r.lower.y || center.z+radius<r.lower.z ||
+                center.x-radius>r.upper.x || center.y-halfHeight>r.upper.y || center.z-radius>r.upper.z)
+                continue;
+            entry.rooms[item.roomCount++]=uint16_t(id);
+        }
     }
     if (!item.roomCount) {
         const unsigned room = world.roomAt(p,0.1f,0xffff);

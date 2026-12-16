@@ -184,6 +184,11 @@ void Display::report()
         Decimal(submits.roomVisits*perFrame).text,Decimal(submits.modelRuns*perFrame).text,
         Decimal(submits.modelDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:roomLists] objectsPerFrame=%s blocksPerFrame=%s multiRoomPropViewsPerFrame=%s "
+        "duplicateRoomsExcludedPerFrame=%s\n",
+        Decimal(submits.scheduledObjects*perFrame).text,Decimal(submits.drawBlocks*perFrame).text,
+        Decimal(submits.propOwners*perFrame).text,Decimal(submits.duplicatePropRooms*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:submission] meshCallsPerFrame=%s linkedDrawsPerFrame=%s "
         "residentMaterialWordsPerFrame=%s liveStateWordsPerFrame=%s\n",
         Decimal((submits.roomRuns+submits.characterRuns+submits.modelRuns)*perFrame).text,
@@ -418,6 +423,10 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.characterDraws += stats.characterDraws;
     submits.memberships += stats.memberships;
     submits.passEntries += stats.passEntries;
+    submits.scheduledObjects += stats.scheduledObjects;
+    submits.drawBlocks += stats.drawBlocks;
+    submits.propOwners += stats.propOwners;
+    submits.duplicatePropRooms += stats.duplicatePropRooms;
     submits.roomVisits += stats.roomVisits;
     submits.modelRuns += stats.modelRuns;
     submits.modelDraws += stats.modelDraws;
