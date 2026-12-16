@@ -33,7 +33,8 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             if (!binding.resolve(textures,d,pass)) return false;
             uint32_t scratch[128];
             Commands out{scratch,scratch+128};
-            if (previous && d.shader==previous->shader && (!separateParts || previous->part==d.part) &&
+            if (previous && !d.glassGroup() && !previous->glassGroup() &&
+                d.shader==previous->shader && (!separateParts || previous->part==d.part) &&
                 (!articulated || d.shader==Shader::Actor ||
                  mesh.parts()[d.part].palette[0]==mesh.parts()[previous->part].palette[0])) {
                 // Entering a textured run takes six register pairs, four
@@ -106,7 +107,14 @@ bool Scene::replay(Commands &commands,const Visit &visit,const MeshLayer &layer)
     for (unsigned i=span.first;i<span.first+span.count;++i) {
         const MeshRun &run=layer.runs[i];
         const Draw &d=mesh.draws()[run.first];
-        if (!submit(commands,run.initial,layer.pass,visit,d)) return false;
+        GlassGroup *group=nullptr;
+        if (d.glassGroup()) {
+            if (!layer.glass) return false;
+            auto &g=layer.glass[d.glassGroup()-1];
+            if (g.missing==d.vertexCount/4) { ++stats.glassSkipped; continue; }
+            if (g.missing) group=&g;
+        }
+        if (!submit(commands,run.initial,layer.pass,visit,d,group)) return false;
         if (visit.object->actor) ++stats.characterRuns;
         else if (d.shader==Shader::Room) ++stats.roomRuns;
         else ++stats.modelRuns;

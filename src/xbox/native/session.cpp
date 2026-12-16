@@ -43,7 +43,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, shared burst, rebound and story cues.
-    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+32*2+2+6+4+2+2+2]);
+    std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+32*2+2+6+4+2+2+2+4]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
@@ -52,6 +52,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         cues[total++]=24;
         cues[total++]=25;
     }
+    if (match.environment().glassCount())
+        for (unsigned id=201;id<=204;++id) cues[total++]=uint16_t(id);
     if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
     if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
     if (setup.rules.mode==7 && setup.number==8 && setup.rules.difficulty) cues[total++]=43;

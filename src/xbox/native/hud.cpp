@@ -315,6 +315,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     if (r.scenario) {
         if (r.rules.barrelBlast()) std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
+        else if (r.rules.glassChallenge()) std::snprintf(buf,sizeof buf,"%u",game.environment().glassLeft());
         else r.scenario->format(buf,sizeof buf,r.challengeValue);
         b.text(0,buf,320,8,1);
         if (r.objective.deadline) {

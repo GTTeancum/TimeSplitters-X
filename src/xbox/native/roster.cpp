@@ -167,6 +167,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
+    if (plan.rules.glassChallenge() && !world.glassCount()) { session.end(); return false; }
     for (unsigned i=0;i<stand.header.sites;++i) {
         const auto *mesh=world.model(stand.models[i].model);
         if (stand.sites[i].waypoint>=map.waypointCount() || !mesh || !*mesh->shapeCount() ||
@@ -278,6 +279,13 @@ void Roster::report() const
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const auto &scenery=session.game().environment();
+    if (scenery.glassCount()) {
+        const int glass=std::snprintf(line,sizeof line,
+            "[TS:glass] panes=%u intact=%u breaks=%u levelTicks=%u\n",
+            scenery.glassCount(),scenery.glassLeft(),scenery.glassBreaks(),time.level);
+        if (glass>0 && unsigned(glass)<sizeof line) xboxLogWrite(line,unsigned(glass));
+    }
     if (session.game().defenseCount()) {
         const auto &game=session.game();
         const int damage=std::snprintf(line,sizeof line,
@@ -588,6 +596,7 @@ bool Roster::simulateTick()
 {
     if (time.elapsed) {
         effects.advance(time.elapsed);
+        session.game().environment().tickGlass(time.elapsed,rules.mode!=7 && !(rules.flags&64));
         for (unsigned i=0;i<local;++i) {
             const auto &m=session.motion(i);
             const float speed=std::sqrt(m.momentum.x*m.momentum.x+m.momentum.z*m.momentum.z);

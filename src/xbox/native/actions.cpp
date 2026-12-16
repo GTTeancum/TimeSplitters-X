@@ -184,6 +184,21 @@ void Roster::act(unsigned slot)
     emit(slot,p,dir,rule);
 }
 
+void Roster::hitGlass(Point from,Point to,float power)
+{
+    auto &game=session.game();
+    World::GlassBreak events[5];
+    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events);
+    for (unsigned i=0;i<broken;++i) {
+        float volume=0;
+        for (unsigned j=0;j<local;++j) {
+            const float d=length2(minus(game.local().views[j].eye,events[i].origin));
+            volume=std::max(volume,1.f/std::sqrt(1.f+d*.04f));
+        }
+        session.effect(events[i].cue,volume,volume);
+    }
+}
+
 bool Roster::advanceFlight(Flight &f)
 {
     if (f.kind>=8) return advanceBurstFlight(f);
@@ -213,7 +228,12 @@ bool Roster::advanceFlight(Flight &f)
         if (t<nearest) { nearest=t; target=count+i; }
     }
     const Point end = add(f.origin,d,std::min(1.f,nearest));
-    if (game.environment().collision().blocked(f.origin,end,114)) {
+    auto &world=game.environment();
+    SegmentHit wall{};
+    const bool checkGlass=world.glassLeft()!=0;
+    const bool blocked=world.collision().blocked(f.origin,end,114,checkGlass ? &wall : nullptr);
+    if (checkGlass) hitGlass(f.origin,add(f.origin,minus(end,f.origin),wall.fraction),f.power);
+    if (blocked && (!checkGlass || wall.fraction<1)) {
         ++actions.stopped;
         return false;
     }

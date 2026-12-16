@@ -2,6 +2,7 @@
 #include "collision.h"
 
 namespace tsx {
+class Random;
 struct ModelRequest {
     const char *name;
     unsigned room;
@@ -48,6 +49,16 @@ class World {
     unsigned viewCount = 0;
     std::unique_ptr<Resident[]> assets;
     std::unique_ptr<MeshLayer[]> layers;
+    struct Pane {
+        Point corners[4], low, high;
+        GlassGroup *group;
+        unsigned bit, timer=0;
+        float damage=0;
+    };
+    std::unique_ptr<Pane[]> panes;
+    std::unique_ptr<GlassGroup[]> glass;
+    unsigned paneCount=0, intact=0, shattered=0;
+    bool loadGlass(unsigned &budget);
     std::unique_ptr<Instance[]> objects;
     std::unique_ptr<Prepared[]> prepared;
     std::unique_ptr<Joint[]> poses;
@@ -84,6 +95,12 @@ public:
     void addLight(MovingLight light) { scene.addLight(light); }
     Joint *sample(const MotionPose &pose, const Mesh &mesh);
     bool draw(Commands &out, unsigned camera);
+    unsigned glassCount() const { return paneCount; }
+    unsigned glassLeft() const { return intact; }
+    unsigned glassBreaks() const { return shattered; }
+    void tickGlass(unsigned ticks,bool restore);
+    struct GlassBreak { Point origin; unsigned cue; };
+    unsigned hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5]);
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }

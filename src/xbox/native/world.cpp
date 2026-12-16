@@ -1,4 +1,6 @@
 #include "world.h"
+#include "level.h"
+#include <cstring>
 #include <xboxkrnl/xboxkrnl.h>
 #include <algorithm>
 #include <new>
@@ -95,6 +97,9 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     if (count > 65535 || limits.instances > 65535 || limits.joints > 65535 ||
         limits.links > 65535 || !limits.geometryAndTextures) return false;
     assets.reset();
+    panes.reset();
+    glass.reset();
+    paneCount=intact=shattered=0;
     layers.reset();
     objects.reset();
     prepared.reset();
@@ -134,6 +139,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     lists.reset(new (std::nothrow) RoomList[n]);
     if (!layers || !draws || !lists) return false;
     available-=bytes;
+    if (!loadGlass(available)) return false;
     for (unsigned i=0;i<total;++i) {
         const bool separate=i>=n && i<n+count && models[i-n].separateParts;
         for (unsigned layer=0;layer<2;++layer)
@@ -333,6 +339,105 @@ bool World::drawSky(Commands &out, unsigned camera)
         if (!scene.replay(out,visit,layers[2*(rooms.size()+modelCount)+layer])) return false;
     scene.invalidateState();
     return true;
+}
+
+bool World::loadGlass(unsigned &budget)
+{
+    unsigned groups=0;
+    for (unsigned i=0;i<rooms.size();++i) {
+        const auto &mesh=*assets[i].mesh;
+        for (unsigned j=0;j<mesh.drawCount;++j) {
+            const auto &d=mesh.draws()[j];
+            if (!d.glassGroup()) continue;
+            ++groups;
+            paneCount+=d.vertexCount/4;
+        }
+    }
+    if (!groups) return true;
+    const uint64_t bytes=uint64_t(groups)*sizeof(GlassGroup)+uint64_t(paneCount)*sizeof(Pane);
+    if (bytes>budget) return false;
+    panes.reset(new(std::nothrow) Pane[paneCount]);
+    glass.reset(new(std::nothrow) GlassGroup[groups]);
+    if (!panes || !glass) return false;
+    budget-=unsigned(bytes);
+    groups=0;
+    for (unsigned i=0;i<rooms.size();++i) {
+        const auto &mesh=*assets[i].mesh;
+        auto &layer=layers[2*i+1];
+        for (unsigned j=0;j<mesh.drawCount;++j) {
+            const auto &d=mesh.draws()[j];
+            if (!d.glassGroup()) continue;
+            auto *group=glass.get()+groups++;
+            if (!layer.glass) layer.glass=group;
+            for (unsigned k=0;k<d.vertexCount/4;++k) {
+                auto &p=panes[intact++];
+                p.group=group;
+                p.bit=1u<<k;
+                for (unsigned c=0;c<4;++c) {
+                    auto &v=p.corners[c];
+                    std::memcpy(&v,mesh.vertices(d)+(4*k+c)*d.stride(),sizeof v);
+                    if (!c) p.low=p.high=v;
+                    p.low={std::min(p.low.x,v.x),std::min(p.low.y,v.y),std::min(p.low.z,v.z)};
+                    p.high={std::max(p.high.x,v.x),std::max(p.high.y,v.y),std::max(p.high.z,v.z)};
+                }
+            }
+        }
+    }
+    return true;
+}
+
+void World::tickGlass(unsigned ticks,bool restore)
+{
+    if (!restore || intact==paneCount) return;
+    for (unsigned i=0;i<paneCount;++i) {
+        auto &p=panes[i];
+        if (!p.timer) continue;
+        p.timer-=std::min(ticks,p.timer);
+        if (p.timer) continue;
+        p.damage=0;
+        p.group->change(p.bit,false);
+        ++intact;
+    }
+}
+
+unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5])
+{
+    if (!intact || !(power>0)) return 0;
+    const Point low{std::min(from.x,to.x),std::min(from.y,to.y),std::min(from.z,to.z)};
+    const Point high{std::max(from.x,to.x),std::max(from.y,to.y),std::max(from.z,to.z)};
+    auto diff=[](Point a,Point b) { return Point{a.x-b.x,a.y-b.y,a.z-b.z}; };
+    auto dot=[](Point a,Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; };
+    auto cross=[](Point a,Point b) {
+        return Point{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+    };
+    const Point delta=diff(to,from);
+    auto intersects=[&](Point a,Point b,Point c) {
+        const Point e=diff(b,a), f=diff(c,a), h=cross(delta,f), s=diff(from,a);
+        const float det=dot(e,h);
+        if (det>-1e-8f && det<1e-8f) return false;
+        const float inv=1.f/det, u=dot(s,h)*inv;
+        if (u<0 || u>1) return false;
+        const Point q=cross(s,e);
+        const float v=dot(delta,q)*inv, t=dot(f,q)*inv;
+        return v>=0 && u+v<=1 && t>0 && t<=1;
+    };
+    unsigned hits=0, count=0;
+    for (unsigned i=0;i<paneCount && hits<5;++i) {
+        auto &p=panes[i];
+        if (p.timer || low.x>p.high.x || high.x<p.low.x || low.y>p.high.y ||
+            high.y<p.low.y || low.z>p.high.z || high.z<p.low.z) continue;
+        const auto *v=p.corners;
+        if (!intersects(v[0],v[1],v[2]) && !intersects(v[2],v[1],v[3])) continue;
+        ++hits;
+        p.damage+=power;
+        if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) continue;
+        p.timer=60*60;
+        p.group->change(p.bit,true);
+        --intact;
+        ++shattered;
+        events[count++]={v[1],201+(random.next()&3)};
+    }
+    return count;
 }
 
 bool World::draw(Commands &out, unsigned camera)

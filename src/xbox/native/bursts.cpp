@@ -58,6 +58,7 @@ bool Roster::advanceBurstFlight(Flight &f)
             }
         }
     }
+    if (game.environment().glassLeft()) hitGlass(f.origin,offset(f.origin,d,hit.fraction),f.power);
     if ((impact && !timed) || f.age>=180) {
         const Point center=offset(f.origin,d,impact ? hit.fraction : 0);
         auto &rng=session.sequence();

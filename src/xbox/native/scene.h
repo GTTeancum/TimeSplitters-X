@@ -30,6 +30,7 @@ struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
+    unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned linkedPrograms, linkedAlphaChanges;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
@@ -50,6 +51,7 @@ struct MeshLayer {
     };
     std::unique_ptr<MeshRun[]> runs;
     std::unique_ptr<Range[]> parts;
+    GlassGroup *glass=nullptr;
     Range whole;
     Pass pass{};
     const Range &range(unsigned part) const { return part ? parts[part] : whole; }
@@ -111,6 +113,6 @@ public:
     bool replay(Commands &commands,const Visit &visit,const MeshLayer &layer);
 private:
     bool submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
-                const Visit &visit, const Draw &draw);
+                const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);
 };
 }

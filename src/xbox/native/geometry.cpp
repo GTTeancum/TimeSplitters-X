@@ -97,9 +97,9 @@ bool Geometry::setView(Commands &out, const View &view)
 
 namespace {
 template<class Emit>
-bool poseConstants(Commands &out,ConstantPacket *packet,unsigned words,Emit emit)
+bool sharedCommands(Commands &out,ConstantPacket *packet,unsigned words,Emit emit)
 {
-    // A shared pose lives in the same fenced command storage as its callers.
+    // Shared commands live in the same fenced storage as their callers.
     // The call returns before the mesh call, so PFIFO never nests calls.
     const bool shared=packet && packet->shared && out.owner;
     if (packet && out.canReplay(*packet,words)) {
@@ -127,7 +127,7 @@ bool poseConstants(Commands &out,ConstantPacket *packet,unsigned words,Emit emit
 
 bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors)
 {
-    return poseConstants(out,&palette.packet,actorWords,[&] {
+    return sharedCommands(out,&palette.packet,actorWords,[&] {
         // NV2A exposes eight consecutive float4 constant methods per packet.
         for (unsigned i=0;i<54;i+=8)
             constants(out,35+i,palette.columns+i,i==48 ? 6 : 8);
@@ -139,7 +139,7 @@ bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors
 bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColors,
                         ConstantPacket *packet)
 {
-    return poseConstants(out,packet,modelWords(lightColors!=nullptr),[&] {
+    return sharedCommands(out,packet,modelWords(lightColors!=nullptr),[&] {
         constants(out,0,joint.world.rows,4);
         if (lightColors) {
             constants(out,4,joint.lightDirections.rows,4);
@@ -208,7 +208,7 @@ bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacke
     auto uploadRows=[&](unsigned start,const Float4 *data,unsigned n) {
         for (unsigned i=0;i<n;i+=8) constants(out,start+i,data+i,n-i<8 ? n-i : 8);
     };
-    if (!poseConstants(out,&packet,rowWords(count*2),[&] {
+    if (!sharedCommands(out,&packet,rowWords(count*2),[&] {
         uploadRows(35,world,count*2);
     })) return false;
     uploadRows(67,screen,count);
@@ -342,6 +342,25 @@ bool Geometry::linkNext(Mesh &mesh,const Draw &previous,const Draw &next,
     std::memcpy(entry,material,words*sizeof(uint32_t));
     *tail=(uint32_t(reinterpret_cast<uintptr_t>(entry))&0x03ffffffu)|1u;
     return true;
+}
+
+bool Geometry::glass(Commands &out,const Mesh &mesh,const Draw &d,GlassGroup &group)
+{
+    // Only partially broken groups need a filtered packet. Leave resident
+    // vertices and commands intact for earlier frames still on the GPU.
+    const unsigned panes=d.vertexCount/4, pairs=3*(panes-group.missing);
+    return sharedCommands(out,&group.packet,Draw::prefixWords+1+pairs+2,[&] {
+        const auto *source=mesh.packet(d);
+        std::memcpy(out.cursor,source,Draw::prefixWords*4);
+        out.cursor+=Draw::prefixWords;
+        header(out,0x40000000u|NV097_ARRAY_ELEMENT16,pairs);
+        source+=Draw::prefixWords+1;
+        for (unsigned i=0;i<panes;++i) if (!(group.broken&(1u<<i))) {
+            std::memcpy(out.cursor,source+3*i,12);
+            out.cursor+=3;
+        }
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    });
 }
 
 bool Geometry::draw(Commands &out,const Mesh &mesh,const Draw &d)

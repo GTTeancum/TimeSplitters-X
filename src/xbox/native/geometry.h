@@ -9,6 +9,17 @@ struct ConstantPacket {
     uint16_t words;
     bool shared;
 };
+struct GlassGroup {
+    ConstantPacket packet{};
+    uint32_t broken=0;
+    unsigned missing=0;
+    void change(unsigned bit,bool remove) {
+        if (remove) { broken|=bit; ++missing; }
+        else { broken&=~bit; --missing; }
+        packet={};
+        packet.shared=true;
+    }
+};
 struct ActorPalette {
     Float4 columns[54];
     Matrix directions;
@@ -77,5 +88,6 @@ struct Geometry {
                          ConstantPacket *packet);
     // The caller binds material, viewport and clip state in scene order.
     static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
+    static bool glass(Commands &out,const Mesh &mesh,const Draw &draw,GlassGroup &group);
 };
 }

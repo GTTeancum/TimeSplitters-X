@@ -261,7 +261,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
 }
 
 bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass &pass,
-                   const Visit &visit, const Draw &d)
+                   const Visit &visit, const Draw &d,GlassGroup *glass)
 {
     const auto &object = *visit.object;
     const Mesh &mesh = *object.mesh;
@@ -280,7 +280,8 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
                              loadModel ? Geometry::modelWords(lit)+3 : 0;
-    if (!commands.reserve(30+128+poseWords+1)) return false;
+    const unsigned geometryWords=glass ? d.packetWords()+2-3*glass->missing : 1;
+    if (!commands.reserve(30+128+poseWords+geometryWords)) return false;
     Commands pending = commands;
     MaterialState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
@@ -304,7 +305,12 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
             if (packet && packet->call) ++stats.modelPackets;
         }
     }
-    if (!Geometry::draw(pending, mesh, d)) return false;
+    if (glass) {
+        auto *start=pending.cursor;
+        if (!Geometry::glass(pending,mesh,d,*glass)) return false;
+        if (pending.cursor-start==1) ++stats.glassReplays;
+        else ++stats.glassPackets;
+    } else if (!Geometry::draw(pending, mesh, d)) return false;
     commands = pending;
     if (actor) {
         currentActor=object.actor;
@@ -318,8 +324,8 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     materials = state;
     stats.liveStateWords+=stateWords;
     ++stats.draws;
-    stats.residentWords+=d.packetWords();
-    stats.triangles += d.indexCount / 3;
+    if (!glass) stats.residentWords+=d.packetWords();
+    stats.triangles += d.indexCount / 3 - (glass ? 2*glass->missing : 0);
     return true;
 }
 }

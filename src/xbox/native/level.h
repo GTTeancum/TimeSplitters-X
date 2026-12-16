@@ -18,6 +18,7 @@ struct Rules {
     uint32_t creationMask() const;
     uint32_t spawnMask() const;
     bool barrelBlast() const { return (flags&32) && challenge==15; }
+    bool glassChallenge() const { return (flags&32) && challenge>=9 && challenge<=11; }
 };
 struct Waypoint {
     uint32_t reference, flags;

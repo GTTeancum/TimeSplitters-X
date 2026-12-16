@@ -267,7 +267,39 @@ def draw_packets(draws, indices):
     return packets
 
 
-def mesh(data, textures, obj, character=None, room=False, world_space=False):
+def append_glass(data, textures, room, part, vertices, indices, draws, low, high):
+    root, = struct.unpack_from("<I", data, 4)
+    table, = struct.unpack_from("<I", data, root + room*44 + 16)
+    previous, group, count = None, 0, 0
+    while table:
+        pane, = struct.unpack_from("<I", data, table)
+        if not pane:
+            break
+        table += 4
+        damage, slot, reflection, corners = struct.unpack_from("<fIII", data, pane)
+        if damage != 0 or reflection > 1 or corners != 4:
+            raise ValueError("Invalid room glass")
+        texture = struct.unpack_from("<3I", data, textures + slot*16)
+        if previous != texture or count == 32:
+            previous, count = texture, 0
+            group += 1
+            draws.extend(struct.pack("<4I2I2H2BH", *texture, group, align(vertices, 16),
+                                     align(indices, 4), 0, 0, 1, 1, part))
+        for corner in (1, 0, 2, 3):
+            x, y, z, s, t, q = struct.unpack_from("<6f", data, pane+16+40*corner)
+            for axis, value in enumerate((x, y, z)):
+                low[axis] = min(low[axis], value)
+                high[axis] = max(high[axis], value)
+            if reflection:
+                s, t, q = (s+1)*.5, (q+1)*.5, 1.
+            vertices.extend(struct.pack("<6fI", x, y, z, s, t, q, 0x7f7f7f7f))
+        indices.extend(struct.pack("<6H", *(4*count+i for i in (0,1,2,2,1,3))))
+        count += 1
+        struct.pack_into("<HH", draws, len(draws)-8, count*4, count*6)
+    return group
+
+
+def mesh(data, textures, obj, character=None, room=0, world_space=False):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
     if world_space and (joints or lighting):
         raise ValueError("Room requires a model transform or dynamic lighting")
@@ -315,6 +347,9 @@ def mesh(data, textures, obj, character=None, room=False, world_space=False):
                 if mode == 4 and not pose:
                     raise ValueError("Multi-joint draw requires a character palette")
                 shader = 1 if world_space else 5 if pose and mode in (3, 4) else mode
+                if world_space:
+                    # The last native room material word indexes mutable glass groups.
+                    texture = (*texture[:3], 0)
                 key = (texture, mode)
                 added = 3 * (sum(lengths) - 2 * len(lengths))
                 if added > 65535:
@@ -373,6 +408,12 @@ def mesh(data, textures, obj, character=None, room=False, world_space=False):
         hierarchy.extend(struct.pack("<6b2B3bBHH", kind, joint, parent, child, sibling, link,
                                      flags, extra, *palette, region, first_draw, len(draws)//32 - first_draw))
     ambient = ambient_index(draws, vertices, indices) if room else bytes(8)
+    if world_space:
+        first = len(draws)//32
+        groups = append_glass(data, textures, room, parts, vertices, indices, draws, low, high)
+        if groups:
+            hierarchy.extend(struct.pack("<12xHH", first, groups))
+            parts += 1
     indices = draw_packets(draws, indices)
     result = bytearray(32) + hierarchy + draws
     result.extend(skeleton)
@@ -576,7 +617,7 @@ def build(folder, output):
                         character = roster.get(name)
                         # Tiles have room graphs too, but their placement
                         # and orientation belong to the map that uses them.
-                        blob = mesh(data, textures, obj, character, room != 0,
+                        blob = mesh(data, textures, obj, character, room,
                                     world_space=room != 0 and archive == "BG.PAK")
                         if character:
                             index, female, scale, _ = character
@@ -592,7 +633,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSD", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSE", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

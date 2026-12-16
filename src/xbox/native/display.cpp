@@ -174,6 +174,10 @@ void Display::report()
         Decimal(submits.visibleRooms*perFrame).text,
         Decimal(submits.roomRuns*perFrame).text,Decimal(submits.compiledDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:glassDraw] filteredPerFrame=%s replaysPerFrame=%s emptyGroupsPerFrame=%s\n",
+        Decimal(submits.glassPackets*perFrame).text,Decimal(submits.glassReplays*perFrame).text,
+        Decimal(submits.glassSkipped*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:traversal] membershipsPerFrame=%s passEntriesPerFrame=%s viewVisitsPerFrame=%s "
         "modelRunsPerFrame=%s modelTailDrawsPerFrame=%s\n",
         Decimal(submits.memberships*perFrame).text,Decimal(submits.passEntries*perFrame).text,
@@ -407,6 +411,9 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.visibleRooms += stats.visibleRooms;
     submits.roomRuns += stats.roomRuns;
     submits.compiledDraws += stats.compiledDraws;
+    submits.glassPackets += stats.glassPackets;
+    submits.glassReplays += stats.glassReplays;
+    submits.glassSkipped += stats.glassSkipped;
     submits.characterRuns += stats.characterRuns;
     submits.characterDraws += stats.characterDraws;
     submits.memberships += stats.memberships;

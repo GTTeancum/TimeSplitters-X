@@ -19,6 +19,7 @@ struct Draw {
     Shader shader;
     uint8_t layer;
     uint16_t part;
+    unsigned glassGroup() const { return shader==Shader::Room ? material[2] : 0; }
     unsigned stride() const {
         return shader == Shader::Actor ? 44 : shader == Shader::Lit ? 40 : 28;
     }

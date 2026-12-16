@@ -77,7 +77,7 @@ void Roster::evaluateChallenge()
         case 7: value=int(headCount*65536); break;
         case 8: value=objective.outcome==ObjectiveState::EscortArrived; break;
         case 9: value=objective.outcome==ObjectiveState::BasesLost; break;
-        case 10: break; // Breakable room surfaces.
+        case 10: value=rules.glassChallenge() && session.game().environment().glassLeft()==0; break;
         case 11: value=rules.barrelBlast() && session.game().barrelsLeft()==0; break;
         }
         const bool match=c.compare==0 ? value<c.target : c.compare==1 ? value<=c.target :

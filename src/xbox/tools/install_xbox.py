@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSD")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSE")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -163,6 +163,7 @@ def check_install(stage):
                         any(bool(n) != bool(lights) for n in rows) or
                         size != graph_sizes[asset, 0] or size > 1024*1024):
                     raise ValueError(f"Invalid room or lighting index for {path.name}")
+                panes = 0
                 for room in range(1, rooms+1):
                     if (asset, room) not in entries:
                         raise ValueError(f"Missing room {room} for {path.name}")
@@ -174,6 +175,17 @@ def check_install(stage):
                     data = src.read(32*draws)
                     if len(data) != 32*draws or any(shader != 1 for shader in data[28::32]):
                         raise ValueError(f"Invalid room shader in {path.name} room {room}")
+                    groups = 0
+                    for group, verts, indices, layer, part in struct.iter_unpack("<12xI8xHHxBH", data):
+                        if not group:
+                            continue
+                        groups += 1
+                        if (group != groups or not 0 < verts <= 128 or verts % 4 or
+                                indices != 6*(verts//4) or layer != 1 or part != parts-1):
+                            raise ValueError(f"Invalid glass group in {path.name} room {room}")
+                        panes += verts//4
+                if n in (13, 21) and not panes:
+                    raise ValueError(f"Missing challenge glass in {path.name}")
                 checked_levels.add(asset)
     print(f"Checked {arenas} arenas, 9 missions and {clips} motion entries", flush=True)
 
@@ -196,7 +208,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-15")):
+                                                b"TSX-NATIVE-16")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
