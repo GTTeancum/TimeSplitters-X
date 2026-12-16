@@ -179,7 +179,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
-                              setup.effectCount,limits)) return false;
+                              setup.effectCount,limits,level.sky())) return false;
     list.reset();
     if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))
         return false;

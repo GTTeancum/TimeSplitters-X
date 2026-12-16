@@ -235,7 +235,9 @@ bool Display::begin(uint32_t color)
     *p++ = 479u<<16;
     method(p,NV097_SET_ZSTENCIL_CLEAR_VALUE,3);
     *p++ = 0; // reversed Z
-    *p++ = color;
+    // The colour target is R5G6B5. Each clear word covers two pixels.
+    const uint32_t rgb565 = ((color>>8)&0xf800) | ((color>>5)&0x07e0) | ((color>>3)&31);
+    *p++ = rgb565 | (rgb565<<16);
     *p++ = 0xf3;
     return true;
 }

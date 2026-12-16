@@ -14,9 +14,11 @@ World::Resident::~Resident()
 }
 
 bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
-                           const char *const *effects, unsigned effectCount, Limits limits)
+                           const char *const *effects, unsigned effectCount, Limits limits,
+                           const char *skyName)
 {
     loaded = frameReady = false;
+    sky = nullptr;
     sampled = 0;
     if ((count && !models) || (effectCount && !effects) || !archive.open() ||
         !textures.open() || !rooms.load(archive, level)) return false;
@@ -38,10 +40,12 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     linkLimit = n + limits.links;
     textures.beginSelection();
     if (!textures.loadAfterFence(0)) return false;
-    assets.reset(new (std::nothrow) Resident[n + count]);
+    const unsigned residentCount = n + count + (skyName ? 1 : 0);
+    assets.reset(new (std::nothrow) Resident[residentCount]);
     if (!assets) return false;
-    for (unsigned i = 0; i < n + count; ++i) {
-        const ModelRequest request = i < n ? ModelRequest{level, i+1} : models[i-n];
+    for (unsigned i = 0; i < residentCount; ++i) {
+        const ModelRequest request = i < n ? ModelRequest{level, i+1} :
+                                     i == n+count ? ModelRequest{skyName,0} : models[i-n];
         MeshLocation loc;
         if (!archive.find(request.name, request.room, loc)) return false;
         const unsigned bytes = (loc.size + 4095u) & ~4095u;
@@ -54,6 +58,10 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         geometryBytes += bytes;
         slot.mesh = archive.load(loc, slot.storage, bytes);
         if (!slot.mesh || !textures.select(*slot.mesh)) return false;
+        if (i==n+count) {
+            if (!slot.mesh->jointCount || slot.mesh->jointCount>2 || slot.mesh->lighting) return false;
+            sky = slot.mesh;
+        }
         if (request.placed) {
             if (!slot.mesh->jointCount || slot.mesh->jointCount>128 ||
                 request.placed > (65535+n-poseLimit)/slot.mesh->jointCount) return false;
@@ -96,6 +104,11 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         !rooms.update(cameras, origins, players)) return false;
     if (!scene.prepare(cameras, players, objects.get(), n+count, prepared.get(), poses.get(), poseLimit))
         return false;
+    viewCount = players;
+    for (unsigned i=0;i<players;++i) {
+        eyes[i] = origins[i].eye;
+        windows[i] = cameras[i].viewport;
+    }
     // Collision has already populated the first part of the same frame arena.
     scene.stats.poseJoints = sampled;
     sampled = 0;
@@ -146,11 +159,40 @@ bool World::drawLayer(Commands &out, unsigned camera, unsigned id, unsigned laye
     return true;
 }
 
+bool World::drawSky(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent)
+{
+    // Sky geometry follows the eye. It fills the entire player viewport,
+    // independent of portal membership and without occluding the level.
+    Joint pose[2]{};
+    const Point eye = eyes[camera];
+    pose[0].world = identity;
+    pose[0].world.rows[3] = {eye.x,eye.y,eye.z,1};
+    pose[1] = pose[0];
+    Instance object{};
+    object.mesh = sky;
+    object.jointCount = sky->jointCount;
+    const Visit visit{&object,pose,windows[camera],camera};
+    for (unsigned layer=0; layer<2; ++layer) {
+        Pass pass = layer ? transparent : solid;
+        pass.depthTest = pass.depthWrite = false;
+        for (unsigned i=0;i<sky->partCount;++i) {
+            const Part &p = sky->parts()[i];
+            for (unsigned j=0;j<p.count;++j)
+                if (sky->draws()[p.first+j].layer==layer &&
+                    !scene.submit(out,textures,pass,visit,i,j)) return false;
+        }
+    }
+    scene.invalidateState();
+    return true;
+}
+
 bool World::draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent)
 {
+    if (!frameReady || camera>=viewCount) return false;
     const unsigned n = rooms.visibleCount(camera);
-    if (!frameReady || !n) return false;
+    if (!n) return false;
     scene.invalidateState();
+    if (sky && !drawSky(out,camera,solid,transparent)) return false;
     for (unsigned i = 0; i < n; ++i) {
         const unsigned id = rooms.at(camera, i);
         if (!drawLayer(out, camera, id, 0, solid) ||

@@ -28,6 +28,10 @@ class World {
     Rooms rooms;
     Collision surfaces;
     Scene scene;
+    const Mesh *sky = nullptr;
+    Point eyes[4]{};
+    Clip windows[4]{};
+    unsigned viewCount = 0;
     std::unique_ptr<Resident[]> assets;
     std::unique_ptr<Instance[]> objects;
     std::unique_ptr<Prepared[]> prepared;
@@ -39,12 +43,14 @@ class World {
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
     bool drawLayer(Commands &out, unsigned camera, unsigned id, unsigned layer, const Pass &pass);
+    bool drawSky(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
 public:
     struct Limits {
         uint32_t geometryAndTextures, instances, joints, links;
     };
     bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
-                        const char *const *effects, unsigned effectCount, Limits limits);
+                        const char *const *effects, unsigned effectCount, Limits limits,
+                        const char *skyName);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
     void beginSampling() { sampled = 0; }

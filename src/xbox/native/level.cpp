@@ -26,7 +26,7 @@ uint32_t Rules::spawnMask() const
 
 bool Level::open(unsigned number, Rules settings, unsigned budget)
 {
-    static_assert(sizeof(Header)==80 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
+    static_assert(sizeof(Header)==124 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
                   sizeof(Start)==12 && sizeof(PropLocation)==84 && sizeof(PickupLocation)==44);
     if (!number || number>28 || !settings.creationMask()) return false;
     const bool story = settings.mode==7 && number!=1;
@@ -45,7 +45,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(EquipmentRule)==64 && sizeof(Catalog)==6048);
-    if (std::memcmp(h->magic,"XLV6",4) || h->level!=number || h->story!=story ||
+    if (std::memcmp(h->magic,"XLV7",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||

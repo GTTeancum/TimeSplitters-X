@@ -96,10 +96,10 @@ class Level {
     struct Header {
         char magic[4];
         uint32_t level, story, title, track, color;
-        int32_t sky;
         uint32_t glow, flags, set, nodes, arcs, starts, props, pickups;
         uint32_t escortCount;
         DefendZone zone;
+        char sky[48];
     };
     std::unique_ptr<uint8_t[]> memory;
     const Header *header = nullptr;
@@ -120,6 +120,8 @@ public:
     bool locate(const World &world);
     unsigned residentBytes() const { return bytes; }
     const char *background() const { return geometry; }
+    const char *sky() const { return header && header->sky[0] ? header->sky : nullptr; }
+    uint32_t clearColor() const { return header->color; }
     unsigned tune() const { return header && header->track ? 1000+header->track : 0; }
     unsigned title() const { return header ? header->title : 0; }
     unsigned number() const { return header ? header->level : 0; }

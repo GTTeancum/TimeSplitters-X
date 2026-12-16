@@ -157,9 +157,12 @@ def level_file(image, number, story, setup, data, path):
         level, x, z, radius, grace = image.read("I4f", 0x32c440+20*i)
         if level == number and not story:
             zone = x, z, radius, grace
-    header = struct.pack("<4s5Ii9I4f", b"XLV6", number, int(story), title, tune, color,
-                         sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
-                         len(starts)//12, len(props)//84, len(pickups)//44, len(escort)//4, *zone)
+    sky_asset = image.model(sky)[2] if sky >= 0 else b""
+    clear = 0xff000000 | (color >> 8)
+    header = struct.pack("<4s5I9I4f48s", b"XLV7", number, int(story), title, tune, clear,
+                         glow, setup[0], setup[1], len(ids), len(arcs)//8,
+                         len(starts)//12, len(props)//84, len(pickups)//44, len(escort)//4,
+                         *zone, sky_asset)
     with path.open("xb") as out:
         out.write(header+pads+arcs+starts+props+pickups+escort+pickup_catalog(image, number))
 
