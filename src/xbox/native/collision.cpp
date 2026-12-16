@@ -48,52 +48,100 @@ float corner(XZ toPoint, XZ direction, float radius, XZ &normal)
 
 bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, unsigned budget)
 {
-    struct Header { char magic[4]; uint32_t rooms, floors, walls, points; };
-    static_assert(sizeof(Range)==56 && sizeof(Floor)==28 && sizeof(Barrier)==28 && sizeof(XZ)==8);
+    struct Header { char magic[4]; uint32_t rooms, floors, walls, points, groundNodes, wallNodes; };
+    static_assert(sizeof(Node)==36 && sizeof(Floor)==28 && sizeof(Barrier)==28 && sizeof(XZ)==8);
     storage.reset();
-    bytes = count = 0;
+    ground = barriers = {};
+    bytes = queries = candidates = peak = panelCount = 0;
     MeshLocation loc;
     if (!rooms || rooms>4096 || !archive.find(level,~0u,loc) ||
         loc.size<sizeof(Header) || loc.size>budget) return false;
     std::unique_ptr<uint8_t[]> block(new(std::nothrow) uint8_t[loc.size]);
     if (!block || !archive.read(loc,block.get(),loc.size)) return false;
     auto *h = reinterpret_cast<const Header *>(block.get());
-    if (std::memcmp(h->magic,"XCL1",4) || h->rooms!=rooms ||
-        sizeof(Header)+(rooms+1)*sizeof(Range)+uint64_t(h->floors)*sizeof(Floor)+
-        uint64_t(h->walls)*sizeof(Barrier)+uint64_t(h->points)*sizeof(XZ)!=loc.size) return false;
-    auto *r = reinterpret_cast<const Range *>(h+1);
-    if (r->floor || r->wall || r[rooms].floor!=h->floors || r[rooms].wall!=h->walls) return false;
-    for (unsigned i=0; i<rooms; ++i)
-        if (r[i].floor>r[i+1].floor || r[i].wall>r[i+1].wall) return false;
-    auto *f = reinterpret_cast<const Floor *>(r+rooms+1);
+    if (std::memcmp(h->magic,"XCL2",4) || h->rooms!=rooms ||
+        sizeof(Header)+(uint64_t(h->groundNodes)+h->wallNodes)*sizeof(Node)+
+        uint64_t(h->floors)*sizeof(Floor)+uint64_t(h->walls)*sizeof(Barrier)+
+        uint64_t(h->points)*sizeof(XZ)!=loc.size) return false;
+    const auto *g = reinterpret_cast<const Node *>(h+1);
+    const auto *w = g+h->groundNodes;
+    auto valid = [rooms](const Node *nodes, unsigned size, unsigned total) {
+        unsigned first=0, room=0;
+        if (size && nodes[0].escape!=size) return false;
+        for (unsigned i=0; i<size; ++i) {
+            const Node &n=nodes[i];
+            if (n.escape<=i || n.escape>size || !(n.low.x<=n.high.x &&
+                n.low.y<=n.high.y && n.low.z<=n.high.z)) return false;
+            if (!n.size) {
+                if (n.escape-i<3) return false;
+                unsigned right=nodes[i+1].escape;
+                if (right<=i+1 || right>=n.escape || nodes[right].escape!=n.escape) return false;
+                continue;
+            }
+            if (n.escape!=i+1 || n.first!=first || n.size>8 || n.size>total-first ||
+                !n.room || n.room<room || n.room>rooms) return false;
+            first+=n.size;
+            room=n.room;
+        }
+        return first==total;
+    };
+    if (!valid(g,h->groundNodes,h->floors) || !valid(w,h->wallNodes,h->walls)) return false;
+    auto *f = reinterpret_cast<const Floor *>(w+h->wallNodes);
     for (unsigned i=0; i<h->floors; ++i)
         if (f[i].count<3 || f[i].first>h->points || f[i].count>h->points-f[i].first ||
             !f[i].normal.y) return false;
     storage.swap(block);
-    ranges = r;
+    ground = {g,h->groundNodes};
+    barriers = {w,h->wallNodes};
     floors = f;
     walls = reinterpret_cast<const Barrier *>(f+h->floors);
     points = reinterpret_cast<const XZ *>(walls+h->walls);
-    count = rooms;
     bytes = loc.size;
     return true;
 }
 
-void Collision::floorIn(unsigned room, Point p, uint16_t mask, Ground &best) const
+// Leaves retain authored order so equal-height floors and simultaneous
+// impacts keep the same winner. Rejected subtrees need one forward jump.
+template<class Visit>
+bool Collision::walk(Tree tree, Point low, Point high, Visit visit) const
 {
-    if (!room || room>count) return;
-    const Range &r = ranges[room-1];
-    if (p.x<r.floorMin.x || p.x>r.floorMax.x || p.z<r.floorMin.z || p.z>r.floorMax.z) return;
-    for (unsigned i=r.floor; i<ranges[room].floor; ++i) {
+    ++queries;
+    unsigned seen=0;
+    for (unsigned i=0; i<tree.size;) {
+        const Node &n=tree.nodes[i];
+        if (low.x>n.high.x || high.x<n.low.x || low.z>n.high.z || high.z<n.low.z ||
+            low.y>n.high.y || high.y<n.low.y) {
+            i=n.escape;
+            continue;
+        }
+        ++i;
+        for (unsigned j=n.first; j<n.first+n.size; ++j) {
+            ++seen;
+            if (visit(n.room,j)) {
+                candidates+=seen;
+                peak=std::max(peak,seen);
+                return true;
+            }
+        }
+    }
+    candidates+=seen;
+    peak=std::max(peak,seen);
+    return false;
+}
+
+void Collision::floorAt(Point p, uint16_t mask, Ground &best) const
+{
+    walk(ground,{p.x,-FLT_MAX,p.z},{p.x,FLT_MAX,p.z},[&](unsigned room,unsigned i) {
         const auto &f = floors[i];
-        if (f.mask && !(f.mask & mask)) continue;
-        if ((f.flags & 16) && f.constant>=p.y) continue;
-        if (!inside(points+f.first,f.count,p)) continue;
+        if (f.mask && !(f.mask & mask)) return false;
+        if ((f.flags & 16) && f.constant>=p.y) return false;
+        if (!inside(points+f.first,f.count,p)) return false;
         const Point n = f.normal;
         const float y = f.flags & 16 ? f.constant : (f.constant-n.x*p.x-n.z*p.z)/n.y;
         if (best.height<y && y<p.y)
             best = {y,room,i,f.flags,(f.flags&16) ? Point{0,1,0} : n};
-    }
+        return false;
+    });
 }
 
 void Collision::panel(Point center, Point extent, float c, float s)
@@ -118,50 +166,30 @@ bool Collision::blocked(Point a, Point b, uint16_t mask) const
     const Point d{b.x-a.x,b.y-a.y,b.z-a.z};
     const Point low{std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};
     const Point high{std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};
-    auto intersects = [&](Point l, Point h) {
-        return low.x<=h.x && low.y<=h.y && low.z<=h.z &&
-               high.x>=l.x && high.y>=l.y && high.z>=l.z;
+    auto crosses = [&](const Barrier &w) {
+        if ((w.mask && !(w.mask&mask)) || high.y<w.low || low.y>w.high) return false;
+        const XZ edge=sub(w.b,w.a), offset{w.a.x-a.x,w.a.z-a.z};
+        const float det=d.x*edge.z-d.z*edge.x;
+        if (!det) return false;
+        const float t=(offset.x*edge.z-offset.z*edge.x)/det;
+        if (t<=0 || t>=1) return false;
+        const float u=(offset.x*d.z-offset.z*d.x)/det;
+        const float y=a.y+t*d.y;
+        return u>=0 && u<=1 && y>=w.low && y<=w.high;
     };
-    for (unsigned i=0;i<panelCount;++i) {
-        const auto &w=panels[i];
-        if (high.y<w.low || low.y>w.high) continue;
-        XZ edge=sub(w.b,w.a), offset{w.a.x-a.x,w.a.z-a.z};
-        float det=d.x*edge.z-d.z*edge.x;
-        if (!det) continue;
-        float t=(offset.x*edge.z-offset.z*edge.x)/det;
-        float u=(offset.x*d.z-offset.z*d.x)/det;
-        float y=a.y+t*d.y;
-        if (t>0 && t<1 && u>=0 && u<=1 && y>=w.low && y<=w.high) return true;
-    }
-    for (unsigned room=0; room<count; ++room) {
-        const auto &r = ranges[room];
-        if (intersects(r.wallMin,r.wallMax)) {
-            for (unsigned i=r.wall; i<ranges[room+1].wall; ++i) {
-                const auto &w = walls[i];
-                if ((w.mask && !(w.mask&mask)) || high.y<w.low || low.y>w.high) continue;
-                const XZ edge = sub(w.b,w.a), offset{w.a.x-a.x,w.a.z-a.z};
-                const float det = d.x*edge.z-d.z*edge.x;
-                if (!det) continue;
-                const float t = (offset.x*edge.z-offset.z*edge.x)/det;
-                if (t<=0 || t>=1) continue;
-                const float u = (offset.x*d.z-offset.z*d.x)/det;
-                const float y = a.y+t*d.y;
-                if (u>=0 && u<=1 && y>=w.low && y<=w.high) return true;
-            }
-        }
-        if (!intersects(r.floorMin,r.floorMax)) continue;
-        for (unsigned i=r.floor; i<ranges[room+1].floor; ++i) {
-            const auto &f = floors[i];
-            if (f.mask && !(f.mask&mask)) continue;
-            const Point n = f.flags&16 ? Point{0,1,0} : f.normal;
-            const float det = n.x*d.x+n.y*d.y+n.z*d.z;
-            if (!det) continue;
-            const float t = (f.constant-(n.x*a.x+n.y*a.y+n.z*a.z))/det;
-            if (t>0 && t<1 && inside(points+f.first,f.count,{a.x+t*d.x,0,a.z+t*d.z}))
-                return true;
-        }
-    }
-    return false;
+    for (unsigned i=0;i<panelCount;++i)
+        if (crosses(panels[i])) return true;
+    if (walk(barriers,low,high,[&](unsigned,unsigned i) { return crosses(walls[i]); }))
+        return true;
+    return walk(ground,low,high,[&](unsigned,unsigned i) {
+        const auto &f = floors[i];
+        if (f.mask && !(f.mask&mask)) return false;
+        const Point n = f.flags&16 ? Point{0,1,0} : f.normal;
+        const float det = n.x*d.x+n.y*d.y+n.z*d.z;
+        if (!det) return false;
+        const float t = (f.constant-(n.x*a.x+n.y*a.y+n.z*a.z))/det;
+        return t>0 && t<1 && inside(points+f.first,f.count,{a.x+t*d.x,0,a.z+t*d.z});
+    });
 }
 
 void Collision::collide(const Barrier &w, unsigned room, unsigned id,
@@ -249,24 +277,23 @@ void Actors::collide(const Sweep &q, Contact &best) const
     }
 }
 
-void Collision::wallsIn(unsigned room, const Sweep &q, Contact &best) const
+void Collision::sweepWalls(const Sweep &q, Contact &best) const
 {
-    if (!room || room>count) return;
-    const Range &r = ranges[room-1];
-    const Point p = q.feet;
-    if (p.y>=r.wallMax.y || p.y+q.height<=r.wallMin.y ||
-        p.x+std::max(q.delta.x,0.f)+q.radius<=r.wallMin.x ||
-        p.x+std::min(q.delta.x,0.f)-q.radius>=r.wallMax.x ||
-        p.z+std::max(q.delta.z,0.f)+q.radius<=r.wallMin.z ||
-        p.z+std::min(q.delta.z,0.f)-q.radius>=r.wallMax.z) return;
-    for (unsigned i=r.wall; i<ranges[room].wall; ++i) collide(walls[i],room,i,q,best);
+    const Point p=q.feet;
+    const Point low{p.x+std::min(q.delta.x,0.f)-q.radius,p.y,
+                    p.z+std::min(q.delta.z,0.f)-q.radius};
+    const Point high{p.x+std::max(q.delta.x,0.f)+q.radius,p.y+q.height,
+                     p.z+std::max(q.delta.z,0.f)+q.radius};
+    walk(barriers,low,high,[&](unsigned room,unsigned i) {
+        collide(walls[i],room,i,q,best);
+        return false;
+    });
 }
 
 Ground World::groundAt(Point p, uint16_t mask) const
 {
     Ground result;
-    if (loaded)
-        for (unsigned i=1; i<=rooms.size(); ++i) surfaces.floorIn(i,p,mask,result);
+    if (loaded) surfaces.floorAt(p,mask,result);
     return result;
 }
 
@@ -282,7 +309,7 @@ Contact World::sweep(const Sweep &query) const
     Contact result;
     result.distanceSquared = query.radius*query.radius;
     if (loaded) {
-        for (unsigned i=1; i<=rooms.size(); ++i) surfaces.wallsIn(i,query,result);
+        surfaces.sweepWalls(query,result);
         surfaces.sweepPanels(query,result);
     }
     return result;

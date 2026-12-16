@@ -418,10 +418,34 @@ def graph(data):
             + rooms + edges + faces + points + lights)
 
 
+def collision_tree(leaves):
+    """Preorder escape links preserve first-contact priority without a runtime stack."""
+    nodes = bytearray()
+
+    def emit(start, stop):
+        offset = len(nodes)
+        nodes.extend(bytes(36))
+        if stop == start+1:
+            bounds, first, room, count = leaves[start]
+        else:
+            mid = (start+stop)//2
+            a, b = emit(start, mid), emit(mid, stop)
+            bounds = tuple((min if i < 3 else max)(a[i], b[i]) for i in range(6))
+            first = room = count = 0
+        struct.pack_into("<6fIIHH", nodes, offset, *bounds, len(nodes)//36, first, room, count)
+        return bounds
+
+    if leaves:
+        emit(0, len(leaves))
+    return nodes
+
+
 def collision(data):
     """Flatten each room's ordered surfaces and bake floor planes for Xbox queries."""
     root, = struct.unpack_from("<I", data, 4)
-    rooms, floors, walls, points = (bytearray() for _ in range(4))
+    floors, walls, points = (bytearray() for _ in range(3))
+    ground_nodes, wall_nodes = [], []
+    rooms = 0
 
     def records(offset):
         if offset:
@@ -436,6 +460,7 @@ def collision(data):
         return struct.unpack("<f", struct.pack("<f", v))[0]
 
     for room, _, _ in objects(data):
+        rooms += 1
         floor_list, wall_list = struct.unpack_from("<II", data, root + 44*room + 8)
         ground, barriers = [], []
         first = len(floors)//28, len(walls)//28
@@ -444,7 +469,7 @@ def collision(data):
             if not 3 <= count <= 65535:
                 raise ValueError("Bad floor polygon")
             xyz = [struct.unpack_from("<3f", data, p+8+12*j) for j in range(count)]
-            ground.extend(xyz)
+            ground.append(xyz)
             a, b, c = xyz[:3]
             # Round in the authored plane calculation order at shared edges.
             u = [single(y-x) for x, y in zip(a, b)]
@@ -467,14 +492,17 @@ def collision(data):
             if (ey, top) != (low, high) or (x, z) == (ex, ez):
                 raise ValueError("Bad vertical wall")
             walls.extend(struct.pack("<HH6f", mask, flags, x, z, ex, ez, low, high))
-            barriers.extend(((x, low, z), (ex, high, ez)))
-        rooms.extend(struct.pack("<II", *first))
-        for group in (ground, barriers):
-            axes = list(zip(*group)) if group else [(0,)]*3
-            rooms.extend(struct.pack("<6f", *(fn(axis) for fn in (min, max) for axis in axes)))
-    rooms.extend(struct.pack("<II48x", len(floors)//28, len(walls)//28))
-    return (struct.pack("<4s4I", b"XCL1", len(rooms)//56-1, len(floors)//28,
-                        len(walls)//28, len(points)//8) + rooms + floors + walls + points)
+            barriers.append(((x, low, z), (ex, high, ez)))
+        for group, base, leaves in zip((ground, barriers), first, (ground_nodes, wall_nodes)):
+            for start in range(0, len(group), 8):
+                batch = group[start:start+8]
+                axes = list(zip(*(pt for polygon in batch for pt in polygon)))
+                bounds = tuple(fn(axis) for fn in (min, max) for axis in axes)
+                leaves.append((bounds, base+start, rooms, len(batch)))
+    ground_tree, wall_tree = collision_tree(ground_nodes), collision_tree(wall_nodes)
+    return (struct.pack("<4s6I", b"XCL2", rooms, len(floors)//28, len(walls)//28,
+                        len(points)//8, len(ground_tree)//36, len(wall_tree)//36)
+            + ground_tree + wall_tree + floors + walls + points)
 
 
 def build(folder, output):
@@ -512,7 +540,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS9", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSA", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

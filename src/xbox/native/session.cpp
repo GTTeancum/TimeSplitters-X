@@ -181,6 +181,12 @@ void Session::closeSegment()
         "peakFrontier=%u corrections=%u bytes=%u\n",r.requests,r.searches,r.expanded,r.failures,
         r.changes,r.peakFrontier,r.corrections,match.navigation().residentBytes());
     if (nav>0 && unsigned(nav)<sizeof line) xboxLogWrite(line,unsigned(nav));
+    const auto &collision = match.environment().collision();
+    const int spatial = std::snprintf(line,sizeof line,
+        "[TS:collision] levelTraversals=%u surfacesVisited=%u peakPerTraversal=%u bytes=%u\n",
+        collision.traversals(),collision.visitedSurfaces(),collision.peakSurfaces(),
+        collision.residentBytes());
+    if (spatial>0 && unsigned(spatial)<sizeof line) xboxLogWrite(line,unsigned(spatial));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];
         const int bytes = std::snprintf(line,sizeof line,
