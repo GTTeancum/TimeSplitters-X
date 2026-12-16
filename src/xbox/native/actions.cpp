@@ -184,11 +184,11 @@ void Roster::act(unsigned slot)
     emit(slot,p,dir,rule);
 }
 
-void Roster::hitGlass(Point from,Point to,float power)
+unsigned Roster::hitGlass(Point from,Point to,float power,bool crossing)
 {
     auto &game=session.game();
     World::GlassBreak events[5];
-    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events);
+    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events,crossing);
     for (unsigned i=0;i<broken;++i) {
         float volume=0;
         for (unsigned j=0;j<local;++j) {
@@ -196,6 +196,29 @@ void Roster::hitGlass(Point from,Point to,float power)
             volume=std::max(volume,1.f/std::sqrt(1.f+d*.04f));
         }
         session.effect(events[i].cue,volume,volume);
+    }
+    return broken;
+}
+
+void Roster::crossGlass(unsigned slot,const SlidePath &path)
+{
+    // Match the movement query's squared reach. Sliding can turn the path,
+    // so use each resolved segment before floor correction and step offsets.
+    constexpr float reach=Body::radius-.03f;
+    for (unsigned i=0;i<path.count;++i) {
+        const auto &segment=path.segments[i];
+        auto from=segment.from;
+        const auto delta=minus(segment.to,from);
+        const float square=length2(delta);
+        if (!(square>0)) continue;
+        from.y+=Body::height;
+        const auto to=add(from,delta,std::sqrt((square+reach*reach)/square));
+        const float speed=std::sqrt(square)/float(time.elapsed);
+        unsigned broken;
+        do {
+            broken=hitGlass(from,to,10*speed,true);
+            for (unsigned j=0;j<broken;++j) damage(slot,{~0u,.1f+speed,-1});
+        } while (broken==5);
     }
 }
 

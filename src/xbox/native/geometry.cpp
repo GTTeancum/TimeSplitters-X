@@ -218,13 +218,8 @@ bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacke
     return true;
 }
 
-bool Geometry::overlay(Commands &out)
+static void inlineLayout(Commands &out)
 {
-    if (!out.reserve(52)) return false;
-    const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
-    const Float4 screen[] = {{1,480.f/224.f,1,1},{-0.5f,-0.5f,0,0}};
-    constants(out,89,identity,4);
-    constants(out,28,screen,2);
     set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(Shader::Room));
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
     for (unsigned i=0; i<16; ++i) {
@@ -233,6 +228,16 @@ bool Geometry::overlay(Commands &out)
         if (i==3) format = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_D3D | (4u<<4);
         *out.cursor++ = format;
     }
+}
+
+bool Geometry::overlay(Commands &out)
+{
+    if (!out.reserve(52)) return false;
+    const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
+    const Float4 screen[] = {{1,480.f/224.f,1,1},{-0.5f,-0.5f,0,0}};
+    constants(out,89,identity,4);
+    constants(out,28,screen,2);
+    inlineLayout(out);
     return true;
 }
 
@@ -349,7 +354,27 @@ bool Geometry::glass(Commands &out,const Mesh &mesh,const Draw &d,GlassGroup &gr
     // Only partially broken groups need a filtered packet. Leave resident
     // vertices and commands intact for earlier frames still on the GPU.
     const unsigned panes=d.vertexCount/4, pairs=3*(panes-group.missing);
-    return sharedCommands(out,&group.packet,Draw::prefixWords+1+pairs+2,[&] {
+    return sharedCommands(out,&group.packet,glassWords(d,group),[&] {
+        if (group.fading) {
+            // Keep the camera constants and the original translucent order.
+            // Inline only during the fade so no live vertex buffer is edited.
+            inlineLayout(out);
+            set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+            header(out,0x40000000u|0x1818u,28*(panes-group.missing));
+            constexpr unsigned order[]={1,3,2,0};
+            for (unsigned i=0;i<panes;++i) if (!(group.broken&(1u<<i))) {
+                const unsigned alpha=group.fade[i] ? group.fade[i] : 127;
+                for (unsigned j:order) {
+                    const auto *v=mesh.vertices(d)+28*(4*i+j);
+                    std::memcpy(out.cursor,v,12);
+                    out.cursor[3]=(alpha<<24)|0x7f7f7f;
+                    std::memcpy(out.cursor+4,v+12,12);
+                    out.cursor+=7;
+                }
+            }
+            set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+            return;
+        }
         const auto *source=mesh.packet(d);
         std::memcpy(out.cursor,source,Draw::prefixWords*4);
         out.cursor+=Draw::prefixWords;

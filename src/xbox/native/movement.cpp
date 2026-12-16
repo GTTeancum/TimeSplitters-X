@@ -20,8 +20,10 @@ bool action(const Pad &pad, unsigned button, bool toggle, bool active)
     return toggle ? active!=bool(pad.pressed&button) : bool(pad.held&button);
 }
 
-Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsigned &contacts,Actors actors)
+Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsigned &contacts,
+                   Actors actors,SlidePath &path)
 {
+    path.count=0;
     Point &p=query.feet;
     XZ &delta=query.delta;
     for (unsigned pass=0; pass<3; ++pass) {
@@ -37,8 +39,11 @@ Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsig
                 delta.z -= inward*hit.nearestNormal.z;
             }
         }
+        const Point from=p;
         p.x += delta.x*hit.fraction;
         p.z += delta.z*hit.fraction;
+        if (world.glassLeft() && (from.x!=p.x || from.z!=p.z))
+            path.segments[path.count++]={from,p};
         if (!hit.blocked()) break;
         ++contacts;
         const XZ normal = hit.impactNormal;
@@ -53,10 +58,11 @@ Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsig
 }
 }
 
-Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors)
+Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors,
+            SlidePath &path)
 {
     const Sweep query{p,delta,radius,height,0xffff};
-    return resolveSlide(world,query,world.sweep(query),ticks,contacts,actors);
+    return resolveSlide(world,query,world.sweep(query),ticks,contacts,actors,path);
 }
 
 void Movement::start(const World &world, const PlayerView &view)
@@ -119,7 +125,7 @@ void Movement::resolve(const World &world,PlayerView &view,float ticks,Actors ac
                        const Sweep &intent,const Contact &terrain)
 {
     const Point old=intent.feet;
-    Point next=resolveSlide(world,intent,terrain,ticks,contacts,actors);
+    Point next=resolveSlide(world,intent,terrain,ticks,contacts,actors,path);
     if (falling) vertical = std::max(-0.6f,vertical-0.01f*ticks);
     next.y += (falling ? vertical : -0.02f)*ticks;
     const auto ground = world.groundAt({next.x,old.y+step,next.z},0xffff);

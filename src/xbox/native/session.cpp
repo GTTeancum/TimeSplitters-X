@@ -349,6 +349,7 @@ FrameTime Session::step()
         Contact terrain[4]{};
         unsigned moving=0;
         for (unsigned i=0; i<players.count; ++i) {
+            movement[i].path.count=0;
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;

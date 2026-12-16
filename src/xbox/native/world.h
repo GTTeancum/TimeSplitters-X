@@ -52,12 +52,12 @@ class World {
     struct Pane {
         Point corners[4], low, high;
         GlassGroup *group;
-        unsigned bit, timer=0;
+        unsigned slot, timer=0;
         float damage=0;
     };
     std::unique_ptr<Pane[]> panes;
     std::unique_ptr<GlassGroup[]> glass;
-    unsigned paneCount=0, intact=0, shattered=0;
+    unsigned paneCount=0, intact=0, shattered=0, crossings=0;
     bool loadGlass(unsigned &budget);
     std::unique_ptr<Instance[]> objects;
     std::unique_ptr<Prepared[]> prepared;
@@ -98,9 +98,11 @@ public:
     unsigned glassCount() const { return paneCount; }
     unsigned glassLeft() const { return intact; }
     unsigned glassBreaks() const { return shattered; }
+    unsigned glassCrossings() const { return crossings; }
     void tickGlass(unsigned ticks,bool restore);
     struct GlassBreak { Point origin; unsigned cue; };
-    unsigned hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5]);
+    unsigned hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],
+                      bool crossing);
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }

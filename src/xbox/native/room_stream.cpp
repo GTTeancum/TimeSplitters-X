@@ -112,7 +112,7 @@ bool Scene::replay(Commands &commands,const Visit &visit,const MeshLayer &layer)
             if (!layer.glass) return false;
             auto &g=layer.glass[d.glassGroup()-1];
             if (g.missing==d.vertexCount/4) { ++stats.glassSkipped; continue; }
-            if (g.missing) group=&g;
+            if (g.missing || g.fading) group=&g;
         }
         if (!submit(commands,run.initial,layer.pass,visit,d,group)) return false;
         if (visit.object->actor) ++stats.characterRuns;

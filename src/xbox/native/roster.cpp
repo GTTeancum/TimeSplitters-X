@@ -282,8 +282,9 @@ void Roster::report() const
     const auto &scenery=session.game().environment();
     if (scenery.glassCount()) {
         const int glass=std::snprintf(line,sizeof line,
-            "[TS:glass] panes=%u intact=%u breaks=%u levelTicks=%u\n",
-            scenery.glassCount(),scenery.glassLeft(),scenery.glassBreaks(),time.level);
+            "[TS:glass] panes=%u intact=%u breaks=%u crossings=%u restored=%u levelTicks=%u\n",
+            scenery.glassCount(),scenery.glassLeft(),scenery.glassBreaks(),scenery.glassCrossings(),
+            scenery.glassBreaks()-(scenery.glassCount()-scenery.glassLeft()),time.level);
         if (glass>0 && unsigned(glass)<sizeof line) xboxLogWrite(line,unsigned(glass));
     }
     if (session.game().defenseCount()) {
@@ -449,6 +450,7 @@ FrameTime Roster::begin()
 void Roster::animateLocals()
 {
     if (!time.elapsed || objective.outcome!=ObjectiveState::Playing) return;
+    session.game().environment().tickGlass(time.elapsed,rules.mode!=7 && !(rules.flags&64));
     for (unsigned i=0; i<local; ++i) {
         auto &a = actors[i];
         if (!a.active) continue;
@@ -459,6 +461,7 @@ void Roster::animateLocals()
         a.room = uint16_t(view.room);
         const float f = m.forward*8, r = m.strafe*7;
         animate(a,stride(f,r,m.crouching),std::max(std::abs(f),std::abs(r)),0);
+        if (m.path.count) crossGlass(i,m.path);
     }
 }
 
@@ -530,8 +533,9 @@ bool Roster::applyTravel(unsigned slot,Float4 move)
     const float ticks=float(time.elapsed);
     const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);
     auto &world = session.game().environment();
+    SlidePath path;
     Point next = slide(world,a.feet,{move.x*c+move.z*s,move.z*c-move.x*s},ticks,
-                       a.contacts,session.obstacles(slot));
+                       a.contacts,session.obstacles(slot),path);
     const auto ground = world.groundAt({next.x,a.feet.y+1.01f,next.z},0xffff);
     a.vertical = std::max(-0.2f,a.vertical-0.01f*ticks);
     next.y += a.vertical*ticks;
@@ -547,6 +551,7 @@ bool Roster::applyTravel(unsigned slot,Float4 move)
     }
     a.feet = next;
     session.moveBody(slot,next);
+    if (path.count) crossGlass(slot,path);
     return a.room!=0;
 }
 
@@ -596,7 +601,6 @@ bool Roster::simulateTick()
 {
     if (time.elapsed) {
         effects.advance(time.elapsed);
-        session.game().environment().tickGlass(time.elapsed,rules.mode!=7 && !(rules.flags&64));
         for (unsigned i=0;i<local;++i) {
             const auto &m=session.motion(i);
             const float speed=std::sqrt(m.momentum.x*m.momentum.x+m.momentum.z*m.momentum.z);

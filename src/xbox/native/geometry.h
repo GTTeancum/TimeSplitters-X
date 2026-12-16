@@ -12,10 +12,18 @@ struct ConstantPacket {
 struct GlassGroup {
     ConstantPacket packet{};
     uint32_t broken=0;
-    unsigned missing=0;
-    void change(unsigned bit,bool remove) {
-        if (remove) { broken|=bit; ++missing; }
-        else { broken&=~bit; --missing; }
+    unsigned missing=0, fading=0;
+    uint8_t fade[32]{};
+    void change(unsigned slot,unsigned ticks) {
+        const unsigned bit=1u<<slot;
+        const bool hidden=ticks>=120;
+        const unsigned alpha=ticks && !hidden ? ((120-ticks)*127+60)/120 : 0;
+        if (bool(broken&bit)==hidden && fade[slot]==alpha) return;
+        if (broken&bit) { broken&=~bit; --missing; }
+        if (hidden) { broken|=bit; ++missing; }
+        if (fade[slot]) --fading;
+        fade[slot]=uint8_t(alpha);
+        if (alpha) ++fading;
         packet={};
         packet.shared=true;
     }
@@ -88,6 +96,10 @@ struct Geometry {
                          ConstantPacket *packet);
     // The caller binds material, viewport and clip state in scene order.
     static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
+    static unsigned glassWords(const Draw &d,const GlassGroup &group) {
+        const unsigned visible=d.vertexCount/4-group.missing;
+        return group.fading ? layoutWords+5+28*visible : Draw::prefixWords+3+3*visible;
+    }
     static bool glass(Commands &out,const Mesh &mesh,const Draw &draw,GlassGroup &group);
 };
 }

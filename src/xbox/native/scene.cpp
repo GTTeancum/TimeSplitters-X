@@ -280,7 +280,7 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
                              loadModel ? Geometry::modelWords(lit)+3 : 0;
-    const unsigned geometryWords=glass ? d.packetWords()+2-3*glass->missing : 1;
+    const unsigned geometryWords=glass ? Geometry::glassWords(d,*glass)+3 : 1;
     if (!commands.reserve(30+128+poseWords+geometryWords)) return false;
     Commands pending = commands;
     MaterialState state = materials;

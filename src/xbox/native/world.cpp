@@ -99,7 +99,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     assets.reset();
     panes.reset();
     glass.reset();
-    paneCount=intact=shattered=0;
+    paneCount=intact=shattered=crossings=0;
     layers.reset();
     objects.reset();
     prepared.reset();
@@ -372,7 +372,7 @@ bool World::loadGlass(unsigned &budget)
             for (unsigned k=0;k<d.vertexCount/4;++k) {
                 auto &p=panes[intact++];
                 p.group=group;
-                p.bit=1u<<k;
+                p.slot=k;
                 for (unsigned c=0;c<4;++c) {
                     auto &v=p.corners[c];
                     std::memcpy(&v,mesh.vertices(d)+(4*k+c)*d.stride(),sizeof v);
@@ -393,14 +393,15 @@ void World::tickGlass(unsigned ticks,bool restore)
         auto &p=panes[i];
         if (!p.timer) continue;
         p.timer-=std::min(ticks,p.timer);
+        if (p.timer<120) p.group->change(p.slot,p.timer);
         if (p.timer) continue;
         p.damage=0;
-        p.group->change(p.bit,false);
         ++intact;
     }
 }
 
-unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5])
+unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],
+                         bool crossing)
 {
     if (!intact || !(power>0)) return 0;
     const Point low{std::min(from.x,to.x),std::min(from.y,to.y),std::min(from.z,to.z)};
@@ -429,12 +430,15 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
         const auto *v=p.corners;
         if (!intersects(v[0],v[1],v[2]) && !intersects(v[2],v[1],v[3])) continue;
         ++hits;
-        p.damage+=power;
-        if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) continue;
+        if (!crossing) {
+            p.damage+=power;
+            if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) continue;
+        }
         p.timer=60*60;
-        p.group->change(p.bit,true);
+        p.group->change(p.slot,p.timer);
         --intact;
         ++shattered;
+        if (crossing) ++crossings;
         events[count++]={v[1],201+(random.next()&3)};
     }
     return count;

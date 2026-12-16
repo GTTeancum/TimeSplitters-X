@@ -225,7 +225,8 @@ class Roster {
     void swipeZombie(unsigned slot);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
-    void hitGlass(Point from,Point to,float power);
+    unsigned hitGlass(Point from,Point to,float power,bool crossing=false);
+    void crossGlass(unsigned slot,const SlidePath &path);
     void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule);
     void scoreRound();
     void rankRound();

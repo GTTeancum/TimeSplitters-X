@@ -3,8 +3,15 @@
 #include "level.h"
 
 namespace tsx {
-Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors);
+struct SlidePath {
+    struct Segment { Point from,to; };
+    Segment segments[3];
+    unsigned count=0;
+};
+Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors,
+            SlidePath &path);
 struct Movement {
+    SlidePath path{};
     float forward = 0, strafe = 0, eyeHeight = 1.7f, eyeOffset = 0;
     float vertical = 0, reticleX = 0, reticleY = 0;
     XZ momentum{};
