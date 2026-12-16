@@ -115,6 +115,9 @@ public:
     const Mesh *viewMesh(unsigned choice) const {
         return choice<33 ? world.model(viewModels[choice]) : nullptr;
     }
+    const MeshLayer *viewLayers(unsigned choice) const {
+        return choice<33 ? world.modelLayers(viewModels[choice]) : nullptr;
+    }
     bool available(unsigned i) const {
         return players.count && i<pickupCount && items[propCount-pickupCount+i].object.playerMask;
     }
@@ -141,7 +144,7 @@ public:
     void damageDefense(unsigned i, float damage);
     World &environment() { return world; }
     bool render(Display &display, const Placement *dynamic, unsigned count,
-                const Pass &solid, const Pass &transparent, uint32_t clearColor,
+                uint32_t clearColor,
                 uint32_t gameFrame, uint32_t tick, Display::GameOverlay overlay);
 };
 }

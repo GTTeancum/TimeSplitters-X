@@ -3,9 +3,10 @@
 #include <new>
 
 namespace tsx {
-bool MeshLayer::link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget)
+bool MeshLayer::link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky)
 {
-    const Pass pass=levelPass(layer);
+    pass=levelPass(layer);
+    if (sky) pass.depthTest=pass.depthWrite=false;
     constexpr Clip placeholder{0,0,640,480};
     constexpr unsigned maxWords=8192;
     // Size first so the resident allocation covers exactly the emitted words.
@@ -68,17 +69,17 @@ bool MeshLayer::link(const Mesh &mesh, const Textures &textures, unsigned layer,
     return false;
 }
 
-bool Scene::replay(Commands &commands, const Textures &textures, const Pass &pass,
-                   const Visit &visit, const MeshLayer &layer)
+bool Scene::replay(Commands &commands, const Textures &textures, const Visit &visit, const MeshLayer &layer)
 {
+    if (visit.camera>=cameraCount) return false;
     const Mesh &mesh=*visit.object->mesh;
     for (unsigned i=0;i<layer.count;++i) {
         const MeshRun &run=layer.runs[i];
         const Draw &d=mesh.draws()[run.first];
-        if (!submit(commands,textures,pass,visit,d.part,run.first-mesh.parts()[d.part].first))
-            return false;
+        if (!submit(commands,textures,layer.pass,visit,d)) return false;
         if (visit.object->actor) ++stats.characterRuns;
-        else ++stats.roomRuns;
+        else if (d.shader==Shader::Room) ++stats.roomRuns;
+        else ++stats.modelRuns;
         if (!run.words) continue;
         if (!commands.reserve(run.words)) return false;
         std::memcpy(commands.cursor,layer.stream.get()+run.offset,run.words*sizeof(uint32_t));
@@ -88,7 +89,8 @@ bool Scene::replay(Commands &commands, const Textures &textures, const Pass &pas
         materials.clipX=x;
         materials.clipY=y;
         if (visit.object->actor) stats.characterDraws+=run.draws;
-        else stats.compiledDraws+=run.draws;
+        else if (d.shader==Shader::Room) stats.compiledDraws+=run.draws;
+        else stats.modelDraws+=run.draws;
         if (d.shader==Shader::Actor) stats.actorDraws+=run.draws;
         stats.draws+=run.draws;
         stats.triangles+=run.triangles;

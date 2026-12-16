@@ -257,8 +257,8 @@ public:
     uint32_t completionTick() const { return roundEndTick; }
     int challengeScore() const { return challengeValue; }
     void report() const;
-    bool submit(const Placement *extra, unsigned extraCount, const Pass &solid,
-                const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);
+    bool submit(const Placement *extra, unsigned extraCount, uint32_t clearColor,
+                Display::Overlay hud, void *context);
     Character &actor(unsigned i) { return actors[i]; }
     const ObjectiveState &objectives() const { return objective; }
     bool finishingEffects() const { return effects.pending(); }

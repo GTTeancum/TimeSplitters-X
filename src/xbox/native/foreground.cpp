@@ -41,7 +41,8 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     if (!a.active || !inv.selected) return true;
     auto &game=session.game();
     const Mesh *mesh=game.viewMesh(inv.selected);
-    if (!mesh) { ++foreground.missing; return false; }
+    const MeshLayer *layers=game.viewLayers(inv.selected);
+    if (!mesh || !layers) { ++foreground.missing; return false; }
     const auto &gear=game.map().equipment(inv.selected);
     const auto offset=game.map().viewModel(inv.selected).offset;
     const auto &view=game.local().views[slot];
@@ -84,16 +85,8 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         for (unsigned i=0;i<mesh->jointCount;++i) pose[i]=root;
         scene.invalidateState();
         const Visit visit{&model,pose,close.viewport,0};
-        for (unsigned layer=0;layer<2;++layer) {
-            const Pass pass=levelPass(layer);
-            for (unsigned part=0;part<mesh->partCount;++part) {
-                const auto &p=mesh->parts()[part];
-                for (unsigned j=0;j<p.count;++j) {
-                    if (mesh->draws()[p.first+j].layer!=layer) continue;
-                    if (!scene.submit(out,game.environment().art(),pass,visit,part,j)) return false;
-                }
-            }
-        }
+        for (unsigned layer=0;layer<2;++layer)
+            if (!scene.replay(out,game.environment().art(),visit,layers[layer])) return false;
     }
     ++foreground.views;
     foreground.paired+=hands==2;

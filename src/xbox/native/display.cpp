@@ -174,6 +174,12 @@ void Display::report()
         Decimal(submits.visibleRooms*perFrame).text,
         Decimal(submits.roomRuns*perFrame).text,Decimal(submits.compiledDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:traversal] membershipsPerFrame=%s passEntriesPerFrame=%s viewVisitsPerFrame=%s "
+        "modelRunsPerFrame=%s modelTailDrawsPerFrame=%s\n",
+        Decimal(submits.memberships*perFrame).text,Decimal(submits.passEntries*perFrame).text,
+        Decimal(submits.roomVisits*perFrame).text,Decimal(submits.modelRuns*perFrame).text,
+        Decimal(submits.modelDraws*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:characters] runsPerFrame=%s precompiledDrawsPerFrame=%s\n",
         Decimal(submits.characterRuns*perFrame).text,Decimal(submits.characterDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
@@ -324,8 +330,7 @@ bool Display::menu(Overlay paint, void *context, unsigned tick)
 }
 
 bool Display::renderPlayers(World &world, const PlayerView *players, unsigned number,
-                            const Placement *items, unsigned count, const Pass &solid,
-                            const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,
+                            const Placement *items, unsigned count, uint32_t clearColor, uint32_t gameFrame,
                             uint32_t tick, GameOverlay overlay)
 {
     ViewSet views;
@@ -335,13 +340,13 @@ bool Display::renderPlayers(World &world, const PlayerView *players, unsigned nu
         return false;
     }
     submits.prepareCycles += cycles()-before;
-    return render(world,views.cameras,views.origins,views.count,items,count,solid,transparent,
+    return render(world,views.cameras,views.origins,views.count,items,count,
                   clearColor,gameFrame,tick,overlay);
 }
 
 bool Display::render(World &world, const Camera *cameras, const RoomCamera *origins,
                      unsigned players, const Placement *items, unsigned count,
-                     const Pass &solid, const Pass &transparent, uint32_t clearColor,
+                     uint32_t clearColor,
                      uint32_t gameFrame, uint32_t tick, GameOverlay overlay)
 {
     if (!active || !gameFrame || gameFrame==lastSubmitted) return false;
@@ -360,7 +365,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
         return false;
     }
     for (unsigned view=0; view<players; ++view) {
-        if (!world.draw(commands,view,solid,transparent) ||
+        if (!world.draw(commands,view) ||
             (overlay.draw && !overlay.draw(commands,cameras[view],view,overlay.context))) {
             flush();
             ++submits.errors;
@@ -384,6 +389,11 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.compiledDraws += stats.compiledDraws;
     submits.characterRuns += stats.characterRuns;
     submits.characterDraws += stats.characterDraws;
+    submits.memberships += stats.memberships;
+    submits.passEntries += stats.passEntries;
+    submits.roomVisits += stats.roomVisits;
+    submits.modelRuns += stats.modelRuns;
+    submits.modelDraws += stats.modelDraws;
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;
     submits.animatedProps += stats.animatedProps;

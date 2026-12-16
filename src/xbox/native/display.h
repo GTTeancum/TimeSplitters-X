@@ -17,6 +17,7 @@ struct SubmitStats {
     uint64_t draws, triangles, sharedPoses, joints, dynamicLit, actorDraws, paletteLoads, residentWords;
     uint64_t visibleRooms, roomRuns, compiledDraws, paletteReplays, palettePackets;
     uint64_t characterRuns, characterDraws;
+    uint64_t memberships, passEntries, roomVisits, modelRuns, modelDraws;
     uint64_t residentProps, visibleProps, animatedProps;
     uint64_t posedBounds, adjacentViews;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
@@ -58,12 +59,11 @@ public:
     };
     bool menu(Overlay paint, void *context, unsigned tick);
     bool renderPlayers(World &world, const PlayerView *players, unsigned number,
-                       const Placement *items, unsigned count, const Pass &solid,
-                       const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,
+                       const Placement *items, unsigned count, uint32_t clearColor, uint32_t gameFrame,
                        uint32_t tick, GameOverlay overlay);
     bool render(World &world, const Camera *cameras, const RoomCamera *origins,
                 unsigned players, const Placement *items, unsigned count,
-                const Pass &solid, const Pass &transparent, uint32_t clearColor,
+                uint32_t clearColor,
                 uint32_t gameFrame, uint32_t tick, GameOverlay overlay);
     ScanStats displayed() { collect(); return scans; }
     uint32_t nextFrame() const { return lastSubmitted==0xffffffffu ? 1u : lastSubmitted+1; }

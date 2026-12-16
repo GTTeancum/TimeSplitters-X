@@ -617,8 +617,8 @@ bool Roster::simulateTick()
     return true;
 }
 
-bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &solid,
-                    const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context)
+bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearColor,
+                    Display::Overlay hud, void *context)
 {
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     // Complete all interactions in tick order. Only the last state needs
@@ -657,7 +657,6 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
     effects.light(world);
     extraOverlay = hud;
     overlayContext = context;
-    return session.submit(objects.get(),count+extraCount,solid,
-                          transparent,clearColor,{prepare,drawOverlay,this});
+    return session.submit(objects.get(),count+extraCount,clearColor,{prepare,drawOverlay,this});
 }
 }

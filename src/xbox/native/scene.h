@@ -29,6 +29,7 @@ struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
+    unsigned memberships, passEntries, modelRuns, modelDraws;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
 };
@@ -43,7 +44,8 @@ struct MeshLayer {
     std::unique_ptr<MeshRun[]> runs;
     std::unique_ptr<uint32_t[]> stream;
     unsigned count=0;
-    bool link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget);
+    Pass pass{};
+    bool link(const Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky);
 };
 
 // A single frame, including all four cameras. All backing arrays belong
@@ -52,7 +54,7 @@ struct Prepared {
     const Joint *pose;
     uint8_t views;
     bool considered;
-    uint16_t characterStream; // One-based, zero for unlinked objects.
+    const MeshLayer *layers;
 };
 struct Visit {
     const Instance *object;
@@ -96,10 +98,9 @@ public:
     bool boundActor(unsigned id);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
-    bool visit(unsigned camera, unsigned object, Clip portal, Visit &out);
-    bool replay(Commands &commands, const Textures &textures, const Pass &pass,
-                const Visit &visit, const MeshLayer &layer);
+    bool replay(Commands &commands, const Textures &textures, const Visit &visit, const MeshLayer &layer);
+private:
     bool submit(Commands &commands, const Textures &textures, const Pass &pass,
-                const Visit &visit, unsigned part, unsigned batch);
+                const Visit &visit, const Draw &draw);
 };
 }

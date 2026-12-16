@@ -78,7 +78,7 @@ public:
     void resetMovement(unsigned slot);
     bool collect(const Collector *actors, unsigned actorCount);
     bool submit(const Placement *objects,
-                unsigned count, const Pass &solid, const Pass &transparent,
+                unsigned count,
                 uint32_t clearColor, Display::GameOverlay overlay);
     Match &game() { return match; }
     Random &sequence() { return random; }

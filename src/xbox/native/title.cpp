@@ -291,7 +291,6 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         xboxLogWrite(failure,sizeof failure-1);
         return false;
     }
-    const Pass solid=levelPass(0),transparent=levelPass(1);
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u sourcePagesBytes=%u\n",
@@ -312,7 +311,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         if (!time.interfaceTicks) return false;
         unsigned key=0;
         for (unsigned i=0;i<game.players;++i) key|=session.input(i).pressed;
-        if (!roster.submit(nullptr,0,solid,transparent,session.game().map().clearColor(),nullptr,nullptr)) {
+        if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr)) {
             n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;

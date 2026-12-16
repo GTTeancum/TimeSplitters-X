@@ -198,28 +198,12 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     return true;
 }
 
-bool Scene::visit(unsigned camera, unsigned id, Clip portal, Visit &out)
-{
-    if (camera >= cameraCount || id >= objectCount || !(ready[id].views & (1u << camera))) return false;
-    if (objects[id].actorClips) portal=objects[id].actorClips[camera];
-    const auto &viewport = cameras[camera].viewport;
-    const Clip clip{std::max(viewport.left, portal.left), std::max(viewport.top, portal.top),
-                    std::min(viewport.right, portal.right), std::min(viewport.bottom, portal.bottom)};
-    if (clip.left >= clip.right || clip.top >= clip.bottom) return false;
-    ++stats.roomVisits;
-    out = {objects + id, ready[id].pose, clip, camera};
-    return true;
-}
-
 bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pass,
-                   const Visit &visit, unsigned part, unsigned batch)
+                   const Visit &visit, const Draw &d)
 {
     const auto &object = *visit.object;
     const Mesh &mesh = *object.mesh;
-    if (part >= mesh.partCount || visit.camera >= cameraCount) return false;
-    const Part &p = mesh.parts()[part];
-    if (batch >= p.count) return false;
-    const Draw &d = mesh.draws()[p.first + batch];
+    const Part &p = mesh.parts()[d.part];
     // Actor world constants survive all rigid unlit and reflection draws.
     const bool actor=d.shader==Shader::Actor;
     if (actor && !object.actor) return false;

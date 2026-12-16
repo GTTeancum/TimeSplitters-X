@@ -23,10 +23,18 @@ class World {
     struct Resident {
         void *allocation = nullptr; // Only the first mesh in each group owns it.
         const Mesh *mesh = nullptr;
-        uint16_t characterStream = 0;
         ~Resident();
     };
     struct Member { unsigned object, next, views=15; };
+    struct RoomList {
+        unsigned head, tail;
+        unsigned first[2], count[2];
+    };
+    // One entry per visible membership and populated pass. The low 24
+    // bits hold the instance and the top byte selects its cameras.
+    static constexpr unsigned objectMask=0xffffff;
+    std::unique_ptr<uint32_t[]> draws;
+    std::unique_ptr<RoomList[]> lists;
     MeshArchive archive;
     Textures textures;
     Rooms rooms;
@@ -44,13 +52,13 @@ class World {
     std::unique_ptr<Prepared[]> prepared;
     std::unique_ptr<Joint[]> poses;
     std::unique_ptr<Member[]> members;
-    std::unique_ptr<unsigned[]> heads, tails;
     const Placement *residentProps = nullptr;
     unsigned propCount = 0, propLinks = 0;
     Scene::Animate animateProp = nullptr;
     void *propContext = nullptr;
     unsigned &dynamicHead(unsigned room) {
-        return tails[room]==~0u ? heads[room] : members[tails[room]].next;
+        auto &list=lists[room];
+        return list.tail==~0u ? list.head : members[list.tail].next;
     }
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
     unsigned geometryBytes = 0, packetBytes = 0, indexPayload = 0;
@@ -59,8 +67,8 @@ class World {
                     const char *skyName, unsigned budget);
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
-    bool drawLayer(Commands &out, unsigned camera, unsigned id, unsigned layer, const Pass &pass);
-    bool drawSky(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
+    bool prepareLists();
+    bool drawSky(Commands &out, unsigned camera);
 public:
     struct Limits {
         uint32_t geometryAndTextures, instances, joints, links;
@@ -75,13 +83,16 @@ public:
     void clearLights() { scene.clearLights(); }
     void addLight(MovingLight light) { scene.addLight(light); }
     Joint *sample(const MotionPose &pose, const Mesh &mesh);
-    bool draw(Commands &out, unsigned camera, const Pass &solid, const Pass &transparent);
+    bool draw(Commands &out, unsigned camera);
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }
     Collision &collision() { return surfaces; }
     const Mesh *model(unsigned id) const {
         return loaded && id<modelCount ? assets[rooms.size()+id].mesh : nullptr;
+    }
+    const MeshLayer *modelLayers(unsigned id) const {
+        return loaded && id<modelCount ? layers.get()+2*(rooms.size()+id) : nullptr;
     }
     Ground groundAt(Point p, uint16_t mask) const;
     unsigned roomAt(Point feet, float height, uint16_t mask) const;
