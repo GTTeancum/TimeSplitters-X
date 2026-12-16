@@ -18,8 +18,8 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     a.lastSource = hit.source;
     float amount=hit.amount;
     if (scenario) {
-        amount*=scenario->cast[victim].incoming;
-        if (hit.source<count) amount*=scenario->cast[hit.source].outgoing;
+        if (victim<scenario->count) amount*=scenario->cast[victim].incoming;
+        if (hit.source<scenario->count) amount*=scenario->cast[hit.source].outgoing;
     }
     const float absorbed = std::min(inv.armour,amount);
     inv.armour -= absorbed;
@@ -121,7 +121,12 @@ bool Roster::advanceLives()
             }
         } else {
             if (!finished) continue;
-            if (rules.mode==6) { a.deathClip=0; continue; }
+            if (rules.mode==6) {
+                a.deathClip=0;
+                for (unsigned j=0;j<flying;++j)
+                    if (flights[j].source==i) flights[j].source=~0u;
+                continue;
+            }
         }
         if (!respawn(i)) return false;
         changed = true;

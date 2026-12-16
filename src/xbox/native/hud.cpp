@@ -214,6 +214,12 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         }
     }
     char buf[32];
+    if (r.rules.mode==6) {
+        if (r.time.level<r.stand.noticeUntil)
+            std::snprintf(buf,sizeof buf,"BONUS %u",r.stand.bonus);
+        else std::snprintf(buf,sizeof buf,"WAVE %u",r.stand.number);
+        b.text(1,buf,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8),1);
+    }
     if (r.scenario) {
         r.scenario->format(buf,sizeof buf,r.challengeValue);
         b.text(0,buf,320,8,1);

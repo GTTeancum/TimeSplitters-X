@@ -96,8 +96,11 @@ void Roster::lastStandDecision(unsigned slot)
     const auto &o = objective;
     if (o.outcome!=ObjectiveState::Playing) { a.goal = {}; return; }
     if (o.base<session.game().defenseCount()) {
-        if (a.goal.kind!=Destination::Base || a.goal.index!=o.base) ++a.choices;
-        a.goal = {Destination::Base,o.base};
+        auto &game=session.game();
+        if (a.defenseTarget>=game.defenseCount() || game.defenseDamage(a.defenseTarget)>=1)
+            a.defenseTarget=o.base;
+        if (a.goal.kind!=Destination::Base || a.goal.index!=a.defenseTarget) ++a.choices;
+        a.goal = {Destination::Base,a.defenseTarget};
         return;
     }
     if (a.goal.kind==Destination::Actor && a.goal.index<local &&

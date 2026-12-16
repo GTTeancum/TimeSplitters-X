@@ -53,6 +53,31 @@ struct StoryWave {
     bool activated=false;
 };
 
+struct LastStand {
+    static constexpr unsigned limit=15;
+    struct Site {
+        uint16_t waypoint;
+        uint8_t group,character,alternate,choice,hunter,pad;
+    };
+    struct Model { unsigned model,clipOffset; float scale; };
+    struct Wave { float delay,reference; uint16_t first; uint8_t count,repeats; };
+    struct Batch { uint8_t amount,group,target,pad; float spacing,pause; };
+    struct Header {
+        char magic[4];
+        uint8_t level,sites,waves,batches;
+        int32_t extra;
+        float minimum,maximum;
+    } header{};
+    Site sites[36]{};
+    Model models[36]{};
+    Wave waves[7]{};
+    Batch batches[30]{};
+    unsigned index=0,number=1,batch=0,repetition=0,issued=0,spawns=0,extras=0;
+    unsigned peak=0,occupiedStarts=0,bonus=0,noticeUntil=0;
+    float elapsed=0,delay=0,interval=0,extraDelay=-1;
+    bool read(unsigned level,bool alternate);
+};
+
 struct Participant {
     unsigned character, team;
     int startReference = -1;
@@ -127,6 +152,7 @@ struct Character {
     unsigned patrolStep=0, storyTarget=~0u;
     bool holdPost=false, patrolled=false, triggered=false, alerted=false;
     int wave=-1;
+    unsigned defenseTarget=~0u;
 };
 
 class Roster {
@@ -152,6 +178,9 @@ class Roster {
     unsigned local = 0, count = 0, extraCapacity = 0;
     std::unique_ptr<StoryWave[]> waves;
     unsigned waveCount=0, fixedCount=0, wavePeak=0, missedSpawns=0;
+    LastStand stand{};
+    bool advanceStand();
+    bool spawnStand(unsigned group,unsigned target,bool extra);
     unsigned entrances=0, returnsToCover=0, transformations=0;
     bool loadWaves(unsigned level,unsigned difficulty);
     int waveStart(const StoryWave::Record &data);

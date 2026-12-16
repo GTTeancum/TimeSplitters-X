@@ -105,7 +105,7 @@ struct Arcade {
             break;
         case 1: cycleMap(step,map); break;
         case 2: move(players,1,4); break;
-        case 3: move(bots,mode==4 ? 1 : 0,10); break;
+        case 3: if (mode!=6) move(bots,mode==4 ? 1 : 0,10); break;
         case 4: move(minutes,0,60); break;
         case 5: move(limit,0,99); break;
         case 6: radar=!radar; break;
@@ -174,6 +174,7 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         std::snprintf(label[1],32,"%s",game.maps[game.map].name);
         std::snprintf(label[2],32,"Players     %u",game.players);
         std::snprintf(label[3],32,"Bots     %u",game.bots);
+        if (game.mode==6) std::snprintf(label[3],32,"Enemies     Waves");
         std::snprintf(label[4],32,"Minutes     %u",game.minutes);
         std::snprintf(label[5],32,"Score Limit     %u",game.limit);
         std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
@@ -237,7 +238,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     setup.dynamic.geometryAndTextures=36u<<20;
     ControlProfile controls[4]{};
     Participant actors[108]{};
-    unsigned size=game.players+(story ? 0 : game.bots);
+    unsigned size=game.players+(story || game.mode==6 ? 0 : game.bots);
     for (unsigned i=0;i<size;++i) {
         auto &p=actors[i];
         p.autonomous=i>=game.players;
@@ -355,7 +356,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-10\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-11\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;

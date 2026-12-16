@@ -102,6 +102,11 @@ def check_install(stage):
         if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+36*9:
             raise ValueError("Invalid arena or campaign directory")
         maps = [(n, False) for n, in struct.iter_unpack("<I36x", data[8:8+40*arenas])]
+        for n in (5, 8, 9, 12):
+            waves = levels / f"a{n}.xld"
+            level, sites, count, steps = header(waves, "<4s4B", b"XLD1")
+            if level != n or not min(sites, count, steps) or waves.stat().st_size != 20+8*sites+12*(count+steps):
+                raise ValueError(f"Invalid Last Stand waves in {waves.name}")
         maps += [(n, True) for n, in struct.iter_unpack("<H34x", data[8+40*arenas:])]
         scenarios = (levels / "challenges.xch").read_bytes()
         if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH1", 27, 488):
@@ -165,7 +170,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-10")):
+                                                b"TSX-NATIVE-11")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

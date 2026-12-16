@@ -225,6 +225,47 @@ def story_cast(image, number, setup, ids, path):
         out.writelines(waves)
 
 
+# Wave table, wave count, character table and item preset by arena.
+LAST_STAND = {5: (0x381120, 6, 0x333e48, 4), 8: (0x381640, 5, 0x333df0, 2),
+              9: (0x380b28, 7, 0x333ecc, 7), 12: (0x381a88, 6, 0x333ef8, 7)}
+
+
+def last_stand(image, number, setup, ids, path):
+    base, count, roster, preset = LAST_STAND[number]
+    people = image.read("11I", roster)
+    alternate = image.read("11I", 0x3340c8) if number == 9 else people
+    choices = image.read("5I", 0x3340f8+20*preset)
+    sites = bytearray()
+    groups = set()
+    for i in range(setup[11]):
+        ref, _, person, state, item, group = image.read("6i", setup[10]+24*i)
+        if not 0 <= person < 11 or not -1 <= item < 5 or state not in (8, 0x100000):
+            raise ValueError("Invalid Last Stand placement")
+        groups.add(group)
+        sites.extend(struct.pack("<H6B", ids[ref], group, people[person], alternate[person],
+                                 choices[item] if item >= 0 else 0, state == 0x100000, 0))
+    extra, low, high = image.read("iff", base+216*count)
+    if extra != -1 and extra not in groups:
+        raise ValueError("Unknown Last Stand reinforcement group")
+    steps, waves = bytearray(), bytearray()
+    for i in range(count):
+        pos = base+216*i
+        delay, repeat = image.read("fI", pos)
+        batches, reference = image.read("If", pos+208)
+        if not 1 <= batches <= 10 or not repeat:
+            raise ValueError("Invalid Last Stand wave")
+        waves.extend(struct.pack("<ffHBB", delay, reference, len(steps)//12, batches, repeat))
+        for j in range(batches):
+            amount, group, target, spacing, pause = image.read("3I2f", pos+8+20*j)
+            if group not in groups or not amount:
+                raise ValueError("Invalid Last Stand wave group")
+            steps.extend(struct.pack("<4Bff", amount, group, target, 0, spacing, pause))
+    with path.open("xb") as out:
+        out.write(struct.pack("<4s4Biff", b"XLD1", number, setup[11], count, len(steps)//12,
+                              extra, low, high))
+        out.write(sites+waves+steps)
+
+
 def level_file(image, number, story, setup, data, path, boxes):
     title, code, tune, sky, glow, color = image.read("IIIiII", 0x333920+24*(number-1))
     if code != number:
@@ -232,6 +273,8 @@ def level_file(image, number, story, setup, data, path, boxes):
     ids, pads, arcs = navigation(data)
     if story:
         story_cast(image, number, setup, ids, path.with_suffix(".xen"))
+    elif number in LAST_STAND:
+        last_stand(image, number, setup, ids, path.with_suffix(".xld"))
     starts, props, pickups = bytearray(), bytearray(), bytearray()
     for i in range(setup[9]):
         modes, ref, roles = image.read("3I", setup[8]+16*i)
@@ -375,6 +418,8 @@ def build(source, target):
                         modes |= flags & 63
                 if not setup[13]:
                     modes &= ~8
+                if number not in LAST_STAND:
+                    modes &= ~32
                 if modes:
                     title, = image.read("I", 0x333920+24*(number-1))
                     pointer, = image.read("I", 0x313750+4*title)

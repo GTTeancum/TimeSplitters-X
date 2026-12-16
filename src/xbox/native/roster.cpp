@@ -51,9 +51,13 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     waveCount=wavePeak=missedSpawns=0;
     entrances=returnsToCover=transformations=0;
     fixedCount=size;
+    stand={};
+    if (setup.rules.mode==6 && (size!=setup.players ||
+        !stand.read(setup.number,scenario && setup.rules.challenge==26))) return false;
     if (setup.rules.mode==7 && !loadWaves(setup.number,setup.rules.difficulty)) return false;
-    const unsigned capacity=size+(waveCount ? 10 : 0);
-    if (capacity>108 || setup.modelCount>65535-size-waveCount ||
+    const unsigned capacity=size+(stand.header.sites ? LastStand::limit : waveCount ? 10 : 0);
+    const unsigned modelSlots=size+waveCount+stand.header.sites;
+    if (capacity>108 || setup.modelCount>65535-modelSlots ||
         setup.dynamic.instances>65535-capacity || setup.dynamic.links>65535-setup.players*capacity ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
@@ -82,7 +86,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     plan.dynamic.instances += capacity;
     plan.dynamic.links += setup.players*capacity;
     plan.dynamic.joints += 32*capacity;
-    std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+size+waveCount]);
+    std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+modelSlots]);
     actors.reset(new(std::nothrow) Character[capacity]{});
     bodies.reset(new(std::nothrow) Body[capacity]{});
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
@@ -116,6 +120,11 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         auto &w=waves[i];
         if (!registerModel(w.data.character,w)) return false;
         if (w.data.choice) plan.startChoices|=1u<<(w.data.choice-1);
+    }
+    for (unsigned i=0;i<stand.header.sites;++i) {
+        const auto &site=stand.sites[i];
+        if (!registerModel(site.character,stand.models[i])) return false;
+        if (site.choice) plan.startChoices|=1u<<(site.choice-1);
     }
     uint16_t ids[89];
     unsigned n = 0;
@@ -154,6 +163,11 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     const auto &world = match.environment();
+    for (unsigned i=0;i<stand.header.sites;++i) {
+        const auto *mesh=world.model(stand.models[i].model);
+        if (stand.sites[i].waypoint>=map.waypointCount() || !mesh || !*mesh->shapeCount() ||
+            !*mesh->rigCount() || mesh->jointCount>32) { session.end(); return false; }
+    }
     for (unsigned i=0;i<waveCount;++i) {
         const auto &w=waves[i];
         const auto *mesh=world.model(w.model);
@@ -339,6 +353,12 @@ void Roster::report() const
             "remaining=%u timeWarnings=%u scoreWarnings=%u\n",rules.mode,unsigned(objective.outcome),
             s.revisions,s.teamCount,s.teams[0].score,s.remainingTicks,s.timeWarnings,s.scoreWarnings);
         if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+    }
+    if (rules.mode==6) {
+        const int wave=std::snprintf(line,sizeof line,
+            "[TS:stand] wave=%u spawns=%u extras=%u peak=%u occupiedStarts=%u lastBonus=%u\n",
+            stand.number,stand.spawns,stand.extras,stand.peak,stand.occupiedStarts,stand.bonus);
+        if (wave>0 && unsigned(wave)<sizeof line) xboxLogWrite(line,unsigned(wave));
     }
     if (rules.mode==4 || rules.mode==6) {
         const auto &game = session.game();
@@ -558,6 +578,7 @@ bool Roster::simulateTick()
         if (!advanceLives()) return false;
         if (waveCount && !advanceWaves()) return false;
         updateObjectives();
+        if (rules.mode==6 && objective.outcome==ObjectiveState::Playing && !advanceStand()) return false;
     }
     if (playing && objective.outcome==ObjectiveState::Playing) {
         for (unsigned i=0; i<count; ++i)

@@ -241,7 +241,7 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
     count = 0;
     if (!header || (capacity && !out)) return false;
     unsigned preset = selection.preset==~0u ? header->set : selection.preset;
-    if (rules.mode==6 && !(rules.flags&32)) {
+    if (rules.mode==6) {
         switch (header->level) {
         case 5: preset=4; break;
         case 8: preset=2; break;
@@ -250,8 +250,7 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
         }
     }
     if (preset>=18) return false;
-    const auto *set = selection.custom && (rules.mode!=6 || (rules.flags&32))
-                    ? selection.custom : catalog->sets[preset];
+    const auto *set = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
     startChoice = 0;
     if ((rules.flags&0x220)==0x200) {
         startChoice = set[0] ? set[0] : 1;

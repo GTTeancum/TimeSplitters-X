@@ -30,7 +30,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     auto &a = actors[victim];
     ++a.deaths;
     if (source<count && victim>=local) {
-        if (rules.mode==6) actors[source].objectivePoints += 10;
+        if (rules.mode==6 && source<local) actors[source].objectivePoints += 10;
         if (rules.mode==4 && victim==objective.escort) ++actors[source].objectivePoints;
     }
     if (source<count && source!=victim &&
