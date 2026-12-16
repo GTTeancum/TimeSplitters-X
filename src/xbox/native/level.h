@@ -62,7 +62,7 @@ struct Pickup {
 struct ActionRule {
     uint16_t kind, pressTicks, repeatTicks, cost;
     float power, speed, scatter, delay;
-    uint16_t cue, reserved;
+    uint16_t cue, poseFlags;
 };
 struct EquipmentRule {
     uint16_t rank;

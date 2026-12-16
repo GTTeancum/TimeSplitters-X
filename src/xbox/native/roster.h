@@ -93,6 +93,10 @@ struct ActionStats {
 };
 
 struct Character {
+    enum class Entrance { Waiting, Moving, Exposed, Returning, Mobile };
+    Entrance entrance=Entrance::Waiting;
+    float coverDelay=0, postYaw=0;
+    Point postFeet{};
     Participant settings;
     MotionPose pose{};
     LightPair lighting{};
@@ -139,6 +143,7 @@ class Roster {
     unsigned local = 0, count = 0, extraCapacity = 0;
     std::unique_ptr<StoryWave[]> waves;
     unsigned waveCount=0, fixedCount=0, wavePeak=0, missedSpawns=0;
+    unsigned entrances=0, returnsToCover=0, transformations=0;
     bool loadWaves(unsigned level,unsigned difficulty);
     int waveStart(const StoryWave::Record &data);
     bool advanceWaves();
@@ -167,8 +172,10 @@ class Roster {
     Destination choose(unsigned slot, Destination rejected);
     void decide(unsigned slot);
     void storyDecision(unsigned slot);
+    bool storyEntrance(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);
+    bool applyTravel(unsigned slot,Float4 move);
     bool pursue(unsigned slot);
     bool place(unsigned slot);
 public:

@@ -53,6 +53,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
     if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
     if (setup.rules.mode==7 && setup.number==8 && setup.rules.difficulty) cues[total++]=43;
+    if (setup.rules.mode==7) cues[total++]=138;
     bool present[33]{};
     present[match.map().startingChoice()] = true;
     for (unsigned i=1; i<=32; ++i) if (setup.startChoices&(1u<<(i-1))) present[i] = true;

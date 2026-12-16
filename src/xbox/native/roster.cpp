@@ -44,6 +44,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     end();
     waves.reset();
     waveCount=wavePeak=missedSpawns=0;
+    entrances=returnsToCover=transformations=0;
     fixedCount=size;
     if (setup.rules.mode==7 && !loadWaves(setup.number,setup.rules.difficulty)) return false;
     const unsigned capacity=size+(waveCount ? 10 : 0);
@@ -110,13 +111,29 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (!registerModel(w.data.character,w)) return false;
         if (w.data.choice) plan.startChoices|=1u<<(w.data.choice-1);
     }
-    uint16_t ids[77];
+    uint16_t ids[89];
     unsigned n = 0;
     ids[n++] = 471;
     for (unsigned set=0; set<2; ++set) {
         if (!sets[set]) continue;
         for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
         for (unsigned id=566; id<=585; ++id) ids[n++] = uint16_t(id+21*set);
+    }
+    if (setup.rules.mode==7) {
+        unsigned roles=0;
+        for (unsigned i=local;i<size;++i) roles|=1u<<members[i].post.role;
+        for (unsigned i=0;i<waveCount;++i) roles|=1u<<waves[i].data.role;
+        auto addPair=[&](StoryPost::Role role,unsigned first) {
+            if (!(roles&(1u<<role))) return;
+            ids[n++]=uint16_t(first);
+            ids[n++]=uint16_t(first+1);
+        };
+        addPair(StoryPost::Right,447);
+        if (sets[0]) addPair(StoryPost::Left,608);
+        if (sets[1]) addPair(StoryPost::Left,611);
+        addPair(StoryPost::WallLeft,455);
+        addPair(StoryPost::WallRight,457);
+        addPair(StoryPost::Pillar,475);
     }
     if (!bank.open() || !bank.select(ids,n,motionBudget)) return false;
     for (unsigned i=0; i<n; ++i) {
@@ -259,6 +276,10 @@ void Roster::report() const
             "[TS:waves] groups=%u triggered=%u spawns=%u peak=%u missed=%u\n",
             waveCount,activated,spawns,wavePeak,missedSpawns);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+        len=std::snprintf(line,sizeof line,
+            "[TS:storyMotion] entrances=%u returns=%u transformations=%u\n",
+            entrances,returnsToCover,transformations);
+        if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
     }
     const int lives = std::snprintf(line,sizeof line,
         "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
@@ -363,6 +384,7 @@ bool Roster::pursue(unsigned slot)
 {
     auto &a = actors[slot];
     if (!a.active) return true;
+    if (rules.mode==7 && a.entrance!=Character::Entrance::Mobile) return storyEntrance(slot);
     const auto &goal = a.goal;
     Point target = a.feet;
     int next = -1;
@@ -415,7 +437,13 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
                         run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
     const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
-    const auto move = animate(a,stride(a.speed,0,false),a.speed,turn);
+    return applyTravel(slot,animate(a,stride(a.speed,0,false),a.speed,turn));
+}
+
+bool Roster::applyTravel(unsigned slot,Float4 move)
+{
+    auto &a=actors[slot];
+    const float ticks=float(time.elapsed);
     const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);
     auto &world = session.game().environment();
     Point next = slide(world,a.feet,{move.x*c+move.z*s,move.z*c-move.x*s},ticks,

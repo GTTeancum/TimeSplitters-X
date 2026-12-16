@@ -280,7 +280,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-4\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-5\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;

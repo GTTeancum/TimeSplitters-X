@@ -115,13 +115,14 @@ def pickup_catalog(image, number):
             catalog.extend(bytes(60))
             continue
         base = 0x366218+400*right
+        pose_flags = image.read("I", base+28)[0] & 2
         group, capacity = image.read("Ii", base+16)
         catalog.extend(struct.pack("<BBh", group, 2 if left >= 0 else 1, capacity))
         for offset in (52, 188):
             kind, _, press, repeat, delay, power, effect, speed, scatter, cost, _, cue = (
                 image.read("IiII5f2Ii", base+offset))
             catalog.extend(struct.pack("<4H4f2H", kind, press, repeat, cost,
-                                       power, speed, scatter, delay, cue, 0))
+                                       power, speed, scatter, delay, cue, pose_flags))
     return catalog
 
 

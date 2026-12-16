@@ -19,7 +19,7 @@ bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsig
     for (unsigned i=0;i<h.size;++i) {
         StoryPost post;
         if (std::fread(&post,sizeof post,1,f.get())!=1 || post.ordinal!=i ||
-            post.character>=80 || post.choice>32 || post.role>StoryPost::Window ||
+            post.character>=80 || post.choice>32 || post.role>StoryPost::Pillar ||
             post.length>8 || (post.role==StoryPost::Patrol)!=(post.length!=0) ||
             post.difficulties>7 || post.awake>1) return false;
         if (!(post.difficulties&(1u<<difficulty))) continue;
@@ -148,13 +148,109 @@ bool Roster::advanceWaves()
     return !changed || session.setOtherBodies(bodies.get()+local,count-local);
 }
 
+bool Roster::storyEntrance(unsigned slot)
+{
+    using Phase=Character::Entrance;
+    auto &a=actors[slot];
+    const auto role=a.settings.post.role;
+    const bool wall=role==StoryPost::WallRight || role==StoryPost::WallLeft;
+    const unsigned outward=role==StoryPost::WallRight ? 457 : 455;
+    auto inFront=[&]() {
+        if (a.storyTarget>=local) return false;
+        const auto &p=actors[a.storyTarget].feet;
+        const float yaw=a.postYaw*0.01745329252f;
+        return (p.x-a.postFeet.x)*std::sin(yaw)+(p.z-a.postFeet.z)*std::cos(yaw)>0;
+    };
+    auto beginClip=[&](unsigned id) {
+        a.pose.current={bank.get(id),0,a.scale};
+        a.pose.incoming={};
+        a.pose.blend=0;
+        a.pose.consumeTravel=true;
+    };
+    auto &layer=a.pose.current;
+    if (a.entrance==Phase::Waiting) {
+        if (a.storyTarget>=local) {
+            if (wall) beginClip(outward);
+            else if (role==StoryPost::Pillar) beginClip(476);
+            else return walk(slot,a.feet,false);
+            return true;
+        }
+        const auto &gear=session.game().map().equipment(a.inventory.selected);
+        const unsigned variant=(gear.actions[0].poseFlags&2) ? 1 : 0;
+        if (wall) {
+            if (inFront()) {
+                a.entrance=Phase::Mobile;
+                return true;
+            }
+            const auto &target=actors[a.storyTarget].feet;
+            a.yaw=std::atan2(target.x-a.postFeet.x,target.z-a.postFeet.z)*57.29577951f;
+            beginClip(outward);
+        }
+        else if (role==StoryPost::Pillar) {
+            beginClip(475);
+            ++transformations;
+        } else if (role==StoryPost::Right) beginClip(447+variant);
+        else beginClip((a.clipOffset ? 611 : 608)+variant);
+        ++entrances;
+        a.entrance=Phase::Moving;
+    }
+    const float dt=time.elapsed/60.f;
+    if (a.entrance==Phase::Exposed) {
+        if (a.storyTarget<local && a.action.target==a.storyTarget && a.action.reaction) return true;
+        beginClip(outward+1);
+        auto random=[&]() { return session.sequence().next()*0x1p-32f; };
+        const float base=random()>0.25f ? 1.f : 2.f;
+        a.coverDelay=base*(1.f+random());
+        a.entrance=Phase::Returning;
+        a.goal={};
+    }
+    if (a.entrance==Phase::Returning) a.coverDelay-=dt;
+    if (!layer.clip) return false;
+    const auto delta=layer.travel(dt,1,false);
+    if (!applyTravel(slot,delta)) return false;
+    if (wall && a.entrance==Phase::Moving && a.storyTarget<local &&
+        layer.seconds>0.86f*layer.clip->duration()) a.goal={Destination::Actor,a.storyTarget};
+    if (layer.seconds<layer.clip->duration()) return true;
+    if (a.entrance==Phase::Returning) {
+        if (a.coverDelay>0) return true;
+        ++returnsToCover;
+        session.effect(138,1,1);
+        a.yaw=a.postYaw;
+        a.entrance=Phase::Waiting;
+        beginClip(outward);
+        return true;
+    }
+    if (wall && a.storyTarget<local && !inFront()) {
+        const auto &p=actors[a.storyTarget].feet;
+        const float x=p.x-a.feet.x,y=p.y-a.feet.y,z=p.z-a.feet.z;
+        if (session.sequence().next()*0x1p-32f<0.8f || x*x+y*y+z*z>36) {
+            a.entrance=Phase::Exposed;
+            a.goal={Destination::Actor,a.storyTarget};
+            return true;
+        }
+    }
+    a.entrance=Phase::Mobile;
+    return true;
+}
+
 void Roster::storyDecision(unsigned slot)
 {
+    using Phase=Character::Entrance;
     auto &a=actors[slot];
     const auto &post=a.settings.post;
     auto &game=session.game();
     const bool ambush=post.role==StoryPost::Left || post.role==StoryPost::Right ||
                       post.role==StoryPost::WallLeft || post.role==StoryPost::WallRight;
+    if (a.entrance==Phase::Waiting && !a.alerted) {
+        a.postFeet=a.feet;
+        a.postYaw=a.yaw;
+    }
+    if (!ambush && post.role!=StoryPost::Pillar) a.entrance=Phase::Mobile;
+    if (a.entrance!=Phase::Mobile && a.entrance!=Phase::Waiting) {
+        if (a.storyTarget<local && !actors[a.storyTarget].active) a.storyTarget=~0u;
+        if (a.entrance!=Phase::Exposed || a.storyTarget>=local) a.goal={};
+        return;
+    }
     Point eye=a.feet;
     eye.y+=1.5f;
     unsigned selected=~0u;
@@ -166,6 +262,10 @@ void Roster::storyDecision(unsigned slot)
         const Point player=game.local().views[i].eye;
         const float x=player.x-eye.x,y=player.y-eye.y,z=player.z-eye.z;
         const float square=x*x+y*y+z*z;
+        if (post.role==StoryPost::Pillar && a.entrance==Phase::Waiting) {
+            if (square<=100.f) { selected=i; break; }
+            continue;
+        }
         const bool triggered=post.trigger!=65535 && session.waypoint(i)==post.trigger;
         if (!alerted && ambush && !triggered && square>=16.f) continue;
         if (!alerted && !ambush && !triggered && !post.awake) {
@@ -187,6 +287,10 @@ void Roster::storyDecision(unsigned slot)
     }
     else if (a.storyTarget<local && !actors[a.storyTarget].active) a.storyTarget=~0u;
     a.holdPost=false;
+    if (a.entrance!=Phase::Mobile) {
+        a.goal={};
+        return;
+    }
     if (a.storyTarget<local) {
         a.holdPost=post.role==StoryPost::Sentry || post.role==StoryPost::Window ||
                    post.role==StoryPost::Crouch || nearest<4.f;
