@@ -30,6 +30,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
+    unsigned modelLoads, modelReuses;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
 };
@@ -73,16 +74,15 @@ class Scene {
     unsigned cameraCount, objectCount, capacity;
     MaterialState materials;
     unsigned currentCamera = 4;
-    const Joint *currentPose = nullptr;
-    const Part *currentPart = nullptr;
+    const Joint *currentJoint = nullptr;
+    bool modelLit = false;
     const ActorPalette *currentActor = nullptr;
-    Shader currentShader = Shader::Plain;
 public:
     void invalidateState() {
         materials = {};
         currentCamera = 4;
-        currentPose = nullptr;
-        currentPart = nullptr;
+        currentJoint = nullptr;
+        modelLit = false;
         currentActor = nullptr;
     }
     SceneStats stats{};

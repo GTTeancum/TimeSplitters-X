@@ -209,7 +209,7 @@ def ambient_index(draws, vertices, indices):
         vb, ib, _, count, mode, layer = struct.unpack_from("<IIHHBB", draws, pos+16)
         if layer:
             continue
-        stride = {0: 28, 1: 28, 2: 28, 3: 40, 4: 44, 5: 44}[mode]
+        stride = {0: 28, 1: 28, 2: 28, 3: 40, 5: 44}[mode]
         for first in range(0, count, 3):
             tri = struct.unpack_from("<3H", indices, ib+2*first)
             a, b, c = [struct.unpack_from("<f4xf", vertices, vb+i*stride) for i in tri]
@@ -312,6 +312,8 @@ def mesh(data, textures, obj, character=None, room=False, world_space=False):
                            if material >= 0 else (0xffffffff, 0, 0, 0))
                 if world_space and mode not in (0, 2):
                     raise ValueError("Invalid world-space room draw")
+                if mode == 4 and not pose:
+                    raise ValueError("Multi-joint draw requires a character palette")
                 shader = 1 if world_space else 5 if pose and mode in (3, 4) else mode
                 key = (texture, mode)
                 added = 3 * (sum(lengths) - 2 * len(lengths))
@@ -324,7 +326,7 @@ def mesh(data, textures, obj, character=None, room=False, world_space=False):
                     vb = align(vertices, 16)
                     ib = align(indices, 4)
                     draws.extend(struct.pack("<4I2I2H2BH", *texture, vb, ib, 0, 0, shader, layer, part))
-                stride = {0: 28, 1: 28, 2: 28, 3: 40, 4: 44, 5: 44}[shader]
+                stride = {0: 28, 1: 28, 2: 28, 3: 40, 5: 44}[shader]
                 for length in lengths:
                     strip = []
                     for i in range(start, start + length):

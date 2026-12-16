@@ -3,7 +3,7 @@
 #include <cstdio>
 
 namespace tsx {
-enum class Shader : uint8_t { Plain = 0, Room = 1, Reflection = 2, Lit = 3, Skin = 4, Actor = 5 };
+enum class Shader : uint8_t { Plain = 0, Room = 1, Reflection = 2, Lit = 3, Actor = 5 };
 
 struct Part {
     int8_t kind, joint, parent, child, sibling, link;
@@ -20,7 +20,7 @@ struct Draw {
     uint8_t layer;
     uint16_t part;
     unsigned stride() const {
-        return shader == Shader::Skin || shader == Shader::Actor ? 44 : shader == Shader::Lit ? 40 : 28;
+        return shader == Shader::Actor ? 44 : shader == Shader::Lit ? 40 : 28;
     }
     static constexpr unsigned prefixWords=29, pairsPerMethod=2046;
     unsigned packetWords() const {

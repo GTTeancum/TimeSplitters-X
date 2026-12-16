@@ -2,21 +2,17 @@
 #include <pbkit/pbkit.h>
 #include <xboxkrnl/xboxkrnl.h>
 #include <cstring>
-#include <xmmintrin.h>
 
 namespace tsx {
 namespace {
 constexpr uint32_t plain[] = {
-#include "gs_xf_plain.inl"
+#include "model_plain.inl"
 };
 constexpr uint32_t reflection[] = {
-#include "gs_xf_env.inl"
+#include "model_env.inl"
 };
 constexpr uint32_t lit[] = {
-#include "gs_xf_lit.inl"
-};
-constexpr uint32_t skin[] = {
-#include "gs_xf_skin.inl"
+#include "model_lit.inl"
 };
 constexpr uint32_t actor[] = {
 #include "actor.inl"
@@ -27,7 +23,8 @@ constexpr uint32_t room[] = {
 constexpr uint32_t billboard[] = {
 #include "billboard.inl"
 };
-constexpr unsigned roomStart = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin + sizeof actor)/16;
+constexpr unsigned actorStart = (sizeof plain + sizeof reflection + sizeof lit)/16;
+constexpr unsigned roomStart = actorStart+sizeof actor/16;
 constexpr unsigned billboardStart = roomStart+sizeof room/16;
 constexpr unsigned words = billboardStart*4+sizeof billboard/4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
@@ -38,9 +35,9 @@ constexpr unsigned program(Shader shader)
     case Shader::Room: return roomStart;
     case Shader::Reflection: return sizeof plain / 16;
     case Shader::Lit: return (sizeof plain + sizeof reflection) / 16;
-    case Shader::Actor: return (sizeof plain + sizeof reflection + sizeof lit + sizeof skin) / 16;
-    default: return (sizeof plain + sizeof reflection + sizeof lit) / 16;
+    case Shader::Actor: return actorStart;
     }
+    return 0;
 }
 
 inline void header(Commands &out, unsigned method, unsigned count)
@@ -69,20 +66,6 @@ template<unsigned N> void upload(Commands &out, const uint32_t (&code)[N])
     }
 }
 
-Matrix project(const Matrix &world, const Matrix &view)
-{
-    const auto x = _mm_loadu_ps(&view.rows[0].x), y = _mm_loadu_ps(&view.rows[1].x);
-    const auto z = _mm_loadu_ps(&view.rows[2].x), w = _mm_loadu_ps(&view.rows[3].x);
-    Matrix result;
-    for (unsigned i = 0; i < 4; ++i) {
-        const auto &r = world.rows[i];
-        auto v = _mm_mul_ps(x, _mm_set1_ps(r.x));
-        v = _mm_add_ps(v, _mm_mul_ps(y, _mm_set1_ps(r.y)));
-        v = _mm_add_ps(v, _mm_mul_ps(z, _mm_set1_ps(r.z)));
-        _mm_storeu_ps(&result.rows[i].x, _mm_add_ps(v, _mm_mul_ps(w, _mm_set1_ps(r.w))));
-    }
-    return result;
-}
 }
 
 bool Geometry::install(Commands &out)
@@ -95,7 +78,6 @@ bool Geometry::install(Commands &out)
     upload(out, plain);
     upload(out, reflection);
     upload(out, lit);
-    upload(out, skin);
     upload(out, actor);
     upload(out, room);
     upload(out, billboard);
@@ -143,22 +125,14 @@ bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors
     return true;
 }
 
-bool Geometry::setPose(Commands &out, Shader shader, const View &view, const Joint *pose,
-                       unsigned joints, const Part &part, const Matrix &lightColors)
+bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColors)
 {
-    const bool lighting=shader==Shader::Lit || shader==Shader::Skin;
-    const unsigned n = shader!=Shader::Skin || !part.kind ? 1 : part.palette[2] < 0 ? 2 : 3;
-    if (!pose || !out.fits(38*n + 34)) return false;
-    for (unsigned i = 0; i < n; ++i)
-        if (unsigned(part.palette[i]) >= joints) return false;
-    for (unsigned i = 0; i < n; ++i) {
-        const Joint &joint = pose[part.palette[i]];
-        const Matrix transform = project(joint.world, view.projectionView);
-        constants(out, i*4, transform.rows, 4);
-        if (lighting) constants(out, 12+i*4, joint.lightDirections.rows, 4);
+    if (!out.fits(modelWords(lightColors!=nullptr))) return false;
+    constants(out,0,joint.world.rows,4);
+    if (lightColors) {
+        constants(out,4,joint.lightDirections.rows,4);
+        constants(out,8,lightColors->rows,4);
     }
-    if (lighting) constants(out, 24, lightColors.rows, 4);
-    if (shader==Shader::Reflection) constants(out, 30, pose[part.palette[0]].world.rows, 3);
     return true;
 }
 
@@ -234,9 +208,9 @@ bool Geometry::overlay(Commands &out)
     if (!out.reserve(52)) return false;
     const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
     const Float4 screen[] = {{1,480.f/224.f,1,1},{-0.5f,-0.5f,0,0}};
-    constants(out,0,identity,4);
+    constants(out,89,identity,4);
     constants(out,28,screen,2);
-    set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(Shader::Plain));
+    set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(Shader::Room));
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
     for (unsigned i=0; i<16; ++i) {
         unsigned format = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
@@ -273,11 +247,11 @@ bool Geometry::outlined(Commands &out,SpriteVertex *vertices,unsigned count,uint
     // the glyphs in game pixels before viewport scaling and pixel centering.
     constexpr Float4 offsets[]={{-1,0,0,1},{1,0,0,1},{0,-1,0,1},{0,1,0,1}};
     for (const auto &offset:offsets) {
-        constants(out,3,&offset,1);
+        constants(out,92,&offset,1);
         *out.cursor++=address|2u;
     }
     constexpr Float4 origin{0,0,0,1};
-    constants(out,3,&origin,1);
+    constants(out,92,&origin,1);
     for (unsigned i=0;i<4*count;++i) vertices[i].color=fill;
     return sprites(out,vertices,count);
 }
@@ -301,7 +275,7 @@ bool linkDraw(Commands &out, const Mesh &mesh, const Draw &d)
         if (slot == 0 || (slot == 2 && !plainMode)) format |= stride | (3u << 4);
         if (slot == 3) format = color | stride | (4u << 4);
         if (slot == 9 && !reflectionMode)
-            format |= stride | ((d.shader == Shader::Skin || d.shader == Shader::Actor ? 4u : 3u) << 4);
+            format |= stride | ((d.shader == Shader::Actor ? 4u : 3u) << 4);
         *out.cursor++ = format;
     }
     if (out.cursor-start!=Geometry::layoutWords) return false;

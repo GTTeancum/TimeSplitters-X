@@ -1,0 +1,37 @@
+// Props, first-person models and sky share the camera with room geometry.
+// The model's world rows and lighting occupy c0..c11, independent of the
+// character palette and the camera's projection rows at c89..c92.
+struct Input {
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float4 color : DIFFUSE;
+    float3 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[93] : C0)
+{
+    Output o;
+    float3 world=v.position.x*k[0].xyz+v.position.y*k[1].xyz+v.position.z*k[2].xyz+k[3].xyz;
+    float4 p=world.x*k[89]+world.y*k[90]+world.z*k[91]+k[92];
+    o.position.xyz=p.xyz*(1.0/p.w)*k[28].xyz+k[29].xyz;
+    o.position.w=p.w;
+#if defined(MODEL_LIT)
+    float4 weights=max(v.normal.x*k[4]+v.normal.y*k[5]+v.normal.z*k[6]+k[7],k[34].x);
+    float4 light=weights.x*k[8]+weights.y*k[9]+weights.z*k[10]+weights.w*k[11];
+    o.color.rgb=min(v.color.rgb*light.rgb,k[33].x);
+    o.color.a=v.color.a;
+#else
+    o.color=v.color;
+#endif
+#if defined(MODEL_REFLECTION)
+    float2 n=v.normal.x*k[0].xz+v.normal.y*k[1].xz+v.normal.z*k[2].xz;
+    o.tex=float4((n+k[34].y)*k[34].z,k[34].xy);
+#else
+    o.tex=float4(v.tex.xy,k[34].x,v.tex.z);
+#endif
+    return o;
+}

@@ -204,15 +204,19 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     const auto &object = *visit.object;
     const Mesh &mesh = *object.mesh;
     const Part &p = mesh.parts()[d.part];
-    // Actor world constants survive all rigid unlit and reflection draws.
+    // Actor, model and camera registers are independent. A model joint
+    // remains valid across changes of view, material and actor palette.
     const bool actor=d.shader==Shader::Actor;
+    const bool model=!actor && d.shader!=Shader::Room;
+    const bool lit=d.shader==Shader::Lit;
     if (actor && !object.actor) return false;
+    if (model && (!visit.pose || unsigned(p.palette[0])>=object.jointCount)) return false;
     const bool loadActor=actor && currentActor!=object.actor;
-    const bool loadRigid=!actor && d.shader!=Shader::Room &&
-                                   (currentCamera!=visit.camera || currentPose!=visit.pose ||
-                                    currentPart!=&p || currentShader!=d.shader);
+    const auto *joint=model ? visit.pose+p.palette[0] : nullptr;
+    const bool loadModel=joint && (currentJoint!=joint || (lit && !modelLit));
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
-    const unsigned poseWords=loadActor ? Geometry::actorWords+3 : loadRigid ? 148 : 0;
+    const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
+                             loadModel ? Geometry::modelWords(lit) : 0;
     if (!commands.reserve(30+128+poseWords+1)) return false;
     Commands pending = commands;
     MaterialState state = materials;
@@ -225,20 +229,20 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
         if (pending.cursor-start==1) ++stats.paletteReplays;
         else if (object.actor->call) ++stats.palettePackets;
     }
-    if (loadRigid &&
-        !Geometry::setPose(pending, d.shader, cameras[visit.camera].view, visit.pose, object.jointCount,
-                           p, object.lightColors)) return false;
+    if (loadModel && !Geometry::setModel(pending,*joint,lit ? &object.lightColors : nullptr))
+        return false;
     if (!Geometry::draw(pending, mesh, d)) return false;
     commands = pending;
     if (actor) {
         currentActor=object.actor;
         ++stats.actorDraws;
         if (loadActor) ++stats.paletteLoads;
-    } else if (d.shader==Shader::Lit || d.shader==Shader::Skin) currentActor=nullptr;
-    currentShader=d.shader;
+    } else if (loadModel) {
+        currentJoint=joint;
+        modelLit=lit;
+        ++stats.modelLoads;
+    } else if (joint) ++stats.modelReuses;
     currentCamera = visit.camera;
-    currentPose = visit.pose;
-    currentPart = &p;
     materials = state;
     ++stats.draws;
     stats.residentWords+=d.packetWords();

@@ -60,8 +60,8 @@ struct Geometry {
     static bool setView(Commands &out, const View &view);
     static constexpr unsigned actorWords = 54*4 + 7*3 + 2*19;
     static bool setActor(Commands &out,ActorPalette &actor,const Matrix &colors);
-    static bool setPose(Commands &out, Shader shader, const View &view, const Joint *pose,
-                        unsigned joints, const Part &part, const Matrix &lightColors);
+    static constexpr unsigned modelWords(bool lit) { return lit ? 57u : 19u; }
+    static bool setModel(Commands &out,const Joint &joint,const Matrix *lightColors);
     // The caller binds material, viewport and clip state in scene order.
     static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
 };

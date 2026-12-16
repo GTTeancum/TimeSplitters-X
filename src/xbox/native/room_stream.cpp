@@ -19,7 +19,8 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             uint32_t scratch[128];
             Commands out{scratch,scratch+128};
             if (previous && d.shader==previous->shader &&
-                (d.shader==Shader::Actor || d.shader==Shader::Room || d.part==previous->part)) {
+                (d.shader==Shader::Actor || d.shader==Shader::Room ||
+                 mesh.parts()[d.part].palette[0]==mesh.parts()[previous->part].palette[0])) {
                 // Keep the old final state intact if the new material needs
                 // a longer program change than the packet prefix can hold.
                 auto next=run.finalState;

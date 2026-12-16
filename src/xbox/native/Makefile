@@ -52,26 +52,24 @@ PS_DEFINES_highlight_tcc := -DGS_HIGHLIGHT -DGS_TCC
 PS_DEFINES_modulate_tcc_unit  := -DGS_MODULATE -DGS_TCC -DGS_UNIT_ALPHA
 PS_DEFINES_decal_tcc_unit     := -DGS_DECAL -DGS_TCC -DGS_UNIT_ALPHA
 PS_DEFINES_highlight_tcc_unit := -DGS_HIGHLIGHT -DGS_TCC -DGS_UNIT_ALPHA
-XF_DEFINES_skin := -DXF_LIT -DXF_SKIN
-XF_DEFINES_plain :=
-XF_DEFINES_lit   := -DXF_LIT
-XF_DEFINES_env   := -DXF_ENV
+MODEL_lit := -DMODEL_LIT
+MODEL_env := -DMODEL_REFLECTION
 NATIVE_VERTEX := $(foreach v,actor room billboard,$(SHADERS)/$(v).inl)
 $(NATIVE_VERTEX): $(SHADERS)/%.inl: $(XBOX)/native/%.vs.cg
 	@mkdir -p $(dir $@)
 	@$(CGC) -profile vp20 -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
 
-$(SHADERS)/gs_xf_%.inl: $(XBOX)/shaders/gs_xf.vs.cg
+$(SHADERS)/model_%.inl: $(XBOX)/native/model.vs.cg
 	@mkdir -p $(dir $@)
 	@echo "[ CG      ] $(notdir $@)"
-	@$(CGC) -profile vp20 $(XF_DEFINES_$*) -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
+	@$(CGC) -profile vp20 $(MODEL_$*) -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
 
 $(SHADERS)/gs_ps_%.inl: $(XBOX)/shaders/gs.ps.cg
 	@mkdir -p $(dir $@)
 	@echo "[ CG      ] $(notdir $@)"
 	@$(CGC) -profile fp20 $(PS_DEFINES_$*) -o $@.fp $< > /dev/null && $(FP20) $@.fp > $@ && rm -f $@.fp
 
-VERTEX := $(foreach v,plain env lit skin,$(SHADERS)/gs_xf_$(v).inl) $(NATIVE_VERTEX)
+VERTEX := $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX)
 PIXEL := $(foreach v,$(PS_VARIANTS),$(SHADERS)/gs_ps_$(v).inl)
 $(VERTEX) $(PIXEL): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)

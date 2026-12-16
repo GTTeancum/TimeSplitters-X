@@ -104,16 +104,15 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
             const auto &d = m->draws()[next++];
             if (d.part != i || d.layer > 1 || !d.vertexCount || !d.indexCount || d.indexCount % 3 ||
                 (room ? d.shader!=Shader::Room : d.shader != Shader::Plain && d.shader != Shader::Reflection &&
-                 (shapes ? d.shader!=Shader::Actor :
-                  d.shader != Shader::Lit && d.shader != Shader::Skin)) ||
+                 (shapes ? d.shader!=Shader::Actor : d.shader!=Shader::Lit)) ||
+                (!room && d.shader!=Shader::Actor && unsigned(part.palette[0])>=m->jointCount) ||
                 (d.vertexOffset & 15) || (d.indexOffset & 3) ||
                 d.vertexOffset > m->vertexBytes || d.vertexCount * d.stride() > m->vertexBytes - d.vertexOffset ||
                 d.indexOffset!=packetOffset || d.packetWords()*4 > m->indexBytes-packetOffset)
                 return nullptr;
             packetOffset+=d.packetWords()*4;
-            if (shapes && d.shader!=Shader::Actor &&
-                (unsigned(part.palette[0])>=m->jointCount ||
-                 !(m->shapes()[i].slots[0].radius>=0))) return nullptr;
+            if (shapes && d.shader!=Shader::Actor && !(m->shapes()[i].slots[0].radius>=0))
+                return nullptr;
             if (d.shader==Shader::Actor) {
                 for (unsigned k=0; k<d.vertexCount; ++k) {
                     float address;
