@@ -143,10 +143,12 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     if (!layers || !draws || !blocks || !lists) return false;
     available-=bytes;
     if (!loadGlass(available)) return false;
+    streamStats={};
     for (unsigned i=0;i<total;++i) {
         const bool separate=i>=n && i<n+count && models[i-n].separateParts;
         for (unsigned layer=0;layer<2;++layer)
-            if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,i==n+count,separate))
+            if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,
+                                       i==n+count,separate,streamStats))
                 return false;
     }
     geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;

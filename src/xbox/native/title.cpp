@@ -298,8 +298,9 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
                     world.art().residentBytes(),world.art().sourcePageBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,
-                    "[TS:mesh] allocations=%u pageBytesSaved=%u allocationSplits=%u\n",
-                    world.meshAllocations(),world.meshBytesSaved(),world.meshAllocationSplits());
+                    "[TS:mesh] allocations=%u pageBytesSaved=%u allocationSplits=%u linearLinks=%u sharedBases=%u\n",
+                    world.meshAllocations(),world.meshBytesSaved(),world.meshAllocationSplits(),
+                    world.streamLinks().linearLinks,world.streamLinks().sharedBases);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     unsigned pools=0,vertices=0,materials=0,ranges=0;
     for (unsigned i=0;const auto *mesh=world.model(i);++i) {

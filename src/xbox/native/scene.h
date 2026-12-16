@@ -50,6 +50,7 @@ struct MeshLayer {
     struct Range {
         unsigned first=0, count=0, programChanges=0, alphaChanges=0;
     };
+    struct LinkStats { unsigned linearLinks=0, sharedBases=0; };
     std::unique_ptr<MeshRun[]> runs;
     std::unique_ptr<Range[]> parts;
     GlassGroup *glass=nullptr;
@@ -57,7 +58,7 @@ struct MeshLayer {
     Pass pass{};
     const Range &range(unsigned part) const { return part ? parts[part] : whole; }
     bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
-              bool sky,bool separateParts);
+              bool sky,bool separateParts,LinkStats &stats);
 };
 
 // A single frame, including all four cameras. All backing arrays belong

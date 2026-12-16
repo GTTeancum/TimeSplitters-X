@@ -333,19 +333,28 @@ bool Geometry::linkDraws(Mesh &mesh)
     return true;
 }
 
-bool Geometry::linkNext(Mesh &mesh,const Draw &previous,const Draw &next,
+bool Geometry::linkNext(Mesh &mesh,const Draw &previous,Draw &next,
                         const uint32_t *material,unsigned words)
 {
-    // Entries in a run share their shader and vertex layout. Place the
-    // material delta before the next draw's array offsets or, for a
-    // shared character pool, immediately before its primitive start.
-    // Only the run head receives a CALL. Forward jumps preserve its return
-    // address until the last packet, including across interleaved layers.
+    // A run shares its program and layout. Shared pools also keep the
+    // vertex offsets live across every material in the pass.
     if (words>layoutWords || previous.shader!=next.shader || previous.layer!=next.layer ||
         previous.indexOffset>=next.indexOffset) return false;
     auto *tail=mesh.packet(previous)+previous.packetWords()-1;
-    auto *entry=mesh.packet(next)+linkedPrefix(next)-words;
+    const unsigned skip=linkedPrefix(previous,next);
+    auto *entry=mesh.packet(next)+skip-words;
     if (*tail!=0x00020000u) return false;
+    if (&previous+1==&next) {
+        // Replace the old RETURN with the material delta, then slide
+        // the primitive down. CPU queries follow the relocated indices.
+        // Never cross an intervening packet belonging to another pass.
+        const auto shift=entry-tail;
+        if (shift<=0 || unsigned(shift)>next.indexOffset/4) return false;
+        std::memcpy(tail,material,words*sizeof(uint32_t));
+        std::memmove(tail+words,entry+words,(next.packetWords()-skip)*sizeof(uint32_t));
+        next.indexOffset-=unsigned(shift)*4;
+        return true;
+    }
     std::memcpy(entry,material,words*sizeof(uint32_t));
     *tail=(uint32_t(reinterpret_cast<uintptr_t>(entry))&0x03ffffffu)|1u;
     return true;

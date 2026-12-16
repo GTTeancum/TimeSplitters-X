@@ -3,7 +3,7 @@
 
 namespace tsx {
 bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
-                     bool sky,bool separateParts)
+                     bool sky,bool separateParts,LinkStats &stats)
 {
     pass=levelPass(layer);
     whole={};
@@ -27,7 +27,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
         MaterialState state{};
         const Draw *previous=nullptr;
         for (unsigned i=0;i<mesh.drawCount;++i) {
-            const Draw &d=mesh.draws()[i];
+            Draw &d=mesh.draws()[i];
             if (d.layer!=layer) continue;
             TextureBinding binding;
             if (!binding.resolve(textures,d,pass)) return false;
@@ -59,7 +59,14 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                     run.last=binding;
                     ++run.draws;
                     run.triangles+=d.indexCount/3;
-                    run.packetWords+=d.packetWords()-Geometry::linkedPrefix(d)+words;
+                    run.packetWords+=d.packetWords()-Geometry::linkedPrefix(*previous,d)+words;
+                    if (previous+1==&d) {
+                        --run.packetWords; // Previous RETURN replaced in place.
+                        if (phase) {
+                            ++stats.linearLinks;
+                            if (previous->vertexOffset==d.vertexOffset) ++stats.sharedBases;
+                        }
+                    }
                     run.linkedWords+=words;
                     previous=&d;
                     continue;

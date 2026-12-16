@@ -14,6 +14,8 @@ struct Part {
 };
 
 struct Draw {
+    // After linking, indexOffset anchors the index data at prefixWords.
+    // Only run heads retain an executable prefix at that offset.
     uint32_t texture, material[3], vertexOffset, indexOffset;
     uint16_t vertexCount, indexCount;
     Shader shader;
@@ -56,6 +58,7 @@ struct Mesh {
     uint32_t vertexStart, vertexBytes, indexStart, indexBytes;
     const Part *parts() const { return reinterpret_cast<const Part *>(this + 1); }
     const Draw *draws() const { return reinterpret_cast<const Draw *>(parts() + partCount); }
+    Draw *draws() { return reinterpret_cast<Draw *>(reinterpret_cast<Part *>(this+1)+partCount); }
     const uint32_t *rigCount() const { return reinterpret_cast<const uint32_t *>(draws()+drawCount); }
     const RigBone *rig() const { return reinterpret_cast<const RigBone *>(rigCount()+1); }
     const LocalBounds &bounds() const {

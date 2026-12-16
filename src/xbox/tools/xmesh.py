@@ -355,6 +355,7 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
         for channel, slot, parent in struct.iter_unpack("<BBh", skeleton[4:]):
             channels[slot] = channels[parent] if channel == 255 else channel
     vertices, indices, hierarchy, draws = (bytearray() for _ in range(4))
+    room_pool = {}
     low, high = [float("inf")]*3, [float("-inf")]*3
     for part in range(parts):
         clouds = [[], [], []]
@@ -372,8 +373,8 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
             if not cursor:
                 continue
             streams = struct.unpack_from("<6I", data, p + 20 + layer*24)
-            # Combine only consecutive batches with identical material and
-            # shader state. An index is local to this draw, never to another pose.
+            # Static geometry shares a world-space pool across both passes.
+            # Moving models still need their own local pose before packing.
             previous = None
             first_layer_draw = len(draws)
             unique = {}
@@ -398,8 +399,8 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
                 if (previous != key or len(unique) + sum(lengths) > 65535
                         or (len(indices)-ib)//2 + added > 65535):
                     previous = key
-                    unique = {}
-                    vb = align(vertices, 16)
+                    unique = room_pool if world_space else {}
+                    vb = 0 if world_space else align(vertices, 16)
                     ib = align(indices, 4)
                     draws.extend(struct.pack("<4I2I2H2BH", *texture, vb, ib, 0, 0, shader, layer, part))
                 stride = {0: 28, 1: 28, 2: 28, 3: 40, 5: 44}[shader]
@@ -414,6 +415,8 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
                         index = unique.get(row)
                         if index is None:
                             index = len(unique)
+                            if index >= 65535:
+                                raise ValueError("Vertex pool exceeds Xbox draw range")
                             unique[row] = index
                             vertices.extend(row)
                             for axis, value in enumerate(struct.unpack_from("<3f", row)):
@@ -448,6 +451,19 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
             region = (1,1,1,3,3,3,3,4,4,4,4,2,5,5,5,6,6,6)[channel]
         hierarchy.extend(struct.pack("<6b2B3bBHH", kind, joint, parent, child, sibling, link,
                                      flags, extra, *palette, region, first_draw, len(draws)//32 - first_draw))
+    if world_space:
+        # Keep source order within each pass. A room has one transform
+        # and needs no part boundaries between consecutive materials.
+        ordered = bytearray()
+        for layer in (0, 1):
+            for pos in range(0, len(draws), 32):
+                if draws[pos+29] == layer:
+                    ordered.extend(draws[pos:pos+32])
+                    struct.pack_into("<H", ordered, len(ordered)-8, len(room_pool))
+                    struct.pack_into("<H", ordered, len(ordered)-2, 0)
+        draws = ordered
+        parts = 1
+        hierarchy = bytearray(struct.pack("<12xHH", 0, len(draws)//32))
     if shapes:
         draws, vertices, indices, spatial = actor_geometry(draws, vertices, indices)
     else:
