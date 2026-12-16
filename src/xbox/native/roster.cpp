@@ -31,6 +31,7 @@ void Roster::end()
     report();
     session.end();
     effects=Effects{};
+    flightPoses.reset();
     count = 0;
 }
 
@@ -59,7 +60,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     const unsigned capacity=size+(stand.header.sites ? LastStand::limit : waveCount ? 10 : 0);
     const unsigned modelSlots=size+waveCount+stand.header.sites;
     if (capacity>BodyPool::capacity || setup.modelCount>65535-modelSlots ||
-        setup.dynamic.instances>65535-capacity || setup.dynamic.links>65535-setup.players*capacity ||
+        setup.dynamic.instances>65535-capacity-flightLimit ||
+        setup.dynamic.links>65535-setup.players*(capacity+flightLimit) ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
     objects.reset();
@@ -84,14 +86,15 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
-    plan.dynamic.instances += capacity;
-    plan.dynamic.links += setup.players*capacity;
+    plan.dynamic.instances += capacity+flightLimit;
+    plan.dynamic.links += setup.players*(capacity+flightLimit);
     plan.dynamic.joints += 32*capacity;
     std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+modelSlots]);
     actors.reset(new(std::nothrow) Character[capacity]{});
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
     collectors.reset(new(std::nothrow) Collector[capacity]{});
-    if (!models || !actors || !objects || !collectors) return false;
+    flightPoses.reset(new(std::nothrow) FlightPose[flightLimit]);
+    if (!models || !actors || !objects || !collectors || !flightPoses) return false;
     if (setup.modelCount) std::copy_n(setup.models,setup.modelCount,models.get());
     plan.models = models.get();
     local = setup.players;
@@ -366,6 +369,9 @@ void Roster::report() const
         foreground.carried,foreground.pairedActors);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    const int moving=std::snprintf(line,sizeof line,
+        "[TS:flightProps] placements=%u roomChanges=%u\n",actions.flightPlacements,actions.flightCrossings);
+    if (moving>0 && unsigned(moving)<sizeof line) xboxLogWrite(line,unsigned(moving));
     const int materials=std::snprintf(line,sizeof line,
         "[TS:overlayMaterials] hudCalls=%u effectCalls=%u\n",hudState.materialCalls,fx.materialCalls);
     if (materials>0 && unsigned(materials)<sizeof line) xboxLogWrite(line,unsigned(materials));
@@ -713,6 +719,8 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         ++foreground.carried;
         foreground.pairedActors+=item.count==2;
     }
+    unsigned placements=count+extraCount;
+    if (!placeFlights(placements)) return false;
     world.clearLights();
     for (unsigned i=0;i<flying && i<20;++i) {
         const auto &f=flights[i];
@@ -737,6 +745,6 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     effects.light(world);
     extraOverlay = hud;
     overlayContext = context;
-    return session.submit(objects.get(),count+extraCount,clearColor,{prepare,drawOverlay,this});
+    return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this});
 }
 }

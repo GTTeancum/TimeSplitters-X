@@ -113,6 +113,9 @@ struct Flight {
     unsigned source, kind, age;
     float power;
     unsigned rebounds=0, trailHandle=0;
+    uint16_t room=0;
+    Point axis{};
+    float angle=0, spin=0;
 };
 
 struct ActionStats {
@@ -120,6 +123,7 @@ struct ActionStats {
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned bursts, rebounds, pulses, affected, obstructed;
+    unsigned flightPlacements, flightCrossings;
 };
 
 struct Character {
@@ -209,6 +213,9 @@ class Roster {
     Standings standings{};
     static constexpr unsigned flightLimit=Effects::flightLimit;
     Flight flights[flightLimit]{};
+    struct FlightPose { RigidPose pose; Clip windows[4]; };
+    std::unique_ptr<FlightPose[]> flightPoses;
+    bool placeFlights(unsigned &placements);
     struct Burst {
         Point center;
         unsigned source, kind;

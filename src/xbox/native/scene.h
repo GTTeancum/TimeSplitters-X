@@ -134,7 +134,7 @@ public:
     // instance. Only visible instances need a pose. Prop owners and actor
     // windows determine the final per-camera clip before submission.
     using Animate = bool (*)(void *,unsigned);
-    bool boundActor(unsigned id,unsigned &views);
+    bool boundDynamic(unsigned id,unsigned &views);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
     bool replay(Commands &commands,const Visit &visit,unsigned pass);

@@ -99,6 +99,14 @@ def check_install(stage):
             entries[key] = pos
             if room == 0:
                 graph_sizes[key] = size
+        for model in ("rocket1", "grenade1", "grenade2"):
+            key = (f"ob/{model}/{model}.raw".encode("ascii"), 0)
+            if key not in entries:
+                raise ValueError(f"Missing moving prop {model}")
+            src.seek(entries[key])
+            parts, joints, lighting, draws = struct.unpack("<4I", src.read(16))
+            if (parts, joints, lighting) != (1, 1, 0) or not draws:
+                raise ValueError(f"Invalid moving prop {model}")
         catalog = levels / "arcade.xar"
         arenas, = header(catalog, "<4sI", b"XAR2")
         data = catalog.read_bytes()

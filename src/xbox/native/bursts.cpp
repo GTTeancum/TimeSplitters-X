@@ -28,7 +28,7 @@ bool Roster::advanceBurstFlight(Flight &f)
 {
     auto &game=session.game();
     const auto &collision=game.environment().collision();
-    const Point d=f.velocity;
+    const Point before=f.origin, d=f.velocity;
     const bool timed=f.kind==10;
     const bool accelerating=f.kind<=9;
     ++f.age;
@@ -93,9 +93,48 @@ bool Roster::advanceBurstFlight(Flight &f)
         } else {
             f.velocity.y-=1.f/120;
             f.velocity=offset({},f.velocity,.99f);
+            // The authored tumbling pose chooses a new axis on free
+            // movement. Consume this sequence even outside all cameras.
+            auto next=[&] { return float(session.sequence().next())*0x1p-32f; };
+            const Point axis{next(),next(),next()};
+            const float length2=dot(axis,axis);
+            if (length2>0) f.axis=offset({},axis,1.f/std::sqrt(length2));
         }
     }
+    if (f.spin>0) {
+        f.spin*=.95f;
+        f.angle+=f.spin;
+        if (f.angle>360.f) f.angle-=360.f;
+    }
+    const Point delta{f.origin.x-before.x,f.origin.y-before.y,f.origin.z-before.z};
+    const auto room=game.environment().graph().follow(f.room,before,delta);
+    if (room!=f.room) ++actions.flightCrossings;
+    f.room=uint16_t(room);
     effects.trail(f.origin,f.kind,f.age,session.sequence(),f.trailHandle);
+    return true;
+}
+
+bool Roster::placeFlights(unsigned &placements)
+{
+    // Simulation may compact the pool several times before a display.
+    // Publish stable pose and clip addresses only after the final tick.
+    for (unsigned i=0;i<flying;++i) {
+        const auto &f=flights[i];
+        if (f.kind<8 || f.kind>12) continue;
+        // The authored axis roll has the opposite sine signs to yaw.
+        const float angle=(f.kind<10 ? f.angle : -f.angle)*.017453292519943295f;
+        const float c=std::cos(angle),s=std::sin(angle),t=1-c;
+        const auto [x,y,z]=f.axis;
+        const Matrix root{{{c+t*x*x,t*x*y+s*z,t*x*z-s*y,0},
+                           {t*y*x-s*z,c+t*y*y,t*y*z+s*x,0},
+                           {t*z*x+s*y,t*z*y-s*x,c+t*z*z,0},
+                           {f.origin.x,f.origin.y,f.origin.z,1}}};
+        auto &entry=flightPoses[i];
+        if (!session.game().placeFlight(objects[placements],entry.pose,entry.windows,f.room,
+                                        f.kind,root)) return false;
+        ++actions.flightPlacements;
+        ++placements;
+    }
     return true;
 }
 

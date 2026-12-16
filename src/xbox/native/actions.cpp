@@ -47,7 +47,19 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         if (flying==flightLimit) { actions.exhausted += n-i; break; }
         Point v = add(direction,side,spread*(2*unit(rng)-1));
         v = add(v,up,spread*(2*unit(rng)-1));
-        flights[flying++] = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
+        auto &flight=flights[flying++];
+        flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
+        if (rule.kind>=8 && rule.kind<=12) {
+            const auto &a=actors[slot];
+            flight.room=uint16_t(session.game().environment().graph().follow(a.room,a.feet,minus(origin,a.feet)));
+            if (rule.kind<10) {
+                flight.axis={0,1,0};
+                flight.angle=a.yaw+180.f;
+            } else {
+                flight.axis={0,0,1};
+                flight.spin=35.f;
+            }
+        }
         ++actions.emitted;
     }
     actions.peak = std::max(actions.peak,flying);

@@ -183,11 +183,18 @@ bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, un
     return true;
 }
 
-bool Scene::boundActor(unsigned id,unsigned &views)
+bool Scene::boundDynamic(unsigned id,unsigned &views)
 {
     if (id>=objectCount) return false;
     auto &object=objects[id];
     const auto &mesh=*object.mesh;
+    if (object.rigid) {
+        if (object.motion || !object.actorClips) return false;
+        const unsigned visible=visibleViews(object.bounds,views);
+        for (unsigned lost=views&~visible;lost;lost&=lost-1) ++stats.culled;
+        views=visible;
+        return true;
+    }
     if (!object.motion || !object.actorClips || !*mesh.shapeCount() ||
         (object.carried && (!object.carried->mesh || object.carried->count>2)) ||
         object.jointCount!=mesh.jointCount) return false;
@@ -248,7 +255,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     auto &object = objects[id];
     auto &entry = ready[id];
     const unsigned candidates=views & object.playerMask & ((1u << cameraCount) - 1u) & ~entry.views;
-    // Posed actors passed the final frustum test before portal clipping.
+    // Dynamic objects with individual clips passed the frustum test before portal clipping.
     const unsigned mask=object.actorClips ? candidates : visibleViews(object.bounds,candidates);
     for (unsigned lost=candidates&~mask;lost;lost&=lost-1) ++stats.culled;
     if (!mask) return true;

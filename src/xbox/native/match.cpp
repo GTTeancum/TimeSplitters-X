@@ -141,6 +141,27 @@ bool Match::place(unsigned index, const Point *drop)
     return true;
 }
 
+namespace {
+constexpr const char *flightAssets[]={
+    "ob/rocket1/rocket1.raw","ob/grenade1/grenade1.raw","ob/grenade2/grenade2.raw"
+};
+unsigned flightAsset(unsigned kind) { return kind<10 ? 0 : kind==10 ? 1 : 2; }
+}
+
+bool Match::placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                        unsigned kind,const Matrix &root)
+{
+    if (!room || kind<8 || kind>12) return false;
+    const unsigned id=flightModels[flightAsset(kind)];
+    const auto *mesh=world.model(id);
+    if (!mesh || mesh->jointCount!=1 || mesh->lighting || *mesh->shapeCount()) return false;
+    pose={};
+    pose.root.world=root;
+    item={{mesh,rotatedBounds(mesh->bounds(),root),&pose,nullptr,{},1,15},id,&room,1};
+    item.object.actorClips=windows;
+    return true;
+}
+
 bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
 {
     if (!setup.players || setup.players>4 || setup.modelCount>65535 ||
@@ -181,7 +202,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     limits.links += 10*propCount;
     props.reset(new(std::nothrow) Prop[propCount]);
     items.reset(new(std::nothrow) Placement[propCount]);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+64]);
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+64+3]);
     if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -230,11 +251,17 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     }
     std::fill_n(viewModels,33,~0u);
     std::fill_n(carriedModels,33,~0u);
+    std::fill_n(flightModels,3,~0u);
     for (unsigned i=1;i<=32;++i) {
         if (playerChoices&(1u<<(i-1))) viewModels[i]=modelIndex(level.viewModel(i).asset);
         if ((playerChoices|setup.npcStarts)&(1u<<(i-1))) {
             carriedModels[i]=modelIndex(level.viewModel(i).carried);
             list[carriedModels[i]].separateParts=true;
+            for (const auto &rule:level.equipment(i).actions) {
+                if (rule.kind<8 || rule.kind>12) continue;
+                const unsigned asset=flightAsset(rule.kind);
+                flightModels[asset]=modelIndex(flightAssets[asset]);
+            }
         }
     }
     // The model flags select authored wall and floor generation. Moving
