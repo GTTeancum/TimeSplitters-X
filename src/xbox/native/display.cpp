@@ -256,6 +256,22 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     return true;
 }
 
+bool Display::renderPlayers(World &world, const PlayerView *players, unsigned number,
+                            const Placement *items, unsigned count, const Pass &solid,
+                            const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,
+                            uint32_t tick, Overlay overlay, void *context)
+{
+    ViewSet views;
+    const auto before = cycles();
+    if (!views.prepare(world.graph(),players,number)) {
+        ++submits.errors;
+        return false;
+    }
+    submits.prepareCycles += cycles()-before;
+    return render(world,views.cameras,views.origins,views.count,items,count,solid,transparent,
+                  clearColor,gameFrame,tick,overlay,context);
+}
+
 bool Display::render(World &world, const Camera *cameras, const RoomCamera *origins,
                      unsigned players, const Placement *items, unsigned count,
                      const Pass &solid, const Pass &transparent, uint32_t clearColor,

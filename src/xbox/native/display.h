@@ -1,5 +1,6 @@
 #pragma once
 #include "world.h"
+#include "camera.h"
 
 namespace tsx {
 struct ScanStats {
@@ -40,6 +41,10 @@ public:
     // Call before replacing any asset memory referenced by submitted commands.
     void drain();
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);
+    bool renderPlayers(World &world, const PlayerView *players, unsigned number,
+                       const Placement *items, unsigned count, const Pass &solid,
+                       const Pass &transparent, uint32_t clearColor, uint32_t gameFrame,
+                       uint32_t tick, Overlay overlay = nullptr, void *context = nullptr);
     bool render(World &world, const Camera *cameras, const RoomCamera *origins,
                 unsigned players, const Placement *items, unsigned count,
                 const Pass &solid, const Pass &transparent, uint32_t clearColor,
