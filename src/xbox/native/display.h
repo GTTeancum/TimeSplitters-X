@@ -1,0 +1,53 @@
+#pragma once
+#include "world.h"
+
+namespace tsx {
+struct ScanStats {
+    uint32_t distinct, intervals, repeated, skipped, lost, untagged;
+    uint32_t missedRefresh, over33ms, overTwoRefreshes, worstFrame, worstBlanks;
+    uint64_t totalCycles, worstCycles;
+    double fps() const;
+    double averageMs() const;
+    double worstMs() const;
+};
+
+struct SubmitStats {
+    unsigned frames, blocks, words, rewinds, readerWaits, errors;
+    uint64_t draws, triangles, sharedPoses, joints;
+    uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
+};
+
+class Display {
+    friend struct Commands;
+    uint32_t *head = nullptr, *start = nullptr;
+    Commands commands{};
+    bool active = false, installed = false;
+    unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;
+    uint64_t lastCycles = 0;
+    ScanStats scans{};
+    SubmitStats submits{};
+    void collect();
+    void flush();
+    bool acquire(unsigned words);
+    bool begin(uint32_t clearColor);
+    bool finish(uint32_t gameFrame, uint32_t tick);
+public:
+    Display() = default;
+    Display(const Display &) = delete;
+    Display &operator=(const Display &) = delete;
+    ~Display();
+    bool open();
+    // Call before replacing any asset memory referenced by submitted commands.
+    void drain();
+    using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);
+    bool render(World &world, const Camera *cameras, const RoomCamera *origins,
+                unsigned players, const Placement *items, unsigned count,
+                const Pass &solid, const Pass &transparent, uint32_t clearColor,
+                uint32_t gameFrame, uint32_t tick, Overlay overlay = nullptr,
+                void *context = nullptr);
+    ScanStats displayed() { collect(); return scans; }
+    SubmitStats submission() const { return submits; }
+    void resetMeasurements();
+    void report();
+};
+}

@@ -86,6 +86,9 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     const Part &p = mesh.parts()[part];
     if (batch >= p.count) return false;
     const Draw &d = mesh.draws()[p.first + batch];
+    // View, material, three joint palettes, vertex layout and packed indices.
+    const unsigned pairs = d.indexCount/2;
+    if (!commands.reserve(11+128+148+33+pairs+(pairs+2046)/2047)) return false;
     Commands pending = commands;
     MaterialState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))

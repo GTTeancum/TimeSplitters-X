@@ -13,11 +13,13 @@ struct View {
     Float4 scale, bias;
 };
 
-// The frame owns this span of the NV2A push buffer. A failed reservation
-// leaves the cursor unchanged so the caller can submit and start a new span.
+// Reserve only between draws. A draw and its associated state changes
+// must reach the hardware in the same committed span.
 struct Commands {
     uint32_t *cursor, *end;
+    class Display *owner = nullptr;
     bool fits(unsigned words) const { return end - cursor >= words; }
+    bool reserve(unsigned words);
 };
 
 struct Geometry {

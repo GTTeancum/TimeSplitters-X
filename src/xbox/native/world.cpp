@@ -133,13 +133,11 @@ bool World::draw(Commands &out, unsigned camera, const Pass &solid, const Pass &
     const unsigned n = rooms.visibleCount(camera);
     if (!frameReady || !n) return false;
     scene.invalidateState();
-    Commands cursor = out;
     for (unsigned i = 0; i < n; ++i) {
         const unsigned id = rooms.at(camera, i);
-        if (!drawLayer(cursor, camera, id, 0, solid) ||
-            !drawLayer(cursor, camera, id, 1, transparent)) return false;
+        if (!drawLayer(out, camera, id, 0, solid) ||
+            !drawLayer(out, camera, id, 1, transparent)) return false;
     }
-    out = cursor;
     return true;
 }
 }

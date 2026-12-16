@@ -1,0 +1,294 @@
+#include "display.h"
+#include "../pbkit/ts_scan.h"
+#include "../xbox_log.h"
+#include <cstdio>
+#include <hal/video.h>
+#include <pbkit/pbkit.h>
+#include <windows.h>
+
+extern "C" void pb_ts_set_depth_format(unsigned int);
+extern "C" int pb_ts_back_buffer_on_screen();
+
+namespace tsx {
+namespace {
+constexpr unsigned pushBytes = 512*1024;
+constexpr unsigned tailWords = 512; // jump and pbkit's flip/target commands
+constexpr unsigned blockWords = 48*1024/4;
+constexpr uint64_t cpuHz = 733333333; // stock Xbox
+uint64_t cycles() { return __builtin_ia32_rdtsc(); }
+// The console C library lacks floating point printf conversions.
+struct Decimal {
+    char text[32];
+    explicit Decimal(double value)
+    {
+        const uint64_t scaled = uint64_t(value*1000+0.5);
+        std::snprintf(text,sizeof text,"%u.%03u",unsigned(scaled/1000),unsigned(scaled%1000));
+    }
+};
+void method(uint32_t *&p, unsigned reg, unsigned count)
+{
+    *p++ = (count<<18) | (uint32_t(SUBCH_3D)<<13) | reg;
+}
+void set(uint32_t *&p, unsigned reg, uint32_t value)
+{
+    method(p,reg,1);
+    *p++ = value;
+}
+}
+
+double ScanStats::fps() const
+{
+    return totalCycles ? double(intervals)*cpuHz/totalCycles : 0;
+}
+double ScanStats::averageMs() const
+{
+    return intervals ? double(totalCycles)*1000/(double(cpuHz)*intervals) : 0;
+}
+double ScanStats::worstMs() const { return double(worstCycles)*1000/cpuHz; }
+
+void Display::collect()
+{
+    if (!active) return;
+    const unsigned end = ts60_scan_next;
+    while (scanIndex!=end) {
+        const volatile TsScanSample &s = ts60_scan_samples[scanIndex%TS_SCAN_COUNT];
+        const uint32_t frame = s.game, blank = s.vblank;
+        const uint64_t now = s.cyclesLo | (uint64_t(s.cyclesHi)<<32);
+        __asm__ volatile("" ::: "memory");
+        const unsigned distance = ts60_scan_next-scanIndex;
+        if (distance>TS_SCAN_COUNT) {
+            unsigned dropped = distance-TS_SCAN_COUNT;
+            if (dropped>end-scanIndex) dropped=end-scanIndex;
+            scanIndex += dropped;
+            scans.lost += dropped;
+            previous = queued = 0;
+            continue;
+        }
+        ++scanIndex;
+        if (!frame) {
+            ++scans.untagged;
+            previous = 0;
+            continue;
+        }
+        if (queued) --queued;
+        if (frame==previous) { ++scans.repeated; continue; }
+        ++scans.distinct;
+        if (previous) {
+            const unsigned blanks = blank-lastBlank;
+            const uint64_t dt = now-lastCycles;
+            ++scans.intervals;
+            scans.totalCycles += dt;
+            if (frame>previous && frame-previous>1) scans.skipped += frame-previous-1;
+            if (blanks>1) ++scans.missedRefresh;
+            if (blanks>2) ++scans.overTwoRefreshes;
+            if (dt>cpuHz/30) ++scans.over33ms;
+            if (blanks>scans.worstBlanks) scans.worstBlanks = blanks;
+            if (dt>scans.worstCycles) {
+                scans.worstCycles = dt;
+                scans.worstFrame = frame;
+            }
+        }
+        previous = frame;
+        lastCycles = now;
+        lastBlank = blank;
+    }
+}
+
+void Display::resetMeasurements()
+{
+    report();
+    scans = {};
+    submits = {};
+    previous = 0;
+}
+
+Display::~Display()
+{
+    if (!active) return;
+    report();
+    pb_kill();
+}
+
+void Display::report()
+{
+    if (!active) return;
+    drain();
+    if (!submits.frames && !submits.errors) return;
+    char line[512];
+    auto write = [&](int n) {
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    };
+    write(std::snprintf(line,sizeof line,
+        "[TS:display] distinct=%u intervals=%u fps=%s averageMs=%s worstMs=%s "
+        "worstFrame=%u worstBlanks=%u missed60=%u over33.333ms=%u over2blanks=%u "
+        "repeated=%u skipped=%u lost=%u untagged=%u\n",
+        scans.distinct,scans.intervals,Decimal(scans.fps()).text,Decimal(scans.averageMs()).text,
+        Decimal(scans.worstMs()).text,
+        scans.worstFrame,scans.worstBlanks,scans.missedRefresh,scans.over33ms,
+        scans.overTwoRefreshes,scans.repeated,scans.skipped,scans.lost,scans.untagged));
+    const double perFrame = submits.frames ? 1.0/submits.frames : 0;
+    const double ms = 1000.0*perFrame/cpuHz;
+    write(std::snprintf(line,sizeof line,
+        "[TS:submit] frames=%u errors=%u prepareMs=%s drawMs=%s rewindWithinDrawMs=%s "
+        "targetWaitMs=%s presentMs=%s blocks=%s words=%s rewinds=%u waits=%u "
+        "draws=%s triangles=%s sharedPoses=%s joints=%s\n",
+        submits.frames,submits.errors,Decimal(submits.prepareCycles*ms).text,
+        Decimal(submits.drawCycles*ms).text,Decimal(submits.rewindCycles*ms).text,
+        Decimal(submits.ownershipCycles*ms).text,Decimal(submits.presentCycles*ms).text,
+        Decimal(submits.blocks*perFrame).text,Decimal(submits.words*perFrame).text,
+        submits.rewinds,submits.readerWaits,Decimal(submits.draws*perFrame).text,
+        Decimal(submits.triangles*perFrame).text,Decimal(submits.sharedPoses*perFrame).text,
+        Decimal(submits.joints*perFrame).text));
+}
+
+bool Display::open()
+{
+    if (active) return true;
+    if (!XVideoSetMode(640,480,16,REFRESH_60HZ)) return false;
+    pb_set_color_format(NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5,false);
+    pb_ts_set_depth_format(NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
+    pb_size(pushBytes);
+    if (pb_init()!=0) return false;
+    xboxLogToScreen(false);
+    pb_show_front_screen();
+    pb_ts_rewind(0);
+    head = pb_ts_put();
+    scanIndex = ts60_scan_next;
+    active = true;
+    return true;
+}
+
+void Display::flush()
+{
+    if (!start) return;
+    submits.words += unsigned(commands.cursor-start);
+    ++submits.blocks;
+    pb_end(commands.cursor);
+    commands = {};
+    start = nullptr;
+}
+
+bool Display::acquire(unsigned words)
+{
+    if (!active || words>pushBytes/4-tailWords) return false;
+    flush();
+    uint32_t *limit = head+pushBytes/4-tailWords;
+    if (limit-pb_ts_put()<int(words)) {
+        const auto before = cycles();
+        const unsigned state = pb_ts_rewind(0);
+        submits.rewindCycles += cycles()-before;
+        ++submits.rewinds;
+        if (state & TS_PUSH_QUEUED) ++submits.readerWaits;
+    }
+    start = pb_begin();
+    const unsigned available = unsigned(limit-start);
+    const unsigned requested = words>blockWords ? words : blockWords;
+    commands = {start,start+(available<requested ? available : requested),this};
+    return commands.fits(words);
+}
+
+bool Commands::reserve(unsigned words)
+{
+    if (fits(words)) return true;
+    return owner && this==&owner->commands && owner->acquire(words);
+}
+
+void Display::drain()
+{
+    if (!active) return;
+    flush();
+    while (pb_busy()) SwitchToThread();
+    collect();
+    while (queued) {
+        pb_wait_for_vbl();
+        collect();
+    }
+}
+
+bool Display::begin(uint32_t color)
+{
+    const auto before = cycles();
+    collect();
+    // Three buffers. The other two can be in flight, but the next target
+    // may still be scanned out until a queued flip actually retires.
+    while (queued>=2 || pb_ts_back_buffer_on_screen()) {
+        pb_wait_for_vbl();
+        collect();
+    }
+    submits.ownershipCycles += cycles()-before;
+    if (!acquire(1024)) return false;
+    if (!installed) {
+        if (!Geometry::install(commands)) return false;
+        installed = true;
+    }
+    auto *&p = commands.cursor;
+    set(p,NV097_SET_CONTROL0,NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE_ENABLE);
+    set(p,NV097_SET_STENCIL_TEST_ENABLE,0);
+    set(p,NV097_SET_CULL_FACE_ENABLE,0);
+    set(p,NV097_SET_FOG_ENABLE,0);
+    for (unsigned unit=1; unit<4; ++unit) set(p,NV097_SET_TEXTURE_CONTROL0+64*unit,0);
+    method(p,NV097_SET_WINDOW_CLIP_HORIZONTAL,16);
+    for (unsigned i=0; i<8; ++i) *p++ = 639u<<16;
+    for (unsigned i=0; i<8; ++i) *p++ = 479u<<16;
+    method(p,NV097_SET_CLEAR_RECT_HORIZONTAL,2);
+    *p++ = 639u<<16;
+    *p++ = 479u<<16;
+    method(p,NV097_SET_ZSTENCIL_CLEAR_VALUE,3);
+    *p++ = 0; // reversed Z
+    *p++ = color;
+    *p++ = 0xf3;
+    return true;
+}
+
+bool Display::finish(uint32_t gameFrame, uint32_t tick)
+{
+    flush();
+    const auto before = cycles();
+    while (pb_ts_finished(gameFrame,tick)) {
+        pb_wait_for_vbl();
+        collect();
+    }
+    submits.presentCycles += cycles()-before;
+    ++queued;
+    ++submits.frames;
+    lastSubmitted = gameFrame;
+    collect();
+    return true;
+}
+
+bool Display::render(World &world, const Camera *cameras, const RoomCamera *origins,
+                     unsigned players, const Placement *items, unsigned count,
+                     const Pass &solid, const Pass &transparent, uint32_t clearColor,
+                     uint32_t gameFrame, uint32_t tick, Overlay overlay, void *context)
+{
+    if (!active || !gameFrame || gameFrame==lastSubmitted) return false;
+    auto before = cycles();
+    if (!world.prepare(cameras,origins,players,items,count)) {
+        ++submits.errors;
+        return false;
+    }
+    submits.prepareCycles += cycles()-before;
+    const auto beforeWait = submits.ownershipCycles;
+    before = cycles();
+    if (!begin(clearColor)) {
+        flush();
+        ++submits.errors;
+        return false;
+    }
+    for (unsigned view=0; view<players; ++view) {
+        if (!world.draw(commands,view,solid,transparent) ||
+            (overlay && !overlay(commands,cameras[view],view,context))) {
+            flush();
+            ++submits.errors;
+            return false; // never present a partially rendered scene
+        }
+    }
+    submits.drawCycles += cycles()-before-(submits.ownershipCycles-beforeWait);
+    const auto &stats = world.stats();
+    submits.draws += stats.draws;
+    submits.triangles += stats.triangles;
+    submits.sharedPoses += stats.sharedPoses;
+    submits.joints += stats.poseJoints;
+    return finish(gameFrame,tick);
+}
+}
