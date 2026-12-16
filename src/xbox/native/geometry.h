@@ -86,6 +86,11 @@ struct Geometry {
     static bool linkDraws(Mesh &mesh);
     // A program selection (2 words) and the complete vertex format (17).
     static constexpr unsigned layoutWords=19;
+    // Actor material spans keep the same vertex base through the pass.
+    // The last two prefix words start the indexed triangle primitive.
+    static constexpr unsigned linkedPrefix(const Draw &d) {
+        return d.shader==Shader::Actor ? Draw::prefixWords-2 : layoutWords;
+    }
     static bool linkNext(Mesh &mesh,const Draw &previous,const Draw &next,
                          const uint32_t *material,unsigned words);
     static bool setView(Commands &out, const View &view);

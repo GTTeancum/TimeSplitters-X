@@ -1,6 +1,8 @@
 #include "mesh.h"
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace tsx {
 bool MeshArchive::open()
@@ -9,7 +11,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSE",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSF",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -54,6 +56,52 @@ bool MeshArchive::read(MeshLocation loc, void *storage, uint32_t capacity)
     return true;
 }
 
+namespace {
+bool actorRanges(const Mesh &mesh,const unsigned *channels)
+{
+    if (!mesh.drawCount) return false;
+    // Ranges partition each material in source order even when successive
+    // parts visit different materials. Verify all triangles exactly once.
+    std::unique_ptr<uint16_t[]> covered(new(std::nothrow) uint16_t[mesh.drawCount]{});
+    if (!covered) return false;
+    const auto *ranges=mesh.contacts();
+    const auto offset=reinterpret_cast<const uint8_t *>(ranges)-reinterpret_cast<const uint8_t *>(&mesh);
+    const unsigned capacity=(mesh.vertexStart-offset)/sizeof(ActorRange);
+    unsigned next=0;
+    for (unsigned i=0;i<mesh.partCount;++i) {
+        const auto &part=mesh.parts()[i];
+        if (!part.region || part.region>6 || part.first!=next || part.count>capacity-next)
+            return false;
+        unsigned palette[3]{};
+        for (unsigned k=0;k<3;++k) {
+            if (!(mesh.shapes()[i].slots[k].radius>=0)) continue;
+            if (unsigned(part.palette[k])>=mesh.jointCount) return false;
+            palette[k]=channels[unsigned(part.palette[k])];
+        }
+        for (unsigned j=0;j<part.count;++j) {
+            const auto &span=ranges[next++];
+            if (span.draw>=mesh.drawCount || !span.count || span.count%3 ||
+                span.first!=covered[span.draw]) return false;
+            const auto &d=mesh.draws()[span.draw];
+            const unsigned end=span.first+span.count;
+            if (end>d.indexCount) return false;
+            covered[span.draw]=uint16_t(end);
+            for (unsigned k=span.first;k<end;++k) {
+                const unsigned index=mesh.index(d,k);
+                if (index>=d.vertexCount) return false;
+                float address;
+                std::memcpy(&address,mesh.vertices(d)+44*index+40,4);
+                if (!(address>=35) ||
+                    (address!=palette[0] && address!=palette[1] && address!=palette[2])) return false;
+            }
+        }
+    }
+    for (unsigned i=0;i<mesh.drawCount;++i)
+        if (covered[i]!=mesh.draws()[i].indexCount) return false;
+    return true;
+}
+}
+
 Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool room)
 {
     if ((reinterpret_cast<uintptr_t>(storage) & 63) || loc.size < sizeof(Mesh) ||
@@ -93,48 +141,38 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
     }
     const auto &b = m->bounds();
     if (!(b.minX<=b.maxX && b.minY<=b.maxY && b.minZ<=b.maxZ)) return nullptr;
-    unsigned next = 0, packetOffset=0, glass=0;
+    unsigned packetOffset=0;
+    for (unsigned i=0;i<m->drawCount;++i) {
+        const auto &d=m->draws()[i];
+        if (d.layer>1 || !d.vertexCount || !d.indexCount || d.indexCount%3 ||
+            (d.vertexOffset&15) || d.vertexOffset>m->vertexBytes ||
+            d.vertexCount*d.stride()>m->vertexBytes-d.vertexOffset ||
+            d.indexOffset!=packetOffset || d.packetWords()*4>m->indexBytes-packetOffset)
+            return nullptr;
+        if (shapes && (d.shader!=Shader::Actor || d.vertexOffset || d.part ||
+                       d.vertexCount*44u!=m->vertexBytes)) return nullptr;
+        packetOffset+=d.packetWords()*4;
+    }
+    if (packetOffset!=m->indexBytes) return nullptr;
+    if (shapes) return actorRanges(*m,channels) ? m : nullptr;
+    unsigned next=0, glass=0;
     for (unsigned i = 0; i < m->partCount; ++i) {
         const auto &part = m->parts()[i];
-        if (shapes) {
-            if (!part.region || part.region>6) return nullptr;
-            for (unsigned k=0; k<3; ++k)
-                if (m->shapes()[i].slots[k].radius>=0 &&
-                    unsigned(part.palette[k])>=m->jointCount) return nullptr;
-        }
         if (part.first != next || part.count > m->drawCount - next) return nullptr;
         for (unsigned j = 0; j < part.count; ++j) {
             const auto &d = m->draws()[next++];
             if (d.glassGroup() && (d.glassGroup()!=++glass || i+1!=m->partCount ||
                 d.layer!=1 || d.vertexCount>128 || d.vertexCount%4 ||
                 d.indexCount!=6*(d.vertexCount/4))) return nullptr;
-            if (d.part != i || d.layer > 1 || !d.vertexCount || !d.indexCount || d.indexCount % 3 ||
+            if (d.part != i ||
                 (room ? d.shader!=Shader::Room : d.shader != Shader::Plain && d.shader != Shader::Reflection &&
-                 (shapes ? d.shader!=Shader::Actor : d.shader!=Shader::Lit)) ||
-                (!room && d.shader!=Shader::Actor && unsigned(part.palette[0])>=m->jointCount) ||
-                (d.vertexOffset & 15) || (d.indexOffset & 3) ||
-                d.vertexOffset > m->vertexBytes || d.vertexCount * d.stride() > m->vertexBytes - d.vertexOffset ||
-                d.indexOffset!=packetOffset || d.packetWords()*4 > m->indexBytes-packetOffset)
+                 d.shader!=Shader::Lit) || (!room && unsigned(part.palette[0])>=m->jointCount))
                 return nullptr;
-            packetOffset+=d.packetWords()*4;
-            if (shapes && d.shader!=Shader::Actor && !(m->shapes()[i].slots[0].radius>=0))
-                return nullptr;
-            if (d.shader==Shader::Actor) {
-                for (unsigned k=0; k<d.vertexCount; ++k) {
-                    float address;
-                    std::memcpy(&address,m->vertices(d)+k*44+40,4);
-                    bool found=false;
-                    for (unsigned s=0;s<3;++s)
-                        if (m->shapes()[i].slots[s].radius>=0 &&
-                            address==channels[unsigned(part.palette[s])]) found=true;
-                    if (!found) return nullptr;
-                }
-            }
             for (unsigned k = 0; k < d.indexCount; ++k)
                 if (m->index(d,k) >= d.vertexCount) return nullptr;
         }
     }
-    const auto start = reinterpret_cast<const uint8_t *>(m->shapeReach()+(shapes!=0)) -
+    const auto start = reinterpret_cast<const uint8_t *>(m->shapeReach()) -
                        static_cast<const uint8_t *>(storage);
     if (uint64_t(start)+sizeof(AmbientIndex)>m->vertexStart) return nullptr;
     const auto &tree = m->ambient();
@@ -159,6 +197,6 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
         if (ref.draw>=m->drawCount || ref.index%3 || ref.index+3>m->draws()[ref.draw].indexCount ||
             m->draws()[ref.draw].layer) return nullptr;
     }
-    return next == m->drawCount && packetOffset==m->indexBytes ? m : nullptr;
+    return next == m->drawCount ? m : nullptr;
 }
 }

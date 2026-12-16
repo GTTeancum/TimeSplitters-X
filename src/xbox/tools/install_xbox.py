@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSE")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSF")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -208,7 +208,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-16")):
+                                                b"TSX-NATIVE-17")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

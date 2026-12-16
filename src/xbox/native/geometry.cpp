@@ -337,13 +337,14 @@ bool Geometry::linkNext(Mesh &mesh,const Draw &previous,const Draw &next,
                         const uint32_t *material,unsigned words)
 {
     // Entries in a run share their shader and vertex layout. Place the
-    // material delta immediately before the next draw's array offsets.
+    // material delta before the next draw's array offsets or, for a
+    // shared character pool, immediately before its primitive start.
     // Only the run head receives a CALL. Forward jumps preserve its return
     // address until the last packet, including across interleaved layers.
     if (words>layoutWords || previous.shader!=next.shader || previous.layer!=next.layer ||
         previous.indexOffset>=next.indexOffset) return false;
     auto *tail=mesh.packet(previous)+previous.packetWords()-1;
-    auto *entry=mesh.packet(next)+layoutWords-words;
+    auto *entry=mesh.packet(next)+linkedPrefix(next)-words;
     if (*tail!=0x00020000u) return false;
     std::memcpy(entry,material,words*sizeof(uint32_t));
     *tail=(uint32_t(reinterpret_cast<uintptr_t>(entry))&0x03ffffffu)|1u;

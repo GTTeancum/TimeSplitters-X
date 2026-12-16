@@ -34,6 +34,10 @@ struct Draw {
 struct RigBone { uint8_t channel, output; int16_t parent; };
 struct LocalBounds { float minX, minY, minZ, maxX, maxY, maxZ; };
 struct PartShape { struct Sphere { float x,y,z,radius; } slots[3]; };
+// Skeletal Part::first/count select contact ranges. Each range refers to
+// the original part's triangles in the shared material index packet.
+struct ActorRange { uint16_t draw, first, count; };
+static_assert(sizeof(ActorRange)==6);
 struct AmbientNode {
     float left, top, right, bottom;
     uint32_t packed, first;
@@ -66,8 +70,11 @@ struct Mesh {
     const float *shapeReach() const {
         return reinterpret_cast<const float *>(shapes()+*shapeCount());
     }
+    const ActorRange *contacts() const {
+        return reinterpret_cast<const ActorRange *>(shapeReach()+1);
+    }
     const AmbientIndex &ambient() const {
-        return *reinterpret_cast<const AmbientIndex *>(shapeReach()+(*shapeCount()!=0));
+        return *reinterpret_cast<const AmbientIndex *>(shapeReach());
     }
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;

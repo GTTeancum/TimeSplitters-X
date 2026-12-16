@@ -107,6 +107,26 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
     const auto &mesh = *object.mesh;
     ++actions.candidates;
     if (!contactPose(slot)) return 2;
+    // All materials share the character's vertex pool. A contact query
+    // follows the original part order independently of GPU material order.
+    const auto *data=mesh.vertices(mesh.draws()[0]);
+    Point cache[16];
+    uint16_t tags[16];
+    std::memset(tags,0xff,sizeof tags);
+    auto vertex = [&](unsigned id) {
+        const unsigned key=id&15;
+        if (tags[key]!=id) {
+            const auto *v=data+44*id;
+            Point p;
+            float address;
+            std::memcpy(&p,v,sizeof p);
+            std::memcpy(&address,v+40,4);
+            const unsigned joint=mesh.rig()[(unsigned(address)-35)/3].output;
+            cache[key]=transform(object.sampled[joint].world,p);
+            tags[key]=uint16_t(id);
+        }
+        return cache[key];
+    };
     float nearest = 2;
     for (unsigned i=0; i<mesh.partCount; ++i) {
         const auto &part = mesh.parts()[i];
@@ -114,32 +134,10 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
                                      std::min(1.f,nearest),previous)) continue;
         ++actions.parts;
         for (unsigned j=0; j<part.count; ++j) {
-            const auto &draw = mesh.draws()[part.first+j];
-            const auto *data = mesh.vertices(draw);
-            // Adjacent triangles commonly share two indices. Only materialize
-            // the positions touched by the current segment and candidate part.
-            Point cache[16];
-            uint16_t tags[16];
-            std::memset(tags,0xff,sizeof tags);
-            auto vertex = [&](unsigned id) {
-                const unsigned key = id&15;
-                if (tags[key]!=id) {
-                    const auto *v = data+id*draw.stride();
-                    Point p;
-                    std::memcpy(&p,v,sizeof p);
-                    unsigned joint=part.palette[0];
-                    if (draw.shader==Shader::Actor) {
-                        float address;
-                        std::memcpy(&address,v+40,4);
-                        joint=mesh.rig()[(unsigned(address)-35)/3].output;
-                    }
-                    cache[key] = transform(object.sampled[joint].world,p);
-                    tags[key] = uint16_t(id);
-                }
-                return cache[key];
-            };
-            actions.triangles += draw.indexCount/3;
-            for (unsigned k=0; k<draw.indexCount; k+=3) {
+            const auto &range=mesh.contacts()[part.first+j];
+            const auto &draw=mesh.draws()[range.draw];
+            actions.triangles+=range.count/3;
+            for (unsigned k=range.first; k<range.first+range.count; k+=3) {
                 const Point a = vertex(mesh.index(draw,k)), b = vertex(mesh.index(draw,k+1));
                 const Point c=vertex(mesh.index(draw,k+2));
                 const float t = previous ? sweptContact(origin,delta,*previous,a,b,c)

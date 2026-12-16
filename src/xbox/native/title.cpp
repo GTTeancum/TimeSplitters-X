@@ -301,6 +301,19 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
                     "[TS:mesh] allocations=%u pageBytesSaved=%u allocationSplits=%u\n",
                     world.meshAllocations(),world.meshBytesSaved(),world.meshAllocationSplits());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    unsigned pools=0,vertices=0,materials=0,ranges=0;
+    for (unsigned i=0;const auto *mesh=world.model(i);++i) {
+        if (!*mesh->shapeCount()) continue;
+        ++pools;
+        vertices+=mesh->draws()[0].vertexCount;
+        materials+=mesh->drawCount;
+        const auto &last=mesh->parts()[mesh->partCount-1];
+        ranges+=last.first+last.count;
+    }
+    n=std::snprintf(line,sizeof line,
+                    "[TS:actorMesh] pools=%u vertices=%u materialSpans=%u contactRanges=%u\n",
+                    pools,vertices,materials,ranges);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
@@ -355,7 +368,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-16\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-17\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;

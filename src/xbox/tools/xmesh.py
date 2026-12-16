@@ -247,6 +247,47 @@ def ambient_index(draws, vertices, indices):
     return struct.pack("<II", len(nodes)//24, len(faces)) + nodes + refs
 
 
+def actor_geometry(draws, vertices, indices):
+    """Share one joint-addressed vertex pool across the entire character."""
+    pool, packed, contacts = {}, bytearray(), bytearray()
+    groups = {}
+    # The part table continues to address these ranges in its original order.
+    # Only the opaque GPU traversal is reordered. Each translucent draw gets
+    # its own span so later changes cannot alter the blend order.
+    refs = []
+    for tex, u, v, flags, vb, ib, count, size, shader, layer, _ in struct.iter_unpack(
+            "<4I2I2H2BH", draws):
+        if shader != 5:
+            raise ValueError("Character needs a joint-addressed vertex layout")
+        key = layer, (tex, u, v, flags), len(refs) if layer else 0
+        ids = groups.setdefault(key, [])
+        remap = []
+        for i in range(vb, vb+count*44, 44):
+            row = bytes(vertices[i:i+44])
+            if row not in pool:
+                pool[row] = len(pool)
+                packed.extend(row)
+            remap.append(pool[row])
+        refs.append((key, len(ids), size))
+        ids.extend(remap[i] for i, in struct.iter_unpack("<H", indices[ib:ib+2*size]))
+    if not pool or len(pool) > 65535 or len(refs) > 65535:
+        raise ValueError("Invalid character pool size")
+    batches, elements = bytearray(), bytearray()
+    # Stable pass ordering keeps the first appearance of each material.
+    slots = {key: i for i, key in enumerate(sorted(groups, key=lambda k: k[0]))}
+    for key in slots:
+        layer, material, _ = key
+        ids = groups[key]
+        if len(ids) > 65535:
+            raise ValueError("Character material exceeds index limit")
+        batches.extend(struct.pack("<4I2I2H2BH", *material, 0, align(elements, 4),
+                                   len(pool), len(ids), 5, layer, 0))
+        elements.extend(struct.pack(f"<{len(ids)}H", *ids))
+    for key, first, count in refs:
+        contacts.extend(struct.pack("<3H", slots[key], first, count))
+    return batches, packed, elements, contacts
+
+
 def draw_packets(draws, indices):
     """Reserve command headers around the shared Xbox index stream."""
     packets = bytearray()
@@ -407,7 +448,10 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
             region = (1,1,1,3,3,3,3,4,4,4,4,2,5,5,5,6,6,6)[channel]
         hierarchy.extend(struct.pack("<6b2B3bBHH", kind, joint, parent, child, sibling, link,
                                      flags, extra, *palette, region, first_draw, len(draws)//32 - first_draw))
-    ambient = ambient_index(draws, vertices, indices) if room else bytes(8)
+    if shapes:
+        draws, vertices, indices, spatial = actor_geometry(draws, vertices, indices)
+    else:
+        spatial = ambient_index(draws, vertices, indices) if room else bytes(8)
     if world_space:
         first = len(draws)//32
         groups = append_glass(data, textures, room, parts, vertices, indices, draws, low, high)
@@ -426,7 +470,7 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
         reach = max(math.hypot(x, y, z)+radius
                     for x, y, z, radius in struct.iter_unpack("<4f", shapes) if radius >= 0)
         result.extend(struct.pack("<f", reach))
-    result.extend(ambient)
+    result.extend(spatial)
     vb = align(result, 64)
     result.extend(vertices)
     ib = align(result, 64)
@@ -633,7 +677,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSE", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSF", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

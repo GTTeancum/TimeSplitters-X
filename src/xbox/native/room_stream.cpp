@@ -59,7 +59,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                     run.last=binding;
                     ++run.draws;
                     run.triangles+=d.indexCount/3;
-                    run.packetWords+=d.packetWords()-Geometry::layoutWords+words;
+                    run.packetWords+=d.packetWords()-Geometry::linkedPrefix(d)+words;
                     run.linkedWords+=words;
                     previous=&d;
                     continue;
