@@ -31,6 +31,15 @@ struct Standings {
     unsigned timeWarnings = 0, scoreWarnings = 0, revisions = 0;
 };
 
+struct StoryPost {
+    enum Role : uint8_t { Pursue, Patrol, Right, Left, Crouch, Sentry, WallRight, WallLeft, Window };
+    uint16_t start, trigger;
+    uint8_t character, choice, difficulties;
+    Role role;
+    uint8_t options, awake, length, ordinal;
+    uint16_t route[8];
+};
+
 struct Participant {
     unsigned character, team;
     int startReference = -1;
@@ -40,7 +49,10 @@ struct Participant {
     uint32_t respawnButton = RightTrigger;
     unsigned startingChoice = 0;
     uint32_t hudColor = 0; // RGB, zero selects the match palette
+    StoryPost post{};
 };
+
+bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsigned &count);
 
 struct Hit {
     unsigned source = ~0u;
@@ -91,6 +103,8 @@ struct Character {
     int nextWaypoint = -1;
     uint16_t room = 0;
     bool active = true, falling = false;
+    unsigned patrolStep=0, storyTarget=~0u;
+    bool holdPost=false, patrolled=false, triggered=false, alerted=false;
 };
 
 class Roster {
@@ -133,6 +147,7 @@ class Roster {
     void lastStandDecision(unsigned slot);
     Destination choose(unsigned slot, Destination rejected);
     void decide(unsigned slot);
+    void storyDecision(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);
     bool pursue(unsigned slot);

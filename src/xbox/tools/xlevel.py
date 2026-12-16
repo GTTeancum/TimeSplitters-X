@@ -153,11 +153,47 @@ def volumes(archive):
     return result
 
 
+def story_cast(image, number, setup, ids, path):
+    # Resolve local character slots and preset indices once during installation.
+    tables = {2: 0x333dc4, 5: 0x333e48, 8: 0x333df0, 9: 0x333ecc,
+              14: 0x333ea0, 21: 0x333e1c, 23: 0x333d98, 24: 0x333e74, 27: 0x333ef8}
+    people = image.read("11I", tables[number])
+    choices = image.read("5I", 0x3340f8+20*setup[1])
+    # Order matches StoryPost::Role. Bit 18 selects immediate activation.
+    roles = (8, 0x10000, 0x4000, 0x8000, 0x80000, 0x100000, 0x200000,
+             0x400000, 0x1000000)
+    with path.open("xb") as out:
+        out.write(struct.pack("<4sHH", b"XEN1", number, setup[11]))
+        for index in range(setup[11]):
+            start, trigger, mask, state, item, option = image.read("4IiI", setup[10]+24*index)
+            role = roles.index(state & ~0x40000)
+            route = []
+            if role == 1:
+                if option >= setup[13]:
+                    raise ValueError("Unknown enemy patrol")
+                address, size = image.read("II", setup[12]+8*option)
+                if size % 4 or not 8 <= size <= 36:
+                    raise ValueError("Invalid patrol size")
+                refs = image.read(f"{size//4}i", address)
+                if refs[-1] != -1:
+                    raise ValueError("Missing patrol terminator")
+                route = [ids[ref] for ref in refs[:-1]]
+                option = 0
+            if start not in ids or not -1 <= item < 5 or mask & ~0x1cf:
+                raise ValueError("Invalid story placement")
+            out.write(struct.pack("<HH8B8H", start, ids[trigger] if trigger else 65535,
+                                  people[mask & 15], choices[item] if item >= 0 else 0,
+                                  (mask >> 6) & 7, role, option, bool(state & 0x40000),
+                                  len(route), index, *(route+[0]*(8-len(route)))))
+
+
 def level_file(image, number, story, setup, data, path, boxes):
     title, code, tune, sky, glow, color = image.read("IIIiII", 0x333920+24*(number-1))
     if code != number:
         raise ValueError("Unexpected level metadata")
     ids, pads, arcs = navigation(data)
+    if story:
+        story_cast(image, number, setup, ids, path.with_suffix(".xen"))
     starts, props, pickups = bytearray(), bytearray(), bytearray()
     for i in range(setup[9]):
         modes, ref, roles = image.read("3I", setup[8]+16*i)

@@ -143,6 +143,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             start.view = match.local().views[i];
             start.waypoint = match.local().occupied[i];
         } else {
+            if (setup.rules.mode==7) {
+                const auto &post=members[i].post;
+                if (post.trigger!=65535 && post.trigger>=map.waypointCount()) { session.end(); return false; }
+                for (unsigned k=0;k<post.length;++k)
+                    if (post.route[k]>=map.waypointCount()) { session.end(); return false; }
+            }
             const int ref = members[i].startReference;
             const int spot = i==objective.escort ? int(map.escortPoint(0)) :
                 ref>=0 ? map.lookup(unsigned(ref)) :
@@ -199,6 +205,26 @@ void Roster::report() const
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (rules.mode==7 && count) {
+        // Bit positions are the original placement numbers, stable across difficulties.
+        uint32_t present[4]{}, routes[4]{}, triggers[4]{}, alerted[4]{};
+        for (unsigned i=local;i<count;++i) {
+            const auto &a=actors[i];
+            const unsigned id=a.settings.post.ordinal, word=id/32;
+            if (word>=4) continue;
+            const uint32_t bit=1u<<(id%32);
+            present[word]|=bit;
+            if (a.patrolled) routes[word]|=bit;
+            if (a.triggered) triggers[word]|=bit;
+            if (a.alerted) alerted[word]|=bit;
+        }
+        for (unsigned i=0;i<4;++i) if (present[i]) {
+            int len=std::snprintf(line,sizeof line,
+                "[TS:cast] difficulty=%u first=%u present=%08x patrol=%08x trigger=%08x alert=%08x\n",
+                rules.difficulty,i*32,present[i],routes[i],triggers[i],alerted[i]);
+            if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+        }
+    }
     const int lives = std::snprintf(line,sizeof line,
         "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
         hits,absorbed,friendly,deaths,returns);
@@ -313,7 +339,10 @@ bool Roster::pursue(unsigned slot)
         next = session.follow(slot,int(goal.index),target);
         if (next==-1) target = session.game().map().waypoint(goal.index).position;
         break;
-    case Destination::Actor: next = session.followActor(slot,goal.index,target); break;
+    case Destination::Actor:
+        if (a.holdPost && goal.index<local) target=actors[goal.index].feet;
+        else next = session.followActor(slot,goal.index,target);
+        break;
     case Destination::Item: next = session.followItem(slot,goal.index,target); break;
     case Destination::Base:
         if (goal.index>=session.game().defenseCount()) return false;
@@ -349,7 +378,7 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
     a.yaw += std::clamp(turn,-limit,limit);
     const float speed = slot==objective.escort ? 1.4f :
                         run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
-    const float goal = std::min(speed,remaining*60/ticks);
+    const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
     const auto move = animate(a,stride(a.speed,0,false),a.speed,turn);
     const float c = std::cos(a.yaw*radians), s = std::sin(a.yaw*radians);

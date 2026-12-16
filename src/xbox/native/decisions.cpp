@@ -137,7 +137,8 @@ Destination Roster::choose(unsigned slot, Destination rejected)
 void Roster::decide(unsigned slot)
 {
     auto &a = actors[slot];
-    if (!a.active || !a.settings.autonomous || rules.mode<1 || rules.mode>6) return;
+    if (!a.active || !a.settings.autonomous || rules.mode<1 || rules.mode>7) return;
+    if (rules.mode==7) { storyDecision(slot); return; }
     if (rules.mode==4) { escortDecision(slot); return; }
     if (rules.mode==6) { lastStandDecision(slot); return; }
     auto &game = session.game();

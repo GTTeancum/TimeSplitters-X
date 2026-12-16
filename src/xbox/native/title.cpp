@@ -200,7 +200,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
     setup.levelBudget=2u<<20;
     setup.dynamic.geometryAndTextures=36u<<20;
     ControlProfile controls[4]{};
-    Participant actors[14]{};
+    Participant actors[108]{};
     unsigned size=game.players+(story ? 0 : game.bots);
     for (unsigned i=0;i<size;++i) {
         auto &p=actors[i];
@@ -218,6 +218,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
             setup.local[i]={i,p.team,false};
         }
     }
+    if (story && !loadStoryCast(setup.number,setup.rules.difficulty,actors,size)) return false;
     Session session(video,audio);
     Roster roster(session);
     Events events{};
@@ -279,7 +280,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-2\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-3\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
