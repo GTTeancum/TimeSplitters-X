@@ -150,6 +150,9 @@ class Roster {
     int waveStart(const StoryWave::Record &data);
     bool advanceWaves();
     FrameTime time{};
+    uint32_t roundEndTick=0;
+    void animateLocals();
+    bool simulateTick();
     Rules rules{};
     ObjectiveState objective{};
     Standings standings{};
@@ -188,6 +191,8 @@ public:
                ItemNotify listener, void *context, const ControlProfile *profiles,
                const Participant *members, unsigned size, unsigned motionBudget);
     FrameTime begin();
+    uint32_t levelTicks() const { return time.level; }
+    uint32_t completionTick() const { return roundEndTick; }
     void report() const;
     bool submit(const Placement *extra, unsigned extraCount, const Pass &solid,
                 const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context);

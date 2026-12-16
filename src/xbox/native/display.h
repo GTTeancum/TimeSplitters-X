@@ -30,6 +30,10 @@ class Display {
     uint64_t lastCycles = 0;
     ScanStats scans{};
     SubmitStats submits{};
+    struct SimulationCost {
+        uint64_t total, worst;
+        unsigned frames, worstFrame, overBudget;
+    } simulation[5]{};
     void collect();
     void flush();
     bool acquire(unsigned words);
@@ -58,6 +62,7 @@ public:
     uint32_t nextFrame() const { return lastSubmitted==0xffffffffu ? 1u : lastSubmitted+1; }
     SubmitStats submission() const { return submits; }
     void resetMeasurements();
+    void recordSimulation(unsigned ticks,uint64_t elapsedCycles);
     void report();
 };
 }

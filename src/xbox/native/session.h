@@ -8,7 +8,7 @@ struct FrameTime {
     uint32_t level, elapsed, interfaceTicks;
 };
 struct SessionStats {
-    unsigned updates, skippedTicks, lateUpdates, longestUpdate;
+    unsigned updates, catchupTicks, lateUpdates, longestUpdate, peakDebt;
     unsigned taken, returned, carried, delivered, missedCues;
     AudioStats audio;
 };
@@ -25,6 +25,7 @@ class Session {
     Audio &audio;
     Match match;
     Controllers pads;
+    Pad sampled[4]{};
     ControlProfile profiles[4]{};
     Movement movement[4]{};
     // The authored character pool includes four local slots and 104 other slots.
@@ -39,6 +40,9 @@ class Session {
     SessionStats counters{};
     FrameTime time{};
     uint32_t lastBlank = 0;
+    uint32_t debt = 0, remaining = 0;
+    uint32_t frameStartTick = 0;
+    uint64_t frameStartCycles = 0;
     bool active = false, paused = false, resume = false, pending = false;
     bool measuringPause = false;
     float gain = 1;
@@ -46,6 +50,7 @@ class Session {
     void *recipient = nullptr;
     static void event(const ItemEvent &item, void *context);
     void closeSegment();
+    FrameTime step();
 public:
     Session(Display &video, Audio &mixer) : display(video), audio(mixer) {}
     ~Session() { end(); }
@@ -54,7 +59,9 @@ public:
     void pause(bool enabled);
     void end();
     FrameTime begin();
-    const Pad &input(unsigned slot) const { return pads.get(profiles[slot].port); }
+    bool moreTicks() const { return remaining!=0; }
+    FrameTime nextTick();
+    const Pad &input(unsigned slot) const { return sampled[slot]; }
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue, float left, float right);
     const Movement &motion(unsigned slot) const { return movement[slot]; }

@@ -73,6 +73,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     recipient = context;
     pads.poll();
     time = {};
+    debt = remaining = 0;
     measuringPause = false;
     active = resume = true;
     lastBlank = pb_vbl_count();
@@ -166,16 +167,20 @@ void Session::closeSegment()
     const auto a = audio.service();
     const int n = std::snprintf(line,sizeof line,
         "[TS:session] level=%u mode=%u players=%u segment=%s levelTicks=%u "
-        "updates=%u over2ticks=%u longest=%u droppedTicks=%u items=%u taken=%u "
+        "updates=%u over2ticks=%u longest=%u items=%u taken=%u "
         "returned=%u carried=%u delivered=%u missedCues=%u activeVoices=%u "
         "starved=%u audioErrors=%u samplesBytes=%u worldBytes=%u levelBytes=%u\n",
         match.map().number(),match.map().mode(),match.local().count,measuringPause?"paused":"game",
         time.level,counters.updates,counters.lateUpdates,counters.longestUpdate,
-        counters.skippedTicks,match.itemCount(),counters.taken,counters.returned,
+        match.itemCount(),counters.taken,counters.returned,
         counters.carried,counters.delivered,counters.missedCues,a.active,a.starved,
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const int clock = std::snprintf(line,sizeof line,
+        "[TS:clock] simulationTicks=%u catchupTicks=%u pendingTicks=%u peakPending=%u\n",
+        time.level,counters.catchupTicks,debt+remaining,counters.peakDebt);
+    if (clock>0 && unsigned(clock)<sizeof line) xboxLogWrite(line,unsigned(clock));
     const int voices = std::snprintf(line,sizeof line,
         "[TS:voices] peak=%u stolen=%u rejected=%u missing=%u deviceErrors=%u packets=%u streamErrors=%u\n",
         a.peak,a.stolen,a.rejected,a.missing,a.deviceErrors,a.packets,a.streamErrors);
@@ -231,16 +236,44 @@ FrameTime Session::begin()
     const uint32_t elapsed = resume ? 1u : blank-lastBlank;
     lastBlank = blank;
     resume = false;
-    time.interfaceTicks = std::min<uint32_t>(elapsed,5);
-    time.elapsed = paused ? 0 : time.interfaceTicks;
-    time.level += time.elapsed;
+    frameStartTick=time.level;
+    frameStartCycles=__builtin_ia32_rdtsc();
     pads.poll();
+    for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
+    time.interfaceTicks = elapsed;
+    remaining=0;
     if (!paused) {
-        if (match.advanceDoors(time.elapsed)) effect(45,1,1);
+        // Bound recovery work per presentation without throwing away game
+        // time. Paused refreshes never enter the simulation clock.
+        debt+=elapsed;
+        const unsigned batch=std::min<uint32_t>(debt,5);
+        debt-=batch;
+        remaining=batch-1;
+        counters.peakDebt=std::max<unsigned>(counters.peakDebt,debt);
         ++counters.updates;
         counters.lateUpdates += elapsed>2;
         counters.longestUpdate = std::max<unsigned>(counters.longestUpdate,elapsed);
-        counters.skippedTicks += elapsed-time.elapsed;
+    }
+    pending=true;
+    return step();
+}
+
+FrameTime Session::nextTick()
+{
+    if (!pending || paused || !remaining) return {};
+    --remaining;
+    ++counters.catchupTicks;
+    // Reuse held and analog state, consuming toggle and button edges once.
+    for (auto &pad : sampled) pad.pressed=pad.released=0;
+    return step();
+}
+
+FrameTime Session::step()
+{
+    time.elapsed = paused ? 0 : 1;
+    time.level += time.elapsed;
+    if (!paused) {
+        if (match.advanceDoors(time.elapsed)) effect(45,1,1);
         auto &players = match.local();
         for (unsigned i=0; i<players.count; ++i) bodies[i].feet = players.views[i].feet;
         for (unsigned i=0; i<players.count; ++i) {
@@ -262,7 +295,6 @@ FrameTime Session::begin()
             waypointSlot = (waypointSlot+1)%players.count;
         }
     }
-    pending = true;
     return time;
 }
 
@@ -300,9 +332,10 @@ bool Session::submit(const Placement *objects,
                      unsigned count, const Pass &solid, const Pass &transparent,
                      uint32_t clearColor, Display::Overlay hud, void *context)
 {
-    if (!active || !pending) return false;
+    if (!active || !pending || remaining) return false;
     pending = false;
     counters.audio = audio.service();
+    display.recordSimulation(time.level-frameStartTick,__builtin_ia32_rdtsc()-frameStartCycles);
     return match.render(display,objects,count,solid,transparent,clearColor,display.nextFrame(),
                         time.level,hud,context);
 }

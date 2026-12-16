@@ -99,7 +99,21 @@ void Display::resetMeasurements()
     report();
     scans = {};
     submits = {};
+    for (auto &bucket : simulation) bucket={};
     previous = 0;
+}
+
+void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles)
+{
+    if (!ticks || ticks>5) return;
+    auto &bucket=simulation[ticks-1];
+    ++bucket.frames;
+    bucket.total+=elapsedCycles;
+    if (elapsedCycles>cpuHz/30) ++bucket.overBudget;
+    if (elapsedCycles>bucket.worst) {
+        bucket.worst=elapsedCycles;
+        bucket.worstFrame=nextFrame();
+    }
 }
 
 Display::~Display()
@@ -128,6 +142,14 @@ void Display::report()
         scans.overTwoRefreshes,scans.repeated,scans.skipped,scans.lost,scans.untagged));
     const double perFrame = submits.frames ? 1.0/submits.frames : 0;
     const double ms = 1000.0*perFrame/cpuHz;
+    for (unsigned i=0;i<5;++i) {
+        const auto &b=simulation[i];
+        if (!b.frames) continue;
+        write(std::snprintf(line,sizeof line,
+            "[TS:simulation] ticksPerFrame=%u frames=%u averageMs=%s worstMs=%s worstFrame=%u over33ms=%u\n",
+            i+1,b.frames,Decimal(double(b.total)*1000/cpuHz/b.frames).text,
+            Decimal(double(b.worst)*1000/cpuHz).text,b.worstFrame,b.overBudget));
+    }
     write(std::snprintf(line,sizeof line,
         "[TS:submit] frames=%u errors=%u prepareMs=%s drawMs=%s rewindWithinDrawMs=%s "
         "targetWaitMs=%s presentMs=%s blocks=%s words=%s rewinds=%u waits=%u "

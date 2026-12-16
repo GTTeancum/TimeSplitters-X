@@ -221,6 +221,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         }
     }
     time = {};
+    roundEndTick=0;
     report();
     return true;
 }
@@ -365,7 +366,13 @@ FrameTime Roster::begin()
     if (!count) return {};
     if (objective.outcome!=ObjectiveState::Playing) session.freezePlayers((1u<<local)-1);
     time = session.begin();
-    if (!time.elapsed || objective.outcome!=ObjectiveState::Playing) return time;
+    animateLocals();
+    return time;
+}
+
+void Roster::animateLocals()
+{
+    if (!time.elapsed || objective.outcome!=ObjectiveState::Playing) return;
     for (unsigned i=0; i<local; ++i) {
         auto &a = actors[i];
         if (!a.active) continue;
@@ -377,7 +384,6 @@ FrameTime Roster::begin()
         const float f = m.forward*8, r = m.strafe*7;
         animate(a,stride(f,r,m.crouching),std::max(std::abs(f),std::abs(r)),0);
     }
-    return time;
 }
 
 bool Roster::pursue(unsigned slot)
@@ -482,7 +488,7 @@ bool Roster::place(unsigned slot)
     const unsigned mask = !a.active && !a.deathClip ? 0 : slot<local ? 15u^(1u<<slot) : 15u;
     auto &world=session.game().environment();
     Matrix colors=world.graph().illuminate({p.x,p.y+1,p.z},a.lighting,time.elapsed);
-    if (mesh->lighting && (a.ambientRoom!=a.room || p.x!=a.ambientPosition.x ||
+    if (!session.moreTicks() && mesh->lighting && (a.ambientRoom!=a.room || p.x!=a.ambientPosition.x ||
                            p.z!=a.ambientPosition.z || p.y!=a.ambientPosition.y)) {
         a.ambientPosition=p;
         a.ambientRoom=a.room;
@@ -507,10 +513,8 @@ bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, voi
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }
 
-bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &solid,
-                    const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context)
+bool Roster::simulateTick()
 {
-    if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     if (time.elapsed) {
         effects.advance(time.elapsed);
         for (auto &cue : delayedCues) if (cue) {
@@ -534,12 +538,35 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &sol
     session.game().environment().beginSampling();
     for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
     if (time.elapsed && objective.outcome==ObjectiveState::Playing && !updateActions()) return false;
-    if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     if (!session.setOtherBodies(bodies.get()+local,count-local)) return false;
     if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();
     } else if (playing) rankRound();
+    if (playing && objective.outcome!=ObjectiveState::Playing) {
+        roundEndTick=time.level;
+        session.freezePlayers((1u<<local)-1);
+    }
+    return true;
+}
+
+bool Roster::submit(const Placement *extra, unsigned extraCount, const Pass &solid,
+                    const Pass &transparent, uint32_t clearColor, Display::Overlay hud, void *context)
+{
+    if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
+    // Complete all interactions in tick order. Only the last state needs
+    // camera visibility, ambient queries, GPU submission and HUD painting.
+    unsigned advanced=0;
+    for (;;) {
+        if (!simulateTick()) return false;
+        advanced+=time.elapsed;
+        if (!session.moreTicks()) break;
+        time=session.nextTick();
+        if (!time.elapsed) return false;
+        animateLocals();
+    }
+    time.elapsed=advanced;
+    if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     auto &world=session.game().environment();
     world.clearLights();
     for (unsigned i=0;i<flying && i<20;++i) {

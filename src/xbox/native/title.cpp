@@ -252,12 +252,12 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         unsigned key=0;
         for (unsigned i=0;i<game.players;++i) key|=session.input(i).pressed;
         if (!roster.submit(nullptr,0,solid,transparent,session.game().map().clearColor(),nullptr,nullptr)) {
-            n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",time.level);
+            n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
         if (roster.objectives().outcome!=ObjectiveState::Playing) {
-            if (!elapsed) elapsed=time.level;
+            if (!elapsed) elapsed=roster.completionTick();
             continue;
         }
         if (paused && (key&BackButton)) break;
