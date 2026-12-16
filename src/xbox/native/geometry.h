@@ -63,13 +63,13 @@ struct Commands {
 struct Geometry {
     static constexpr unsigned billboardCount=16;
     struct BillboardBatch {
-        Float4 world[billboardCount*2], screen[billboardCount];
+        Float4 world[billboardCount*2];
         void put(unsigned i,float x,float y,float z,float cosine,float sine,uint32_t rgb);
         static constexpr unsigned rowWords(unsigned n) { return 4*n+3*((n+7)/8); }
         static constexpr unsigned words(unsigned count) {
             return rowWords(2*count)+3+rowWords(count)+6;
         }
-        bool submit(Commands &out,unsigned count,ConstantPacket &packet) const;
+        bool submit(Commands &out,unsigned count,ConstantPacket &packet,const Float4 *screen) const;
     };
     static void *createCorners();
     static void releaseCorners(void *data);

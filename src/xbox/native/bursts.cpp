@@ -21,7 +21,7 @@ void Roster::hitBase(unsigned base,float power)
         session.effect(24,1,1);
         delayedCues[base]=10;
     } else session.effect(98+session.sequence().next()%6,1,1);
-    effects.explode(game.defenseCenter(base),blue ? 2 : 5,local,session.sequence());
+    effects.explode(game.defenseCenter(base),blue ? 2 : 5,session.sequence());
 }
 
 bool Roster::advanceBurstFlight(Flight &f)
@@ -32,7 +32,7 @@ bool Roster::advanceBurstFlight(Flight &f)
     const bool timed=f.kind==10;
     const bool accelerating=f.kind<=9;
     ++f.age;
-    if (accelerating && f.age>=180) { ++actions.expired; return false; }
+    if (accelerating && f.age>=Effects::flightTicks) { ++actions.expired; return false; }
     SegmentHit hit{};
     bool impact=collision.blocked(f.origin,offset(f.origin,d,1),114,&hit);
     if (!timed) {
@@ -59,12 +59,12 @@ bool Roster::advanceBurstFlight(Flight &f)
         }
     }
     if (game.environment().glassLeft()) hitGlass(f.origin,offset(f.origin,d,hit.fraction),f.power);
-    if ((impact && !timed) || f.age>=180) {
+    if ((impact && !timed) || f.age>=Effects::flightTicks) {
         const Point center=offset(f.origin,d,impact ? hit.fraction : 0);
         auto &rng=session.sequence();
         session.effect(98+rng.next()%6,1,1);
         const unsigned style=accelerating ? 0 : timed ? 4 : f.kind==11 ? 2 : 3;
-        effects.explode(center,style,local,rng);
+        effects.explode(center,style,rng);
         // Each flight can generate at most one event before leaving the
         // 50-slot pool. Gameplay survives replacement of visual particles.
         auto &batch=bursts[burstCursor];
@@ -93,7 +93,7 @@ bool Roster::advanceBurstFlight(Flight &f)
             f.velocity=offset({},f.velocity,.99f);
         }
     }
-    effects.trail(f.origin,f.kind,f.age,local,session.sequence(),f.trailHandle);
+    effects.trail(f.origin,f.kind,f.age,session.sequence(),f.trailHandle);
     return true;
 }
 

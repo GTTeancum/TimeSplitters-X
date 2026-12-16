@@ -30,6 +30,7 @@ void Roster::end()
     if (!count) return;
     report();
     session.end();
+    effects=Effects{};
     count = 0;
 }
 
@@ -183,7 +184,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art()) || !effects.open(world.art())) { session.end(); return false; }
+    if (!hudState.openGameplay(world.art()) || !effects.open(world.art(),setup.players)) {
+        session.end();
+        return false;
+    }
     for (auto &cue : delayedCues) cue=0;
     objective = {};
     objective.deadline = setup.timeLimitTicks;
@@ -369,6 +373,10 @@ void Roster::report() const
         "[TS:billboards] worldPackets=%u worldReplays=%u acceptedBeforeScreenClip=%u\n",
         fx.worldPackets,fx.worldReplays,fx.depthAccepted);
     if (sprites>0 && unsigned(sprites)<sizeof line) xboxLogWrite(line,unsigned(sprites));
+    const int projection=std::snprintf(line,sizeof line,
+        "[TS:fxViews] samples=%u candidateViews=%u sharedSpans=%u peakRowsPerView=%u storageBytes=%u\n",
+        fx.projected,fx.projectedViews,fx.sharedSpans,fx.peakRows,fx.storage);
+    if (projection>0 && unsigned(projection)<sizeof line) xboxLogWrite(line,unsigned(projection));
     if (count) {
         const auto &light=session.game().environment().ambientReport();
         const int ambient=std::snprintf(line,sizeof line,
@@ -590,8 +598,7 @@ bool Roster::place(unsigned slot)
 bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context)
 {
     auto &r = *static_cast<Roster *>(context);
-    auto &game=r.session.game();
-    return r.effects.draw(out,camera,slot,game.local().views[slot].fov) &&
+    return r.effects.draw(out,camera,slot) &&
            r.drawForeground(out,camera,slot) &&
            r.hudState.draw(out,camera,slot,r) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
@@ -677,7 +684,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     }
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
-        r.effects.prepare(cameras,players,r.time.elapsed!=0);
+        r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0);
         r.hudState.prepare(r);
     };
     effects.light(world);

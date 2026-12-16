@@ -200,7 +200,8 @@ void Geometry::BillboardBatch::put(unsigned i,float x,float y,float z,float cosi
     world[2*i+1]={((rgb>>16)&255)*unit,((rgb>>8)&255)*unit,(rgb&255)*unit,sine};
 }
 
-bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacket &packet) const
+bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacket &packet,
+                                      const Float4 *screen) const
 {
     if (!count || count>billboardCount || !out.fits(words(count))) return false;
     // Reuse the actor registers after the last world draw. Keep the
