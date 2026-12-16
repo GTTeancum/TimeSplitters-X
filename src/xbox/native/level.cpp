@@ -44,8 +44,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(EquipmentRule)==64 && sizeof(Catalog)==6048);
-    if (std::memcmp(h->magic,"XLV8",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    static_assert(sizeof(EquipmentRule)==64 && sizeof(ViewModel)==60 && sizeof(Catalog)==8028);
+    if (std::memcmp(h->magic,"XLV9",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
@@ -62,8 +62,12 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     const auto *table = reinterpret_cast<const Catalog *>(route+h->escortCount);
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
-    for (const auto &e : table->equipment) {
+    for (unsigned i=0;i<33;++i) {
+        const auto &e=table->equipment[i];
         if (e.primary<0) continue;
+        const auto &v=table->views[i];
+        if (!v.asset[0] || v.asset[47] || !(v.offset.x>=0 && v.offset.x<2 &&
+            v.offset.y>-2 && v.offset.y<2 && v.offset.z<0 && v.offset.z>-2)) return false;
         if (e.group>=15 || !e.hands || e.hands>2 || e.capacity < -1) return false;
         for (const auto &a : e.actions)
             if (!a.cost || !a.pressTicks || !a.repeatTicks || a.cue>=1215 ||

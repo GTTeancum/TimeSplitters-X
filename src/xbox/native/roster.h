@@ -133,6 +133,11 @@ class Roster {
     friend struct Hud;
     Hud hudState{};
     Effects effects;
+    struct Foreground {
+        float phase[4]{};
+        unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
+    } foreground;
+    bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
     unsigned delayedCues[10]{};
     Display::Overlay extraOverlay = nullptr;
     void *overlayContext = nullptr;

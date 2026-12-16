@@ -103,11 +103,27 @@ def check_install(stage):
             raise ValueError("Invalid arena or campaign directory")
         maps = [(n, False) for n, in struct.iter_unpack("<I36x", data[8:8+40*arenas])]
         maps += [(n, True) for n, in struct.iter_unpack("<H34x", data[8+40*arenas:])]
+        checked_models = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLV8")
+            n, mode, _, tune = header(path, "<4s4I", b"XLV9")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
+            with path.open("rb") as level_file:
+                level_file.seek(-33*60, 2)
+                views = level_file.read()
+            for choice, (name,) in enumerate(struct.iter_unpack("<48s12x", views)):
+                if not choice:
+                    continue
+                key = (name.rstrip(b"\0"), 0)
+                if key not in entries:
+                    raise ValueError(f"Missing foreground mesh {choice} in {path.name}")
+                if key not in checked_models:
+                    src.seek(entries[key])
+                    parts, joints, _, draws = struct.unpack("<4I", src.read(16))
+                    if not parts or not 1 <= joints <= 16 or not draws:
+                        raise ValueError(f"Invalid foreground mesh {key}")
+                    checked_models.add(key)
             if story:
                 for suffix, magic, length in ((".xen", b"XEN1", 28), (".xrw", b"XRW1", 20)):
                     sidecar = path.with_suffix(suffix)
@@ -142,7 +158,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-8")):
+                                                b"TSX-NATIVE-9")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

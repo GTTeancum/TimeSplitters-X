@@ -165,6 +165,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     objective.deadline = setup.timeLimitTicks;
     standings = {};
     actions = {};
+    foreground = {};
     bursts.reset(new(std::nothrow) BurstTick[burstHistory]{});
     if (!bursts) { session.end(); return false; }
     burstCursor=0;
@@ -306,6 +307,10 @@ void Roster::report() const
     const int ui = std::snprintf(line,sizeof line,"[TS:hud] views=%u quads=%u batches=%u\n",
                                  hudState.views,hudState.quads,hudState.batches);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
+    const int fg=std::snprintf(line,sizeof line,
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u\n",
+        foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing);
+    if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int particles=std::snprintf(line,sizeof line,
         "[TS:effects] spawned=%u peak=%u replaced=%u quads=%u batches=%u lights=%u\n",
@@ -521,6 +526,7 @@ bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, voi
     auto &r = *static_cast<Roster *>(context);
     auto &game=r.session.game();
     return r.effects.draw(out,camera,game.environment().art(),game.local().views[slot].fov) &&
+           r.drawForeground(out,camera,slot) &&
            r.hudState.draw(out,camera,slot,r) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }
@@ -529,6 +535,12 @@ bool Roster::simulateTick()
 {
     if (time.elapsed) {
         effects.advance(time.elapsed);
+        for (unsigned i=0;i<local;++i) {
+            const auto &m=session.motion(i);
+            const float speed=std::sqrt(m.momentum.x*m.momentum.x+m.momentum.z*m.momentum.z);
+            auto &phase=foreground.phase[i];
+            phase=std::fmod(phase+speed*time.elapsed*.15f,1.f);
+        }
         for (auto &cue : delayedCues) if (cue) {
             cue-=std::min(cue,unsigned(time.elapsed));
             if (!cue) session.effect(25,1,1);

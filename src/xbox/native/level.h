@@ -64,6 +64,7 @@ struct ActionRule {
     float power, speed, scatter, delay;
     uint16_t cue, poseFlags;
 };
+struct ViewModel { char asset[48]; Point offset; };
 struct EquipmentRule {
     uint16_t rank;
     int16_t primary;
@@ -95,6 +96,7 @@ class Level {
         char names[65][48];
         uint32_t capacity[15];
         EquipmentRule equipment[33];
+        ViewModel views[33];
     };
     struct Header {
         char magic[4];
@@ -149,6 +151,7 @@ public:
     unsigned limit(unsigned group) const { return catalog->capacity[group]; }
     unsigned startingChoice() const { return startChoice; }
     const EquipmentRule &equipment(unsigned id) const { return catalog->equipment[id]; }
+    const ViewModel &viewModel(unsigned id) const { return catalog->views[id]; }
     bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
                      unsigned &count, Random &rng);
 };

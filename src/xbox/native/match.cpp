@@ -167,9 +167,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     limits.links += 10*propCount;
     props.reset(new(std::nothrow) Prop[propCount]);
     items.reset(new(std::nothrow) Placement[propCount]);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount]);
-    if ((propCount && (!props || !items)) ||
-        ((setup.modelCount || propCount) && !list)) return false;
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+32]);
+    if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
     unsigned models = setup.modelCount;
@@ -177,11 +176,15 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (!setup.models[i].name) return false;
         list[i] = {setup.models[i].name,setup.models[i].room};
     }
-    unsigned slot = 0;
-    auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
+    auto modelIndex = [&](const char *asset) {
         unsigned id = 0;
         while (id<models && (list[id].room || std::strcmp(list[id].name,asset))) ++id;
         if (id==models) list[models++] = {asset,0};
+        return id;
+    };
+    unsigned slot = 0;
+    auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
+        const unsigned id=modelIndex(asset);
         ++list[id].placed;
         props[slot].source = p;
         props[slot].pickup = pickup;
@@ -190,6 +193,17 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     for (unsigned i=0; i<level.propCount(); ++i)
         if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
+    // Resolve all selectable foreground models before the first frame. No
+    // file access or GPU allocation on collection or hand changes.
+    uint32_t choices=setup.startChoices;
+    if (level.startingChoice()) choices|=1u<<(level.startingChoice()-1);
+    for (unsigned i=0;i<pickupCount;++i) {
+        const auto &p=pickups[i];
+        if (p.category==2 && p.value && p.value<=32) choices|=1u<<(p.value-1);
+    }
+    std::fill_n(viewModels,33,~0u);
+    for (unsigned i=1;i<=32;++i)
+        if (choices&(1u<<(i-1))) viewModels[i]=modelIndex(level.viewModel(i).asset);
     // The model flags select authored wall and floor generation. Moving
     // door leaves belong to the separate panel set.
     auto solid=[](const PropLocation *p) {
@@ -203,6 +217,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
                               setup.effectCount,limits,level.sky())) return false;
     list.reset();
+    for (unsigned id:viewModels) if (id!=~0u) {
+        const auto *mesh=world.model(id);
+        if (!mesh || !mesh->jointCount || mesh->jointCount>16) return false;
+    }
     auto &collision=world.collision();
     if (!collision.allocateScenery(solids)) return false;
     if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))

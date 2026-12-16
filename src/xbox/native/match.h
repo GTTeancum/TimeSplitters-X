@@ -69,6 +69,7 @@ class Match {
     std::unique_ptr<Pickup[]> pickups;
     std::unique_ptr<ItemState[]> states;
     Inventory inventory[4]{};
+    unsigned viewModels[33]{};
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
     float spin = 0;
@@ -108,6 +109,9 @@ public:
     bool tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors, unsigned count,
                    Random &rng, ItemNotify notify, void *context);
     Inventory &equipment(unsigned slot) { return inventory[slot]; }
+    const Mesh *viewMesh(unsigned choice) const {
+        return choice<33 ? world.model(viewModels[choice]) : nullptr;
+    }
     bool available(unsigned i) const {
         return players.count && i<pickupCount && items[propCount-pickupCount+i].object.playerMask;
     }
