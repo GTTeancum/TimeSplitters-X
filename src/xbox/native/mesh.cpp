@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include <cmath>
 #include <cstring>
 
 namespace tsx {
@@ -8,7 +9,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSC",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSD",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -71,15 +72,17 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
     const unsigned shapes = *m->shapeCount();
     if (shapes && (shapes!=m->partCount || !*m->rigCount() ||
         reinterpret_cast<const uint8_t *>(m->shapes())-static_cast<const uint8_t *>(storage)
-        +shapes*sizeof(PartShape)>m->vertexStart)) return nullptr;
+        +shapes*sizeof(PartShape)+sizeof(float)>m->vertexStart)) return nullptr;
     unsigned channels[128]{};
     if (shapes) {
-        if (m->jointCount<18) return nullptr;
+        constexpr int parents[]={-1,0,1,2,3,4,5,2,7,8,9,2,0,12,13,0,15,16};
+        if (m->jointCount<18 || !std::isfinite(*m->shapeReach()) || *m->shapeReach()<0)
+            return nullptr;
         for (unsigned i=0;i<m->jointCount;++i) {
             const auto &bone=m->rig()[i];
             if (bone.output>=m->jointCount || channels[bone.output]) return nullptr;
             if (i<18) {
-                if (bone.channel!=i) return nullptr;
+                if (bone.channel!=i || bone.parent!=parents[i]) return nullptr;
                 channels[bone.output]=35+3*i;
             } else {
                 if (bone.channel!=255 || unsigned(bone.parent)>=m->jointCount ||
@@ -128,7 +131,7 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
                 if (m->index(d,k) >= d.vertexCount) return nullptr;
         }
     }
-    const auto start = reinterpret_cast<const uint8_t *>(m->shapes()+shapes) -
+    const auto start = reinterpret_cast<const uint8_t *>(m->shapeReach()+(shapes!=0)) -
                        static_cast<const uint8_t *>(storage);
     if (uint64_t(start)+sizeof(AmbientIndex)>m->vertexStart) return nullptr;
     const auto &tree = m->ambient();

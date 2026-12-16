@@ -379,6 +379,12 @@ def mesh(data, textures, obj, character=None, room=False, world_space=False):
     result.extend(struct.pack("<6f", *(low+high)) if vertices else bytes(24))
     result.extend(struct.pack("<I", len(shapes)//48))
     result.extend(shapes)
+    if shapes:
+        # Include every per-part sphere, even those on copied palette slots.
+        # The bound then contains the exact posed box before any rotations.
+        reach = max(math.hypot(x, y, z)+radius
+                    for x, y, z, radius in struct.iter_unpack("<4f", shapes) if radius >= 0)
+        result.extend(struct.pack("<f", reach))
     result.extend(ambient)
     vb = align(result, 64)
     result.extend(vertices)
@@ -586,7 +592,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSC", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSD", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

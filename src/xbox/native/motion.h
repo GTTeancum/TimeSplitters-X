@@ -9,6 +9,7 @@ struct BoneSample {
 };
 struct MotionClip {
     uint32_t bones, keys, properties, sharedBytes;
+    float rootLow, rootHigh, reach;
     struct Track { uint16_t position, rotation; };
     const Track *tracks() const { return reinterpret_cast<const Track *>(this+1); }
     const float *timeline() const { return reinterpret_cast<const float *>(tracks()+bones); }

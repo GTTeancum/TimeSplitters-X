@@ -21,7 +21,7 @@ struct SubmitStats {
     uint64_t linkedPrograms, linkedAlphaChanges;
     uint64_t modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     uint64_t residentProps, visibleProps, animatedProps;
-    uint64_t posedBounds, adjacentViews;
+    uint64_t posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
 };
 

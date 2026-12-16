@@ -1,5 +1,6 @@
 """Pack original keys by frame, sharing static components across the clip."""
 from pathlib import Path
+import math
 import struct
 import sys
 
@@ -42,6 +43,21 @@ def bindings(image):
     return result
 
 
+def character_bounds(positions):
+    # The 18 animated channels are in hierarchy order. The Xbox mesh loader
+    # checks this topology before using the clip's reach for visibility.
+    parents = (-1, 0, 1, 2, 3, 4, 5, 2, 7, 8, 9, 2, 0, 12, 13, 0, 15, 16)
+    if len(positions) < len(parents):
+        return (0., 0., 0.)  # Non-character animation.
+    # A rotation preserves length. The sum along each path bounds its tip
+    # between keys too, since translation interpolation is a convex blend.
+    reach = [0.]
+    for channel, parent in enumerate(parents[1:], 1):
+        reach.append(reach[parent] + max(math.hypot(*p) for p in positions[channel]))
+    heights = [p[1] for p in positions[0]]
+    return min(heights), max(heights), max(reach)
+
+
 def clip(raw):
     ticks, keys, bones, properties = struct.unpack_from("<4I", raw)
     if not keys or not 1 <= bones <= 24 or struct.unpack_from("<I", raw, 28)[0] != bones:
@@ -53,6 +69,7 @@ def clip(raw):
     at = table+32*bones
     fixed, tracks = bytearray(), bytearray()
     frames = [bytearray() for _ in times]
+    positions = [[] for _ in range(bones)]
     for bone in range(bones):
         index, kind, n = struct.unpack_from("<II4xI", raw, table+32*bone)
         if index != bone or n != keys or kind not in (0, 2, 4, 8):
@@ -73,9 +90,15 @@ def clip(raw):
                     p = at+12+16*i
                 else:
                     p = at+(16+12*i if i else 0)
+                if not rotation:
+                    xyz = struct.unpack_from("<3f", raw, p)
+                    if not all(map(math.isfinite, xyz)):
+                        raise ValueError("Non-finite joint translation")
+                    positions[bone].append(xyz)
                 block.extend(raw[p:p+width])
         at += (size+15) & ~15
-    return (struct.pack("<4I", bones, keys, properties, len(fixed)) + tracks +
+    return (struct.pack("<4I3f", bones, keys, properties, len(fixed),
+                        *character_bounds(positions)) + tracks +
             struct.pack(f"<{keys}f", *(tick/60 for tick in times)) + fixed + b"".join(frames))
 
 
@@ -101,7 +124,7 @@ def build(source, destination):
     for i, name in enumerate(extras):
         names[1024+i] = name
     with destination.open("xb") as out:
-        out.write(struct.pack("<4sIII", b"XAN1", len(names), 64, 16))
+        out.write(struct.pack("<4sIII", b"XAN2", len(names), 64, 16))
         out.write(bytes(64*len(names)))
         locations, rows = {}, []
         for index, name in sorted(names.items()):

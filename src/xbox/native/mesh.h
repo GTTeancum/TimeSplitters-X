@@ -62,8 +62,11 @@ struct Mesh {
     const PartShape *shapes() const {
         return reinterpret_cast<const PartShape *>(shapeCount()+1);
     }
+    const float *shapeReach() const {
+        return reinterpret_cast<const float *>(shapes()+*shapeCount());
+    }
     const AmbientIndex &ambient() const {
-        return *reinterpret_cast<const AmbientIndex *>(shapes()+*shapeCount());
+        return *reinterpret_cast<const AmbientIndex *>(shapeReach()+(*shapeCount()!=0));
     }
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;

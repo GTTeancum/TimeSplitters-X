@@ -74,7 +74,7 @@ def check_install(stage):
         raise ValueError("Missing converted music")
     if header(stage / "effects.xsb", "<4sIII", b"XSB1") != (1215, 32, 16):
         raise ValueError("Invalid sound bank directory")
-    clips, stride, start = header(stage / "motion.xan", "<4sIII", b"XAN1")
+    clips, stride, start = header(stage / "motion.xan", "<4sIII", b"XAN2")
     if not clips or (stride, start) != (64, 16):
         raise ValueError("Invalid motion directory")
     roster = stage / "roster.xrc"
@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSC")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSD")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -196,7 +196,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-13")):
+                                                b"TSX-NATIVE-14")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

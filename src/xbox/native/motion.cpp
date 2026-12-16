@@ -52,7 +52,9 @@ Matrix transform(const BoneSample &s, const Matrix &parent)
 
 bool MotionClip::valid(unsigned bytes) const
 {
-    static_assert(sizeof(BoneSample)==28 && sizeof(Track)==4);
+    static_assert(sizeof(BoneSample)==28 && sizeof(Track)==4 && sizeof(MotionClip)==28);
+    if (!std::isfinite(rootLow) || !std::isfinite(rootHigh) || !std::isfinite(reach) ||
+        rootLow>rootHigh || reach<0) return false;
     if (!bones || bones>maxBones || !keys || keys>65535 || sharedBytes>bones*28 ||
         sizeof(*this)+bones*4+keys*4+sharedBytes+(bones*28-sharedBytes)*keys!=bytes)
         return false;
@@ -200,7 +202,7 @@ bool MotionBank::open()
     if (file) return true;
     std::unique_ptr<std::FILE,decltype(&std::fclose)> f(std::fopen("D:\\motion.xan","rb"),std::fclose);
     struct Header { char magic[4]; uint32_t count,stride,start; } h;
-    if (!f || std::fread(&h,sizeof h,1,f.get())!=1 || std::memcmp(h.magic,"XAN1",4) ||
+    if (!f || std::fread(&h,sizeof h,1,f.get())!=1 || std::memcmp(h.magic,"XAN2",4) ||
         !h.count || h.count>2048 || h.stride!=sizeof(Entry) || h.start!=sizeof h) return false;
     directory.reset(new(std::nothrow) Entry[h.count]);
     if (!directory || std::fread(directory.get(),sizeof(Entry),h.count,f.get())!=h.count ||

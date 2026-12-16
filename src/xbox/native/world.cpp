@@ -227,7 +227,8 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
             const unsigned home=item.rooms[0];
             mask=rooms.actorCandidates(home)&object.playerMask;
             if (!mask) continue;
-            if (!scene.boundActor(base+i)) return false;
+            if (!scene.boundActor(base+i,mask)) return false;
+            if (!mask) continue;
             unsigned owner[4]{};
             mask=rooms.actorWindows(home,object.bounds,mask,owner,object.actorClips);
             if (!scene.include(base+i,mask)) return false;

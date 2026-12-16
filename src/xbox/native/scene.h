@@ -33,7 +33,7 @@ struct SceneStats {
     unsigned linkedPrograms, linkedAlphaChanges;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned residentProps, visibleProps, animatedProps;
-    unsigned posedBounds, adjacentViews;
+    unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
 
 // Only the first draw needs live camera and pose state. The GPU follows
@@ -67,6 +67,8 @@ struct Visit {
 
 class Scene {
     const Camera *cameras;
+    struct PlaneGroup { float x[4],y[4],z[4],w[4]; } frustum[6];
+    unsigned visibleViews(const Bounds &box,unsigned mask);
     Instance *objects;
     MovingLight moving[32];
     unsigned movingCount = 0;
@@ -96,7 +98,7 @@ public:
     // instance. Only visible instances need a pose. Intersect each portal
     // separately when submitting so a second clip never loses geometry.
     using Animate = bool (*)(void *,unsigned);
-    bool boundActor(unsigned id);
+    bool boundActor(unsigned id,unsigned &views);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
     bool replay(Commands &commands,const Visit &visit,const MeshLayer &layer);

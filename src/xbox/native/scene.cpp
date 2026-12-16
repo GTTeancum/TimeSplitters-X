@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cfloat>
+#include <xmmintrin.h>
 
 namespace tsx {
 namespace {
@@ -24,16 +25,58 @@ void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
     }
 }
 
-bool visible(const Camera &camera, const Bounds &bounds)
+// Horizontal root travel has already been applied by simulation. Character
+// bases are yaw plus translation, so only vertical root displacement remains.
+bool envelope(const MotionPose &pose,const Mesh &mesh,Bounds &box)
 {
-    for (const auto &plane : camera.planes) {
-        const float x = plane.x < 0 ? bounds.lower.x : bounds.upper.x;
-        const float y = plane.y < 0 ? bounds.lower.y : bounds.upper.y;
-        const float z = plane.z < 0 ? bounds.lower.z : bounds.upper.z;
-        if (plane.x*x + plane.y*y + plane.z*z + plane.w < 0) return false;
-    }
+    if (!pose.consumeTravel || !(pose.blend>=0 && pose.blend<=1)) return false;
+    float lo=FLT_MAX,hi=-FLT_MAX,reach=0;
+    auto add=[&](const MotionLayer &layer) {
+        if (!layer.clip || layer.clip->bones<18 || !(layer.scale>0)) return false;
+        lo=std::min(lo,layer.clip->rootLow*layer.scale);
+        hi=std::max(hi,layer.clip->rootHigh*layer.scale);
+        reach=std::max(reach,layer.clip->reach*layer.scale);
+        return true;
+    };
+    if (!add(pose.current) || (pose.blend>0 && !add(pose.incoming))) return false;
+    // Endpoints bound linear translation blends even during a crossfade.
+    // Allow for float rounding across the parent transforms and yaw.
+    const auto &p=pose.base.rows[3];
+    const float r=(reach+*mesh.shapeReach())*1.001f+.001f;
+    box={{p.x-r,p.y+lo-r,p.z-r,1},{p.x+r,p.y+hi+r,p.z+r,1}};
     return true;
 }
+}
+
+unsigned Scene::visibleViews(const Bounds &box,unsigned mask)
+{
+    if (!mask) return 0;
+    if (!(mask&(mask-1))) {
+        for (const auto &plane:cameras[__builtin_ctz(mask)].planes) {
+            const float x=plane.x<0 ? box.lower.x : box.upper.x;
+            const float y=plane.y<0 ? box.lower.y : box.upper.y;
+            const float z=plane.z<0 ? box.lower.z : box.upper.z;
+            if (plane.x*x+plane.y*y+plane.z*z+plane.w<0) return 0;
+        }
+        return mask;
+    }
+    ++stats.viewGroups;
+    const auto zero=_mm_setzero_ps();
+    auto support=[&](const float *axis,float low,float high) {
+        const auto a=_mm_loadu_ps(axis);
+        const auto negative=_mm_cmplt_ps(a,zero);
+        return _mm_mul_ps(a,_mm_or_ps(_mm_and_ps(negative,_mm_set1_ps(low)),
+                                     _mm_andnot_ps(negative,_mm_set1_ps(high))));
+    };
+    for (const auto &plane:frustum) {
+        const auto x=support(plane.x,box.lower.x,box.upper.x);
+        const auto y=support(plane.y,box.lower.y,box.upper.y);
+        const auto z=support(plane.z,box.lower.z,box.upper.z);
+        const auto distance=_mm_add_ps(_mm_add_ps(_mm_add_ps(x,y),z),_mm_loadu_ps(plane.w));
+        mask&=~unsigned(_mm_movemask_ps(_mm_cmplt_ps(distance,zero)));
+        if (!mask) break;
+    }
+    return mask;
 }
 
 bool Scene::nearestLight(Instance &object, Float4 &direction) const
@@ -89,6 +132,15 @@ bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, un
     invalidateState();
     cameras = views;
     cameraCount = count;
+    if (count>1) for (unsigned i=0;i<6;++i) {
+        auto load=[&](unsigned v) { return _mm_loadu_ps(&views[v<count ? v : 0].planes[i].x); };
+        auto a=load(0),b=load(1),c=load(2),d=load(3);
+        _MM_TRANSPOSE4_PS(a,b,c,d);
+        _mm_storeu_ps(frustum[i].x,a);
+        _mm_storeu_ps(frustum[i].y,b);
+        _mm_storeu_ps(frustum[i].z,c);
+        _mm_storeu_ps(frustum[i].w,d);
+    }
     objects = instances;
     objectCount = size;
     ready = scratch;
@@ -98,7 +150,7 @@ bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, un
     return true;
 }
 
-bool Scene::boundActor(unsigned id)
+bool Scene::boundActor(unsigned id,unsigned &views)
 {
     if (id>=objectCount) return false;
     auto &object=objects[id];
@@ -106,6 +158,15 @@ bool Scene::boundActor(unsigned id)
     if (!object.motion || !object.actorClips || !*mesh.shapeCount() ||
         object.jointCount!=mesh.jointCount) return false;
     if (!object.sampled) {
+        Bounds coarse;
+        if (envelope(*object.motion,mesh,coarse)) {
+            ++stats.poseChecks;
+            views=visibleViews(coarse,views);
+            if (!views) {
+                ++stats.posesSkipped;
+                return true;
+            }
+        }
         if (object.jointCount>capacity-stats.poseJoints) return false;
         object.sampled=poses+stats.poseJoints;
         if (!object.motion->evaluate(mesh,object.sampled,object.jointCount)) return false;
@@ -141,13 +202,9 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     if (id >= objectCount) return false;
     auto &object = objects[id];
     auto &entry = ready[id];
-    unsigned mask = views & object.playerMask & ((1u << cameraCount) - 1u) & ~entry.views;
-    for (unsigned i = 0; i < cameraCount; ++i) {
-        if ((mask & (1u << i)) && !visible(cameras[i], object.bounds)) {
-            ++stats.culled;
-            mask &= ~(1u << i);
-        }
-    }
+    const unsigned candidates=views & object.playerMask & ((1u << cameraCount) - 1u) & ~entry.views;
+    const unsigned mask=visibleViews(object.bounds,candidates);
+    for (unsigned lost=candidates&~mask;lost;lost&=lost-1) ++stats.culled;
     if (!mask) return true;
     if (!object.jointCount) {
         if (!object.mesh || object.mesh->jointCount || object.motion || object.rigid) return false;

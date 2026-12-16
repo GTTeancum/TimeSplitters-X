@@ -202,6 +202,10 @@ void Display::report()
         Decimal(submits.residentProps*perFrame).text,Decimal(submits.visibleProps*perFrame).text,
         Decimal(submits.animatedProps*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:frustum] poseChecksPerFrame=%s posesSkippedPerFrame=%s multiViewTestsPerFrame=%s\n",
+        Decimal(submits.poseChecks*perFrame).text,Decimal(submits.posesSkipped*perFrame).text,
+        Decimal(submits.viewGroups*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:actors] posedBoundsPerFrame=%s adjacentViewsPerFrame=%s "
         "palettePackets=%s paletteReplays=%s\n",
         Decimal(submits.posedBounds*perFrame).text,Decimal(submits.adjacentViews*perFrame).text,
@@ -422,6 +426,9 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.visibleProps += stats.visibleProps;
     submits.animatedProps += stats.animatedProps;
     submits.posedBounds += stats.posedBounds;
+    submits.poseChecks += stats.poseChecks;
+    submits.posesSkipped += stats.posesSkipped;
+    submits.viewGroups += stats.viewGroups;
     submits.adjacentViews += stats.adjacentViews;
     return finish(gameFrame,tick);
 }
