@@ -182,7 +182,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.open(world.art()) || !effects.open(world.art())) { session.end(); return false; }
+    if (!hudState.openGameplay(world.art()) || !effects.open(world.art())) { session.end(); return false; }
     for (auto &cue : delayedCues) cue=0;
     objective = {};
     objective.deadline = setup.timeLimitTicks;
@@ -329,8 +329,10 @@ void Roster::report() const
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
     if (traces>0 && unsigned(traces)<sizeof line) xboxLogWrite(line,unsigned(traces));
     const int ui = std::snprintf(line,sizeof line,
-        "[TS:hud] views=%u quads=%u batches=%u glyphs=%u textWords=%u\n",
-        hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords);
+        "[TS:hud] views=%u quads=%u batches=%u glyphs=%u textWords=%u frames=%u "
+        "radarSources=%u radarDots=%u preparedLabelDraws=%u\n",
+        hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords,
+        hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int fg=std::snprintf(line,sizeof line,
         "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u\n",
@@ -656,6 +658,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
         r.effects.prepare(cameras,players,r.time.elapsed!=0);
+        r.hudState.prepare(r);
     };
     effects.light(world);
     extraOverlay = hud;

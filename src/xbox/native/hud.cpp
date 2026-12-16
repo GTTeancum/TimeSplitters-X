@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <new>
+#include <xmmintrin.h>
 
 namespace tsx {
 const char *const Hud::assets[20] = {
@@ -38,7 +40,107 @@ bool Hud::open(const Textures &textures)
     spot = textures.find(assets[4]);
     for (unsigned i=0;i<15;++i)
         icons[i] = assets[i+5] ? textures.find(assets[i+5]) : Textures::None;
+    frames=radarSources=radarDots=sharedLabels=0;
+    ready=false;
+    gameplay.reset();
     return spot!=Textures::None;
+}
+
+bool Hud::openGameplay(const Textures &textures)
+{
+    // The menu opens its font directory before loading any texture pages.
+    // Only gameplay has all four atlas surfaces resident at this point.
+    if (!open(textures)) return false;
+    gameplay.reset(new (std::nothrow) Gameplay);
+    if (!gameplay) return false;
+    auto &g=*gameplay;
+    for (unsigned i=0;i<=16;++i) {
+        const float angle=i*0.392699082f;
+        g.ring[i]={std::cos(angle),.5f*std::sin(angle)};
+    }
+    return g.rank.layout(*this,textures,2,"RANK") &&
+        g.score.layout(*this,textures,2,"SCORE") && g.paused.layout(*this,textures,0,"PAUSED") &&
+        g.resume.layout(*this,textures,1,"START  RESUME    BACK  QUIT");
+}
+
+bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const char *s)
+{
+    Surface a{};
+    if (!art.surface(hud.atlas[index],a)) return false;
+    const float du=1.f/a.pitchWidth,dv=1.f/a.pitchHeight;
+    const auto &f=hud.fonts[index];
+    const unsigned half=index==2;
+    count=0;
+    font=index;
+    width=0;
+    for (unsigned n=0;n<64 && s[n];++n) {
+        if (s[n]<32 || s[n]>126) return false;
+        const auto &g=f.glyphs[s[n]-32];
+        const int k=s[n+1]>=32 && s[n+1]<=126 ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
+        if ((g.w>>half) && (g.h>>half))
+            quads[count++]={float(width),float(g.top>>half),float(g.w>>half),float(g.h>>half),
+                            g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv};
+        width+=(g.w+g.spacing+k)>>half;
+    }
+    return true;
+}
+
+void Hud::prepare(Roster &r)
+{
+    ready=false;
+    if (!gameplay || !r.local || r.local>4 || r.count>BodyPool::capacity) return;
+    auto &radar=gameplay->radar;
+    static_assert(BodyPool::capacity<=sizeof radar[0].spots/sizeof(Radar::Spot));
+    if (r.rules.mode==6) {
+        char buf[32];
+        if (r.time.level<r.stand.noticeUntil)
+            std::snprintf(buf,sizeof buf,"BONUS %u",r.stand.bonus);
+        else std::snprintf(buf,sizeof buf,"WAVE %u",r.stand.number);
+        if (!gameplay->notice.layout(*this,r.session.game().environment().art(),1,buf)) return;
+    }
+    ++frames;
+    ready=true;
+    if (!(r.rules.flags&2)) return;
+    // One actor stream, one camera per SSE lane. Keep roster order for
+    // overlapping dots and emit the local marker last in each viewport.
+    float x[4]{},z[4]{},c[4]{},s[4]{};
+    unsigned live=0;
+    for (unsigned v=0;v<r.local;++v) {
+        radar[v].count=0;
+        if (!r.actors[v].active) continue;
+        live|=1u<<v;
+        const auto &view=r.session.game().local().views[v];
+        const float yaw=(view.yaw+view.yawOffset)*0.01745329252f;
+        x[v]=view.feet.x;
+        z[v]=view.feet.z;
+        c[v]=std::cos(yaw);
+        s[v]=std::sin(yaw);
+    }
+    const auto ox=_mm_loadu_ps(x),oz=_mm_loadu_ps(z),cs=_mm_loadu_ps(c),sn=_mm_loadu_ps(s);
+    const auto radius=_mm_set1_ps(r.local>2 ? 40.f : 50.f);
+    const auto limit=_mm_mul_ps(radius,radius),unit=_mm_set1_ps(50.f);
+    for (unsigned i=0;live && i<r.count;++i) {
+        const auto &a=r.actors[i];
+        if (!a.active) continue;
+        unsigned lanes=i<r.local ? live&~(1u<<i) : live;
+        if (!lanes) continue;
+        ++radarSources;
+        const auto dx=_mm_div_ps(_mm_sub_ps(_mm_set1_ps(a.feet.x),ox),unit);
+        const auto dz=_mm_div_ps(_mm_sub_ps(_mm_set1_ps(a.feet.z),oz),unit);
+        const auto d2=_mm_add_ps(_mm_mul_ps(dx,dx),_mm_mul_ps(dz,dz));
+        const auto scale=_mm_div_ps(radius,_mm_sqrt_ps(_mm_max_ps(limit,d2)));
+        float u[4],v[4];
+        _mm_storeu_ps(u,_mm_mul_ps(_mm_sub_ps(_mm_mul_ps(dx,cs),_mm_mul_ps(dz,sn)),scale));
+        _mm_storeu_ps(v,_mm_mul_ps(_mm_add_ps(_mm_mul_ps(dx,sn),_mm_mul_ps(dz,cs)),scale));
+        while (lanes) {
+            const unsigned j=__builtin_ctz(lanes);
+            lanes&=lanes-1;
+            const unsigned team=r.actors[j].settings.team;
+            auto &dest=radar[j];
+            dest.spots[dest.count++]={u[j],v[j],team && team==a.settings.team ? 0x80008000u : 0x80800000u};
+            ++radarDots;
+        }
+    }
 }
 
 namespace {
@@ -89,27 +191,20 @@ struct Canvas {
     }
     void text(unsigned index,const char *s,int x,int y,int align)
     {
-        const auto &f = hud.fonts[index];
-        const unsigned half = index==2;
-        Surface a{};
-        if (!art.surface(hud.atlas[index],a)) { ok=false; return; }
-        const float du=1.f/a.pitchWidth, dv=1.f/a.pitchHeight;
-        int pen[64], n=0, width=0;
-        for (;n<64 && s[n];++n) {
-            if (s[n]<32 || s[n]>126) { ok=false; return; }
-            const auto &g=f.glyphs[s[n]-32];
-            pen[n]=width;
-            int k=s[n+1]>=32 && s[n+1]<=126 ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
-            width+=(g.w+g.spacing+k)>>half;
-        }
-        x-=(width-1)*align/2;
+        Hud::Label line;
+        if (!line.layout(hud,art,index,s)) { ok=false; return; }
+        label(line,x,y,align,false);
+    }
+    void label(const Hud::Label &line,int x,int y,int align=1,bool shared=true)
+    {
+        x-=(line.width-1)*align/2;
         flush();
         if (!ok) return;
+        if (shared) ++hud.sharedLabels;
         constexpr uint32_t outline=0x80000000;
-        for (int i=0;i<n;++i) {
-            const auto &g=f.glyphs[s[i]-32];
-            rect(x+pen[i],y+(g.top>>half),g.w>>half,g.h>>half,
-                 outline,outline,hud.atlas[index],g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
+        for (unsigned i=0;i<line.count;++i) {
+            const auto &g=line.quads[i];
+            rect(x+g.x,y+g.y,g.w,g.h,outline,outline,hud.atlas[line.font],g.u,g.v,g.right,g.lower);
         }
         if (!count) return;
         const unsigned words=Geometry::textWords(count);
@@ -121,34 +216,26 @@ struct Canvas {
         hud.textWords+=words;
         count=0;
     }
-    void panel(int x,int y,int w,uint32_t rgb,const char *title,const char *number)
+    void panel(int x,int y,int w,uint32_t rgb,const Hud::Label &title,const char *number)
     {
         rect(x,y,w,9,0x70000000|rgb,0x70000000|rgb);
         rect(x,y+9,w,13,0x70000000|rgb,0x08000000|rgb);
-        text(2,title,x+w/2,y+1,1);
+        label(title,x+w/2,y+1);
         text(3,number,x+w/2,y+10,1);
     }
-    void radar(float x,float y,float radius,const Character *actors,unsigned size,
-               unsigned self,const PlayerView &view)
+    void radar(float x,float y,float radius,const Hud::Radar &dots)
     {
         Vertex center{x,y,1,0x7f006400,0,0,1};
         Vertex edge{x+radius,y,1,0x00006400,0,0,1};
         for (int i=1;i<=16;++i) {
-            float angle=i*0.392699082f;
-            Vertex next{x+radius*std::cos(angle),y+0.5f*radius*std::sin(angle),1,0x00006400,0,0,1};
+            const auto &p=hud.gameplay->ring[i];
+            Vertex next{x+radius*p.x,y+radius*p.y,1,0x00006400,0,0,1};
             push(plain,center,edge,next,center);
             edge=next;
         }
-        float yaw=(view.yaw+view.yawOffset)*0.01745329252f;
-        float c=std::cos(yaw), s=std::sin(yaw);
-        const auto team=actors[self].settings.team;
-        for (unsigned i=0;i<size;++i) {
-            if (i==self || !actors[i].active) continue;
-            float dx=(actors[i].feet.x-view.feet.x)/50, dz=(actors[i].feet.z-view.feet.z)/50;
-            float d2=dx*dx+dz*dz;
-            float scale=d2>radius*radius ? radius/std::sqrt(d2) : 1;
-            uint32_t color=team && team==actors[i].settings.team ? 0x80008000 : 0x80800000;
-            rect(x+(dx*c-dz*s)*scale-2,y-(dx*s+dz*c)*scale*0.5f-1,4,2,color,color,hud.spot);
+        for (unsigned i=0;i<dots.count;++i) {
+            const auto &p=dots.spots[i];
+            rect(x+p.x-2,y-p.y*.5f-1,4,2,p.color,p.color,hud.spot);
         }
         rect(x-2,y-1,4,2,white,white,hud.spot);
     }
@@ -190,7 +277,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 
 bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
 {
-    if (slot>=r.local || !Geometry::overlay(out)) return false;
+    if (!ready || slot>=r.local || !Geometry::overlay(out)) return false;
     auto &game=r.session.game();
     auto &inv=r.equipment(slot);
     const auto &a=r.actors[slot];
@@ -220,17 +307,12 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         b.rect(left,top,w*hp,h,color,color);
         if (r.rules.flags&2) {
             int radius=sx ? 40 : 50;
-            b.radar(win.right-8-radius,win.top+4+radius/2,radius,r.actors.get(),r.count,
-                    slot,game.local().views[slot]);
+            b.radar(win.right-8-radius,win.top+4+radius/2,radius,gameplay->radar[slot]);
         }
     }
     char buf[32];
-    if (r.rules.mode==6) {
-        if (r.time.level<r.stand.noticeUntil)
-            std::snprintf(buf,sizeof buf,"BONUS %u",r.stand.bonus);
-        else std::snprintf(buf,sizeof buf,"WAVE %u",r.stand.number);
-        b.text(1,buf,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8),1);
-    }
+    if (r.rules.mode==6)
+        b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     if (r.scenario) {
         r.scenario->format(buf,sizeof buf,r.challengeValue);
         b.text(0,buf,320,8,1);
@@ -253,14 +335,14 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         if (slide) {
             if (timed) std::snprintf(buf,sizeof buf,"%d:%02d",score/3600,score/60%60);
             else std::snprintf(buf,sizeof buf,"%d",score);
-            b.panel(left+slide-width-4,y,width,rgb,"SCORE",buf);
+            b.panel(left+slide-width-4,y,width,rgb,gameplay->score,buf);
         }
         if (!last) {
             unsigned rank=a.teamRank+1, digit=rank%10;
             const char *suffix=rank%100>=11 && rank%100<=13 ? "th" :
                                digit==1 ? "st" : digit==2 ? "nd" : digit==3 ? "rd" : "th";
             std::snprintf(buf,sizeof buf,"%u%s",rank,suffix);
-            b.panel(left+slide,y,54,rgb,"RANK",buf);
+            b.panel(left+slide,y,54,rgb,gameplay->rank,buf);
         }
     }
     if (a.active && inv.selected) {
@@ -284,8 +366,8 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
     }
     if (!r.time.elapsed) {
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
-        b.text(0,"PAUSED",(win.left+win.right)/2,(win.top+win.bottom)/2-10,1);
-        b.text(1,"START  RESUME    BACK  QUIT",(win.left+win.right)/2,(win.top+win.bottom)/2+4,1);
+        b.label(gameplay->paused,(win.left+win.right)/2,(win.top+win.bottom)/2-10);
+        b.label(gameplay->resume,(win.left+win.right)/2,(win.top+win.bottom)/2+4);
     }
     b.flush();
     if (b.ok) ++views;

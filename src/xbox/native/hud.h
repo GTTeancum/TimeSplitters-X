@@ -1,5 +1,6 @@
 #pragma once
 #include "display.h"
+#include <memory>
 
 namespace tsx {
 class Roster;
@@ -22,11 +23,33 @@ struct Hud {
         int score = 0;
     };
     Font fonts[4];
+    struct Label {
+        struct Quad { float x,y,w,h,u,v,right,lower; };
+        Quad quads[64];
+        unsigned count, font;
+        int width;
+        bool layout(const Hud &hud,const Textures &textures,unsigned index,const char *text);
+    };
+    struct Radar {
+        struct Spot { float x,y; uint32_t color; };
+        Spot spots[108];
+        unsigned count;
+    };
+    struct Gameplay {
+        Label rank,score,notice,paused,resume;
+        Radar radar[4];
+        struct Edge { float x,y; } ring[17];
+    };
+    std::unique_ptr<Gameplay> gameplay;
+    unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0;
+    bool ready=false;
     Status status[4]{};
     uint32_t atlas[4]{}, icons[15]{}, spot = Textures::None;
     unsigned views = 0, quads = 0, batches = 0, glyphs = 0, textWords = 0;
     static const char *const assets[20];
     bool open(const Textures &textures);
+    bool openGameplay(const Textures &textures);
+    void prepare(Roster &roster);
     bool draw(Commands &out, const Camera &camera, unsigned slot, Roster &roster);
 };
 }
