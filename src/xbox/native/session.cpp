@@ -225,6 +225,12 @@ void Session::closeSegment()
         "[TS:voices] peak=%u stolen=%u rejected=%u missing=%u deviceErrors=%u packets=%u streamErrors=%u\n",
         a.peak,a.stolen,a.rejected,a.missing,a.deviceErrors,a.packets,a.streamErrors);
     if (voices>0 && unsigned(voices)<sizeof line) xboxLogWrite(line,unsigned(voices));
+    const int mixer=std::snprintf(line,sizeof line,
+        "[TS:audio] services=%u avgServiceUs=%u peakServiceUs=%u statusChecks=%u retries=%u "
+        "fullPoolChecks=%u musicReturns=%u peakReadUs=%u\n",
+        a.services,a.services ? micros(a.serviceCycles/a.services) : 0,a.peakServiceUs,a.statusChecks,
+        a.retries,a.pressureChecks,a.completions,a.worstReadUs);
+    if (mixer>0 && unsigned(mixer)<sizeof line) xboxLogWrite(line,unsigned(mixer));
     const auto &r = match.navigation().stats();
     const int nav = std::snprintf(line,sizeof line,
         "[TS:routes] requests=%u searches=%u expanded=%u failures=%u changes=%u "

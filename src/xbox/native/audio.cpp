@@ -12,6 +12,7 @@ using namespace apu;
 namespace {
 constexpr unsigned CueCount = 1215, VoiceCount = 48, Depth = 6, Chunk = 32768;
 constexpr unsigned Pending = 0x8000000au, NoLoop = 0xffffffffu;
+constexpr uint64_t cpuHz=733333333;
 struct Cue {
     uint32_t offset, samples, loop, rate;
     uint16_t gain, flags, envelope[5], reserved;
@@ -27,6 +28,9 @@ struct Voice {
     Buffer *buffer = nullptr;
     unsigned handle = 0, priority = 0;
     const Cue *cue = nullptr;
+    Voice *next=nullptr;
+    uint64_t due=0;
+    unsigned frequency=0;
 
     bool reserve()
     {
@@ -55,9 +59,11 @@ struct Voice {
         Gain stereo[] = {{0,volume(level.left * scale)}, {1,volume(level.right * scale)}};
         Route route{2,stereo};
         float hz = cue->rate * level.pitch;
-        return hz >= 188 && hz <= 191983 &&
-               IDirectSoundBuffer_SetFrequency(buffer, unsigned(hz + 0.5f)) >= 0 &&
-               IDirectSoundBuffer_SetMixBinVolumes(buffer,&route) >= 0;
+        if (!(hz>=188 && hz<=191983)) return false;
+        const unsigned rate=unsigned(hz+.5f);
+        if (IDirectSoundBuffer_SetFrequency(buffer,rate)<0) return false;
+        frequency=rate;
+        return IDirectSoundBuffer_SetMixBinVolumes(buffer,&route)>=0;
     }
 };
 
@@ -65,28 +71,39 @@ struct Music {
     std::FILE *file = nullptr;
     Stream *stream = nullptr;
     HANDLE worker = nullptr;
-    std::atomic<bool> quit{false};
+    HANDLE shutdown=nullptr, returned[Depth]{};
     std::atomic<unsigned> packets{0}, starved{0}, errors{0};
+    std::atomic<unsigned> completions{0}, worstReadUs{0};
     unsigned length = 0, left = 0;
     volatile unsigned status[Depth]{};
     alignas(16) unsigned char pcm[Depth][Chunk];
 
-    ~Music()
+    void join()
     {
-        quit.store(true);
         if (worker) {
+            SetEvent(shutdown);
             WaitForSingleObject(worker, INFINITE);
             CloseHandle(worker);
+            worker=nullptr;
         }
+    }
+
+    ~Music()
+    {
+        join();
         if (stream) {
             stream->ops->flush(stream);
             stream->ops->release(stream);
         }
+        // The stream owns the packet destinations through flush and release.
+        for (auto event:returned) if (event) CloseHandle(event);
+        if (shutdown) CloseHandle(shutdown);
         if (file) std::fclose(file);
     }
 
     bool queue(unsigned slot)
     {
+        const auto begin=__builtin_ia32_rdtsc();
         unsigned used = 0;
         while (used < Chunk) {
             if (!left) {
@@ -99,7 +116,9 @@ struct Music {
             left -= take;
             used += take;
         }
-        Packet packet{pcm[slot], Chunk, nullptr, &status[slot], nullptr, nullptr};
+        const unsigned us=unsigned((__builtin_ia32_rdtsc()-begin)*3/2200);
+        if (us>worstReadUs.load()) worstReadUs.store(us);
+        Packet packet{pcm[slot], Chunk, nullptr, &status[slot], returned[slot], nullptr};
         status[slot] = Pending;
         if (stream->ops->process(stream,&packet,nullptr) < 0) return false;
         ++packets;
@@ -111,7 +130,17 @@ struct Music {
         auto &music = *static_cast<Music *>(context);
         unsigned slot = 0;
         bool dry = false;
-        while (!music.quit.load()) {
+        for (;;) {
+            // One completion event per PCM slot keeps consecutive returns
+            // distinct while the worker reads the previous chunk from disk.
+            const HANDLE events[]={music.shutdown,music.returned[slot]};
+            const DWORD wake=WaitForMultipleObjects(2,events,FALSE,INFINITE);
+            if (wake==WAIT_OBJECT_0) break;
+            if (wake!=WAIT_OBJECT_0+1 || music.status[slot]!=0) {
+                ++music.errors;
+                break;
+            }
+            ++music.completions;
             unsigned state = 0;
             if (music.stream->ops->status(music.stream,&state) < 0) {
                 ++music.errors;
@@ -119,12 +148,7 @@ struct Music {
             }
             if (!dry && (state & 0x40000)) ++music.starved;
             dry = (state & 0x40000) != 0;
-            // Only reuse PCM after the device has returned the packet.
-            if (music.status[slot] == Pending) {
-                Sleep(12);
-                continue;
-            }
-            if (music.status[slot] != 0 || !music.queue(slot)) {
+            if (!music.queue(slot)) {
                 ++music.errors;
                 break;
             }
@@ -143,6 +167,12 @@ struct Music {
             h.a != 44100 || !h.b || h.b > 0x1ffffff0 || h.c != 2 ||
             std::fseek(file,0,SEEK_END) || std::ftell(file) != long(16+h.b*4)) return false;
         length = h.b*4;
+        shutdown=CreateEventA(nullptr,TRUE,FALSE,nullptr);
+        if (!shutdown) return false;
+        for (auto &event:returned) {
+            event=CreateEventA(nullptr,FALSE,FALSE,nullptr);
+            if (!event) return false;
+        }
         Format fmt{1,2,h.a,h.a*4,4,16,0};
         StreamDesc desc{0x80,Depth,&fmt,nullptr,nullptr,nullptr};
         if (DirectSoundCreateStream(&desc,&stream)<0 ||
@@ -163,6 +193,8 @@ struct Audio::Mixer {
     std::unique_ptr<unsigned char[]> storage;
     std::unique_ptr<Music> song;
     Voice voices[VoiceCount];
+    Voice *firstDue=nullptr;
+    uint64_t pauseStart=0;
     AudioStats stats{};
     bool paused = false;
     unsigned serial = 0;
@@ -177,6 +209,7 @@ struct Audio::Mixer {
     void reset()
     {
         // Destroy all external PCM bindings before returning the sample pool.
+        firstDue=nullptr;
         for (auto &v : voices) v.release();
         std::memset(data,0,sizeof data);
         storage.reset();
@@ -187,19 +220,49 @@ struct Audio::Mixer {
         unsigned slot = handle & 63;
         return handle && slot < VoiceCount && voices[slot].handle == handle ? voices+slot : nullptr;
     }
+    void unschedule(Voice &v)
+    {
+        if (!v.due) return;
+        Voice **link=&firstDue;
+        while (*link && *link!=&v) link=&(*link)->next;
+        if (*link) *link=v.next;
+        v.next=nullptr;
+        v.due=0;
+    }
+    void schedule(Voice &v,uint64_t when)
+    {
+        Voice **link=&firstDue;
+        while (*link && (*link)->due<=when) link=&(*link)->next;
+        v.next=*link;
+        v.due=when;
+        *link=&v;
+    }
+    // A predicted end is only the first opportunity to ask the APU.
+    // The device alone authorizes reclaiming a playing buffer.
+    bool finished(Voice &v)
+    {
+        unsigned state=0;
+        ++stats.statusChecks;
+        if (IDirectSoundBuffer_GetStatus(v.buffer,&state)<0) {
+            ++stats.deviceErrors;
+            return false;
+        }
+        if (state&3) return false;
+        unschedule(v);
+        v.handle=0;
+        --stats.active;
+        return true;
+    }
     void retire()
     {
-        for (auto &v : voices) {
-            if (!v.handle) continue;
-            unsigned state = 0;
-            if (IDirectSoundBuffer_GetStatus(v.buffer,&state)<0) {
-                ++stats.deviceErrors;
-                continue;
-            }
-            if (!(state & 3)) {
-                v.handle = 0;
-                --stats.active;
-            }
+        if (paused || !firstDue) return;
+        const uint64_t now=__builtin_ia32_rdtsc();
+        while (firstDue && firstDue->due<=now) {
+            Voice &v=*firstDue;
+            if (finished(v)) continue;
+            ++stats.retries;
+            unschedule(v);
+            schedule(v,now+cpuHz/1000);
         }
     }
 };
@@ -286,7 +349,12 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     auto &m = *mixer;
     if (cue>=CueCount || !m.data[cue]) { ++m.stats.missing; return 0; }
     if (m.paused) return 0;
-    if (m.stats.active == VoiceCount) m.retire();
+    if (m.stats.active == VoiceCount) {
+        // Reclaim any completed voice before priority-based stealing, even
+        // if hardware pitch rounding finished it ahead of its deadline.
+        ++m.stats.pressureChecks;
+        for (auto &v:m.voices) if (m.finished(v)) break;
+    }
     Voice *best = nullptr;
     for (auto &v : m.voices) {
         if (!v.handle) { best = &v; break; }
@@ -296,6 +364,7 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     if (!best) { ++m.stats.rejected; return 0; }
     if (best->handle) {
         if (!best->stop()) { ++m.stats.deviceErrors; return 0; }
+        m.unschedule(*best);
         ++m.stats.stolen;
         --m.stats.active;
     }
@@ -312,6 +381,10 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     if (!(m.serial += 64)) m.serial = 64;
     best->handle = m.serial | unsigned(best-m.voices);
     best->priority = priority;
+    if (c.loop==NoLoop) {
+        const uint64_t duration=(cpuHz*c.samples+best->frequency-1)/best->frequency;
+        m.schedule(*best,__builtin_ia32_rdtsc()+duration);
+    }
     if (++m.stats.active > m.stats.peak) m.stats.peak = m.stats.active;
     return best->handle;
 }
@@ -320,7 +393,15 @@ bool Audio::update(Handle sound, SoundLevel level)
 {
     Voice *v = mixer ? mixer->lookup(sound) : nullptr;
     if (!v) return false;
-    if (v->apply(level)) return true;
+    const unsigned old=v->frequency;
+    const bool ok=v->apply(level);
+    if (old!=v->frequency && v->due) {
+        const uint64_t now=mixer->paused ? mixer->pauseStart : __builtin_ia32_rdtsc();
+        const uint64_t left=v->due>now ? v->due-now : 0;
+        mixer->unschedule(*v);
+        mixer->schedule(*v,now+left*old/v->frequency);
+    }
+    if (ok) return true;
     ++mixer->stats.deviceErrors;
     return false;
 }
@@ -328,7 +409,10 @@ bool Audio::update(Handle sound, SoundLevel level)
 void Audio::stop(Handle sound)
 {
     if (auto *v = mixer ? mixer->lookup(sound) : nullptr) {
-        if (v->stop()) --mixer->stats.active;
+        if (v->stop()) {
+            mixer->unschedule(*v);
+            --mixer->stats.active;
+        }
         else ++mixer->stats.deviceErrors;
     }
 }
@@ -336,6 +420,9 @@ void Audio::stop(Handle sound)
 void Audio::pause(bool paused)
 {
     if (!mixer || mixer->paused==paused) return;
+    const uint64_t now=__builtin_ia32_rdtsc();
+    if (paused) mixer->pauseStart=now;
+    else for (auto *v=mixer->firstDue;v;v=v->next) v->due+=now-mixer->pauseStart;
     mixer->paused = paused;
     for (auto &v : mixer->voices)
         if (v.handle && IDirectSoundBuffer_Pause(v.buffer,paused)<0) ++mixer->stats.deviceErrors;
@@ -366,24 +453,35 @@ void Audio::stopMusic()
 {
     if (!mixer || !mixer->song) return;
     auto &s = *mixer->song;
-    s.quit.store(true);
-    WaitForSingleObject(s.worker, INFINITE);
+    s.join();
     mixer->stats.packets += s.packets.load();
     mixer->stats.starved += s.starved.load();
     mixer->stats.streamErrors += s.errors.load();
+    mixer->stats.completions += s.completions.load();
+    if (s.worstReadUs.load()>mixer->stats.worstReadUs) mixer->stats.worstReadUs=s.worstReadUs.load();
     mixer->song.reset();
 }
 
 AudioStats Audio::service()
 {
     if (!mixer) return {};
+    const auto start=__builtin_ia32_rdtsc();
     DirectSoundDoWork();
     mixer->retire();
+    const uint64_t cycles=__builtin_ia32_rdtsc()-start;
+    auto &stats=mixer->stats;
+    stats.serviceCycles+=cycles;
+    ++stats.services;
+    const unsigned serviceUs=unsigned(cycles*3/2200);
+    if (serviceUs>stats.peakServiceUs) stats.peakServiceUs=serviceUs;
     auto snapshot = mixer->stats;
     if (auto *s = mixer->song.get()) {
         snapshot.packets += s->packets.load();
         snapshot.starved += s->starved.load();
         snapshot.streamErrors += s->errors.load();
+        snapshot.completions += s->completions.load();
+        const unsigned us=s->worstReadUs.load();
+        if (us>snapshot.worstReadUs) snapshot.worstReadUs=us;
     }
     return snapshot;
 }

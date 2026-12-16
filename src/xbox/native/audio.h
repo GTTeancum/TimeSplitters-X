@@ -9,6 +9,9 @@ struct SoundLevel {
 struct AudioStats {
     unsigned active, peak, stolen, rejected, missing, deviceErrors, sampleBytes;
     unsigned packets, starved, streamErrors;
+    unsigned completions, worstReadUs, statusChecks, retries, pressureChecks;
+    unsigned services, peakServiceUs;
+    uint64_t serviceCycles;
 };
 
 class Audio {
