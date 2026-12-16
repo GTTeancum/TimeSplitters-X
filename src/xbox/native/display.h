@@ -4,7 +4,7 @@
 
 namespace tsx {
 struct ScanStats {
-    uint32_t distinct, intervals, repeated, skipped, lost, untagged;
+    uint32_t distinct, intervals, repeated, skipped, lost, untagged, heldRefreshes;
     uint32_t missedRefresh, over33ms, overTwoRefreshes, worstFrame, worstBlanks;
     uint64_t totalCycles, worstCycles;
     double fps() const;

@@ -5,7 +5,7 @@
 #include <new>
 #include <pbkit/pbkit.h>
 
-extern "C" unsigned int pb_vbl_count(void);
+#include "../pbkit/ts_scan.h"
 
 namespace tsx {
 bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
@@ -234,11 +234,7 @@ FrameTime Session::begin()
         closeSegment();
         measuringPause = paused;
     }
-    uint32_t blank = pb_vbl_count();
-    while (!resume && blank==lastBlank) {
-        pb_wait_for_vbl();
-        blank = pb_vbl_count();
-    }
+    const uint32_t blank = resume ? pb_vbl_count() : pb_ts_wait_after(lastBlank);
     const uint32_t elapsed = resume ? 1u : blank-lastBlank;
     lastBlank = blank;
     resume = false;

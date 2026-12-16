@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-extern "C" unsigned int pb_vbl_count(void);
+#include "../pbkit/ts_scan.h"
 
 namespace tsx {
 namespace {

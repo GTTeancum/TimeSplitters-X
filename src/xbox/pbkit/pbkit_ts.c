@@ -100,7 +100,7 @@ static unsigned int pb_DepthFmt = NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 
 static  int         pb_running=0;
 
-static  DWORD           pb_vbl_counter=0;
+static volatile DWORD   pb_vbl_counter=0;
 
 #ifdef DBG
 static int          pb_trace_mode=1;
@@ -329,7 +329,7 @@ static void pb_vbl_handler(void)
         VIDEOREG(PCRTC_INTR)=PCRTC_INTR_VBLANK_RESET;
     }while(VIDEOREG(NV_PMC_INTR_0)&NV_PMC_INTR_0_PCRTC_PENDING);
 
-    NtPulseEvent(pb_VBlankEvent, NULL);
+    NtSetEvent(pb_VBlankEvent, NULL);
 
 //  if (UserCallback) UserCallback(); //user callback must be brief and preserve fpu state
 
@@ -1825,19 +1825,28 @@ DWORD pb_get_vbl_counter(void)
     return pb_vbl_counter; //allows caller to know if a frame has been missed
 }
 
-//Push B/C (src/xbox/PUSH-BC-PLAN.md M6.5): the vblank count, as the EE
-//scheduler's VBlankStart source candidate (B-SCHED). The same counter as
-//pb_get_vbl_counter, with a fixed-width name the C++ side declares itself.
+// Sample before checking any condition that a refresh can change.
 unsigned int pb_vbl_count(void)
 {
     return (unsigned int)pb_vbl_counter;
 }
 
 
+uint32_t pb_ts_wait_after(uint32_t observed)
+{
+    // The render thread samples the generation before checking ownership.
+    // Clear a stale signal, then recheck in case the DPC ran during clear.
+    while (pb_vbl_counter == observed) {
+        NtClearEvent(pb_VBlankEvent);
+        if (pb_vbl_counter != observed) break;
+        NtWaitForSingleObject(pb_VBlankEvent, FALSE, NULL);
+    }
+    return pb_vbl_counter;
+}
+
 DWORD pb_wait_for_vbl(void)
 {
-    NtWaitForSingleObject(pb_VBlankEvent, FALSE, NULL);
-    return pb_vbl_counter; //allows caller to know if a frame has been missed
+    return pb_ts_wait_after(pb_vbl_counter);
 }
 
 

@@ -15,6 +15,8 @@ typedef struct TsScanSample
 
 extern volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];
 extern volatile uint32_t ts60_scan_next;
+unsigned int pb_vbl_count(void);
+uint32_t pb_ts_wait_after(uint32_t observed);
 int pb_ts_finished(uint32_t game, uint32_t scriptRead);
 
 // Only between closed command blocks. Returning the software PUT does

@@ -79,7 +79,10 @@ void Display::collect()
             ++scans.intervals;
             scans.totalCycles += dt;
             if (frame>previous && frame-previous>1) scans.skipped += frame-previous-1;
-            if (blanks>1) ++scans.missedRefresh;
+            if (blanks>1) {
+                ++scans.missedRefresh;
+                scans.heldRefreshes += blanks-1;
+            }
             if (blanks>2) ++scans.overTwoRefreshes;
             if (dt>cpuHz/30) ++scans.over33ms;
             if (blanks>scans.worstBlanks) scans.worstBlanks = blanks;
@@ -135,11 +138,12 @@ void Display::report()
     write(std::snprintf(line,sizeof line,
         "[TS:display] distinct=%u intervals=%u fps=%s averageMs=%s worstMs=%s "
         "worstFrame=%u worstBlanks=%u missed60=%u over33.333ms=%u over2blanks=%u "
-        "repeated=%u skipped=%u lost=%u untagged=%u\n",
+        "repeated=%u skipped=%u lost=%u untagged=%u heldRefreshes=%u\n",
         scans.distinct,scans.intervals,Decimal(scans.fps()).text,Decimal(scans.averageMs()).text,
         Decimal(scans.worstMs()).text,
         scans.worstFrame,scans.worstBlanks,scans.missedRefresh,scans.over33ms,
-        scans.overTwoRefreshes,scans.repeated,scans.skipped,scans.lost,scans.untagged));
+        scans.overTwoRefreshes,scans.repeated,scans.skipped,scans.lost,scans.untagged,
+        scans.heldRefreshes));
     const double perFrame = submits.frames ? 1.0/submits.frames : 0;
     const double ms = 1000.0*perFrame/cpuHz;
     for (unsigned i=0;i<5;++i) {
@@ -233,22 +237,24 @@ void Display::drain()
     if (!active) return;
     flush();
     while (pb_busy()) SwitchToThread();
-    collect();
-    while (queued) {
-        pb_wait_for_vbl();
+    for (;;) {
+        const uint32_t observed = pb_vbl_count();
         collect();
+        if (!queued) break;
+        pb_ts_wait_after(observed);
     }
 }
 
 bool Display::begin(uint32_t color)
 {
     const auto before = cycles();
-    collect();
     // Three buffers. The other two can be in flight, but the next target
     // may still be scanned out until a queued flip actually retires.
-    while (queued>=2 || pb_ts_back_buffer_on_screen()) {
-        pb_wait_for_vbl();
+    for (;;) {
+        const uint32_t observed = pb_vbl_count();
         collect();
+        if (queued<2 && !pb_ts_back_buffer_on_screen()) break;
+        pb_ts_wait_after(observed);
     }
     submits.ownershipCycles += cycles()-before;
     if (!acquire(1024)) return false;
@@ -281,8 +287,10 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
 {
     flush();
     const auto before = cycles();
-    while (pb_ts_finished(gameFrame,tick)) {
-        pb_wait_for_vbl();
+    for (;;) {
+        const uint32_t observed = pb_vbl_count();
+        if (!pb_ts_finished(gameFrame,tick)) break;
+        pb_ts_wait_after(observed);
         collect();
     }
     submits.presentCycles += cycles()-before;
