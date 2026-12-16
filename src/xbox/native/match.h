@@ -84,8 +84,8 @@ class Match {
     bool story = false;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;
     struct Base { unsigned prop, waypoint; float damage; };
-    Base bases[10]{};
-    unsigned baseCount = 0;
+    std::unique_ptr<Base[]> bases;
+    unsigned baseCount = 0, intactBarrels=0;
     struct Door {
         unsigned prop, held;
         bool opening, locked;
@@ -134,6 +134,7 @@ public:
     unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }
     void dropBag(Inventory &inventory, Point feet);
     unsigned defenseCount() const { return baseCount; }
+    unsigned barrelsLeft() const { return intactBarrels; }
     unsigned defenseWaypoint(unsigned i) const { return bases[i].waypoint; }
     float defenseDamage(unsigned i) const { return bases[i].damage; }
     Point defensePosition(unsigned i) const { return props[bases[i].prop].source->position; }

@@ -2,10 +2,19 @@
 #include <new>
 
 namespace tsx {
-bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky)
+bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
+                     bool sky,bool separateParts)
 {
     pass=levelPass(layer);
-    programChanges=alphaChanges=0;
+    whole={};
+    if (separateParts) {
+        const unsigned bytes=mesh.partCount*sizeof(Range);
+        if (bytes>budget) return false;
+        parts.reset(new(std::nothrow) Range[mesh.partCount]);
+        if (!parts) return false;
+        budget-=bytes;
+    }
+    auto &count=whole.count;
     if (sky) pass.depthTest=pass.depthWrite=false;
     // Only a skeletal mesh can change its model transform between parts.
     const bool articulated=*mesh.shapeCount()!=0;
@@ -24,7 +33,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             if (!binding.resolve(textures,d,pass)) return false;
             uint32_t scratch[128];
             Commands out{scratch,scratch+128};
-            if (previous && d.shader==previous->shader &&
+            if (previous && d.shader==previous->shader && (!separateParts || previous->part==d.part) &&
                 (!articulated || d.shader==Shader::Actor ||
                  mesh.parts()[d.part].palette[0]==mesh.parts()[previous->part].palette[0])) {
                 // Entering a textured run takes six register pairs, four
@@ -37,8 +46,13 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                 if (words<=Geometry::layoutWords) {
                     if (phase && !Geometry::linkNext(mesh,*previous,d,scratch,words)) return false;
                     if (phase && run.last.program!=binding.program) {
-                        ++programChanges;
-                        if (run.last.program && binding.program) ++alphaChanges;
+                        ++whole.programChanges;
+                        const bool changedAlpha=run.last.program && binding.program;
+                        if (changedAlpha) ++whole.alphaChanges;
+                        if (separateParts) {
+                            ++parts[d.part].programChanges;
+                            if (changedAlpha) ++parts[d.part].alphaChanges;
+                        }
                     }
                     state=next;
                     run.last=binding;
@@ -52,6 +66,11 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             }
             if (phase && groups) runs[groups-1]=run;
             if (phase && groups>=count) return false;
+            if (phase && separateParts) {
+                auto &span=parts[d.part];
+                if (!span.count) span.first=groups;
+                ++span.count;
+            }
             ++groups;
             run={};
             run.first=i;
@@ -81,9 +100,10 @@ bool Scene::replay(Commands &commands,const Visit &visit,const MeshLayer &layer)
 {
     if (visit.camera>=cameraCount) return false;
     const Mesh &mesh=*visit.object->mesh;
-    stats.linkedPrograms+=layer.programChanges;
-    stats.linkedAlphaChanges+=layer.alphaChanges;
-    for (unsigned i=0;i<layer.count;++i) {
+    const auto &span=layer.range(visit.object->part);
+    stats.linkedPrograms+=span.programChanges;
+    stats.linkedAlphaChanges+=span.alphaChanges;
+    for (unsigned i=span.first;i<span.first+span.count;++i) {
         const MeshRun &run=layer.runs[i];
         const Draw &d=mesh.draws()[run.first];
         if (!submit(commands,run.initial,layer.pass,visit,d)) return false;

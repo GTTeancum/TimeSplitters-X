@@ -143,7 +143,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     states.reset();
     pickupIndex={};
     items.reset();
-    baseCount = propCount = pickupCount = capacity = 0;
+    bases.reset();
+    intactBarrels = baseCount = propCount = pickupCount = capacity = 0;
     bagCount = bagDelay = 0;
     if (!level.open(setup.number,setup.rules,setup.levelBudget)) return false;
     Random sequence = rng;
@@ -169,7 +170,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     unsigned models = setup.modelCount;
     for (unsigned i=0; i<models; ++i) {
         if (!setup.models[i].name) return false;
-        list[i] = {setup.models[i].name,setup.models[i].room};
+        list[i] = setup.models[i];
     }
     auto modelIndex = [&](const char *asset) {
         unsigned id = 0;
@@ -178,8 +179,17 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         return id;
     };
     unsigned slot = 0;
+    auto destructible=[&](const PropLocation *p) {
+        return p && ((mode==6 && (p->model==201 || p->model==202)) ||
+                     p->modes==PropLocation::barrelPlacement);
+    };
+    unsigned targets=0;
     auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
         const unsigned id=modelIndex(asset);
+        if (destructible(p)) {
+            list[id].separateParts=true;
+            ++targets;
+        }
         props[slot].source = p;
         props[slot].pickup = pickup;
         items[slot++].model = id;
@@ -187,6 +197,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     for (unsigned i=0; i<level.propCount(); ++i)
         if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
+    if (mode==6 && targets>10) return false;
+    if (targets) {
+        bases.reset(new(std::nothrow) Base[targets]);
+        if (!bases) return false;
+    }
     // Resolve all selectable foreground models before the first frame. No
     // file access or GPU allocation on collection or hand changes.
     playerChoices=setup.playerStarts;
@@ -227,10 +242,13 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             items[i].object.playerMask = 0;
         }
         const auto *p = props[i].source;
-        const bool defense=mode==6 && p && (p->model==201 || p->model==202);
+        const bool defense=destructible(p);
         if (defense) {
-            const int spot = level.nearest(p->position);
-            if (spot<0 || baseCount>=10) return false;
+            const int spot=p->modes==PropLocation::barrelPlacement ? p->extra : level.nearest(p->position);
+            auto &object=items[i].object;
+            if (spot<0 || baseCount>=targets || object.mesh->partCount!=6) return false;
+            object.part=1;
+            if (p->model==202) ++intactBarrels;
             bases[baseCount++] = {i,unsigned(spot),0};
         }
         const auto &obj = items[i].object;
@@ -270,9 +288,14 @@ void Match::damageDefense(unsigned i, float damage)
 {
     if (i>=baseCount || !(damage>0)) return;
     auto &base = bases[i];
+    if (base.damage>=1) return;
     base.damage = std::min(1.f,base.damage+damage);
+    // Children 1..5 are mutually exclusive damage meshes. The destroyed
+    // child remains visible after its solid footprint leaves the world.
+    items[base.prop].object.part=base.damage>=1 ? 5 : base.damage>.7f ? 4 :
+                                 base.damage>.5f ? 3 : base.damage>.2f ? 2 : 1;
     if (base.damage>=1) {
-        items[base.prop].object.playerMask = 0;
+        if (defenseModel(i)==202) --intactBarrels;
         world.collision().removeSolid(base.prop);
     }
 }

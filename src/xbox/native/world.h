@@ -5,6 +5,7 @@ namespace tsx {
 struct ModelRequest {
     const char *name;
     unsigned room;
+    bool separateParts=false;
 };
 struct Placement {
     Instance object;

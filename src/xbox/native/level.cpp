@@ -45,7 +45,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(EquipmentRule)==64 && sizeof(ViewModel)==60 && sizeof(Catalog)==8028);
-    if (std::memcmp(h->magic,"XLV9",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    if (std::memcmp(h->magic,"XLVA",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
@@ -88,11 +88,18 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
         }
     }
     for (unsigned i=0; i<h->starts; ++i) if (places[i].waypoint>=h->nodes) return false;
+    unsigned barrelCount=0;
     for (unsigned i=0; i<h->props; ++i) {
         const auto &p=objects[i];
+        if (p.modes==PropLocation::barrelPlacement) {
+            if (h->level!=5 || story || p.model!=202 || p.doorRoom || unsigned(p.extra)>=h->nodes)
+                return false;
+            ++barrelCount;
+        }
         if (p.asset[47] || (p.doorRoom && (p.extra<=0 || p.extra>14 ||
             !(p.extent.x>0 && p.extent.y>0 && p.extent.z>0)))) return false;
     }
+    if (settings.barrelBlast() && barrelCount!=72) return false;
     for (unsigned i=0; i<h->pickups; ++i) if (items[i].waypoint>=h->nodes) return false;
     std::snprintf(geometry,sizeof geometry,"bg/level%u/level%u.raw",number,number);
     memory.swap(data);
@@ -118,6 +125,12 @@ bool Level::locate(const World &world)
         if (!(w.flags&1)) continue;
         const auto surface = world.groundAt({w.position.x,w.position.y+1.25f,w.position.z},0xffff);
         if (surface.room) w.position.y = surface.height+0.01f;
+    }
+    if (rules.barrelBlast()) for (unsigned i=0;i<header->props;++i) {
+        auto &p=props[i];
+        if (p.modes!=PropLocation::barrelPlacement) continue;
+        const auto &pad=nodes[p.extra].position;
+        p.position={pad.x,pad.y+p.position.y,pad.z};
     }
     located = true;
     return true;
@@ -228,7 +241,10 @@ bool Level::startLocal(const World &world, const SpawnRequest *requests, unsigne
 
 const PropLocation *Level::prop(unsigned i) const
 {
-    return i<propCount() && (props[i].modes&rules.creationMask()) ? props+i : nullptr;
+    if (i>=propCount()) return nullptr;
+    if (props[i].modes==PropLocation::barrelPlacement)
+        return rules.barrelBlast() ? props+i : nullptr;
+    return (props[i].modes&rules.creationMask()) ? props+i : nullptr;
 }
 const PickupLocation *Level::pickup(unsigned i) const
 {

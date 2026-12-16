@@ -135,8 +135,10 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     if (!layers || !draws || !lists) return false;
     available-=bytes;
     for (unsigned i=0;i<total;++i) {
+        const bool separate=i>=n && i<n+count && models[i-n].separateParts;
         for (unsigned layer=0;layer<2;++layer)
-            if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,i==n+count)) return false;
+            if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,i==n+count,separate))
+                return false;
     }
     geometryBytes=limits.geometryAndTextures-textures.residentBytes()-available;
     objects.reset(new (std::nothrow) Instance[objectLimit]);
@@ -301,7 +303,9 @@ bool World::prepareLists()
             const unsigned mask=views&member.views&item.views;
             if (!mask) continue;
             for (unsigned layer=0;layer<2;++layer) {
-                if (!item.layers[layer].count) continue;
+                const unsigned part=objects[id].part;
+                if (part && (!item.layers[layer].parts || part>=objects[id].mesh->partCount)) return false;
+                if (!item.layers[layer].range(part).count) continue;
                 if (cursor[layer]>=(layer+1)*linkLimit) return false;
                 draws[cursor[layer]++]=id|(mask<<24);
             }

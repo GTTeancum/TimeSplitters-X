@@ -314,7 +314,8 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
     if (r.rules.mode==6)
         b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     if (r.scenario) {
-        r.scenario->format(buf,sizeof buf,r.challengeValue);
+        if (r.rules.barrelBlast()) std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
+        else r.scenario->format(buf,sizeof buf,r.challengeValue);
         b.text(0,buf,320,8,1);
         if (r.objective.deadline) {
             // Challenge deadlines expire on the first tick past the limit.

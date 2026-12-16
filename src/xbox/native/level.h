@@ -17,6 +17,7 @@ struct Rules {
     uint32_t flags;
     uint32_t creationMask() const;
     uint32_t spawnMask() const;
+    bool barrelBlast() const { return (flags&32) && challenge==15; }
 };
 struct Waypoint {
     uint32_t reference, flags;
@@ -31,6 +32,7 @@ struct Connection { uint16_t from, to, link, flags; };
 struct Start { uint32_t modes, waypoint, roles; };
 struct DefendZone { float x, z, radius, graceSeconds; };
 struct PropLocation {
+    static constexpr uint32_t barrelPlacement=0x80000000u;
     uint32_t modes, model, kind, flags;
     Point position;
     float yaw;
@@ -111,7 +113,7 @@ class Level {
     Waypoint *nodes = nullptr;
     const Connection *arcs = nullptr;
     const Start *starts = nullptr;
-    const PropLocation *props = nullptr;
+    PropLocation *props = nullptr;
     const PickupLocation *pickups = nullptr;
     const uint32_t *escort = nullptr;
     const Catalog *catalog = nullptr;

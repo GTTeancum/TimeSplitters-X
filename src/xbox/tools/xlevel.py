@@ -285,6 +285,17 @@ def level_file(image, number, story, setup, data, path, boxes):
             kind, flags, name = image.model(model)
             props.extend(struct.pack("<4I4fi48s", modes, model, kind, flags, x, y, z, yaw, extra, name))
             props.extend(bytes(24))
+    if number == 5 and not story:
+        # Barrel Blast adds a separate list after ordinary setup. Keep the
+        # repeated placement at pad 1139 as two independent props. The game
+        # locates floor-relative waypoints before applying the Y offset.
+        refs = image.read("73i", 0x33b470)
+        if refs[-1] != -1 or any(ref not in ids for ref in refs[:-1]):
+            raise ValueError("Invalid Barrel Blast placement list")
+        kind, flags, name = image.model(202)
+        for ref in refs[:-1]:
+            props.extend(struct.pack("<4I4fi48s24x", 0x80000000, 202, kind, flags,
+                                     0., .01, 0., 0., ids[ref], name))
     # Local-space travel for the sliding and lifting leaves. Some closed
     # scenery uses a door model with no travel in the original setup.
     travel = {169: (-1.5, 0), 170: (0.7, 0), 171: (0, 1.9), 172: (0, 1.9),
@@ -319,7 +330,7 @@ def level_file(image, number, story, setup, data, path, boxes):
             zone = x, z, radius, grace
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
-    header = struct.pack("<4s5I9I4f48s", b"XLV9", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48s", b"XLVA", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset)

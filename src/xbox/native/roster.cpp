@@ -278,6 +278,13 @@ void Roster::report() const
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (session.game().defenseCount()) {
+        const auto &game=session.game();
+        const int damage=std::snprintf(line,sizeof line,
+            "[TS:scenery] targets=%u barrelsLeft=%u levelTicks=%u\n",
+            game.defenseCount(),game.barrelsLeft(),time.level);
+        if (damage>0 && unsigned(damage)<sizeof line) xboxLogWrite(line,unsigned(damage));
+    }
     if (rules.mode==7 && count) {
         // Bit positions are the original placement numbers, stable across difficulties.
         uint32_t present[4]{}, routes[4]{}, triggers[4]{}, alerted[4]{};

@@ -23,6 +23,7 @@ struct Instance {
     Joint *sampled = nullptr;
     ActorPalette *actor = nullptr;
     Clip *actorClips = nullptr;
+    unsigned part=0; // Zero selects the entire mesh. Damage states select one child.
 };
 
 struct SceneStats {
@@ -44,10 +45,16 @@ struct MeshRun {
 };
 static_assert(sizeof(MeshRun)==52);
 struct MeshLayer {
+    struct Range {
+        unsigned first=0, count=0, programChanges=0, alphaChanges=0;
+    };
     std::unique_ptr<MeshRun[]> runs;
-    unsigned count=0, programChanges=0, alphaChanges=0;
+    std::unique_ptr<Range[]> parts;
+    Range whole;
     Pass pass{};
-    bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,bool sky);
+    const Range &range(unsigned part) const { return part ? parts[part] : whole; }
+    bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
+              bool sky,bool separateParts);
 };
 
 // A single frame, including all four cameras. All backing arrays belong
