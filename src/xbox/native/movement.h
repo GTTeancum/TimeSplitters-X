@@ -12,7 +12,8 @@ struct Movement {
     bool crouching = false, aiming = false, falling = false, centring = false;
     unsigned contacts = 0, landings = 0;
     void start(const World &world, const PlayerView &view);
-    void update(const World &world, PlayerView &view, const Pad &pad,
-                const ControlProfile &controls, float ticks, Actors actors);
+    Sweep plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks);
+    void resolve(const World &world,PlayerView &view,float ticks,Actors actors,
+                 const Sweep &intent,const Contact &terrain);
 };
 }

@@ -238,6 +238,13 @@ void Session::closeSegment()
         collision.traversals(),collision.visitedSurfaces(),collision.peakSurfaces(),
         collision.residentBytes(),collision.solidProps(),collision.visitedProps());
     if (spatial>0 && unsigned(spatial)<sizeof line) xboxLogWrite(line,unsigned(spatial));
+    const auto &sweep=collision.playerSweeps();
+    const int sweepLine=std::snprintf(line,sizeof line,
+        "[TS:playerSweeps] ticks=%u players=%u sharedTicks=%u avgUs=%u peakUs=%u "
+        "groupNodes=%u sharedNodes=%u panelGroups=%u panelCandidates=%u\n",
+        sweep.ticks,sweep.players,sweep.sharedTicks,sweep.ticks ? micros(sweep.cycles/sweep.ticks) : 0,
+        micros(sweep.peakCycles),sweep.nodes,sweep.sharedNodes,sweep.panelGroups,sweep.panelHits);
+    if (sweepLine>0 && unsigned(sweepLine)<sizeof line) xboxLogWrite(line,unsigned(sweepLine));
     const auto &motion=bodies.stats();
     const int actors=std::snprintf(line,sizeof line,
         "[TS:bodies] sweeps=%u candidates=%u peakPerSweep=%u relocations=%u bytes=%u\n",
@@ -330,14 +337,25 @@ FrameTime Session::step()
     if (!paused) {
         if (match.advanceDoors(time.elapsed)) effect(45,1,1);
         auto &players = match.local();
+        Sweep intent[4]{};
+        Contact terrain[4]{};
+        unsigned moving=0;
         for (unsigned i=0; i<players.count; ++i) {
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9,1,1);
             players.views[i].advanceZoom(float(time.elapsed));
-            movement[i].update(match.environment(),players.views[i],pad,profiles[i],
-                               float(time.elapsed),obstacles(i));
+            intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed));
+            moving|=1u<<i;
+        }
+        // Doors have advanced for this tick. Only the first world sweep is
+        // independent of other players' updated positions and slide normals.
+        if (moving) match.environment().collision().sweepPlayers(intent,terrain,moving);
+        for (unsigned i=0;i<players.count;++i) {
+            if (!(moving&(1u<<i))) continue;
+            movement[i].resolve(match.environment(),players.views[i],float(time.elapsed),
+                                obstacles(i),intent[i],terrain[i]);
             bodies.move(i,players.views[i].feet);
             players.occupied[i] = match.navigation().track(players.occupied[i],bodies[i].feet);
         }

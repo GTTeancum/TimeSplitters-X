@@ -19,13 +19,13 @@ bool action(const Pad &pad, unsigned button, bool toggle, bool active)
 {
     return toggle ? active!=bool(pad.pressed&button) : bool(pad.held&button);
 }
-}
 
-Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors)
+Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsigned &contacts,Actors actors)
 {
+    Point &p=query.feet;
+    XZ &delta=query.delta;
     for (unsigned pass=0; pass<3; ++pass) {
-        const Sweep query{p,delta,radius,height,0xffff};
-        Contact hit = world.sweep(query);
+        if (pass) hit=world.sweep(query);
         actors.collide(query,hit);
         if (hit.overlapping()) {
             const float push = 0.005f+(1-std::sqrt(hit.distanceSquared)/radius)*ticks*(4.f/60);
@@ -51,6 +51,13 @@ Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contac
     }
     return p;
 }
+}
+
+Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contacts, Actors actors)
+{
+    const Sweep query{p,delta,radius,height,0xffff};
+    return resolveSlide(world,query,world.sweep(query),ticks,contacts,actors);
+}
 
 void Movement::start(const World &world, const PlayerView &view)
 {
@@ -59,10 +66,8 @@ void Movement::start(const World &world, const PlayerView &view)
     falling = !floor.room;
 }
 
-void Movement::update(const World &world, PlayerView &view, const Pad &pad,
-                      const ControlProfile &controls, float ticks, Actors actors)
+Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks)
 {
-    if (!(ticks>0)) return;
     crouching = action(pad,controls.crouch,controls.toggleCrouch,crouching);
     aiming = action(pad,controls.aim,controls.toggleAim,aiming);
     const float moveX = controls.swapSticks ? pad.rx : pad.lx;
@@ -97,7 +102,6 @@ void Movement::update(const World &world, PlayerView &view, const Pad &pad,
     strafe = approach(strafe,axis(moveX)*speed,ticks*(8.f/60));
     const float angle = view.yaw*0.017453292519943295f;
     const float s = std::sin(angle), c = std::cos(angle);
-    const Point old = view.feet;
     if (!falling) {
         const float f = forward*(8.f/60), r = strafe*(7.f/60);
         momentum = {s*f-c*r,c*f+s*r};
@@ -108,7 +112,14 @@ void Movement::update(const World &world, PlayerView &view, const Pad &pad,
                 momentum = {n.x*(8.f/60)/len,n.z*(8.f/60)/len};
         }
     }
-    Point next = slide(world,old,{momentum.x*ticks,momentum.z*ticks},ticks,contacts,actors);
+    return {view.feet,{momentum.x*ticks,momentum.z*ticks},radius,height,0xffff};
+}
+
+void Movement::resolve(const World &world,PlayerView &view,float ticks,Actors actors,
+                       const Sweep &intent,const Contact &terrain)
+{
+    const Point old=intent.feet;
+    Point next=resolveSlide(world,intent,terrain,ticks,contacts,actors);
     if (falling) vertical = std::max(-0.6f,vertical-0.01f*ticks);
     next.y += (falling ? vertical : -0.02f)*ticks;
     const auto ground = world.groundAt({next.x,old.y+step,next.z},0xffff);

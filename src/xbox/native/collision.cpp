@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
+#include <xmmintrin.h>
 
 namespace tsx {
 namespace {
@@ -10,6 +11,16 @@ XZ sub(XZ a, XZ b) { return {a.x-b.x,a.z-b.z}; }
 XZ mul(XZ a, float k) { return {a.x*k,a.z*k}; }
 float dot(XZ a, XZ b) { return a.x*b.x+a.z*b.z; }
 XZ right(XZ v) { return {v.z,-v.x}; }
+
+struct SweepBounds {
+    Point low,high;
+    explicit SweepBounds(const Sweep &q)
+    {
+        const auto p=q.feet;
+        low={p.x+std::min(q.delta.x,0.f)-q.radius,p.y,p.z+std::min(q.delta.z,0.f)-q.radius};
+        high={p.x+std::max(q.delta.x,0.f)+q.radius,p.y+q.height,p.z+std::max(q.delta.z,0.f)+q.radius};
+    }
+};
 
 bool inside(const XZ *p, unsigned n, Point at)
 {
@@ -54,6 +65,7 @@ bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, un
     allocateScenery(0);
     ground = barriers = {};
     bytes = queries = candidates = peak = panelCount = 0;
+    playerStats={};
     MeshLocation loc;
     if (!rooms || rooms>4096 || !archive.find(level,~0u,loc) ||
         loc.size<sizeof(Header) || loc.size>budget) return false;
@@ -229,6 +241,14 @@ void Collision::panel(Point center, Point extent, float c, float s)
     };
     const float w=extent.x*.5f, d=extent.z*.5f, h=extent.y*.5f;
     XZ points[4]={corner(-w,-d),corner(w,-d),corner(w,d),corner(-w,d)};
+    auto &bounds=panelBounds[panelCount/4];
+    bounds={{FLT_MAX,center.y-h,FLT_MAX},{-FLT_MAX,center.y+h,-FLT_MAX}};
+    for (auto p:points) {
+        bounds.low.x=std::min(bounds.low.x,p.x);
+        bounds.low.z=std::min(bounds.low.z,p.z);
+        bounds.high.x=std::max(bounds.high.x,p.x);
+        bounds.high.z=std::max(bounds.high.z,p.z);
+    }
     for (unsigned i=0;i<4;++i)
         panels[panelCount++]={0,0,points[i],points[(i+1)%4],center.y-h,center.y+h};
 }
@@ -451,11 +471,8 @@ void Actors::collide(const Sweep &q, Contact &best) const
 
 void Collision::sweepWalls(const Sweep &q, Contact &best) const
 {
-    const Point p=q.feet;
-    const Point low{p.x+std::min(q.delta.x,0.f)-q.radius,p.y,
-                    p.z+std::min(q.delta.z,0.f)-q.radius};
-    const Point high{p.x+std::max(q.delta.x,0.f)+q.radius,p.y+q.height,
-                     p.z+std::max(q.delta.z,0.f)+q.radius};
+    const SweepBounds box(q);
+    const auto low=box.low, high=box.high;
     walk(barriers,low,high,[&](unsigned room,unsigned i) {
         collide(walls[i],room,i,q,best);
         return false;
@@ -467,6 +484,90 @@ void Collision::sweepWalls(const Sweep &q, Contact &best) const
             collide(s.edge(j),room,0x80000000u|(s.prop*4+j),q,best);
         return false;
     });
+}
+
+void Collision::sweepPlayers(const Sweep (&q)[4],Contact (&hits)[4],unsigned mask) const
+{
+    mask&=15;
+    if (!mask) return;
+    const auto start=__builtin_ia32_rdtsc();
+    auto &stats=playerStats;
+    ++stats.ticks;
+    for (unsigned bits=mask;bits;bits&=bits-1) {
+        const unsigned v=__builtin_ctz(bits);
+        hits[v]={};
+        hits[v].distanceSquared=q[v].radius*q[v].radius;
+        ++stats.players;
+    }
+    if (!(mask&(mask-1))) {
+        const unsigned v=__builtin_ctz(mask);
+        sweepWalls(q[v],hits[v]);
+        sweepPanels(q[v],hits[v]);
+    } else {
+        ++stats.sharedTicks;
+        // The session supplies four slots, including zeroed inactive ones.
+        // Keep exact world bounds per slot so distant players do not turn
+        // into a single large box covering the empty space between them.
+        const SweepBounds boxes[]={SweepBounds(q[0]),SweepBounds(q[1]),SweepBounds(q[2]),SweepBounds(q[3])};
+        auto pack=[&](Point SweepBounds::*end,float Point::*axis) {
+            auto value=[&](unsigned v){ return (boxes[v].*end).*axis; };
+            return _mm_setr_ps(value(0),value(1),value(2),value(3));
+        };
+        const auto lx=pack(&SweepBounds::low,&Point::x),hx=pack(&SweepBounds::high,&Point::x);
+        const auto ly=pack(&SweepBounds::low,&Point::y),hy=pack(&SweepBounds::high,&Point::y);
+        const auto lz=pack(&SweepBounds::low,&Point::z),hz=pack(&SweepBounds::high,&Point::z);
+        auto overlap=[&](Point lo,Point hi) {
+            auto apart=[](__m128 low,__m128 high,float a,float b) {
+                return _mm_or_ps(_mm_cmpgt_ps(low,_mm_set1_ps(b)),_mm_cmplt_ps(high,_mm_set1_ps(a)));
+            };
+            auto reject=_mm_or_ps(apart(lx,hx,lo.x,hi.x),apart(lz,hz,lo.z,hi.z));
+            reject=_mm_or_ps(reject,apart(ly,hy,lo.y,hi.y));
+            return mask&~unsigned(_mm_movemask_ps(reject));
+        };
+        // Skip a subtree only when every active slot misses it. Within a
+        // leaf keep each player's authored edge order, including equal hits.
+        auto traverse=[&](Tree tree,auto visit) {
+            if (!tree.size) return;
+            ++queries;
+            unsigned seen=0;
+            for (unsigned i=0;i<tree.size;) {
+                const Node &n=tree.nodes[i];
+                unsigned lanes=overlap(n.low,n.high);
+                ++stats.nodes;
+                if (!lanes) { i=n.escape; continue; }
+                ++i;
+                stats.sharedNodes+=(lanes&(lanes-1))!=0;
+                if (!n.size) continue;
+                seen+=n.size;
+                for (unsigned j=n.first;j<n.first+n.size;++j)
+                    for (unsigned bits=lanes;bits;bits&=bits-1)
+                        visit(n.room,j,unsigned(__builtin_ctz(bits)));
+            }
+            candidates+=seen;
+            peak=std::max(peak,seen);
+        };
+        traverse(barriers,[&](unsigned room,unsigned i,unsigned v) {
+            collide(walls[i],room,i,q[v],hits[v]);
+        });
+        traverse(scenery,[&](unsigned room,unsigned i,unsigned v) {
+            ++solidVisits;
+            const auto &s=solids[i];
+            if (s.active) for (unsigned j=0;j<4;++j)
+                collide(s.edge(j),room,0x80000000u|(s.prop*4+j),q[v],hits[v]);
+        });
+        for (unsigned i=0;i<panelCount;i+=4) {
+            ++stats.panelGroups;
+            const auto &b=panelBounds[i/4];
+            for (unsigned lanes=overlap(b.low,b.high);lanes;lanes&=lanes-1) {
+                ++stats.panelHits;
+                const unsigned v=__builtin_ctz(lanes);
+                for (unsigned j=i;j<i+4;++j) collide(panels[j],~0u,j,q[v],hits[v]);
+            }
+        }
+    }
+    const uint64_t elapsed=__builtin_ia32_rdtsc()-start;
+    stats.cycles+=elapsed;
+    stats.peakCycles=std::max(stats.peakCycles,elapsed);
 }
 
 Ground World::groundAt(Point p, uint16_t mask) const

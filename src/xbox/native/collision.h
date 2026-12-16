@@ -66,6 +66,10 @@ struct Barrier {
     XZ a, b;
     float low, high;
 };
+struct PlayerSweepStats {
+    unsigned ticks, players, sharedTicks, nodes, sharedNodes, panelGroups, panelHits;
+    uint64_t cycles, peakCycles;
+};
 class Collision {
     struct Node {
         Point low, high;
@@ -102,6 +106,8 @@ class Collision {
     const Floor *floors = nullptr;
     const Barrier *walls = nullptr;
     Barrier panels[14*4]{};
+    struct PanelBounds { Point low,high; } panelBounds[14]{};
+    mutable PlayerSweepStats playerStats{};
     unsigned panelCount=0;
     const XZ *points = nullptr;
     unsigned bytes = 0;
@@ -121,6 +127,8 @@ public:
     // Accumulate contacts across rooms in authored order, including moving props.
     void floorAt(Point p, uint16_t mask, Ground &best) const;
     void sweepWalls(const Sweep &query, Contact &best) const;
+    void sweepPlayers(const Sweep (&intents)[4],Contact (&results)[4],unsigned mask) const;
+    const PlayerSweepStats &playerSweeps() const { return playerStats; }
     unsigned traversals() const { return queries; }
     unsigned visitedSurfaces() const { return candidates; }
     unsigned peakSurfaces() const { return peak; }
