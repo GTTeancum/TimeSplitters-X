@@ -259,6 +259,29 @@ bool Geometry::sprites(Commands &out, const SpriteVertex *vertices, unsigned cou
     return true;
 }
 
+bool Geometry::outlined(Commands &out,SpriteVertex *vertices,unsigned count,uint32_t fill)
+{
+    if (!out.owner || !count || count>64 || !out.fits(textWords(count))) return false;
+    // Keep the whole string in one committed span. The four non-nested
+    // calls finish before a rewind can reuse the outline's inline vertices.
+    auto *jump=out.cursor++;
+    const uint32_t address=uint32_t(reinterpret_cast<uintptr_t>(out.cursor))&0x03ffffffu;
+    if (!sprites(out,vertices,count)) return false;
+    *out.cursor++=0x00020000u;
+    *jump=(uint32_t(reinterpret_cast<uintptr_t>(out.cursor))&0x03ffffffu)|1u;
+    // Overlay uses the identity matrix. Translating its last row offsets
+    // the glyphs in game pixels before viewport scaling and pixel centering.
+    constexpr Float4 offsets[]={{-1,0,0,1},{1,0,0,1},{0,-1,0,1},{0,1,0,1}};
+    for (const auto &offset:offsets) {
+        constants(out,3,&offset,1);
+        *out.cursor++=address|2u;
+    }
+    constexpr Float4 origin{0,0,0,1};
+    constants(out,3,&origin,1);
+    for (unsigned i=0;i<4*count;++i) vertices[i].color=fill;
+    return sprites(out,vertices,count);
+}
+
 namespace {
 // The loader validates every index and span before linking. Overwrite every
 // command word here so only index arguments come from the installed file.

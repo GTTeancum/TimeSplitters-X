@@ -24,7 +24,7 @@ struct Hud {
     Font fonts[4];
     Status status[4]{};
     uint32_t atlas[4]{}, icons[15]{}, spot = Textures::None;
-    unsigned views = 0, quads = 0, batches = 0;
+    unsigned views = 0, quads = 0, batches = 0, glyphs = 0, textWords = 0;
     static const char *const assets[20];
     bool open(const Textures &textures);
     bool draw(Commands &out, const Camera &camera, unsigned slot, Roster &roster);

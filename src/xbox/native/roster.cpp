@@ -326,8 +326,9 @@ void Roster::report() const
         "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
     if (traces>0 && unsigned(traces)<sizeof line) xboxLogWrite(line,unsigned(traces));
-    const int ui = std::snprintf(line,sizeof line,"[TS:hud] views=%u quads=%u batches=%u\n",
-                                 hudState.views,hudState.quads,hudState.batches);
+    const int ui = std::snprintf(line,sizeof line,
+        "[TS:hud] views=%u quads=%u batches=%u glyphs=%u textWords=%u\n",
+        hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int fg=std::snprintf(line,sizeof line,
         "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u\n",

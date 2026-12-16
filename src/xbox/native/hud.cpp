@@ -27,7 +27,7 @@ bool Hud::open(const Textures &textures)
                  std::fread(fonts,sizeof fonts,1,file)==1;
     std::fclose(file);
     if (!valid) return false;
-    views = quads = batches = 0;
+    views = quads = batches = glyphs = textWords = 0;
     for (unsigned i=0;i<4;++i) {
         status[i] = {};
         atlas[i] = textures.find(assets[i]);
@@ -50,28 +50,31 @@ struct Canvas {
     Hud &hud;
     Clip clip;
     MaterialState state{};
-    Vertex vertices[4*16];
+    Vertex vertices[4*64];
     unsigned count = 0;
     uint32_t current = plain;
     bool ok = true;
 
-    void flush()
+    bool bind(unsigned words)
     {
-        if (!ok || !count) return;
         Draw d{};
         d.texture = current;
         d.material[0] = d.material[1] = 1;
         Pass pass{};
         pass.blend = Blend::Alpha;
         pass.depthTest = pass.depthWrite = false;
-        ok = out.reserve(133+28*count) && state.bind(out,art,d,pass,clip) &&
-             Geometry::sprites(out,vertices,count);
+        return out.reserve(128+words) && state.bind(out,art,d,pass,clip);
+    }
+    void flush()
+    {
+        if (!ok || !count) return;
+        ok = bind(5+28*count) && Geometry::sprites(out,vertices,count);
         if (ok) { hud.quads += count; ++hud.batches; }
         count = 0;
     }
     void push(uint32_t texture, Vertex a, Vertex b, Vertex c, Vertex d)
     {
-        if (texture!=current || count==16) flush();
+        if (texture!=current || count==64) flush();
         if (!ok) return;
         current = texture;
         Vertex *p = vertices+4*count++;
@@ -100,15 +103,23 @@ struct Canvas {
             width+=(g.w+g.spacing+k)>>half;
         }
         x-=(width-1)*align/2;
-        const int offsets[][2]={{-1,0},{1,0},{0,-1},{0,1},{0,0}};
-        for (auto &p : offsets) {
-            uint32_t color=(p[0] || p[1]) ? 0x80000000 : white;
-            for (int i=0;i<n;++i) {
-                const auto &g=f.glyphs[s[i]-32];
-                rect(x+pen[i]+p[0],y+(g.top>>half)+p[1],g.w>>half,g.h>>half,
-                     color,color,hud.atlas[index],g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
-            }
+        flush();
+        if (!ok) return;
+        constexpr uint32_t outline=0x80000000;
+        for (int i=0;i<n;++i) {
+            const auto &g=f.glyphs[s[i]-32];
+            rect(x+pen[i],y+(g.top>>half),g.w>>half,g.h>>half,
+                 outline,outline,hud.atlas[index],g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
         }
+        if (!count) return;
+        const unsigned words=Geometry::textWords(count);
+        ok=bind(words) && Geometry::outlined(out,vertices,count,white);
+        if (!ok) return;
+        hud.quads+=5*count;
+        hud.batches+=5;
+        hud.glyphs+=count;
+        hud.textWords+=words;
+        count=0;
     }
     void panel(int x,int y,int w,uint32_t rgb,const char *title,const char *number)
     {

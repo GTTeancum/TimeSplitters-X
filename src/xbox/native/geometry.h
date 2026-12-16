@@ -46,6 +46,11 @@ struct Geometry {
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
+    static constexpr unsigned textWords(unsigned count) {
+        // Jump, outline and return, four translations and calls, reset, fill.
+        return 1+(5+28*count)+1+4*8+7+(5+28*count);
+    }
+    static bool outlined(Commands &out,SpriteVertex *vertices,unsigned count,uint32_t fill);
     static bool install(Commands &out);
     static bool linkDraws(Mesh &mesh);
     static bool setView(Commands &out, const View &view);
