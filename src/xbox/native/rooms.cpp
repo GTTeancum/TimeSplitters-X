@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
+#include <xmmintrin.h>
 
 namespace tsx {
 bool Rooms::load(MeshArchive &archive, const char *asset)
@@ -47,13 +48,16 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     const unsigned n = h->rooms;
     std::unique_ptr<Step[]> stack(new (std::nothrow) Step[n]);
     std::unique_ptr<RoomView[]> clips(new (std::nothrow) RoomView[4*n]);
-    std::unique_ptr<unsigned[]> sorted(new (std::nothrow) unsigned[4*n]);
-    std::unique_ptr<uint8_t[]> seen(new (std::nothrow) uint8_t[n]{});
-    if (!stack || !clips || !sorted || !seen) return false;
+    // Four independently sorted room lists followed by their union.
+    std::unique_ptr<uint16_t[]> sorted(new (std::nothrow) uint16_t[5*n]);
+    std::unique_ptr<RoomState[]> seen(new (std::nothrow) RoomState[n]{});
+    std::unique_ptr<Opening[]> windows(new (std::nothrow) Opening[h->portals]);
+    if (!stack || !clips || !sorted || !seen || (h->portals && !windows)) return false;
     path.swap(stack);
     visible.swap(clips);
     order.swap(sorted);
-    visiting.swap(seen);
+    state.swap(seen);
+    openings.swap(windows);
     storage.swap(block);
     room = r;
     links = edge;
@@ -72,7 +76,10 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     lighting.indexBytes=sizeof(h->axes)+unsigned(maskBytes);
     count = n;
     portals = h->portals;
-    views = 0;
+    views=activeCount=0;
+    visibilityStats={};
+    visibilityStats.bytes=n*(sizeof(Step)+4*sizeof(RoomView)+5*sizeof(uint16_t)+sizeof(RoomState))
+                          +portals*sizeof(Opening);
     return true;
 }
 
@@ -180,8 +187,10 @@ bool Rooms::connect(unsigned a, unsigned b, bool open)
 bool Rooms::setOpen(unsigned id, bool open)
 {
     if (!id || id > portals) return false;
-    auto &flags = portal[id-1].flags;
-    flags = (flags & ~1u) | unsigned(!open);
+    auto &p = portal[id-1];
+    p.flags = (p.flags & ~1u) | unsigned(!open);
+    if (p.from>0) state[p.from-1].candidates=0xff;
+    if (p.to>0) state[p.to-1].candidates=0xff;
     return true;
 }
 
@@ -241,102 +250,223 @@ unsigned Rooms::follow(unsigned start, Point origin, Point delta) const
 
 namespace {
 bool empty(Clip c) { return c.left >= c.right || c.top >= c.bottom; }
-Clip aperture(const Camera &camera, Clip parent, const Point *vertices, unsigned count)
-{
-    const auto &v = camera.view;
-    const auto *m = v.projectionView.rows;
-    float left = parent.right, right = parent.left, top = parent.bottom, bottom = parent.top;
-    unsigned behind = 0;
-    for (unsigned i = 0; i < count; ++i) {
-        const Point p = vertices[i];
-        float w = p.x*m[0].w + p.y*m[1].w + p.z*m[2].w + m[3].w;
-        if (w <= 0) { ++behind; continue; }
-        float x = (p.x*m[0].x + p.y*m[1].x + p.z*m[2].x + m[3].x) / w * v.scale.x + v.bias.x;
-        float y = (p.x*m[0].y + p.y*m[1].y + p.z*m[2].y + m[3].y) / w * v.scale.y + v.bias.y;
-        left = std::min(left,x);
-        right = std::max(right,x);
-        top = std::min(top,y);
-        bottom = std::max(bottom,y);
-    }
-    // An edge crossing the eye plane cannot be bounded by projected
-    // endpoints. Retain the parent clip and let hardware clip its triangles.
-    if (behind) return behind == count ? Clip{} : parent;
-    return {int(std::floor(std::max(float(parent.left),left))),
-            int(std::floor(std::max(float(parent.top),top))),
-            int(std::ceil(std::min(float(parent.right),right))),
-            int(std::ceil(std::min(float(parent.bottom),bottom)))};
-}
 }
 
-void Rooms::walk(const Camera &camera, RoomCamera origin, RoomView *results, unsigned *sorted, unsigned &n)
+// Each SSE lane is one player's camera. A portal first encountered by any
+// room path produces four independent windows, even for different origins.
+struct Rooms::Projection {
+    const Camera *cameras;
+    unsigned players;
+    struct LanePoint { __m128 x,y,z; };
+    LanePoint eye;
+    __m128 x[4],y[4],w[4],scaleX,scaleY,biasX,biasY;
+    Projection(const Camera *source,const RoomCamera *origins,unsigned count)
+        : cameras(source),players(count)
+    {
+        // Fill unused lanes from the first camera without reading past
+        // the supplied arrays. Only live lanes participate in traversal.
+        auto lanes=[&](auto component) {
+            return _mm_setr_ps(component(0),component(count>1 ? 1 : 0),
+                               component(count>2 ? 2 : 0),component(count>3 ? 3 : 0));
+        };
+        eye.x=lanes([&](unsigned i){ return origins[i].eye.x; });
+        eye.y=lanes([&](unsigned i){ return origins[i].eye.y; });
+        eye.z=lanes([&](unsigned i){ return origins[i].eye.z; });
+        for (unsigned r=0;r<4;++r) {
+            x[r]=lanes([&](unsigned i){ return source[i].view.projectionView.rows[r].x; });
+            y[r]=lanes([&](unsigned i){ return source[i].view.projectionView.rows[r].y; });
+            w[r]=lanes([&](unsigned i){ return source[i].view.projectionView.rows[r].w; });
+        }
+        scaleX=lanes([&](unsigned i){ return source[i].view.scale.x; });
+        scaleY=lanes([&](unsigned i){ return source[i].view.scale.y; });
+        biasX=lanes([&](unsigned i){ return source[i].view.bias.x; });
+        biasY=lanes([&](unsigned i){ return source[i].view.bias.y; });
+    }
+
+    void face(Opening &out,Point a,Point n) const
+    {
+        auto term=[](__m128 eye,float origin,float normal) {
+            return _mm_mul_ps(_mm_sub_ps(eye,_mm_set1_ps(origin)),_mm_set1_ps(normal));
+        };
+        const auto side=_mm_add_ps(_mm_add_ps(term(eye.x,a.x,n.x),term(eye.y,a.y,n.y)),
+                                   term(eye.z,a.z,n.z));
+        out.forward=uint8_t(_mm_movemask_ps(_mm_cmple_ps(side,_mm_setzero_ps())));
+        out.backward=uint8_t(_mm_movemask_ps(_mm_cmpge_ps(side,_mm_setzero_ps())));
+        out.faced=true;
+    }
+
+    void project(Opening &out,const Point *vertices,unsigned count) const
+    {
+        auto left=_mm_set1_ps(640.f), top=_mm_set1_ps(480.f);
+        auto right=_mm_setzero_ps(), bottom=_mm_setzero_ps();
+        unsigned any=0,all=(1u<<players)-1;
+        for (unsigned i=0;i<count;++i) {
+            const Point p=vertices[i];
+            const auto px=_mm_set1_ps(p.x),py=_mm_set1_ps(p.y),pz=_mm_set1_ps(p.z);
+            auto dot=[&](const __m128 *column) {
+                auto v=_mm_add_ps(_mm_mul_ps(px,column[0]),_mm_mul_ps(py,column[1]));
+                return _mm_add_ps(_mm_add_ps(v,_mm_mul_ps(pz,column[2])),column[3]);
+            };
+            auto depth=dot(w);
+            const auto positive=_mm_cmpgt_ps(depth,_mm_setzero_ps());
+            const unsigned front=unsigned(_mm_movemask_ps(positive));
+            any|=front;
+            all&=front;
+            // Lanes crossing the eye plane use the entire viewport below.
+            // Keep their divisions finite even for a vertex on the eye.
+            depth=_mm_or_ps(_mm_and_ps(positive,depth),_mm_andnot_ps(positive,_mm_set1_ps(1.f)));
+            const auto sx=_mm_add_ps(_mm_mul_ps(_mm_div_ps(dot(x),depth),scaleX),biasX);
+            const auto sy=_mm_add_ps(_mm_mul_ps(_mm_div_ps(dot(y),depth),scaleY),biasY);
+            left=_mm_min_ps(left,sx);
+            right=_mm_max_ps(right,sx);
+            top=_mm_min_ps(top,sy);
+            bottom=_mm_max_ps(bottom,sy);
+        }
+        float loX[4],loY[4],hiX[4],hiY[4];
+        _mm_storeu_ps(loX,left);
+        _mm_storeu_ps(loY,top);
+        _mm_storeu_ps(hiX,right);
+        _mm_storeu_ps(hiY,bottom);
+        for (unsigned v=0;v<players;++v) {
+            const unsigned bit=1u<<v;
+            Clip c=cameras[v].viewport;
+            if (!(any&bit)) c={};
+            else if (all&bit) {
+                c.left=int(std::max(float(c.left),loX[v]));
+                c.top=int(std::max(float(c.top),loY[v]));
+                c.right=int(std::ceil(std::min(float(c.right),hiX[v])));
+                c.bottom=int(std::ceil(std::min(float(c.bottom),hiY[v])));
+            }
+            out.bounds[v]={uint16_t(c.left),uint16_t(c.top),uint16_t(c.right),uint16_t(c.bottom)};
+        }
+        out.projected=true;
+    }
+};
+
+void Rooms::include(unsigned id,unsigned view,Clip clip,int depth)
 {
-    for (unsigned i = 0; i < count; ++i) results[i] = {{}, -1};
-    results[origin.room-1] = {camera.viewport, 0};
-    path[0] = {origin.room, 0};
-    visiting[origin.room-1] = 1;
-    unsigned depth = 1;
+    auto &s=state[id-1];
+    const unsigned bit=1u<<view;
+    if (!s.visible) order[4*count+activeCount++]=uint16_t(id);
+    if (!(s.visible&bit)) order[view*count+lengths[view]++]=uint16_t(id);
+    s.visible|=bit;
+    visible[view*count+id-1]={clip,depth};
+}
+
+void Rooms::walk(const Projection &projection,unsigned origin,unsigned mask)
+{
+    ++visibilityStats.roots;
+    for (unsigned v=0;v<views;++v)
+        if (mask&(1u<<v)) include(origin,v,projection.cameras[v].viewport,0);
+    path[0]={origin,0,mask};
+    state[origin-1].visiting=uint8_t(mask);
+    unsigned depth=1;
     while (depth) {
-        auto &step = path[depth-1];
-        const Room &r = room[step.room-1];
-        if (step.next == r.links) {
-            visiting[step.room-1] = 0;
+        auto &step=path[depth-1];
+        const Room &r=get(step.room);
+        if (step.next==r.links) {
+            state[step.room-1].visiting=0;
             --depth;
             continue;
         }
-        const Portal &p = portal[links[r.first + step.next++]-1];
-        const bool forward = p.from == int(step.room);
-        const int target = forward ? p.to : p.from;
-        if ((p.flags & 1) || target < 1 || visiting[target-1]) continue;
-        const Point a = points[p.first];
-        const float side = (origin.eye.x-a.x)*p.normal.x + (origin.eye.y-a.y)*p.normal.y +
-                           (origin.eye.z-a.z)*p.normal.z;
-        if (forward ? side > 0 : side < 0) continue;
-        Clip c = aperture(camera, results[step.room-1].clip, points+p.first, p.count);
-        if (empty(c)) continue;
-        RoomView &dest = results[target-1];
-        if (dest.depth >= 0) {
-            const Clip old = dest.clip;
-            c = {std::min(old.left,c.left), std::min(old.top,c.top),
-                 std::max(old.right,c.right), std::max(old.bottom,c.bottom)};
-            if (dest.depth >= int(depth) && old.left == c.left && old.right == c.right &&
-                old.top == c.top && old.bottom == c.bottom) continue;
+        ++visibilityStats.linkSteps;
+        visibilityStats.sharedSteps+=(step.mask&(step.mask-1))!=0;
+        const unsigned index=links[r.first+step.next++]-1;
+        const auto &p=portal[index];
+        const bool forward=p.from==int(step.room);
+        const int target=forward ? p.to : p.from;
+        if ((p.flags&1) || target<1) continue;
+        auto &s=state[target-1];
+        unsigned lanes=step.mask&~unsigned(s.visiting);
+        if (!lanes) continue;
+        auto &window=openings[index];
+        if (!window.faced) projection.face(window,points[p.first],p.normal);
+        lanes&=(forward ? window.forward : window.backward);
+        if (!lanes) continue;
+        if (!window.projected) {
+            projection.project(window,points+p.first,p.count);
+            ++visibilityStats.projections;
         }
-        dest = {c, std::max(int(depth), dest.depth)};
-        visiting[target-1] = 1;
-        path[depth++] = {unsigned(target), 0};
+        unsigned child=0;
+        while (lanes) {
+            const unsigned v=__builtin_ctz(lanes),bit=1u<<v;
+            lanes&=lanes-1;
+            ++visibilityStats.apertureUses;
+            const Clip parent=visibility(v,step.room).clip;
+            const Window &w=window.bounds[v];
+            Clip c{std::max(parent.left,int(w.left)),std::max(parent.top,int(w.top)),
+                   std::min(parent.right,int(w.right)),std::min(parent.bottom,int(w.bottom))};
+            if (empty(c)) continue;
+            int nextDepth=int(depth);
+            if (s.visible&bit) {
+                const auto &dest=visibility(v,unsigned(target));
+                const Clip old=dest.clip;
+                c={std::min(old.left,c.left),std::min(old.top,c.top),
+                   std::max(old.right,c.right),std::max(old.bottom,c.bottom)};
+                if (dest.depth>=nextDepth && old.left==c.left && old.right==c.right &&
+                    old.top==c.top && old.bottom==c.bottom) continue;
+                nextDepth=std::max(dest.depth,nextDepth);
+            }
+            include(unsigned(target),v,c,nextDepth);
+            child|=bit;
+        }
+        if (!child) continue;
+        // A child only contains cameras that entered every ancestor.
+        // Paused lanes resume at the parent's next authored link.
+        s.visiting=uint8_t(child);
+        path[depth++]={unsigned(target),0,child};
     }
-    n = 0;
-    for (unsigned i = 0; i < count; ++i)
-        if (results[i].depth >= 0) sorted[n++] = i+1;
-    std::sort(sorted, sorted+n, [results](unsigned a, unsigned b) {
-        const int x = results[a-1].depth, y = results[b-1].depth;
-        return x != y ? x > y : a < b;
-    });
 }
 
-bool Rooms::update(const Camera *cameras, const RoomCamera *origins, unsigned players)
+bool Rooms::update(const Camera *cameras,const RoomCamera *origins,unsigned players)
 {
-    views = 0;
-    if (!cameras || !origins || !players || players > 4) return false;
-    for (unsigned i = 0; i < players; ++i) {
-        if (!origins[i].room || origins[i].room > count || empty(cameras[i].viewport)) return false;
-        walk(cameras[i], origins[i], visible.get()+i*count, order.get()+i*count, lengths[i]);
+    views=activeCount=0;
+    if (!cameras || !origins || !players || players>4) return false;
+    const auto start=__builtin_ia32_rdtsc();
+    for (unsigned v=0;v<players;++v) {
+        const Clip c=cameras[v].viewport;
+        if (!origins[v].room || origins[v].room>count || empty(c) ||
+            c.left<0 || c.top<0 || c.right>640 || c.bottom>480) return false;
+        lengths[v]=0;
     }
-    views = players;
+    views=players;
+    for (unsigned i=0;i<count;++i) state[i]={0,0,0xff};
+    for (unsigned i=0;i<portals;++i) openings[i].faced=openings[i].projected=false;
+    const unsigned before=visibilityStats.projections;
+    const Projection projection(cameras,origins,players);
+    unsigned remaining=(1u<<players)-1;
+    while (remaining) {
+        const unsigned origin=origins[__builtin_ctz(remaining)].room;
+        unsigned mask=0;
+        for (unsigned v=0;v<players;++v)
+            if (origins[v].room==origin) mask|=1u<<v;
+        walk(projection,origin,mask);
+        remaining&=~mask;
+    }
+    for (unsigned v=0;v<views;++v) {
+        auto *list=order.get()+v*count;
+        std::sort(list,list+lengths[v],[this,v](unsigned a,unsigned b) {
+            const int x=visibility(v,a).depth, y=visibility(v,b).depth;
+            return x!=y ? x>y : a<b;
+        });
+    }
+    ++visibilityStats.frames;
+    visibilityStats.peakProjections=std::max(visibilityStats.peakProjections,
+                                             visibilityStats.projections-before);
+    visibilityStats.cycles+=__builtin_ia32_rdtsc()-start;
     return true;
 }
+
 unsigned Rooms::viewMask(unsigned id) const
 {
-    if (!id || id > count) return 0;
-    unsigned mask = 0;
-    for (unsigned i = 0; i < views; ++i)
-        if (visibility(i,id).depth >= 0) mask |= 1u << i;
-    return mask;
+    return views && id && id<=count ? state[id-1].visible : 0;
 }
 
 unsigned Rooms::actorCandidates(unsigned home) const
 {
-    if (!home || home>count) return 0;
+    if (!views || !home || home>count) return 0;
+    auto &result=state[home-1].candidates;
+    if (result!=0xff) return result;
     unsigned mask=viewMask(home);
     const Room &r=get(home);
     for (unsigned i=0;i<r.links && mask!=(1u<<views)-1;++i) {
@@ -344,7 +474,8 @@ unsigned Rooms::actorCandidates(unsigned home) const
         const int other=p.from==int(home) ? p.to : p.from;
         if (!(p.flags&1) && other>0) mask|=viewMask(unsigned(other));
     }
-    return mask;
+    result=uint8_t(mask);
+    return result;
 }
 
 unsigned Rooms::actorWindows(unsigned home,const Bounds &box,unsigned mask,
@@ -352,11 +483,11 @@ unsigned Rooms::actorWindows(unsigned home,const Bounds &box,unsigned mask,
 {
     unsigned result=0;
     auto include=[&](unsigned id) {
+        const unsigned available=viewMask(id)&mask;
         for (unsigned v=0;v<views;++v) {
             const unsigned bit=1u<<v;
-            if (!(mask&bit)) continue;
+            if (!(available&bit)) continue;
             const auto &area=visibility(v,id);
-            if (area.depth<0) continue;
             const Clip c=area.clip;
             if (!(result&bit)) {
                 result|=bit;

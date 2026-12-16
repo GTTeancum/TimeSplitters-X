@@ -30,6 +30,10 @@ struct LightPair {
 struct LightStats {
     unsigned queries, candidates, peak, empty, indexBytes;
 };
+struct VisibilityStats {
+    unsigned frames, roots, linkSteps, sharedSteps, projections, apertureUses, peakProjections, bytes;
+    uint64_t cycles;
+};
 
 class Rooms {
     struct Axis { int32_t first; uint32_t count; };
@@ -44,7 +48,19 @@ class Rooms {
     const Axis *axes = nullptr;
     const uint32_t *masks[3]{};
     mutable LightStats lighting{};
-    struct Step { unsigned room, next; };
+    struct Step { unsigned room, next, mask; };
+    struct Window { uint16_t left,top,right,bottom; };
+    struct Opening {
+        Window bounds[4];
+        uint8_t forward, backward;
+        bool faced, projected;
+    };
+    struct RoomState {
+        uint8_t visible, visiting;
+        mutable uint8_t candidates;
+    };
+    struct Projection;
+    VisibilityStats visibilityStats{};
     std::unique_ptr<uint8_t[]> storage;
     const Room *room = nullptr;
     const uint32_t *links = nullptr;
@@ -52,14 +68,17 @@ class Rooms {
     const Point *points = nullptr;
     std::unique_ptr<Step[]> path;
     std::unique_ptr<RoomView[]> visible;
-    std::unique_ptr<unsigned[]> order;
-    std::unique_ptr<uint8_t[]> visiting;
-    unsigned count = 0, portals = 0, views = 0, lengths[4]{};
-    void walk(const Camera &camera, RoomCamera origin, RoomView *results, unsigned *sorted, unsigned &n);
+    std::unique_ptr<uint16_t[]> order;
+    std::unique_ptr<RoomState[]> state;
+    std::unique_ptr<Opening[]> openings;
+    unsigned count = 0, portals = 0, views = 0, lengths[4]{}, activeCount=0;
+    void walk(const Projection &projection,unsigned origin,unsigned mask);
+    void include(unsigned id,unsigned view,Clip clip,int depth);
 public:
     bool load(MeshArchive &archive, const char *asset);
     unsigned sources() const { return lightCount; }
     const LightStats &lightStats() const { return lighting; }
+    const VisibilityStats &visibilityReport() const { return visibilityStats; }
     Matrix illuminate(Point position, LightPair &pair, unsigned ticks) const;
     bool update(const Camera *cameras, const RoomCamera *origins, unsigned players);
     bool setOpen(unsigned id, bool open);
@@ -73,6 +92,8 @@ public:
                           unsigned *owners,Clip *clips) const;
     unsigned visibleCount(unsigned view) const { return view < views ? lengths[view] : 0; }
     unsigned at(unsigned view, unsigned i) const { return order[view*count + i]; }
+    unsigned activeRooms() const { return activeCount; }
+    unsigned activeRoom(unsigned i) const { return order[4*count+i]; }
     const RoomView &visibility(unsigned view, unsigned id) const { return visible[view*count + id-1]; }
 };
 }

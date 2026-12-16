@@ -269,9 +269,10 @@ bool World::prepareLists()
 {
     const unsigned n=rooms.size();
     unsigned cursor[2]={0,linkLimit};
-    for (unsigned i=0;i<n;++i) {
-        const unsigned views=rooms.viewMask(i+1);
-        if (!views) continue;
+    for (unsigned row=0;row<rooms.activeRooms();++row) {
+        const unsigned roomId=rooms.activeRoom(row);
+        const unsigned i=roomId-1;
+        const unsigned views=rooms.viewMask(roomId);
         auto &list=lists[i];
         list.first[0]=cursor[0];
         list.first[1]=cursor[1];
