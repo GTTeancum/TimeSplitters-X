@@ -8,7 +8,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS7",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS8",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -71,6 +71,22 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
     if (shapes && (shapes!=m->partCount || !*m->rigCount() ||
         reinterpret_cast<const uint8_t *>(m->shapes())-static_cast<const uint8_t *>(storage)
         +shapes*sizeof(PartShape)>m->vertexStart)) return nullptr;
+    unsigned channels[128]{};
+    if (shapes) {
+        if (m->jointCount<18) return nullptr;
+        for (unsigned i=0;i<m->jointCount;++i) {
+            const auto &bone=m->rig()[i];
+            if (bone.output>=m->jointCount || channels[bone.output]) return nullptr;
+            if (i<18) {
+                if (bone.channel!=i) return nullptr;
+                channels[bone.output]=35+3*i;
+            } else {
+                if (bone.channel!=255 || unsigned(bone.parent)>=m->jointCount ||
+                    !channels[bone.parent]) return nullptr;
+                channels[bone.output]=channels[bone.parent];
+            }
+        }
+    }
     const auto &b = m->bounds();
     if (!(b.minX<=b.maxX && b.minY<=b.maxY && b.minZ<=b.maxZ)) return nullptr;
     unsigned next = 0;
@@ -87,22 +103,25 @@ const Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity
             const auto &d = m->draws()[next++];
             if (d.part != i || d.layer > 1 || !d.vertexCount || !d.indexCount || d.indexCount % 3 ||
                 (d.shader != Shader::Plain && d.shader != Shader::Reflection &&
-                 d.shader != Shader::Lit && d.shader != Shader::Skin) ||
+                 (shapes ? d.shader!=Shader::Actor :
+                  d.shader != Shader::Lit && d.shader != Shader::Skin)) ||
                 (d.vertexOffset & 15) || (d.indexOffset & 3) ||
                 d.vertexOffset > m->vertexBytes || d.vertexCount * d.stride() > m->vertexBytes - d.vertexOffset ||
                 d.indexOffset > m->indexBytes || d.indexCount * 2u > m->indexBytes - d.indexOffset)
                 return nullptr;
             const auto *index = m->indices(d);
-            if (shapes && d.shader!=Shader::Skin &&
+            if (shapes && d.shader!=Shader::Actor &&
                 (unsigned(part.palette[0])>=m->jointCount ||
                  !(m->shapes()[i].slots[0].radius>=0))) return nullptr;
-            if (shapes && d.shader==Shader::Skin) {
+            if (d.shader==Shader::Actor) {
                 for (unsigned k=0; k<d.vertexCount; ++k) {
                     float address;
                     std::memcpy(&address,m->vertices(d)+k*44+40,4);
-                    if ((address!=0 && address!=4 && address!=8) ||
-                        unsigned(part.palette[unsigned(address)/4])>=m->jointCount ||
-                        !(m->shapes()[i].slots[unsigned(address)/4].radius>=0)) return nullptr;
+                    bool found=false;
+                    for (unsigned s=0;s<3;++s)
+                        if (m->shapes()[i].slots[s].radius>=0 &&
+                            address==channels[unsigned(part.palette[s])]) found=true;
+                    if (!found) return nullptr;
                 }
             }
             for (unsigned k = 0; k < d.indexCount; ++k)

@@ -91,9 +91,12 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
                     const auto *v = data+id*draw.stride();
                     Point p;
                     std::memcpy(&p,v,sizeof p);
-                    float address = 0;
-                    if (draw.shader==Shader::Skin) std::memcpy(&address,v+40,4);
-                    const unsigned joint = part.palette[unsigned(address)/4];
+                    unsigned joint=part.palette[0];
+                    if (draw.shader==Shader::Actor) {
+                        float address;
+                        std::memcpy(&address,v+40,4);
+                        joint=mesh.rig()[(unsigned(address)-35)/3].output;
+                    }
                     cache[key] = transform(object.sampled[joint].world,p);
                     tags[key] = uint16_t(id);
                 }

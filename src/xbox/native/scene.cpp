@@ -5,16 +5,22 @@
 
 namespace tsx {
 namespace {
-Matrix jointLights(const Matrix &world, const Matrix &lights)
+void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
+               const Matrix &lights,Float4 direction,bool dynamic)
 {
-    Matrix result = lights;
-    const auto x=lights.rows[0], y=lights.rows[1], z=lights.rows[2];
-    for (unsigned i=0; i<3; ++i) {
-        const auto v = world.rows[i];
-        result.rows[i] = {v.x*x.x+v.y*y.x+v.z*z.x,v.x*x.y+v.y*y.y+v.z*z.y,
-                          v.x*x.z+v.y*y.z+v.z*z.z,v.x*x.w+v.y*y.w+v.z*z.w};
+    palette.directions=lights;
+    if (dynamic) {
+        palette.directions.rows[0].z=direction.x;
+        palette.directions.rows[1].z=direction.y;
+        palette.directions.rows[2].z=direction.z;
     }
-    return result;
+    for (unsigned i=0;i<18;++i) {
+        const auto *r=pose[mesh.rig()[i].output].world.rows;
+        auto *columns=palette.columns+3*i;
+        columns[0]={r[0].x,r[1].x,r[2].x,r[3].x};
+        columns[1]={r[0].y,r[1].y,r[2].y,r[3].y};
+        columns[2]={r[0].z,r[1].z,r[2].z,r[3].z};
+    }
 }
 
 bool visible(const Camera &camera, const Bounds &bounds)
@@ -114,11 +120,12 @@ bool Scene::include(unsigned id, unsigned views)
         Float4 direction{};
         const bool dynamic=nearestLight(object,direction);
         if (dynamic) ++stats.dynamicLit;
-        for (unsigned i = 0; i < object.jointCount; ++i) {
-            if (!object.motion) dst[i].world = object.world[i];
+        if (object.motion) {
+            if (!object.actor || !object.lightDirections || !*object.mesh->shapeCount()) return false;
+            packActor(*object.actor,*object.mesh,dst,*object.lightDirections,direction,dynamic);
+        } else for (unsigned i = 0; i < object.jointCount; ++i) {
+            dst[i].world = object.world[i];
             if (!object.lightDirections) dst[i].lightDirections = {};
-            else if (object.motion)
-                dst[i].lightDirections = jointLights(dst[i].world,*object.lightDirections);
             else dst[i].lightDirections = object.lightDirections[i];
             if (dynamic) {
                 for (unsigned axis=0;axis<3;++axis) {
@@ -158,19 +165,32 @@ bool Scene::submit(Commands &commands, const Textures &textures, const Pass &pas
     const Part &p = mesh.parts()[part];
     if (batch >= p.count) return false;
     const Draw &d = mesh.draws()[p.first + batch];
-    // View, material, three joint palettes, vertex layout and packed indices.
+    // Actor world constants survive all rigid unlit and reflection draws.
+    const bool actor=d.shader==Shader::Actor;
+    if (actor && !object.actor) return false;
+    const bool loadActor=actor && currentActor!=object.actor;
+    const bool loadRigid=!actor && (currentCamera!=visit.camera || currentPose!=visit.pose ||
+                                    currentPart!=&p || currentShader!=d.shader);
     const unsigned pairs = d.indexCount/2;
-    if (!commands.reserve(11+128+148+33+pairs+(pairs+2046)/2047)) return false;
+    const unsigned poseWords=loadActor ? 275 : loadRigid ? 148 : 0;
+    if (!commands.reserve(30+128+poseWords+33+pairs+(pairs+2046)/2047)) return false;
     Commands pending = commands;
     MaterialState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
         return false;
     if (!state.bind(pending, textures, d, pass, visit.clip)) return false;
-    if ((currentCamera != visit.camera || currentPose != visit.pose || currentPart != &p) &&
-        !Geometry::setPose(pending, cameras[visit.camera].view, visit.pose, object.jointCount,
+    if (loadActor && !Geometry::setActor(pending,*object.actor,object.lightColors)) return false;
+    if (loadRigid &&
+        !Geometry::setPose(pending, d.shader, cameras[visit.camera].view, visit.pose, object.jointCount,
                            p, object.lightColors)) return false;
     if (!Geometry::draw(pending, mesh, d)) return false;
     commands = pending;
+    if (actor) {
+        currentActor=object.actor;
+        ++stats.actorDraws;
+        if (loadActor) ++stats.paletteLoads;
+    } else if (d.shader==Shader::Lit || d.shader==Shader::Skin) currentActor=nullptr;
+    currentShader=d.shader;
     currentCamera = visit.camera;
     currentPose = visit.pose;
     currentPart = &p;

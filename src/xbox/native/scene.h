@@ -21,11 +21,12 @@ struct Instance {
     uint8_t playerMask;
     const MotionPose *motion = nullptr;
     Joint *sampled = nullptr;
+    ActorPalette *actor = nullptr;
 };
 
 struct SceneStats {
     unsigned visibleObjects, sharedPoses, poseJoints, roomVisits, culled, draws, triangles;
-    unsigned dynamicLit;
+    unsigned dynamicLit, actorDraws, paletteLoads;
 };
 
 // A single frame, including all four cameras. All backing arrays belong
@@ -54,8 +55,16 @@ class Scene {
     unsigned currentCamera = 4;
     const Joint *currentPose = nullptr;
     const Part *currentPart = nullptr;
+    const ActorPalette *currentActor = nullptr;
+    Shader currentShader = Shader::Plain;
 public:
-    void invalidateState() { materials = {}; currentCamera = 4; currentPose = nullptr; currentPart = nullptr; }
+    void invalidateState() {
+        materials = {};
+        currentCamera = 4;
+        currentPose = nullptr;
+        currentPart = nullptr;
+        currentActor = nullptr;
+    }
     SceneStats stats{};
     void clearLights() { movingCount=0; }
     void addLight(MovingLight light) { if (movingCount<32) moving[movingCount++]=light; }

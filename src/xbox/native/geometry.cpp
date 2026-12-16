@@ -17,7 +17,10 @@ constexpr uint32_t lit[] = {
 constexpr uint32_t skin[] = {
 #include "gs_xf_skin.inl"
 };
-constexpr unsigned words = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin) / 4;
+constexpr uint32_t actor[] = {
+#include "actor.inl"
+};
+constexpr unsigned words = (sizeof plain + sizeof reflection + sizeof lit + sizeof skin + sizeof actor) / 4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
 constexpr unsigned program(Shader shader)
 {
@@ -25,6 +28,7 @@ constexpr unsigned program(Shader shader)
     case Shader::Plain: return 0;
     case Shader::Reflection: return sizeof plain / 16;
     case Shader::Lit: return (sizeof plain + sizeof reflection) / 16;
+    case Shader::Actor: return (sizeof plain + sizeof reflection + sizeof lit + sizeof skin) / 16;
     default: return (sizeof plain + sizeof reflection + sizeof lit) / 16;
     }
 }
@@ -82,6 +86,7 @@ bool Geometry::install(Commands &out)
     upload(out, reflection);
     upload(out, lit);
     upload(out, skin);
+    upload(out, actor);
     const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
     constants(out, 33, literals, 2);
     return true;
@@ -89,16 +94,29 @@ bool Geometry::install(Commands &out)
 
 bool Geometry::setView(Commands &out, const View &view)
 {
-    if (!out.fits(11)) return false;
+    if (!out.fits(30)) return false;
     const Float4 viewport[] = {view.scale, view.bias};
     constants(out, 28, viewport, 2);
+    constants(out, 89, view.projectionView.rows, 4);
     return true;
 }
 
-bool Geometry::setPose(Commands &out, const View &view, const Joint *pose,
+bool Geometry::setActor(Commands &out,const ActorPalette &palette,const Matrix &colors)
+{
+    // NV2A exposes eight consecutive float4 constant methods per packet.
+    if (!out.fits(275)) return false;
+    for (unsigned i=0;i<54;i+=8)
+        constants(out,35+i,palette.columns+i,i==48 ? 6 : 8);
+    constants(out,12,palette.directions.rows,4);
+    constants(out,24,colors.rows,4);
+    return true;
+}
+
+bool Geometry::setPose(Commands &out, Shader shader, const View &view, const Joint *pose,
                        unsigned joints, const Part &part, const Matrix &lightColors)
 {
-    const unsigned n = !part.kind ? 1 : part.palette[2] < 0 ? 2 : 3;
+    const bool lighting=shader==Shader::Lit || shader==Shader::Skin;
+    const unsigned n = shader!=Shader::Skin || !part.kind ? 1 : part.palette[2] < 0 ? 2 : 3;
     if (!pose || !out.fits(38*n + 34)) return false;
     for (unsigned i = 0; i < n; ++i)
         if (unsigned(part.palette[i]) >= joints) return false;
@@ -106,10 +124,10 @@ bool Geometry::setPose(Commands &out, const View &view, const Joint *pose,
         const Joint &joint = pose[part.palette[i]];
         const Matrix transform = project(joint.world, view.projectionView);
         constants(out, i*4, transform.rows, 4);
-        constants(out, 12+i*4, joint.lightDirections.rows, 4);
+        if (lighting) constants(out, 12+i*4, joint.lightDirections.rows, 4);
     }
-    constants(out, 24, lightColors.rows, 4);
-    constants(out, 30, pose[part.palette[0]].world.rows, 3);
+    if (lighting) constants(out, 24, lightColors.rows, 4);
+    if (shader==Shader::Reflection) constants(out, 30, pose[part.palette[0]].world.rows, 3);
     return true;
 }
 
@@ -160,7 +178,7 @@ bool Geometry::draw(Commands &out, const Mesh &mesh, const Draw &d)
         if (slot == 0 || (slot == 2 && !plainMode)) format |= stride | (3u << 4);
         if (slot == 3) format = color | stride | (4u << 4);
         if (slot == 9 && !reflectionMode)
-            format |= stride | ((d.shader == Shader::Skin ? 4u : 3u) << 4);
+            format |= stride | ((d.shader == Shader::Skin || d.shader == Shader::Actor ? 4u : 3u) << 4);
         *out.cursor++ = format;
     }
     set(out, NV097_SET_VERTEX_DATA_ARRAY_OFFSET, base);

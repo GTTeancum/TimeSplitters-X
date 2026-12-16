@@ -102,7 +102,7 @@ void Effects::light(World &world)
 bool Effects::draw(Commands &out,const Camera &camera,const Textures &art,float fov)
 {
     if (!active) return true;
-    if (!Geometry::overlay(out) || !out.reserve(11) || !Geometry::setView(out,camera.view)) return false;
+    if (!Geometry::overlay(out) || !out.reserve(30) || !Geometry::setView(out,camera.view)) return false;
     const auto &view=camera.view;
     const auto *m=view.projectionView.rows;
     MaterialState state{};

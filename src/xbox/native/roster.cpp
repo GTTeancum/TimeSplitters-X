@@ -490,6 +490,7 @@ bool Roster::place(unsigned slot)
     }
     colors.rows[3]=a.ambientColor;
     Instance instance{mesh,box,nullptr,&a.lighting.directions,colors,mesh->jointCount,uint8_t(mask),&a.pose};
+    instance.actor=&a.palette;
     objects[slot] = {instance,a.model,&a.room,1};
     collectors[slot].feet = p;
     collectors[slot].active = bodies[slot].solid = a.active;

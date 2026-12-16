@@ -174,7 +174,7 @@ def bind_pose(hierarchy, character):
     return slots
 
 
-def localize(vertices, begin, count, stride, palette, pose, clouds):
+def localize(vertices, begin, count, stride, palette, pose, clouds, channels):
     # A draw uses just one palette. Convert shared vertices exactly once
     # after indexing, retaining the original model-space culling bounds.
     for p in range(begin, begin+count*stride, stride):
@@ -182,6 +182,10 @@ def localize(vertices, begin, count, stride, palette, pose, clouds):
         slot = palette[index]
         if not 0 <= slot < len(pose):
             raise ValueError("Missing character joint")
+        if stride==44:
+            # Each vertex directly addresses three world-space columns.
+            # Copied joints share the same channel as their source.
+            struct.pack_into("<f", vertices, p+40, 35+3*channels[slot])
         m = pose[slot]
         x, y, z = struct.unpack_from("<3f", vertices, p)
         x, y, z = x-m[3][0], y-m[3][1], z-m[3][2]
@@ -200,7 +204,7 @@ def ambient_index(draws, vertices, indices):
         vb, ib, _, count, mode, layer = struct.unpack_from("<IIHHBB", draws, pos+16)
         if layer:
             continue
-        stride = {0: 28, 2: 28, 3: 40, 4: 44}[mode]
+        stride = {0: 28, 2: 28, 3: 40, 4: 44, 5: 44}[mode]
         for first in range(0, count, 3):
             tri = struct.unpack_from("<3H", indices, ib+2*first)
             a, b, c = [struct.unpack_from("<f4xf", vertices, vb+i*stride) for i in tri]
@@ -279,6 +283,7 @@ def mesh(data, textures, obj, character=None, room=False):
                     raise ValueError("Invalid texture slot")
                 texture = (struct.unpack_from("<4I", data, textures + material*16)
                            if material >= 0 else (0xffffffff, 0, 0, 0))
+                shader = 5 if pose and mode in (3, 4) else mode
                 key = (texture, mode)
                 added = 3 * (sum(lengths) - 2 * len(lengths))
                 if added > 65535:
@@ -289,12 +294,14 @@ def mesh(data, textures, obj, character=None, room=False):
                     unique = {}
                     vb = align(vertices, 16)
                     ib = align(indices, 4)
-                    draws.extend(struct.pack("<4I2I2H2BH", *texture, vb, ib, 0, 0, mode, layer, part))
-                stride = {0: 28, 2: 28, 3: 40, 4: 44}[mode]
+                    draws.extend(struct.pack("<4I2I2H2BH", *texture, vb, ib, 0, 0, shader, layer, part))
+                stride = {0: 28, 2: 28, 3: 40, 4: 44, 5: 44}[shader]
                 for length in lengths:
                     strip = []
                     for i in range(start, start + length):
                         row = vertex(data, streams, i, mode, palette)
+                        if shader==5 and mode==3:
+                            row += bytes(4)
                         if len(row) != stride:
                             raise ValueError("Short vertex")
                         index = unique.get(row)
@@ -317,8 +324,8 @@ def mesh(data, textures, obj, character=None, room=False):
                 for offset in range(first_layer_draw, len(draws), 32):
                     start, = struct.unpack_from("<I", draws, offset+16)
                     count, = struct.unpack_from("<H", draws, offset+24)
-                    width = {0: 28, 2: 28, 3: 40, 4: 44}[draws[offset+28]]
-                    localize(vertices, start, count, width, palette, pose, clouds)
+                    width = {0: 28, 2: 28, 5: 44}[draws[offset+28]]
+                    localize(vertices, start, count, width, palette, pose, clouds, channels)
         region = 0
         if pose:
             # Store one enclosing sphere per used palette slot. Taking the
@@ -483,7 +490,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS7", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS8", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):
