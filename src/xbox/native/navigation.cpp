@@ -156,6 +156,64 @@ bool Navigation::plan(unsigned start, unsigned goal, Route &route)
     return true;
 }
 
+int Navigation::track(int current, Point feet) const
+{
+    if (!level) return -1;
+    if (unsigned(current)>=level->waypointCount()) return level->nearest(feet);
+    auto range = [&](unsigned id) {
+        const Point p = level->waypoint(id).position;
+        const float x=p.x-feet.x, y=p.y-feet.y, z=p.z-feet.z;
+        return x*x+y*y+z*z;
+    };
+    int nearest = current;
+    float best = range(current);
+    unsigned used = 0;
+    const auto *links = level->connections(current);
+    for (unsigned j=0; j<level->waypoint(current).neighbors && used<19; ++j) {
+        if (!enabled(links[j])) continue;
+        ++used;
+        const float d = range(links[j].to);
+        if (d<best) { best=d; nearest=links[j].to; }
+    }
+    return nearest;
+}
+
+int Navigation::correct(int current, int expected, Point feet, Point eye, const Collision &collision)
+{
+    if (!level) return -1;
+    const int nearest = level->nearest(feet);
+    if (unsigned(current)>=level->waypointCount()) return nearest;
+    if (nearest<=0 || nearest==current || nearest==expected) return current;
+    auto range = [&](Point p) {
+        const float x=p.x-feet.x, y=p.y-feet.y, z=p.z-feet.z;
+        return std::sqrt(x*x+y*y+z*z);
+    };
+    const Point target = level->waypoint(nearest).position;
+    if (range(level->waypoint(current).position)-range(target)<=2.f) return current;
+    const Point end{eye.x+target.x-feet.x,eye.y+target.y-feet.y,eye.z+target.z-feet.z};
+    if (collision.blocked(eye,end,56)) return current;
+    ++counters.corrections;
+    return nearest;
+}
+
+int Navigation::follow(Pursuit &state, Point feet, int target)
+{
+    if (!level) return -2;
+    if (state.waypoint<0) state.waypoint = level->nearest(feet);
+    state.next = next(state.waypoint,target,state.route);
+    if (state.next<0) {
+        state.destination = feet;
+        return state.next;
+    }
+    const Point p = level->waypoint(state.next).position;
+    state.destination = p;
+    const float x = feet.x-p.x, y = feet.y-p.y, z = feet.z-p.z;
+    // The game advances at most one link per update and still steers toward
+    // the just-reached waypoint until the next simulation step.
+    if (x*x+y*y+z*z<0.2025f) state.waypoint = state.next;
+    return state.next;
+}
+
 int Navigation::next(int current, int target, Route &route)
 {
     ++counters.requests;

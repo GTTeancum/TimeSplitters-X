@@ -9,7 +9,13 @@ struct Route {
     int current = -1, target = -1;
 };
 struct RouteStats {
-    unsigned requests, searches, expanded, failures, changes, peakFrontier;
+    unsigned requests, searches, expanded, failures, changes, peakFrontier, corrections;
+};
+struct Pursuit {
+    Route route;
+    int waypoint = -1;
+    int next = -1;
+    Point destination{};
 };
 class Navigation {
     struct Edge {
@@ -36,5 +42,8 @@ public:
     }
     // Nonnegative values are waypoint indices. -1 means arrived, -2 unreachable.
     int next(int current, int target, Route &route);
+    int track(int current, Point feet) const;
+    int correct(int current, int expected, Point feet, Point eye, const Collision &collision);
+    int follow(Pursuit &state, Point feet, int target);
 };
 }

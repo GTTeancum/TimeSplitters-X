@@ -63,6 +63,7 @@ public:
     // Accumulate contacts across rooms in authored order, including moving props.
     void floorIn(unsigned room, Point p, uint16_t mask, Ground &best) const;
     void wallsIn(unsigned room, const Sweep &query, Contact &best) const;
+    bool blocked(Point from, Point to, uint16_t mask) const;
     static void collide(const Barrier &wall, unsigned room, unsigned id,
                         const Sweep &query, Contact &best);
 };

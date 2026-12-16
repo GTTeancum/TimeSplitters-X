@@ -96,6 +96,46 @@ void Collision::floorIn(unsigned room, Point p, uint16_t mask, Ground &best) con
     }
 }
 
+bool Collision::blocked(Point a, Point b, uint16_t mask) const
+{
+    const Point d{b.x-a.x,b.y-a.y,b.z-a.z};
+    const Point low{std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};
+    const Point high{std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};
+    auto intersects = [&](Point l, Point h) {
+        return low.x<=h.x && low.y<=h.y && low.z<=h.z &&
+               high.x>=l.x && high.y>=l.y && high.z>=l.z;
+    };
+    for (unsigned room=0; room<count; ++room) {
+        const auto &r = ranges[room];
+        if (intersects(r.wallMin,r.wallMax)) {
+            for (unsigned i=r.wall; i<ranges[room+1].wall; ++i) {
+                const auto &w = walls[i];
+                if ((w.mask && !(w.mask&mask)) || high.y<w.low || low.y>w.high) continue;
+                const XZ edge = sub(w.b,w.a), offset{w.a.x-a.x,w.a.z-a.z};
+                const float det = d.x*edge.z-d.z*edge.x;
+                if (!det) continue;
+                const float t = (offset.x*edge.z-offset.z*edge.x)/det;
+                if (t<=0 || t>=1) continue;
+                const float u = (offset.x*d.z-offset.z*d.x)/det;
+                const float y = a.y+t*d.y;
+                if (u>=0 && u<=1 && y>=w.low && y<=w.high) return true;
+            }
+        }
+        if (!intersects(r.floorMin,r.floorMax)) continue;
+        for (unsigned i=r.floor; i<ranges[room+1].floor; ++i) {
+            const auto &f = floors[i];
+            if (f.mask && !(f.mask&mask)) continue;
+            const Point n = f.flags&16 ? Point{0,1,0} : f.normal;
+            const float det = n.x*d.x+n.y*d.y+n.z*d.z;
+            if (!det) continue;
+            const float t = (f.constant-(n.x*a.x+n.y*a.y+n.z*a.z))/det;
+            if (t>0 && t<1 && inside(points+f.first,f.count,{a.x+t*d.x,0,a.z+t*d.z}))
+                return true;
+        }
+    }
+    return false;
+}
+
 void Collision::collide(const Barrier &w, unsigned room, unsigned id,
                         const Sweep &q, Contact &best)
 {

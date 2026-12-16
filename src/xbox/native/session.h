@@ -30,6 +30,9 @@ class Session {
     // The authored character pool includes four local slots and 104 other slots.
     Body bodies[108]{};
     unsigned bodyCount = 0;
+    std::unique_ptr<Pursuit[]> pursuits;
+    unsigned pursuitCapacity = 0;
+    unsigned waypointFrame = 0, waypointSlot = 0;
     unsigned disconnected[4]{};
     unsigned frozen = 0;
     Random random;
@@ -55,6 +58,10 @@ public:
     const Movement &motion(unsigned slot) const { return movement[slot]; }
     void solid(unsigned slot, bool enabled) { if (slot<bodyCount) bodies[slot].solid = enabled; }
     bool setOtherBodies(const Body *others, unsigned count);
+    int waypoint(unsigned slot) const;
+    int follow(unsigned slot, int target, Point &destination);
+    int followActor(unsigned slot, unsigned actor, Point &destination);
+    int followItem(unsigned slot, unsigned item, Point &destination);
     Actors obstacles(unsigned slot) const { return {bodies,bodyCount,slot}; }
     void freezePlayers(unsigned mask) { frozen = mask; }
     void resetMovement(unsigned slot);

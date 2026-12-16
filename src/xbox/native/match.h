@@ -81,6 +81,7 @@ public:
         return players.count && i<pickupCount && items[propCount-pickupCount+i].object.playerMask;
     }
     LocalPlayers &local() { return players; }
+    const LocalPlayers &local() const { return players; }
     const Level &map() const { return level; }
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
