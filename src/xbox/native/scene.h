@@ -91,7 +91,7 @@ struct Carried {
 struct Prepared {
     DrawSource source;
     uint8_t views;
-    bool considered;
+    bool considered, fading;
     uint8_t passes[2]; // Body, first hand, second hand in submission order.
     bool plan(const Instance &object);
 };
@@ -137,7 +137,7 @@ public:
     bool boundDynamic(unsigned id,unsigned &views);
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
-    bool replay(Commands &commands,const Visit &visit,unsigned pass);
+    bool replay(Commands &commands,const Visit &visit,unsigned pass,bool fading=false);
 private:
     bool submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
                 const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);

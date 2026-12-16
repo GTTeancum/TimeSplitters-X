@@ -370,7 +370,8 @@ void Roster::report() const
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int moving=std::snprintf(line,sizeof line,
-        "[TS:flightProps] placements=%u roomChanges=%u\n",actions.flightPlacements,actions.flightCrossings);
+        "[TS:flightProps] placements=%u roomChanges=%u throws=%u settled=%u faded=%u\n",
+        actions.flightPlacements,actions.flightCrossings,actions.throws,actions.settled,actions.faded);
     if (moving>0 && unsigned(moving)<sizeof line) xboxLogWrite(line,unsigned(moving));
     const int materials=std::snprintf(line,sizeof line,
         "[TS:overlayMaterials] hudCalls=%u effectCalls=%u\n",hudState.materialCalls,fx.materialCalls);

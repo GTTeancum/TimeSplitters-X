@@ -1,6 +1,7 @@
 #include "roster.h"
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstring>
 
 namespace tsx {
@@ -102,7 +103,7 @@ const Joint *Roster::contactPose(unsigned slot)
 }
 
 float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
-                         const Point *previous)
+                         const Point *previous,Point *normal)
 {
     auto &object = actors[slot];
     const auto &mesh = *object.contactMesh;
@@ -143,7 +144,14 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
                 const Point c=vertex(mesh.index(draw,k+2));
                 const float t = previous ? sweptContact(origin,delta,*previous,a,b,c)
                                          : triangle(origin,delta,a,b,c);
-                if (t<nearest) { nearest=t; region=part.region; }
+                if (!(t<nearest)) continue;
+                nearest=t;
+                region=part.region;
+                if (normal) {
+                    const Point n=cross(difference(b,a),difference(c,a));
+                    const float scale=(dot(delta,n)>0 ? -1.f : 1.f)/std::sqrt(dot(n,n));
+                    *normal={n.x*scale,n.y*scale,n.z*scale};
+                }
             }
         }
     }

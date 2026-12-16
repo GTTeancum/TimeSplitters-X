@@ -34,7 +34,7 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 }
 }
 
-void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule)
+void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate)
 {
     const unsigned n = rule.kind==4 ? 6 : 1;
     const float spread = rule.scatter*(actors[slot].action.aiming && n==1 ? 0.1f : 1.f);
@@ -49,12 +49,16 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         v = add(v,up,spread*(2*unit(rng)-1));
         auto &flight=flights[flying++];
         flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
-        if (rule.kind>=8 && rule.kind<=12) {
+        if (rule.kind>=8) {
             const auto &a=actors[slot];
             flight.room=uint16_t(session.game().environment().graph().follow(a.room,a.feet,minus(origin,a.feet)));
             if (rule.kind<10) {
                 flight.axis={0,1,0};
                 flight.angle=a.yaw+180.f;
+            } else if (rule.kind==19) {
+                flight.angularVelocity={(unit(rng)-.5f)*70,0,(unit(rng)-.5f)*70};
+                flight.velocity.y+=alternate ? .2f : .05f;
+                ++actions.throws;
             } else {
                 flight.axis={0,0,1};
                 flight.spin=35.f;
@@ -190,11 +194,11 @@ void Roster::act(unsigned slot)
     const unsigned hand = state.hand%hands;
     if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
     state.age[hand] = 0;
-    if (rule.kind<2 || rule.kind>12) { ++actions.specialRequests; return; }
+    if (rule.kind<2 || (rule.kind>12 && rule.kind!=19)) { ++actions.specialRequests; return; }
     stock -= rule.cost;
-    state.flashes|=1u<<hand;
+    if (rule.kind!=19) state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
-    emit(slot,p,dir,rule);
+    emit(slot,p,dir,rule,alternate);
 }
 
 unsigned Roster::hitGlass(Point from,Point to,float power,bool crossing)
@@ -246,6 +250,7 @@ BodyPool::Candidates Roster::contactCandidates(Point from,Point to,float radius)
 
 bool Roster::advanceFlight(Flight &f)
 {
+    if (f.kind==19) return advanceThrown(f);
     if (f.kind>=8) return advanceBurstFlight(f);
     const unsigned ticks = std::min(time.elapsed,120u-f.age);
     const Point d = add({},f.velocity,float(ticks));
@@ -312,8 +317,11 @@ bool Roster::updateActions()
     sampleFailed = false;
     for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
     unsigned out = 0;
-    for (unsigned i=0; i<flying; ++i)
-        if (advanceFlight(flights[i])) flights[out++] = flights[i];
+    for (unsigned i=0; i<flying; ++i) {
+        if (!advanceFlight(flights[i])) continue;
+        if (out!=i) flights[out]=flights[i];
+        ++out;
+    }
     flying = out;
     advanceBursts();
     if (sampleFailed) return false;

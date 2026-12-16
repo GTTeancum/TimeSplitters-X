@@ -75,7 +75,7 @@ class Match {
     Inventory inventory[4]{};
     unsigned viewModels[33]{};
     unsigned carriedModels[33]{};
-    unsigned flightModels[3]{};
+    unsigned flightModels[4]{};
     uint32_t playerChoices = 0;
     std::unique_ptr<Placement[]> items;
     float spin = 0;

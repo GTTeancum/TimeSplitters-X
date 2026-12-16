@@ -264,6 +264,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
             mask=rooms.actorWindows(home,object.bounds,mask,owner,object.actorClips);
             if (!mask) continue;
             if (item.lighting) shadeActor(object,*item.lighting,home);
+            if (object.rigid && object.mesh->lighting) shadeRigid(object,home);
             if (!scene.include(base+i,mask)) return false;
             mask=prepared[base+i].views;
             for (unsigned v=0;v<players;++v) {
@@ -569,7 +570,8 @@ bool World::draw(Commands &out, unsigned camera)
                     const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
                     ++scene.stats.roomVisits;
                     const unsigned mask=item.passes[layer];
-                    if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},layer)) return false;
+                    if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},item.fading ? 0 : layer,
+                                                  item.fading)) return false;
                     for (unsigned hands=mask>>1;hands;hands&=hands-1) {
                         const auto &child=object.carried->sources[__builtin_ctz(hands)];
                         if (!scene.replay(out,{&child,clip,camera},layer)) return false;

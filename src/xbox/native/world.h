@@ -110,6 +110,7 @@ public:
                  const Placement *items, unsigned count);
     void beginSampling() { sampled = 0; }
     void shadeActor(Instance &object,ActorLighting &lighting,unsigned home);
+    void shadeRigid(Instance &object,unsigned home);
     void clearLights() { scene.clearLights(); }
     void addLight(MovingLight light) { scene.addLight(light); }
     Joint *sample(const MotionPose &pose, const Mesh &mesh);

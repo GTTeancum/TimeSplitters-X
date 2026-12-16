@@ -23,7 +23,9 @@ Output main(Input v, uniform float4 k[93] : C0)
     float4 weights=max(v.normal.x*k[4]+v.normal.y*k[5]+v.normal.z*k[6]+k[7],k[34].x);
     float4 light=weights.x*k[8]+weights.y*k[9]+weights.z*k[10]+weights.w*k[11];
     o.color.rgb=min(v.color.rgb*light.rgb,k[33].x);
-    o.color.a=v.color.a;
+    // The affine transform needs only xyz. The translation row carries
+    // opacity in w, normally one, shared by all views of a settling prop.
+    o.color.a=v.color.a*k[3].w;
 #else
     o.color=v.color;
 #endif

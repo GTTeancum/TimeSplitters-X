@@ -116,6 +116,8 @@ struct Flight {
     uint16_t room=0;
     Point axis{};
     float angle=0, spin=0;
+    Point rotation{}, angularVelocity{};
+    unsigned fadeTicks=0;
 };
 
 struct ActionStats {
@@ -124,6 +126,7 @@ struct ActionStats {
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned bursts, rebounds, pulses, affected, obstructed;
     unsigned flightPlacements, flightCrossings;
+    unsigned throws, settled, faded;
 };
 
 struct Character {
@@ -225,6 +228,8 @@ class Roster {
     std::unique_ptr<BurstTick[]> bursts;
     unsigned burstCursor=0;
     bool advanceBurstFlight(Flight &f);
+    bool advanceThrown(Flight &f);
+    void followFlight(Flight &f,Point before);
     void advanceBursts();
     void hitBase(unsigned base,float power);
     unsigned flying = 0;
@@ -233,14 +238,14 @@ class Roster {
     bool sampleFailed = false;
     const Joint *contactPose(unsigned slot);
     float traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
-                     const Point *previous=nullptr);
+                     const Point *previous=nullptr,Point *normal=nullptr);
     bool moveZombie(unsigned slot,Point destination);
     void swipeZombie(unsigned slot);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
-    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule);
+    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate);
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);

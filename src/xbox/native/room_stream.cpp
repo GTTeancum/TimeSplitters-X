@@ -134,6 +134,12 @@ bool Prepared::plan(const Instance &object)
     if (!source.select(object.part)) return false;
     for (unsigned layer=0;layer<2;++layer)
         passes[layer]=source.ranges[layer]->count ? 1 : 0;
+    fading=object.rigid && object.actorClips && object.rigid->root.world.rows[3].w<1;
+    if (fading) {
+        if (!passes[0] || passes[1]) return false;
+        passes[0]=0;
+        passes[1]=1;
+    }
     auto *held=object.carried;
     if (!held) return true;
     for (unsigned hand=0;hand<held->count;++hand) {
@@ -147,7 +153,7 @@ bool Prepared::plan(const Instance &object)
     return true;
 }
 
-bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass)
+bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fading)
 {
     if (visit.camera>=cameraCount) return false;
     const Mesh &mesh=*visit.object->mesh;
@@ -165,7 +171,8 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass)
             if (g.missing==d.vertexCount/4) { ++stats.glassSkipped; continue; }
             if (g.missing || g.fading) group=&g;
         }
-        if (!submit(commands,run.initial,layer,visit,d,group)) return false;
+        const auto &state=fading ? visit.object->layers[1] : layer;
+        if (!submit(commands,run.initial,state,visit,d,group)) return false;
         if (visit.object->actor) ++stats.characterRuns;
         else if (d.shader==Shader::Room) ++stats.roomRuns;
         else ++stats.modelRuns;

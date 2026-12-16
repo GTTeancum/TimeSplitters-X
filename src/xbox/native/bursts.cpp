@@ -8,6 +8,20 @@ Point offset(Point p,Point d,float t)
     return {p.x+t*d.x,p.y+t*d.y,p.z+t*d.z};
 }
 float dot(Point a,Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+
+Matrix thrownPose(const Flight &f)
+{
+    constexpr float radians=.017453292519943295f;
+    const auto [x,y,z]=f.rotation;
+    const float sx=std::sin(x*radians),cx=std::cos(x*radians);
+    const float sy=std::sin(y*radians),cy=std::cos(y*radians);
+    const float sz=std::sin(z*radians),cz=std::cos(z*radians);
+    // Z, then X, then Y. The last component is reserved for model opacity.
+    return {{{cz*cy+sz*sx*sy,sz*cx,-cz*sy+sz*sx*cy,0},
+             {-sz*cy+cz*sx*sy,cz*cx,sz*sy+cz*sx*cy,0},
+             {cx*sy,-sx,cx*cy,0},
+             {f.origin.x,f.origin.y,f.origin.z,1}}};
+}
 }
 
 void Roster::hitBase(unsigned base,float power)
@@ -106,11 +120,86 @@ bool Roster::advanceBurstFlight(Flight &f)
         f.angle+=f.spin;
         if (f.angle>360.f) f.angle-=360.f;
     }
+    followFlight(f,before);
+    effects.trail(f.origin,f.kind,f.age,session.sequence(),f.trailHandle);
+    return true;
+}
+
+void Roster::followFlight(Flight &f,Point before)
+{
     const Point delta{f.origin.x-before.x,f.origin.y-before.y,f.origin.z-before.z};
-    const auto room=game.environment().graph().follow(f.room,before,delta);
+    const auto room=session.game().environment().graph().follow(f.room,before,delta);
     if (room!=f.room) ++actions.flightCrossings;
     f.room=uint16_t(room);
-    effects.trail(f.origin,f.kind,f.age,session.sequence(),f.trailHandle);
+}
+
+bool Roster::advanceThrown(Flight &f)
+{
+    ++f.age;
+    if (f.fadeTicks) {
+        if (--f.fadeTicks) return true;
+        ++actions.faded;
+        return false;
+    }
+    auto &world=session.game().environment();
+    const auto before=f.origin,d=f.velocity;
+    Point from=before;
+    from.y-=.07f;
+    const auto to=offset(from,d,1);
+    SegmentHit hit{};
+    bool impact=world.collision().blocked(from,to,112,&hit);
+    unsigned target=count,region=0;
+    auto nearby=contactCandidates(from,to,contactRadius);
+    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+        ++actions.bodyCandidates;
+        if (!actors[i].active || i==f.source) continue;
+        Point normal{};
+        unsigned part=0;
+        const float t=traceActor(i,from,d,part,nullptr,&normal);
+        if (t>hit.fraction) continue;
+        hit={t,normal};
+        target=i;
+        region=part;
+        impact=true;
+    }
+    const auto end=offset(from,d,hit.fraction);
+    if (world.glassLeft()) hitGlass(from,end,f.power);
+    if (!impact) {
+        f.origin=offset(before,d,1);
+        f.velocity.y-=1.f/120;
+        f.velocity=offset({},f.velocity,.99f);
+        f.rotation=offset(f.rotation,f.angularVelocity,1);
+        for (float *a:{&f.rotation.x,&f.rotation.y,&f.rotation.z}) {
+            if (*a<0) *a+=360;
+            if (*a>=360) *a-=360;
+        }
+    } else {
+        if (target<count) {
+            damage(target,{f.source,f.power,int(f.kind),region});
+            ++actions.contacts;
+        }
+        const auto n=hit.normal;
+        f.origin=offset(end,n,.01f);
+        f.origin.y+=.07f;
+        const auto reflected=offset(d,n,-2*dot(d,n));
+        f.velocity={.4f*reflected.x,.5f*reflected.y,.4f*reflected.z};
+        if (target==count && n.y>.8f && dot(f.velocity,f.velocity)<.0064f) {
+            constexpr float degrees=57.295779513f;
+            f.rotation.x=90+degrees*std::atan2(n.z,n.y);
+            f.rotation.z=-degrees*std::atan2(n.x,std::sqrt(n.y*n.y+n.z*n.z));
+            f.velocity={};
+            f.fadeTicks=200;
+            ++actions.settled;
+        } else {
+            f.velocity.y-=1.f/120;
+            f.angularVelocity=offset({},f.angularVelocity,.9f);
+            f.angularVelocity.x=-f.angularVelocity.x;
+            session.effect(136,1,1);
+            ++f.rebounds;
+            ++actions.rebounds;
+        }
+    }
+    followFlight(f,before);
     return true;
 }
 
@@ -120,7 +209,16 @@ bool Roster::placeFlights(unsigned &placements)
     // Publish stable pose and clip addresses only after the final tick.
     for (unsigned i=0;i<flying;++i) {
         const auto &f=flights[i];
-        if (f.kind<8 || f.kind>12) continue;
+        if (f.kind<8 || (f.kind>12 && f.kind!=19)) continue;
+        auto &entry=flightPoses[i];
+        if (f.kind==19) {
+            if (!session.game().placeFlight(objects[placements],entry.pose,entry.windows,f.room,
+                                            f.kind,thrownPose(f))) return false;
+            if (f.fadeTicks) entry.pose.root.world.rows[3].w=float(f.fadeTicks)/200;
+            ++actions.flightPlacements;
+            ++placements;
+            continue;
+        }
         // The authored axis roll has the opposite sine signs to yaw.
         const float angle=(f.kind<10 ? f.angle : -f.angle)*.017453292519943295f;
         const float c=std::cos(angle),s=std::sin(angle),t=1-c;
@@ -129,7 +227,6 @@ bool Roster::placeFlights(unsigned &placements)
                            {t*y*x-s*z,c+t*y*y,t*y*z+s*x,0},
                            {t*z*x+s*y,t*z*y-s*x,c+t*z*z,0},
                            {f.origin.x,f.origin.y,f.origin.z,1}}};
-        auto &entry=flightPoses[i];
         if (!session.game().placeFlight(objects[placements],entry.pose,entry.windows,f.room,
                                         f.kind,root)) return false;
         ++actions.flightPlacements;
