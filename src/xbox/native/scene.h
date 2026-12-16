@@ -1,5 +1,6 @@
 #pragma once
 #include "material.h"
+#include "motion.h"
 
 namespace tsx {
 struct Bounds { Float4 lower, upper; };
@@ -17,6 +18,7 @@ struct Instance {
     Matrix lightColors;
     unsigned jointCount;
     uint8_t playerMask;
+    const MotionPose *motion = nullptr;
 };
 
 struct SceneStats {

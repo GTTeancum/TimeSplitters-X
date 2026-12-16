@@ -46,12 +46,13 @@ bool Scene::include(unsigned id, unsigned views)
     }
     if (!mask) return true;
     if (!entry.pose) {
-        if (!object.mesh || !object.world || !object.jointCount ||
+        if (!object.mesh || (!object.world && !object.motion) || !object.jointCount ||
             object.jointCount > capacity - stats.poseJoints ||
             (object.mesh->lighting && !object.lightDirections)) return false;
         Joint *dst = poses + stats.poseJoints;
+        if (object.motion && !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
         for (unsigned i = 0; i < object.jointCount; ++i) {
-            dst[i].world = object.world[i];
+            if (!object.motion) dst[i].world = object.world[i];
             dst[i].lightDirections = object.lightDirections ? object.lightDirections[i] : Matrix{};
         }
         entry.pose = dst;

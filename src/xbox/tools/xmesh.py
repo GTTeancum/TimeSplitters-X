@@ -78,6 +78,38 @@ def batches(data, cursor, streams):
         yield material, mode, start, lengths
 
 
+def rig(data, base, parts, joints):
+    # Assign channels in hierarchy order. Type 3 references geometry from
+    # another branch. Type 2 takes its final matrix from the child.
+    if not 1 <= joints <= 128 or parts > 128:
+        return bytes(4)
+    nodes = [struct.unpack_from("<5b", data, base+80*i) for i in range(parts)]
+    pending, visited, bones, copies = [(0, -1)], set(), [], []
+    while pending:
+        i, parent = pending.pop()
+        if i < 0:
+            continue
+        if i >= parts or i in visited:
+            return bytes(4)
+        visited.add(i)
+        kind, slot, _, child, sibling = nodes[i]
+        pending.append((sibling, parent))
+        if kind == 3:
+            continue
+        if kind == 0:
+            bones.append((len(bones), slot, parent))
+            parent = len(bones)-1
+        elif kind == 2:
+            if not 0 <= child < parts or nodes[child][0] != 0:
+                return bytes(4)
+            copies.append((255, slot, nodes[child][1]))
+        pending.append((child, parent))
+    rows = bones+copies
+    if len(bones)>24 or sorted(row[1] for row in rows) != list(range(joints)):
+        return bytes(4)
+    return struct.pack("<I", len(rows)) + b"".join(struct.pack("<BBh", *row) for row in rows)
+
+
 def mesh(data, textures, obj):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
     base = obj - parts * 80
@@ -143,6 +175,7 @@ def mesh(data, textures, obj):
         hierarchy.extend(struct.pack("<6b2B3bxHH", kind, joint, parent, child, sibling, link,
                                      flags, extra, *palette, first_draw, len(draws)//32 - first_draw))
     result = bytearray(32) + hierarchy + draws
+    result.extend(rig(data, base, parts, joints))
     vb = align(result, 64)
     result.extend(vertices)
     ib = align(result, 64)
@@ -265,7 +298,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS1", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS2", len(directory), offset, 64))
 
 
 if __name__ == "__main__":
