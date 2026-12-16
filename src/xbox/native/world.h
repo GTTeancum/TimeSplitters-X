@@ -5,7 +5,6 @@ namespace tsx {
 struct ModelRequest {
     const char *name;
     unsigned room;
-    unsigned placed = 0; // Additional authored instances outside the dynamic pool.
 };
 struct Placement {
     Instance object;

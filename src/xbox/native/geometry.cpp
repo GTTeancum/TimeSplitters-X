@@ -95,45 +95,57 @@ bool Geometry::setView(Commands &out, const View &view)
     return true;
 }
 
-bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors)
+namespace {
+template<class Emit>
+bool poseConstants(Commands &out,ConstantPacket *packet,unsigned words,Emit emit)
 {
     // A shared pose lives in the same fenced command storage as its callers.
     // The call returns before the mesh call, so PFIFO never nests calls.
-    const bool shared=palette.shared && out.owner;
-    if (shared && palette.call && palette.generation==out.generation) {
+    const bool shared=packet && packet->shared && out.owner;
+    if (shared && packet->call && packet->generation==out.generation && packet->words>=words) {
         if (!out.fits(1)) return false;
-        *out.cursor++=palette.call;
+        *out.cursor++=packet->call;
         return true;
     }
-    if (!out.fits(actorWords+(shared ? 3 : 0))) return false;
+    if (!out.fits(words+(shared ? 3 : 0))) return false;
     if (shared) {
         const auto address=uint32_t(reinterpret_cast<uintptr_t>(out.cursor+1))&0x03ffffffu;
-        palette.call=address|2u;
-        palette.generation=out.generation;
+        packet->call=address|2u;
+        packet->generation=out.generation;
+        packet->words=uint16_t(words);
         // Skip the subroutine body and land on its first CALL.
-        *out.cursor++=(address+4*(actorWords+1))|1u;
+        *out.cursor++=(address+4*(words+1))|1u;
     }
-    // NV2A exposes eight consecutive float4 constant methods per packet.
-    for (unsigned i=0;i<54;i+=8)
-        constants(out,35+i,palette.columns+i,i==48 ? 6 : 8);
-    constants(out,12,palette.directions.rows,4);
-    constants(out,24,colors.rows,4);
+    emit();
     if (shared) {
         *out.cursor++=0x00020000u;
-        *out.cursor++=palette.call;
+        *out.cursor++=packet->call;
     }
     return true;
 }
+}
 
-bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColors)
+bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors)
 {
-    if (!out.fits(modelWords(lightColors!=nullptr))) return false;
-    constants(out,0,joint.world.rows,4);
-    if (lightColors) {
-        constants(out,4,joint.lightDirections.rows,4);
-        constants(out,8,lightColors->rows,4);
-    }
-    return true;
+    return poseConstants(out,&palette.packet,actorWords,[&] {
+        // NV2A exposes eight consecutive float4 constant methods per packet.
+        for (unsigned i=0;i<54;i+=8)
+            constants(out,35+i,palette.columns+i,i==48 ? 6 : 8);
+        constants(out,12,palette.directions.rows,4);
+        constants(out,24,colors.rows,4);
+    });
+}
+
+bool Geometry::setModel(Commands &out,const Joint &joint,const Matrix *lightColors,
+                        ConstantPacket *packet)
+{
+    return poseConstants(out,packet,modelWords(lightColors!=nullptr),[&] {
+        constants(out,0,joint.world.rows,4);
+        if (lightColors) {
+            constants(out,4,joint.lightDirections.rows,4);
+            constants(out,8,lightColors->rows,4);
+        }
+    });
 }
 
 namespace {

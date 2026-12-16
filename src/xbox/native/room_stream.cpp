@@ -6,6 +6,8 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
 {
     pass=levelPass(layer);
     if (sky) pass.depthTest=pass.depthWrite=false;
+    // Only a skeletal mesh can change its model transform between parts.
+    const bool articulated=*mesh.shapeCount()!=0;
     constexpr Clip placeholder{0,0,640,480};
     // Count heads before allocating. Only the second pass edits packets,
     // after both texture addresses and physical vertex addresses are final.
@@ -22,7 +24,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             uint32_t scratch[128];
             Commands out{scratch,scratch+128};
             if (previous && d.shader==previous->shader &&
-                (d.shader==Shader::Actor || d.shader==Shader::Room ||
+                (!articulated || d.shader==Shader::Actor ||
                  mesh.parts()[d.part].palette[0]==mesh.parts()[previous->part].palette[0])) {
                 // Keep the old final state intact if the new material needs
                 // a longer program change than the packet prefix can hold.

@@ -186,8 +186,10 @@ void Display::report()
         Decimal((submits.compiledDraws+submits.characterDraws+submits.modelDraws)*perFrame).text,
         Decimal(submits.linkedWords*perFrame).text,Decimal(submits.liveStateWords*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:models] poseUploadsPerFrame=%s poseReusesPerFrame=%s\n",
-        Decimal(submits.modelLoads*perFrame).text,Decimal(submits.modelReuses*perFrame).text));
+        "[TS:models] poseUploadsPerFrame=%s poseReusesPerFrame=%s "
+        "posePacketsPerFrame=%s poseReplaysPerFrame=%s\n",
+        Decimal(submits.modelLoads*perFrame).text,Decimal(submits.modelReuses*perFrame).text,
+        Decimal(submits.modelPackets*perFrame).text,Decimal(submits.modelReplays*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:characters] runsPerFrame=%s precompiledDrawsPerFrame=%s\n",
         Decimal(submits.characterRuns*perFrame).text,Decimal(submits.characterDraws*perFrame).text));
@@ -406,6 +408,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.linkedWords += stats.linkedWords;
     submits.modelLoads += stats.modelLoads;
     submits.modelReuses += stats.modelReuses;
+    submits.modelPackets += stats.modelPackets;
+    submits.modelReplays += stats.modelReplays;
     submits.liveStateWords += stats.liveStateWords;
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;

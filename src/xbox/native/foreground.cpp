@@ -77,14 +77,12 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     root.lightDirections.rows[3]={0,0,0,1};
     Instance model{};
     model.mesh=mesh;
-    model.jointCount=mesh->jointCount;
+    model.jointCount=1;
     model.lightColors=objects[slot].object.lightColors;
-    Joint pose[16];
     for (unsigned hand=0;hand<hands;++hand) {
         root.world.rows[3]={(hand ? -offset.x : offset.x)+shiftX,offset.y+shiftY,offset.z,1};
-        for (unsigned i=0;i<mesh->jointCount;++i) pose[i]=root;
         scene.invalidateState();
-        const Visit visit{&model,pose,close.viewport,0};
+        const Visit visit{&model,&root,close.viewport,0};
         for (unsigned layer=0;layer<2;++layer)
             if (!scene.replay(out,visit,layers[layer])) return false;
     }

@@ -52,7 +52,7 @@ class Match {
     struct Prop {
         const PropLocation *source;
         const Pickup *pickup;
-        Matrix *pose;
+        RigidPose pose;
         Matrix directions;
         uint16_t rooms[10];
     };
@@ -74,7 +74,6 @@ class Match {
     unsigned viewModels[33]{};
     uint32_t playerChoices = 0;
     std::unique_ptr<Placement[]> items;
-    std::unique_ptr<Matrix[]> transforms;
     float spin = 0;
     float spinCos=1, spinSin=0, bobTime=0;
     bool propsDirty=true, spinStarted=false;
@@ -99,7 +98,7 @@ class Match {
     void route(unsigned a,unsigned b,bool enable=false);
     unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
     void spawnBag(Random &rng, ItemNotify notify, void *context);
-    bool place(unsigned index, Matrix *pose, const Point *drop = nullptr);
+    bool place(unsigned index, const Point *drop = nullptr);
     void moveBag(unsigned i, const Point *drop = nullptr);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);

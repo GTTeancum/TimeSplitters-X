@@ -4,15 +4,23 @@
 namespace tsx {
 struct Float4 { float x,y,z,w; };
 struct Matrix { Float4 rows[4]; };
+struct ConstantPacket {
+    uint32_t call, generation;
+    uint16_t words;
+    bool shared;
+};
 struct ActorPalette {
     Float4 columns[54];
     Matrix directions;
-    uint32_t call, generation;
-    bool shared;
+    ConstantPacket packet;
 };
 struct Joint {
     Matrix world;
     Matrix lightDirections;
+};
+struct RigidPose {
+    Joint root;
+    ConstantPacket packet;
 };
 struct View {
     Matrix projectionView;
@@ -61,7 +69,8 @@ struct Geometry {
     static constexpr unsigned actorWords = 54*4 + 7*3 + 2*19;
     static bool setActor(Commands &out,ActorPalette &actor,const Matrix &colors);
     static constexpr unsigned modelWords(bool lit) { return lit ? 57u : 19u; }
-    static bool setModel(Commands &out,const Joint &joint,const Matrix *lightColors);
+    static bool setModel(Commands &out,const Joint &joint,const Matrix *lightColors,
+                         ConstantPacket *packet);
     // The caller binds material, viewport and clip state in scene order.
     static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
 };

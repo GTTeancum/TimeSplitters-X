@@ -8,8 +8,7 @@ namespace {
 void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
                const Matrix &lights,Float4 direction,bool dynamic)
 {
-    palette.call=0;
-    palette.shared=false;
+    palette.packet={};
     palette.directions=lights;
     if (dynamic) {
         palette.directions.rows[0].z=direction.x;
@@ -40,7 +39,7 @@ bool visible(const Camera &camera, const Bounds &bounds)
 bool Scene::nearestLight(Instance &object, Float4 &direction) const
 {
     if (!movingCount || !object.mesh->lighting) return false;
-    Float4 anchor=object.motion ? object.motion->base.rows[3] : object.world->rows[3];
+    Float4 anchor=object.motion ? object.motion->base.rows[3] : object.rigid->root.world.rows[3];
     if (object.motion) anchor.y+=1;
     unsigned best=0;
     float burstGain=0;
@@ -151,7 +150,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
     }
     if (!mask) return true;
     if (!object.jointCount) {
-        if (!object.mesh || object.mesh->jointCount || object.motion || object.world) return false;
+        if (!object.mesh || object.mesh->jointCount || object.motion || object.rigid) return false;
         entry.views|=mask;
         ++stats.visibleObjects;
         ++stats.visibleRooms;
@@ -162,38 +161,44 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
             ++stats.visibleProps;
             if (animate(context,slot)) ++stats.animatedProps;
         }
-        if (!object.mesh || (!object.world && !object.motion) || !object.jointCount ||
-            (!object.sampled && object.jointCount > capacity - stats.poseJoints) ||
-            (object.mesh->lighting && !object.lightDirections)) return false;
-        Joint *dst = object.sampled ? object.sampled : poses + stats.poseJoints;
-        if (!object.sampled && object.motion &&
-            !object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
+        if (!object.mesh || bool(object.rigid)==bool(object.motion)) return false;
         Float4 direction{};
         const bool dynamic=nearestLight(object,direction);
         if (dynamic) ++stats.dynamicLit;
         if (object.motion) {
-            if (!object.actor || !object.lightDirections || !*object.mesh->shapeCount()) return false;
+            if (!object.actor || !object.lightDirections || !*object.mesh->shapeCount() ||
+                object.jointCount!=object.mesh->jointCount ||
+                (!object.sampled && object.jointCount>capacity-stats.poseJoints)) return false;
+            Joint *dst=object.sampled ? object.sampled : poses+stats.poseJoints;
+            if (!object.sampled) {
+                if (!object.motion->evaluate(*object.mesh,dst,object.jointCount)) return false;
+                stats.poseJoints+=object.jointCount;
+            }
             packActor(*object.actor,*object.mesh,dst,*object.lightDirections,direction,dynamic);
-        } else for (unsigned i = 0; i < object.jointCount; ++i) {
-            dst[i].world = object.world[i];
-            if (!object.lightDirections) dst[i].lightDirections = {};
-            else dst[i].lightDirections = object.lightDirections[i];
-            if (dynamic) {
+            entry.pose=dst;
+        } else {
+            if (object.jointCount!=1 || *object.mesh->shapeCount()) return false;
+            auto &root=object.rigid->root;
+            object.rigid->packet={};
+            // The first two columns belong to room lights. The third is
+            // transient and must be cleared when a moving light disappears.
+            if (object.mesh->lighting) {
                 for (unsigned axis=0;axis<3;++axis) {
-                    const auto &v=dst[i].world.rows[axis];
-                    dst[i].lightDirections.rows[axis].z=v.x*direction.x+v.y*direction.y+v.z*direction.z;
+                    const auto &v=root.world.rows[axis];
+                    root.lightDirections.rows[axis].z=dynamic ?
+                        v.x*direction.x+v.y*direction.y+v.z*direction.z : 0;
                 }
             }
+            entry.pose=&root;
         }
-        entry.pose = dst;
-        if (!object.sampled) stats.poseJoints += object.jointCount;
         ++stats.visibleObjects;
     }
     const unsigned before = entry.views;
     entry.views |= mask;
     if (!(before & (before - 1)) && (entry.views & (entry.views - 1))) {
         ++stats.sharedPoses;
-        if (object.motion) object.actor->shared=true;
+        if (object.motion) object.actor->packet.shared=true;
+        else object.rigid->packet.shared=true;
     }
     return true;
 }
@@ -203,20 +208,21 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
 {
     const auto &object = *visit.object;
     const Mesh &mesh = *object.mesh;
-    const Part &p = mesh.parts()[d.part];
     // Actor, model and camera registers are independent. A model joint
     // remains valid across changes of view, material and actor palette.
     const bool actor=d.shader==Shader::Actor;
     const bool model=!actor && d.shader!=Shader::Room;
-    const bool lit=d.shader==Shader::Lit;
+    auto *packet=object.rigid ? &object.rigid->packet : nullptr;
+    const bool lit=d.shader==Shader::Lit || (packet && packet->shared && mesh.lighting);
     if (actor && !object.actor) return false;
-    if (model && (!visit.pose || unsigned(p.palette[0])>=object.jointCount)) return false;
+    const unsigned index=model && object.motion ? unsigned(mesh.parts()[d.part].palette[0]) : 0;
+    if (model && (!visit.pose || index>=object.jointCount)) return false;
     const bool loadActor=actor && currentActor!=object.actor;
-    const auto *joint=model ? visit.pose+p.palette[0] : nullptr;
+    const auto *joint=model ? visit.pose+index : nullptr;
     const bool loadModel=joint && (currentJoint!=joint || (lit && !modelLit));
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 :
-                             loadModel ? Geometry::modelWords(lit) : 0;
+                             loadModel ? Geometry::modelWords(lit)+3 : 0;
     if (!commands.reserve(30+128+poseWords+1)) return false;
     Commands pending = commands;
     MaterialState state = materials;
@@ -229,10 +235,18 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
         auto *start=pending.cursor;
         if (!Geometry::setActor(pending,*object.actor,object.lightColors)) return false;
         if (pending.cursor-start==1) ++stats.paletteReplays;
-        else if (object.actor->call) ++stats.palettePackets;
+        else if (object.actor->packet.call) ++stats.palettePackets;
     }
-    if (loadModel && !Geometry::setModel(pending,*joint,lit ? &object.lightColors : nullptr))
-        return false;
+    if (loadModel) {
+        auto *start=pending.cursor;
+        if (!Geometry::setModel(pending,*joint,lit ? &object.lightColors : nullptr,packet))
+            return false;
+        if (pending.cursor-start==1) ++stats.modelReplays;
+        else {
+            ++stats.modelLoads;
+            if (packet && packet->call) ++stats.modelPackets;
+        }
+    }
     if (!Geometry::draw(pending, mesh, d)) return false;
     commands = pending;
     if (actor) {
@@ -242,7 +256,6 @@ bool Scene::submit(Commands &commands, const TextureBinding &binding, const Pass
     } else if (loadModel) {
         currentJoint=joint;
         modelLit=lit;
-        ++stats.modelLoads;
     } else if (joint) ++stats.modelReuses;
     currentCamera = visit.camera;
     materials = state;

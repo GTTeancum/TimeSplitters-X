@@ -14,8 +14,8 @@ struct Camera {
 struct Instance {
     const Mesh *mesh;
     Bounds bounds;
-    const Matrix *world;
-    const Matrix *lightDirections; // One world-space set for motion, otherwise one per joint.
+    RigidPose *rigid;
+    const Matrix *lightDirections; // World-space lighting for a skeletal pose.
     Matrix lightColors;
     unsigned jointCount;
     uint8_t playerMask;
@@ -30,7 +30,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
-    unsigned modelLoads, modelReuses, liveStateWords;
+    unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews;
 };

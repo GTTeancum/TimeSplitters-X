@@ -118,15 +118,6 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         sky=assets[n+count].mesh;
         if (!sky->jointCount || sky->jointCount>2 || sky->lighting) return false;
     }
-    for (unsigned i=0;i<count;++i) {
-        const auto &request=models[i];
-        const auto &slot=assets[n+i];
-        if (request.placed) {
-            if (!slot.mesh->jointCount || slot.mesh->jointCount>128 ||
-                request.placed > (65535-poseLimit)/slot.mesh->jointCount) return false;
-            poseLimit += request.placed*slot.mesh->jointCount;
-        }
-    }
     for (unsigned i = 0; i < effectCount; ++i)
         if (!textures.select(textures.find(effects[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
@@ -324,15 +315,14 @@ bool World::drawSky(Commands &out, unsigned camera)
 {
     // Sky geometry follows the eye. It fills the entire player viewport,
     // independent of portal membership and without occluding the level.
-    Joint pose[2]{};
+    Joint pose{};
     const Point eye = eyes[camera];
-    pose[0].world = identity;
-    pose[0].world.rows[3] = {eye.x,eye.y,eye.z,1};
-    pose[1] = pose[0];
+    pose.world = identity;
+    pose.world.rows[3] = {eye.x,eye.y,eye.z,1};
     Instance object{};
     object.mesh = sky;
-    object.jointCount = sky->jointCount;
-    const Visit visit{&object,pose,windows[camera],camera};
+    object.jointCount = 1;
+    const Visit visit{&object,&pose,windows[camera],camera};
     for (unsigned layer=0;layer<2;++layer)
         if (!scene.replay(out,visit,layers[2*(rooms.size()+modelCount)+layer])) return false;
     scene.invalidateState();

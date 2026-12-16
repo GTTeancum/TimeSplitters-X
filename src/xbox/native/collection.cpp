@@ -80,8 +80,7 @@ void Match::moveBag(unsigned i, const Point *drop)
 {
     propsDirty=true;
     const unsigned index = propCount-pickupCount+i;
-    if (!place(index,props[index].pose,drop) && drop)
-        place(index,props[index].pose);
+    if (!place(index,drop) && drop) place(index);
 }
 
 void Match::dropBag(Inventory &inv, Point feet)

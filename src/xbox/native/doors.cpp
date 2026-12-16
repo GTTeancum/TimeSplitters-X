@@ -31,7 +31,7 @@ bool Match::initDoors()
         if (!p.doorRoom) continue;
         if (doorCount>=14 || p.doorRoom>graph.size()) return false;
         Door &d=doors[doorCount++];
-        d={i,0,false,true,0,props[i].pose[0],items[i].object.bounds};
+        d={i,0,false,true,0,props[i].pose.root.world,items[i].object.bounds};
         if (number==27 && !story)
             d.opening=mode==4 || p.extra==3 || p.extra==4;
         if (number==8 && mode==6) d.opening=p.extra==6;
@@ -114,8 +114,7 @@ void Match::positionDoors(unsigned ticks)
         const Point delta{axis.x*p.slide*d.fraction,p.lift*d.fraction,axis.z*p.slide*d.fraction};
         const Point center{p.position.x+delta.x,p.position.y+delta.y,p.position.z+delta.z};
         auto &obj=items[d.prop].object;
-        for (unsigned j=0;j<obj.jointCount;++j)
-            prop.pose[j].rows[3]={center.x,center.y,center.z,1};
+        prop.pose.root.world.rows[3]={center.x,center.y,center.z,1};
         obj.bounds=d.bounds;
         for (auto *v : {&obj.bounds.lower,&obj.bounds.upper}) {
             v->x+=delta.x;

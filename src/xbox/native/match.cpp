@@ -47,13 +47,13 @@ bool bobs(const Pickup &p)
 }
 }
 
-bool Match::place(unsigned index, Matrix *pose, const Point *drop)
+bool Match::place(unsigned index, const Point *drop)
 {
     auto &entry = props[index];
     const Pickup *pickup = entry.pickup;
     auto &item = items[index];
     const Mesh *mesh = world.model(item.model);
-    if (!mesh) return false;
+    if (!mesh || !mesh->jointCount || *mesh->shapeCount()) return false;
     Point p = pickup ? level.waypoint(pickup->location->waypoint).position : entry.source->position;
     if (drop) p = *drop;
     const Point anchor = p;
@@ -76,12 +76,7 @@ bool Match::place(unsigned index, Matrix *pose, const Point *drop)
         v.y *= pickup->scale;
         v.z *= pickup->scale;
     }
-    entry.pose = pose;
-    auto *lights = mesh->lighting ? pose+mesh->jointCount : nullptr;
-    for (unsigned i=0; i<mesh->jointCount; ++i) {
-        pose[i] = root;
-        if (lights) lights[i] = light;
-    }
+    entry.pose={{root,light},{}};
     Bounds b = rotatedBounds(mesh->bounds(),root);
     if (pickup) {
         // Collection uses the authored floor anchor, independent of hover,
@@ -106,7 +101,7 @@ bool Match::place(unsigned index, Matrix *pose, const Point *drop)
             b.upper.y += 0.075f;
         }
     }
-    item.object = {mesh,b,pose,lights,colors,mesh->jointCount,15};
+    item.object = {mesh,b,&entry.pose,nullptr,colors,1,15};
     item.rooms = entry.rooms;
     item.roomCount = 0;
     const Rooms &rooms = world.graph();
@@ -121,7 +116,7 @@ bool Match::place(unsigned index, Matrix *pose, const Point *drop)
         if (!room) return false;
         entry.rooms[item.roomCount++] = uint16_t(room);
     }
-    if (lights) {
+    if (mesh->lighting) {
         const unsigned id=item.roomCount==1 ? entry.rooms[0] : world.roomAt(p,.1f,0xffff);
         item.object.lightColors.rows[3]=world.ambient(p,id ? id : entry.rooms[0]);
     }
@@ -147,7 +142,6 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     pickups.reset();
     states.reset();
     items.reset();
-    transforms.reset();
     baseCount = propCount = pickupCount = capacity = 0;
     bagCount = bagDelay = 0;
     if (!level.open(setup.number,setup.rules,setup.levelBudget)) return false;
@@ -185,7 +179,6 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     unsigned slot = 0;
     auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
         const unsigned id=modelIndex(asset);
-        ++list[id].placed;
         props[slot].source = p;
         props[slot].pickup = pickup;
         items[slot++].model = id;
@@ -225,17 +218,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!collision.allocateScenery(solids)) return false;
     if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))
         return false;
-    unsigned matrices = 0;
     for (unsigned i=0; i<propCount; ++i) {
-        const Mesh *mesh = world.model(items[i].model);
-        if (!mesh) return false;
-        matrices += mesh->jointCount*(mesh->lighting ? 2u : 1u);
-    }
-    transforms.reset(new(std::nothrow) Matrix[matrices]);
-    if (matrices && !transforms) return false;
-    Matrix *pose = transforms.get();
-    for (unsigned i=0; i<propCount; ++i) {
-        if (!place(i,pose)) return false;
+        if (!place(i)) return false;
         if (mode==5 && props[i].pickup && props[i].pickup->category==1) {
             if (bagCount>=20) return false;
             bagLocations[bagCount++] = i-(propCount-pickupCount);
@@ -252,9 +236,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (solid(p)) {
             const unsigned room=world.roomAt(p->position,.1f,0xffff);
             if (!collision.addSolid(i,room ? room : props[i].rooms[0],
-                                    obj.mesh->bounds(),pose[0],defense)) return false;
+                                    obj.mesh->bounds(),props[i].pose.root.world,defense)) return false;
         }
-        pose += obj.jointCount*(obj.lightDirections ? 2u : 1u);
     }
     collision.finishScenery();
     if (!initDoors() || !level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
@@ -303,7 +286,7 @@ void Match::advanceItems(float gameTicks, uint32_t levelTicks)
 
 bool Match::animateProp(unsigned i)
 {
-    const auto &entry=props[i];
+    auto &entry=props[i];
     if (!spinStarted || !entry.pickup || !spins(*entry.pickup,story)) return false;
     const auto &pickup=*entry.pickup;
     const auto &obj=items[i].object;
@@ -318,11 +301,8 @@ bool Match::animateProp(unsigned i)
     }
     const float k=pickup.scale;
     const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,1}}};
-    const Matrix lights=obj.lightDirections ? objectLights(entry.directions,rotation) : Matrix{};
-    for (unsigned j=0;j<obj.jointCount;++j) {
-        entry.pose[j]=root;
-        if (obj.lightDirections) entry.pose[obj.jointCount+j]=lights;
-    }
+    entry.pose.root.world=root;
+    if (obj.mesh->lighting) entry.pose.root.lightDirections=objectLights(entry.directions,rotation);
     return true;
 }
 
