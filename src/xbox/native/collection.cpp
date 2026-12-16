@@ -182,11 +182,12 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
                 inv.bag = ~0u;
                 inv.leftAvailable = true;
                 states[bag].carried = false;
-                if (mode!=5) moveBag(bag);
+                if (!story && mode!=5) moveBag(bag);
                 event.kind = ItemEvent::BagDelivered;
                 event.variant = bag;
                 event.sound = 233;
                 notify(event,context);
+                if (story) return true;
                 continue;
             }
             if (!take(level,p,inv,local,event)) continue;

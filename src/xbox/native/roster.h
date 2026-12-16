@@ -12,7 +12,8 @@ struct Destination {
 };
 
 struct ObjectiveState {
-    enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost, ScoreReached };
+    enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost,
+                   ScoreReached, MissionComplete };
     Outcome outcome = Playing;
     unsigned escort = ~0u, routeIndex = 0, base = 0;
     unsigned deadline = 0, outsideUntil[4]{}, eliminated = 0;

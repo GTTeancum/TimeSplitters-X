@@ -39,6 +39,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
         if (standings.firstPoint==~0u) standings.firstPoint = source;
     }
     a.active = false;
+    collectors[victim].active = false;
     bodies[victim].solid = false;
     session.game().dropBag(equipment(victim),a.feet);
     a.lastSource = source;
@@ -115,6 +116,18 @@ void Roster::scoreRound()
 {
     auto &s = standings;
     s.secondsNotice = s.pointsNotice = 0;
+    if (rules.mode==7) {
+        for (unsigned i=0;i<local;++i) {
+            if (!actors[i].active) objective.eliminated |= 1u<<i;
+            if (equipment(i).captures) {
+                objective.outcome=ObjectiveState::MissionComplete;
+                return;
+            }
+        }
+        if (objective.eliminated==(1u<<local)-1)
+            objective.outcome=ObjectiveState::PlayersLost;
+        return;
+    }
     if (rules.mode==1) {
         s.carrier = ~0u;
         for (unsigned i=0; i<count; ++i) {

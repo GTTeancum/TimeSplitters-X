@@ -1,5 +1,6 @@
 #ifdef TSX_TITLE
 #include "roster.h"
+#include "campaign.h"
 #include "../xbox_log.h"
 #include <cstdio>
 #include <cstring>
@@ -10,21 +11,28 @@ namespace tsx {
 namespace {
 struct Arena { uint32_t number, modes; char name[32]; };
 struct Arcade {
+    Campaign story;
     Arena maps[28];
     unsigned count=0, map=0, mode=3, players=1, bots=6, minutes=10, limit=10;
     unsigned ports[4]{}, character[4]{0,1,2,3};
     bool radar=true;
     bool read()
     {
-        static_assert(sizeof(Arena)==40);
+        static_assert(sizeof(Arena)==40 && sizeof(Mission)==36);
         auto f=std::fopen("D:\\levels\\arcade.xar","rb");
         if (!f) return false;
         char magic[4];
-        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR1",4) &&
+        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR2",4) &&
                 std::fread(&count,4,1,f)==1 && count && count<=28 &&
-                std::fread(maps,sizeof(Arena),count,f)==count;
+                std::fread(maps,sizeof(Arena),count,f)==count &&
+                std::fread(story.missions,sizeof(Mission),9,f)==9;
         std::fclose(f);
         if (!ok) return false;
+        for (const auto &m : story.missions) {
+            if (!m.number || m.number>28 || m.name[31] || !m.name[0] ||
+                m.character[0]>=80 || m.character[1]>=80) return false;
+            for (unsigned char c : m.name) if (c && (c<32 || c>126)) return false;
+        }
         for (unsigned i=0;i<count;++i) {
             if (!maps[i].number || maps[i].number>28 || maps[i].name[31]) return false;
             for (unsigned char c : maps[i].name) if (c && (c<32 || c>126)) return false;
@@ -45,10 +53,32 @@ struct Arcade {
             if (step>0) n=n>=high ? low : n+1;
             else n=n<=low ? high : n-1;
         };
+        if (mode==7 && row) {
+            switch (row) {
+            case 1:
+                do { move(story.index,0,8); } while (!story.unlocked(players,story.index,0));
+                break;
+            case 2: move(players,1,2); break;
+            case 3:
+                do { move(story.difficulty,0,2); }
+                while (!story.unlocked(players,story.index,story.difficulty));
+                break;
+            case 4: story.lead^=1; break;
+            }
+            if (!story.unlocked(players,story.index,0)) story.index=0;
+            if (!story.unlocked(players,story.index,story.difficulty)) story.difficulty=0;
+            return;
+        }
         switch (row) {
         case 0:
-            for (unsigned i=0;i<6;++i) {
-                move(mode,1,6);
+            for (unsigned i=0;i<7;++i) {
+                move(mode,1,7);
+                if (mode==7) {
+                    if (players>2) players=2;
+                    if (!story.unlocked(players,story.index,0)) story.index=0;
+                    if (!story.unlocked(players,story.index,story.difficulty)) story.difficulty=0;
+                    break;
+                }
                 if ((maps[map].modes&(1u<<(mode-1))) || cycleMap(step,map)) break;
             }
             if (mode==4 && !bots) bots=1;
@@ -85,7 +115,7 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
     }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     Fence fence{video};
-    const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand"};
+    const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story"};
     unsigned owner=game.ports[0];
     pads.poll();
     bool waiting=false;
@@ -100,8 +130,8 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         } else {
             unsigned key=pads.get(owner).pressed;
             if (key&BackButton || key&B) { title=true; waiting=false; }
-            if (key&Up) menu.row=(menu.row+7)%8;
-            if (key&Down) menu.row=(menu.row+1)%8;
+            if (key&Up) menu.row=game.mode==7 && menu.row==7 ? 4 : (menu.row+7)%8;
+            if (key&Down) menu.row=game.mode==7 && menu.row==4 ? 7 : (menu.row+1)%8;
             if (key&(Left|Right)) { game.change(menu.row,key&Left ? -1 : 1); waiting=false; }
             if ((key&StartButton) || ((key&A) && menu.row==7)) {
                 game.ports[0]=owner;
@@ -126,6 +156,18 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         std::snprintf(label[4],32,"Minutes     %u",game.minutes);
         std::snprintf(label[5],32,"Score Limit     %u",game.limit);
         std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
+        if (game.mode==7) {
+            const auto &s=game.story;
+            const auto &m=s.missions[s.index];
+            constexpr const char *difficulty[]={"Easy","Normal","Hard"};
+            std::snprintf(label[1],32,"%s",m.name);
+            std::snprintf(label[3],32,"Difficulty     %s",difficulty[s.difficulty]);
+            std::snprintf(label[4],32,"Player 1 character     %u",unsigned(m.character[s.lead])+1);
+            std::snprintf(label[5],32,"%s",game.players==1 ? "Solo" : "Co-operative");
+            unsigned ticks=s.best(game.players);
+            if (ticks) std::snprintf(label[6],32,"Best     %u:%02u.%02u",ticks/3600,ticks/60%60,ticks%60*100/60);
+            else std::snprintf(label[6],32,"Not completed");
+        }
         std::snprintf(label[7],32,"%s",waiting ? "Connect Controllers" : notice);
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
     }
@@ -142,21 +184,24 @@ struct Events {
     }
 };
 
-bool play(Display &video,Audio &audio,const Arcade &game)
+bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 {
     MatchSetup setup{};
-    const bool teams=game.mode==2 || game.mode==4 || game.mode==5 || game.mode==6;
-    setup.number=game.maps[game.map].number;
-    setup.rules={game.mode,1,0,(teams ? 1u : 0u)|(game.radar ? 2u : 0u)};
+    const bool story=game.mode==7;
+    const auto &mission=game.story.missions[game.story.index];
+    const bool teams=game.mode==2 || game.mode==4 || game.mode==5 || game.mode==6 || story;
+    setup.number=story ? mission.number : game.maps[game.map].number;
+    setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
+                 (teams ? 1u : 0u)|(!story && game.radar ? 2u : 0u)};
     setup.selection.teamMask=teams ? 6 : 0;
     setup.players=game.players;
-    setup.timeLimitTicks=game.minutes*3600;
-    setup.scoreLimit=game.limit;
+    setup.timeLimitTicks=story ? 0 : game.minutes*3600;
+    setup.scoreLimit=story ? 0 : game.limit;
     setup.levelBudget=2u<<20;
     setup.dynamic.geometryAndTextures=36u<<20;
     ControlProfile controls[4]{};
     Participant actors[14]{};
-    unsigned size=game.players+game.bots;
+    unsigned size=game.players+(story ? 0 : game.bots);
     for (unsigned i=0;i<size;++i) {
         auto &p=actors[i];
         p.autonomous=i>=game.players;
@@ -164,6 +209,10 @@ bool play(Display &video,Audio &audio,const Arcade &game)
         if (teams) p.team=1+i%2;
         if (game.mode==4) p.team=i<=game.players ? 1 : 2;
         if (game.mode==6) p.team=p.autonomous ? 2 : 1;
+        if (story) {
+            p.character=mission.character[game.story.lead^i];
+            p.team=1;
+        }
         if (!p.autonomous) {
             controls[i].port=game.ports[i];
             setup.local[i]={i,p.team,false};
@@ -176,7 +225,7 @@ bool play(Display &video,Audio &audio,const Arcade &game)
     SessionSound sound{nullptr,0,4u<<20,1,1};
     char line[160];
     int n=std::snprintf(line,sizeof line,"[TS:load] level=%u mode=%u players=%u bots=%u\n",
-                        setup.number,game.mode,game.players,game.bots);
+                        setup.number,game.mode,game.players,size-game.players);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     if (!roster.start(setup,sound,pb_vbl_count(),Events::pickup,&events,
                       controls,actors,size,6u<<20)) {
@@ -191,6 +240,7 @@ bool play(Display &video,Audio &audio,const Arcade &game)
     transparent.blend=Blend::Alpha;
     transparent.depthWrite=false;
     bool paused=false;
+    unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
         auto time=roster.begin();
         if (!time.interfaceTicks) return false;
@@ -201,9 +251,22 @@ bool play(Display &video,Audio &audio,const Arcade &game)
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
-        if (roster.objectives().outcome!=ObjectiveState::Playing) continue;
+        if (roster.objectives().outcome!=ObjectiveState::Playing) {
+            if (!elapsed) elapsed=time.level;
+            continue;
+        }
         if (paused && (key&BackButton)) break;
         if (key&StartButton) session.pause(paused=!paused);
+    }
+    notice="Start Game";
+    if (story) {
+        if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
+            const bool saved=game.story.complete(game.players,elapsed);
+            notice=saved ? "Mission Complete" : "Complete - save failed";
+            n=std::snprintf(line,sizeof line,"[TS:story] level=%u difficulty=%u players=%u ticks=%u best=%u saved=%u\n",
+                            setup.number,setup.rules.difficulty,game.players,elapsed,game.story.best(game.players),unsigned(saved));
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        } else if (roster.objectives().outcome==ObjectiveState::PlayersLost) notice="Mission Failed";
     }
     n=std::snprintf(line,sizeof line,"[TS:round] level=%u mode=%u outcome=%u lastActor=%u lastItem=%u delivered=%u\n",
                         setup.number,game.mode,unsigned(roster.objectives().outcome),
@@ -216,17 +279,17 @@ bool play(Display &video,Audio &audio,const Arcade &game)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-1\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-2\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
     Audio mixer;
     if (!video.open() || !game.read()) return 1;
     bool first=true;
-    const char *notice="Start Game";
+    const char *notice=game.story.readProgress() ? "Start Game" : "Save unavailable";
     while (configure(video,game,first,notice)) {
         first=false;
-        notice=play(video,mixer,game) ? "Start Game" : "Match failed - retry";
+        if (!play(video,mixer,game,notice)) notice="Match failed - retry";
     }
     return 1;
 }

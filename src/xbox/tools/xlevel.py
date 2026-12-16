@@ -228,6 +228,7 @@ def build(source, target):
     target.mkdir()
     hud_fonts(image, target / "hud.xhf")
     arenas = []
+    missions = set()
     boxes = volumes(source / "PAK/BG.PAK")
     with (source / "PAK/MISC.PAK").open("rb") as f:
         magic, table, size = struct.unpack("<4sII", f.read(12))
@@ -249,6 +250,7 @@ def build(source, target):
                 level_file(image, number, story, setup, f.read(length), path,
                            boxes.get(f"bg/level{number}/level{number}.raw", {}))
                 if story:
+                    missions.add(number)
                     continue
                 modes = 0
                 for j in range(setup[9]):
@@ -266,8 +268,19 @@ def build(source, target):
                         raise ValueError("Invalid arcade arena name")
                     arenas.append(struct.pack("<II32s", number, modes, label))
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR1", len(arenas)))
+        out.write(struct.pack("<4sI", b"XAR2", len(arenas)))
         out.writelines(arenas)
+        for index in range(9):
+            title, number, first, second = image.read("4H", 0x32c338+8*index)
+            if number not in missions or max(first, second) >= 80 or first == second:
+                raise ValueError("Invalid campaign entry")
+            missions.remove(number)
+            pointer, = image.read("I", 0x313750+4*title)
+            pos = image.offset(pointer)
+            label = image.data[pos:image.data.index(b"\0", pos)]
+            if not 0 < len(label) < 32 or not all(32 <= b < 127 for b in label):
+                raise ValueError("Invalid campaign name")
+            out.write(struct.pack("<HBB32s", number, first, second, label))
 
 
 if __name__ == "__main__":
