@@ -190,9 +190,21 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     for (unsigned i=0; i<level.propCount(); ++i)
         if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
+    // The model flags select authored wall and floor generation. Moving
+    // door leaves belong to the separate panel set.
+    auto solid=[](const PropLocation *p) {
+        return p && !p->doorRoom && (p->flags&6) && (p->kind==1 || p->kind==128);
+    };
+    unsigned solids=0;
+    for (unsigned i=0;i<propCount-pickupCount;++i) solids+=solid(props[i].source);
+    const auto solidBytes=Collision::sceneryBytes(solids);
+    if (solidBytes>=limits.geometryAndTextures) return false;
+    limits.geometryAndTextures-=solidBytes;
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
                               setup.effectCount,limits,level.sky())) return false;
     list.reset();
+    auto &collision=world.collision();
+    if (!collision.allocateScenery(solids)) return false;
     if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))
         return false;
     unsigned matrices = 0;
@@ -212,14 +224,21 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             items[i].object.playerMask = 0;
         }
         const auto *p = props[i].source;
-        if (mode==6 && p && (p->model==201 || p->model==202)) {
+        const bool defense=mode==6 && p && (p->model==201 || p->model==202);
+        if (defense) {
             const int spot = level.nearest(p->position);
             if (spot<0 || baseCount>=10) return false;
             bases[baseCount++] = {i,unsigned(spot),0};
         }
         const auto &obj = items[i].object;
+        if (solid(p)) {
+            const unsigned room=world.roomAt(p->position,.1f,0xffff);
+            if (!collision.addSolid(i,room ? room : props[i].rooms[0],
+                                    obj.mesh->bounds(),pose[0],defense)) return false;
+        }
         pose += obj.jointCount*(obj.lightDirections ? 2u : 1u);
     }
+    collision.finishScenery();
     if (!initDoors() || !level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
     rng = sequence;
     return true;
@@ -247,7 +266,10 @@ void Match::damageDefense(unsigned i, float damage)
     if (i>=baseCount || !(damage>0)) return;
     auto &base = bases[i];
     base.damage = std::min(1.f,base.damage+damage);
-    if (base.damage>=1) items[base.prop].object.playerMask = 0;
+    if (base.damage>=1) {
+        items[base.prop].object.playerMask = 0;
+        world.collision().removeSolid(base.prop);
+    }
 }
 
 void Match::advanceItems(float gameTicks, uint32_t levelTicks)

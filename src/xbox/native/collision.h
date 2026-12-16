@@ -48,7 +48,22 @@ class Collision {
         uint16_t room, size;
     };
     struct Tree { const Node *nodes; unsigned size; };
-    Tree ground{}, barriers{};
+    Tree ground{}, barriers{}, scenery{};
+    struct Solid {
+        XZ corners[4];
+        float bottom, top;
+        unsigned prop;
+        uint16_t room;
+        bool active, defense;
+        Barrier edge(unsigned i) const {
+            return {0,0,corners[i],corners[(i+1)&3],bottom,top};
+        }
+    };
+    std::unique_ptr<Solid[]> solids;
+    std::unique_ptr<Node[]> solidNodes;
+    unsigned solidCount=0, solidCapacity=0;
+    mutable unsigned solidVisits=0;
+    void branch(unsigned index,unsigned first,unsigned count);
     mutable unsigned queries=0, candidates=0, peak=0;
     template<class Visit>
     bool walk(Tree tree, Point low, Point high, Visit visit) const;
@@ -67,7 +82,17 @@ class Collision {
     unsigned bytes = 0;
 public:
     bool load(MeshArchive &archive, const char *level, unsigned rooms, unsigned budget);
-    unsigned residentBytes() const { return bytes; }
+    static unsigned sceneryBytes(unsigned count) {
+        return count ? count*sizeof(Solid)+(2*count-1)*sizeof(Node) : 0;
+    }
+    unsigned residentBytes() const { return bytes+sceneryBytes(solidCount); }
+    bool allocateScenery(unsigned count);
+    bool addSolid(unsigned prop,unsigned room,const LocalBounds &bounds,
+                  const Matrix &pose,bool defense);
+    void finishScenery();
+    void removeSolid(unsigned prop);
+    unsigned solidProps() const { return solidCount; }
+    unsigned visitedProps() const { return solidVisits; }
     // Accumulate contacts across rooms in authored order, including moving props.
     void floorAt(Point p, uint16_t mask, Ground &best) const;
     void sweepWalls(const Sweep &query, Contact &best) const;

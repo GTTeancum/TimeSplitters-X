@@ -51,6 +51,7 @@ bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, un
     struct Header { char magic[4]; uint32_t rooms, floors, walls, points, groundNodes, wallNodes; };
     static_assert(sizeof(Node)==36 && sizeof(Floor)==28 && sizeof(Barrier)==28 && sizeof(XZ)==8);
     storage.reset();
+    allocateScenery(0);
     ground = barriers = {};
     bytes = queries = candidates = peak = panelCount = 0;
     MeshLocation loc;
@@ -100,6 +101,75 @@ bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, un
     return true;
 }
 
+bool Collision::allocateScenery(unsigned count)
+{
+    scenery={};
+    solidVisits=solidCount=0;
+    solidCapacity=0;
+    solids.reset(count ? new(std::nothrow) Solid[count] : nullptr);
+    solidNodes.reset(count ? new(std::nothrow) Node[2*count-1] : nullptr);
+    if (count && (!solids || !solidNodes)) return false;
+    solidCapacity=count;
+    return true;
+}
+
+bool Collision::addSolid(unsigned prop,unsigned room,const LocalBounds &b,
+                         const Matrix &pose,bool defense)
+{
+    if (solidCount>=solidCapacity || !room || room>65535) return false;
+    const auto *m=pose.rows;
+    auto corner=[&](float x,float z) {
+        return XZ{m[3].x+x*m[0].x+z*m[2].x,m[3].z+x*m[0].z+z*m[2].z};
+    };
+    solids[solidCount++]={{corner(b.minX,b.minZ),corner(b.maxX,b.minZ),
+                           corner(b.maxX,b.maxZ),corner(b.minX,b.maxZ)},
+                          m[3].y+b.minY,m[3].y+b.maxY,prop,uint16_t(room),true,defense};
+    return true;
+}
+
+// A pre-order tree with one oriented footprint per leaf. Keep the original
+// placement order for ties and share the structure across all query types.
+void Collision::branch(unsigned index,unsigned first,unsigned count)
+{
+    Node &node=solidNodes[index];
+    node.escape=index+2*count-1;
+    node.first=first;
+    if (count==1) {
+        const auto &s=solids[first];
+        node.room=s.room;
+        node.size=1;
+        node.low={FLT_MAX,s.bottom,FLT_MAX};
+        node.high={-FLT_MAX,s.top,-FLT_MAX};
+        for (auto p:s.corners) {
+            node.low.x=std::min(node.low.x,p.x);
+            node.low.z=std::min(node.low.z,p.z);
+            node.high.x=std::max(node.high.x,p.x);
+            node.high.z=std::max(node.high.z,p.z);
+        }
+        return;
+    }
+    const unsigned half=count/2, right=index+2*half;
+    branch(index+1,first,half);
+    branch(right,first+half,count-half);
+    const auto &a=solidNodes[index+1], &b=solidNodes[right];
+    node.room=node.size=0;
+    node.low={std::min(a.low.x,b.low.x),std::min(a.low.y,b.low.y),std::min(a.low.z,b.low.z)};
+    node.high={std::max(a.high.x,b.high.x),std::max(a.high.y,b.high.y),std::max(a.high.z,b.high.z)};
+}
+
+void Collision::finishScenery()
+{
+    if (!solidCount) return;
+    branch(0,0,solidCount);
+    scenery={solidNodes.get(),2*solidCount-1};
+}
+
+void Collision::removeSolid(unsigned prop)
+{
+    for (unsigned i=0;i<solidCount;++i)
+        if (solids[i].prop==prop) solids[i].active=false;
+}
+
 // Leaves retain authored order so equal-height floors and simultaneous
 // impacts keep the same winner. Rejected subtrees need one forward jump.
 template<class Visit>
@@ -140,6 +210,13 @@ void Collision::floorAt(Point p, uint16_t mask, Ground &best) const
         const float y = f.flags & 16 ? f.constant : (f.constant-n.x*p.x-n.z*p.z)/n.y;
         if (best.height<y && y<p.y)
             best = {y,room,i,f.flags,(f.flags&16) ? Point{0,1,0} : n};
+        return false;
+    });
+    if (scenery.size) walk(scenery,{p.x,best.height,p.z},p,[&](unsigned room,unsigned i) {
+        ++solidVisits;
+        const auto &s=solids[i];
+        if (s.active && best.height<s.top && s.top<p.y && inside(s.corners,4,p))
+            best={s.top,room,0x80000000u|s.prop,16,{0,1,0}};
         return false;
     });
 }
@@ -195,6 +272,17 @@ bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) co
     };
     for (unsigned i=0;i<panelCount;++i)
         if (crosses(panels[i])) return true;
+    if (scenery.size && walk(scenery,low,high,[&](unsigned,unsigned i) {
+        ++solidVisits;
+        const auto &s=solids[i];
+        // Defense goals have their own target and damage resolution.
+        if (!s.active || s.defense) return false;
+        for (unsigned j=0;j<4;++j) if (crosses(s.edge(j))) return true;
+        if (!d.y) return false;
+        const float t=(s.top-a.y)/d.y;
+        return inRange(t) && inside(s.corners,4,{a.x+t*d.x,0,a.z+t*d.z}) &&
+               record(t,{0,1,0});
+    })) return true;
     if (walk(barriers,low,high,[&](unsigned,unsigned i) { return crosses(walls[i]); }))
         return true;
     return walk(ground,low,high,[&](unsigned,unsigned i) {
@@ -303,6 +391,13 @@ void Collision::sweepWalls(const Sweep &q, Contact &best) const
                      p.z+std::max(q.delta.z,0.f)+q.radius};
     walk(barriers,low,high,[&](unsigned room,unsigned i) {
         collide(walls[i],room,i,q,best);
+        return false;
+    });
+    if (scenery.size) walk(scenery,low,high,[&](unsigned room,unsigned i) {
+        ++solidVisits;
+        const auto &s=solids[i];
+        if (s.active) for (unsigned j=0;j<4;++j)
+            collide(s.edge(j),room,0x80000000u|(s.prop*4+j),q,best);
         return false;
     });
 }

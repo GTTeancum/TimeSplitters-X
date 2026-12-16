@@ -199,9 +199,10 @@ void Session::closeSegment()
     if (nav>0 && unsigned(nav)<sizeof line) xboxLogWrite(line,unsigned(nav));
     const auto &collision = match.environment().collision();
     const int spatial = std::snprintf(line,sizeof line,
-        "[TS:collision] levelTraversals=%u surfacesVisited=%u peakPerTraversal=%u bytes=%u\n",
+        "[TS:collision] levelTraversals=%u surfacesVisited=%u peakPerTraversal=%u bytes=%u "
+        "solidProps=%u propCandidates=%u\n",
         collision.traversals(),collision.visitedSurfaces(),collision.peakSurfaces(),
-        collision.residentBytes());
+        collision.residentBytes(),collision.solidProps(),collision.visitedProps());
     if (spatial>0 && unsigned(spatial)<sizeof line) xboxLogWrite(line,unsigned(spatial));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];

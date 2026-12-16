@@ -89,7 +89,9 @@ public:
     const SceneStats &stats() const { return scene.stats; }
     const AmbientStats &ambientReport() const { return ambientStats; }
     Float4 ambient(Point anchor, unsigned room);
-    unsigned residentBytes() const { return geometryBytes + textures.residentBytes(); }
+    unsigned residentBytes() const {
+        return geometryBytes + textures.residentBytes() + Collision::sceneryBytes(surfaces.solidProps());
+    }
     unsigned residentPacketBytes() const { return packetBytes; }
     unsigned packetOverhead() const { return packetBytes-indexPayload; }
     unsigned meshAllocations() const { return meshGroups; }
