@@ -51,7 +51,7 @@ void Roster::updateObjectives()
             if (!a.active) {
                 until = 0;
                 o.eliminated |= 1u<<i;
-                session.solid(i,false);
+                session.removeBody(i);
             } else o.eliminated &= ~(1u<<i);
         }
         session.freezePlayers(o.eliminated);

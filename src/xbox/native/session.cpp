@@ -27,6 +27,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Drop the old sample pool before reserving the next level's GPU pages.
     if (!audio.preload(nullptr,0,0) || !match.load(display,setup,random)) return false;
     frozen = 0;
+    bodies={};
+    std::fill_n(arriving,BodyPool::capacity,false);
     bodyCount = setup.players;
     pursuits.reset();
     pursuitCapacity = 0;
@@ -98,37 +100,49 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
 void Session::resetMovement(unsigned slot)
 {
     if (slot<match.local().count) {
-        bodies[slot] = {match.local().views[slot].feet,0.5f,1.8f,true,true};
+        bodies.activate(slot,match.local().views[slot].feet,true);
         match.local().occupied[slot] = match.map().nearest(bodies[slot].feet);
         movement[slot].start(match.environment(),match.local().views[slot]);
     }
 }
 
-bool Session::setOtherBodies(const Body *others, unsigned count, unsigned reserve)
+bool Session::reserveRoster(unsigned capacity)
 {
-    const unsigned local = match.local().count;
-    if (reserve<count) reserve=count;
-    if (!active || reserve>108-local || (count && !others)) return false;
-    if (reserve>pursuitCapacity) {
-        std::unique_ptr<Pursuit[]> next(new(std::nothrow) Pursuit[reserve]{});
-        if (!next) return false;
-        for (unsigned i=0; i<bodyCount-local; ++i) next[i] = pursuits[i];
-        pursuits.swap(next);
-        pursuitCapacity = reserve;
-    }
-    for (unsigned i=0; i<count; ++i) {
-        auto &state = pursuits[i];
-        if (local+i>=bodyCount || !bodies[local+i].solid || !others[i].solid) {
-            state = {};
-            if (others[i].solid) state.waypoint = match.map().nearest(others[i].feet);
-        } else if (state.next<0) {
-            state.waypoint = match.navigation().track(state.waypoint,others[i].feet);
-        }
-        bodies[local+i] = others[i];
-        bodies[local+i].local = false;
-    }
-    bodyCount = local+count;
+    const unsigned local=match.local().count;
+    if (!active || bodyCount!=local || capacity<local || capacity>BodyPool::capacity) return false;
+    pursuitCapacity=capacity-local;
+    if (pursuitCapacity) pursuits.reset(new(std::nothrow) Pursuit[pursuitCapacity]{});
+    return !pursuitCapacity || pursuits;
+}
+
+bool Session::spawnBody(unsigned slot,Point feet)
+{
+    const unsigned local=match.local().count;
+    if (!active || slot<local || slot>bodyCount || slot-local>=pursuitCapacity) return false;
+    if (slot==bodyCount) ++bodyCount;
+    bodies.activate(slot,feet,false);
+    arriving[slot]=true;
     return true;
+}
+
+void Session::trackBodies()
+{
+    // Movement publishes positions immediately. Route state changes only
+    // after each complete spawn or movement phase, in roster order.
+    const unsigned local=match.local().count;
+    for (unsigned slot=local;slot<bodyCount;++slot) {
+        const auto &body=bodies[slot];
+        auto &state=pursuits[slot-local];
+        if (arriving[slot]) {
+            arriving[slot]=false;
+            state={};
+            if (body.solid) state.waypoint=match.map().nearest(body.feet);
+        } else if (!body.solid) {
+            if (state.waypoint>=0 || state.next>=0) state={};
+        } else if (state.next<0) {
+            state.waypoint=match.navigation().track(state.waypoint,body.feet);
+        }
+    }
 }
 
 int Session::waypoint(unsigned slot) const
@@ -224,6 +238,11 @@ void Session::closeSegment()
         collision.traversals(),collision.visitedSurfaces(),collision.peakSurfaces(),
         collision.residentBytes(),collision.solidProps(),collision.visitedProps());
     if (spatial>0 && unsigned(spatial)<sizeof line) xboxLogWrite(line,unsigned(spatial));
+    const auto &motion=bodies.stats();
+    const int actors=std::snprintf(line,sizeof line,
+        "[TS:bodies] sweeps=%u candidates=%u peakPerSweep=%u relocations=%u bytes=%u\n",
+        motion.queries,motion.candidates,motion.peak,motion.relocations,unsigned(sizeof bodies));
+    if (actors>0 && unsigned(actors)<sizeof line) xboxLogWrite(line,unsigned(actors));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];
         const int bytes = std::snprintf(line,sizeof line,
@@ -298,7 +317,6 @@ FrameTime Session::step()
     if (!paused) {
         if (match.advanceDoors(time.elapsed)) effect(45,1,1);
         auto &players = match.local();
-        for (unsigned i=0; i<players.count; ++i) bodies[i].feet = players.views[i].feet;
         for (unsigned i=0; i<players.count; ++i) {
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
@@ -307,7 +325,7 @@ FrameTime Session::step()
             players.views[i].advanceZoom(float(time.elapsed));
             movement[i].update(match.environment(),players.views[i],pad,profiles[i],
                                float(time.elapsed),obstacles(i));
-            bodies[i].feet = players.views[i].feet;
+            bodies.move(i,players.views[i].feet);
             players.occupied[i] = match.navigation().track(players.occupied[i],bodies[i].feet);
         }
         if (++waypointFrame==7) {

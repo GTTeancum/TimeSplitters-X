@@ -104,7 +104,7 @@ void PickupIndex::gather(unsigned slot,Point feet)
     auto offer=[&](unsigned id) {
         ++stats.candidates;
         auto &entry=entries[id];
-        if (mark(id)) std::fill_n(entry.actors,4,0u);
+        if (mark(id)) for (auto &bits:entry.actors) bits=0;
         entry.actors[slot/32]|=1u<<(slot%32);
     };
     // A radius strictly below one reaches at most two cells per axis.
@@ -130,7 +130,7 @@ unsigned PickupIndex::nextItem()
 unsigned PickupIndex::nextActor(unsigned id)
 {
     auto *actors=entries[id].actors;
-    for (unsigned i=0;i<4;++i) if (actors[i]) {
+    for (unsigned i=0;i<(BodyPool::capacity+31)/32;++i) if (actors[i]) {
         ++stats.checks;
         stats.peakChecks=std::max(stats.peakChecks,++tickChecks);
         const unsigned slot=i*32+__builtin_ctz(actors[i]);

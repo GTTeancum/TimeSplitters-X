@@ -125,7 +125,8 @@ void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
 bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors,
                       unsigned count, Random &rng, ItemNotify notify, void *context)
 {
-    if (!players.count || !actors || count<players.count || count>108 || !notify) return false;
+    if (!players.count || !actors || count<players.count || count>BodyPool::capacity || !notify)
+        return false;
     if (!(gameTicks>0)) return gameTicks==0;
     for (unsigned a=players.count; a<count; ++a)
         if (actors[a].active && !actors[a].inventory) return false;

@@ -4,7 +4,7 @@
 
 namespace tsx {
 namespace {
-constexpr float radius = 0.5f, height = 1.8f, step = 1.01f;
+constexpr float radius = Body::radius, height = Body::height, step = 1.01f;
 float axis(float v, float zone = 0.25f)
 {
     if (v>zone) return (v-zone)/(1-zone);

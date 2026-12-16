@@ -37,7 +37,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
                    ItemNotify listener, void *context, const ControlProfile *profiles,
                    const Participant *members, unsigned size, unsigned motionBudget)
 {
-    if (!members || !setup.players || setup.players>4 || size<setup.players || size>108 ||
+    if (!members || !setup.players || setup.players>4 || size<setup.players || size>BodyPool::capacity ||
         setup.modelCount>65535-size || (setup.modelCount && !setup.models) ||
         setup.dynamic.instances>65535-size || setup.dynamic.links>65535-size ||
         setup.dynamic.joints>65535-32*size) return false;
@@ -57,11 +57,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (setup.rules.mode==7 && !loadWaves(setup.number,setup.rules.difficulty)) return false;
     const unsigned capacity=size+(stand.header.sites ? LastStand::limit : waveCount ? 10 : 0);
     const unsigned modelSlots=size+waveCount+stand.header.sites;
-    if (capacity>108 || setup.modelCount>65535-modelSlots ||
+    if (capacity>BodyPool::capacity || setup.modelCount>65535-modelSlots ||
         setup.dynamic.instances>65535-capacity || setup.dynamic.links>65535-setup.players*capacity ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
-    bodies.reset();
     objects.reset();
     collectors.reset();
     static_assert(sizeof(Definition)==56);
@@ -88,10 +87,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     plan.dynamic.joints += 32*capacity;
     std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+modelSlots]);
     actors.reset(new(std::nothrow) Character[capacity]{});
-    bodies.reset(new(std::nothrow) Body[capacity]{});
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
     collectors.reset(new(std::nothrow) Collector[capacity]{});
-    if (!models || !actors || !bodies || !objects || !collectors) return false;
+    if (!models || !actors || !objects || !collectors) return false;
     if (setup.modelCount) std::copy_n(setup.models,setup.modelCount,models.get());
     plan.models = models.get();
     local = setup.players;
@@ -205,7 +203,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         }
         if (objective.escort==~0u || !map.escortCount()) { session.end(); return false; }
     }
-    int occupied[108];
+    if (!session.reserveRoster(capacity)) { session.end(); return false; }
+    int occupied[BodyPool::capacity];
     for (unsigned i=0; i<size; ++i) {
         auto &a = actors[i];
         const Mesh *mesh = world.model(a.model);
@@ -235,10 +234,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         a.room = uint16_t(start.view.room);
         a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
         a.pose.consumeTravel = true;
-        bodies[i] = {a.feet,0.5f,1.8f,true,i<local};
+        if (i>=local && !session.spawnBody(i,a.feet)) { session.end(); return false; }
         collectors[i] = {a.feet,&equipment(i),true,false,members[i].team};
     }
-    if (!session.setOtherBodies(bodies.get()+local,size-local,capacity-local)) { session.end(); return false; }
+    session.trackBodies();
     count = size;
     rules = setup.rules;
     rankRound();
@@ -529,7 +528,7 @@ bool Roster::applyTravel(unsigned slot,Float4 move)
         a.room = uint16_t(world.graph().follow(a.room,a.feet,
             {next.x-a.feet.x,next.y-a.feet.y,next.z-a.feet.z}));
     }
-    a.feet = bodies[slot].feet = next;
+    a.feet = next;
     session.moveBody(slot,next);
     return a.room!=0;
 }
@@ -562,7 +561,7 @@ bool Roster::place(unsigned slot)
     instance.actorClips=a.actorClips;
     objects[slot] = {instance,a.model,&a.room,1};
     collectors[slot].feet = p;
-    collectors[slot].active = bodies[slot].solid = a.active;
+    collectors[slot].active = a.active;
     return true;
 }
 
@@ -608,7 +607,7 @@ bool Roster::simulateTick()
     session.game().environment().beginSampling();
     for (unsigned i=0; i<count; ++i) if (!place(i)) return false;
     if (time.elapsed && objective.outcome==ObjectiveState::Playing && !updateActions()) return false;
-    if (!session.setOtherBodies(bodies.get()+local,count-local)) return false;
+    session.trackBodies();
     if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();

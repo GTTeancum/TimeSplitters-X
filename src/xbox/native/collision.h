@@ -28,11 +28,36 @@ struct Contact {
 };
 struct Body {
     Point feet;
-    float radius, height;
+    static constexpr float radius=.5f, height=1.8f;
     bool solid, local;
+    uint8_t xCell, zCell;
+};
+// Character movement uses one live body set. Fold each horizontal axis
+// into strips, then intersect the two slot masks before checking contacts.
+class BodyPool {
+public:
+    static constexpr unsigned capacity=108;
+    struct Stats {
+        unsigned queries, candidates, peak, relocations;
+    };
+private:
+    static constexpr unsigned strips=32, words=(capacity+31)/32;
+    struct Mask { uint32_t bits[words]; };
+    Mask horizontal[strips]{}, vertical[strips]{};
+    Body slots[capacity]{};
+    mutable Stats counters{};
+    static unsigned cell(float coordinate);
+    Mask nearby(const Sweep &query,float travel,unsigned self,unsigned count) const;
+    friend struct Actors;
+public:
+    const Body &operator[](unsigned slot) const { return slots[slot]; }
+    const Stats &stats() const { return counters; }
+    void activate(unsigned slot,Point feet,bool local);
+    void remove(unsigned slot);
+    void move(unsigned slot,Point feet);
 };
 struct Actors {
-    const Body *bodies;
+    const BodyPool &bodies;
     unsigned count, self;
     void collide(const Sweep &query, Contact &best) const;
 };

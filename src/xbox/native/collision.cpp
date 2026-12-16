@@ -345,15 +345,80 @@ void Collision::collide(const Barrier &w, unsigned room, unsigned id,
     }
 }
 
+unsigned BodyPool::cell(float coordinate)
+{
+    return unsigned(int(std::floor(coordinate*.25f)))&(strips-1);
+}
+
+void BodyPool::remove(unsigned slot)
+{
+    auto &body=slots[slot];
+    if (!body.solid) return;
+    const uint32_t keep=~(1u<<(slot%32));
+    horizontal[body.xCell].bits[slot/32]&=keep;
+    vertical[body.zCell].bits[slot/32]&=keep;
+    body.solid=false;
+}
+
+void BodyPool::activate(unsigned slot,Point feet,bool local)
+{
+    remove(slot);
+    const unsigned x=cell(feet.x),z=cell(feet.z);
+    slots[slot]={feet,true,local,uint8_t(x),uint8_t(z)};
+    const uint32_t bit=1u<<(slot%32);
+    horizontal[x].bits[slot/32]|=bit;
+    vertical[z].bits[slot/32]|=bit;
+}
+
+void BodyPool::move(unsigned slot,Point feet)
+{
+    auto &body=slots[slot];
+    if (body.solid && (body.xCell!=cell(feet.x) || body.zCell!=cell(feet.z))) {
+        activate(slot,feet,body.local);
+        ++counters.relocations;
+    } else body.feet=feet;
+}
+
+BodyPool::Mask BodyPool::nearby(const Sweep &q,float travel,unsigned self,unsigned count) const
+{
+    // Use the full travel distance on both axes, including slide retries
+    // starting outside the body's previous strip. Aliases can only add
+    // candidates. The cylinder and swept contact rules still decide hits.
+    const unsigned x=cell(q.feet.x),z=cell(q.feet.z);
+    const float radius=(q.radius+Body::radius+travel)*.25f;
+    const unsigned reach=radius>=strips/2 ? strips/2 : unsigned(radius)+1;
+    const unsigned span=std::min(strips,2*reach+1);
+    Mask result{};
+    for (unsigned w=0;w<(count+31)/32;++w) {
+        uint32_t a=0,b=0;
+        for (unsigned i=0;i<span;++i) {
+            a|=horizontal[(x-reach+i)&(strips-1)].bits[w];
+            b|=vertical[(z-reach+i)&(strips-1)].bits[w];
+        }
+        result.bits[w]=a&b;
+    }
+    result.bits[self/32]&=~(1u<<(self%32));
+    return result;
+}
+
 void Actors::collide(const Sweep &q, Contact &best) const
 {
     if (self>=count || !bodies[self].solid) return;
     const float travelSq = dot(q.delta,q.delta);
     const float travel = std::sqrt(travelSq);
     const XZ direction = travel>0 ? mul(q.delta,1/travel) : XZ{};
-    for (unsigned i=0; i<count; ++i) {
+    auto nearby=bodies.nearby(q,travel,self,count);
+    auto &stats=bodies.counters;
+    ++stats.queries;
+    unsigned seen=0;
+    // Resolve in original slot order, including ties at zero distance.
+    for (unsigned w=0;w<(count+31)/32;++w) while (nearby.bits[w]) {
+        const unsigned i=w*32+__builtin_ctz(nearby.bits[w]);
+        nearby.bits[w]&=nearby.bits[w]-1;
+        if (i>=count) break;
+        ++seen;
         const auto &body = bodies[i];
-        if (i==self || !body.solid || q.feet.y>=body.feet.y+body.height ||
+        if (q.feet.y>=body.feet.y+body.height ||
             q.feet.y+q.height<=body.feet.y) continue;
         const float scale = (body.local || bodies[self].local) ? 1.f : 0.5f;
         const float sum = (body.radius+q.radius)*scale;
@@ -380,6 +445,8 @@ void Actors::collide(const Sweep &q, Contact &best) const
             }
         }
     }
+    stats.candidates+=seen;
+    stats.peak=std::max(stats.peak,seen);
 }
 
 void Collision::sweepWalls(const Sweep &q, Contact &best) const

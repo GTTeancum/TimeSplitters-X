@@ -53,7 +53,7 @@ bool Roster::respawn(unsigned slot)
     auto &game = session.game();
     auto &a = actors[slot];
     const auto &map = game.map();
-    int occupied[108];
+    int occupied[BodyPool::capacity];
     unsigned used = 0;
     for (unsigned i=0; i<count; ++i) {
         if (!actors[i].active) continue;
@@ -84,12 +84,10 @@ bool Roster::respawn(unsigned slot)
     a.pose.consumeTravel = true;
     a.active = true;
     ++a.respawns;
-    bodies[slot].feet = a.feet;
-    bodies[slot].solid = true;
     if (player) {
         game.local().views[slot] = start.view;
         session.resetMovement(slot);
-    }
+    } else if (!session.spawnBody(slot,a.feet)) return false;
     return true;
 }
 
@@ -131,6 +129,7 @@ bool Roster::advanceLives()
         if (!respawn(i)) return false;
         changed = true;
     }
-    return !changed || session.setOtherBodies(bodies.get()+local,count-local);
+    if (changed) session.trackBodies();
+    return true;
 }
 }

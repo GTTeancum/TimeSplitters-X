@@ -40,7 +40,6 @@ void Roster::fall(unsigned victim, const Hit &hit)
         if (standings.firstPoint==~0u) standings.firstPoint = source;
     }
     a.active = false;
-    bodies[victim].solid = false;
     session.game().dropBag(equipment(victim),a.feet);
     a.lastSource = source;
     a.goal = {};
@@ -69,7 +68,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     a.pose = {};
     a.pose.current = {bank.get(a.deathClip),0,a.scale};
     equipment(victim).health = 0;
-    session.solid(victim,false);
+    session.removeBody(victim);
 }
 
 void Roster::rankRound()

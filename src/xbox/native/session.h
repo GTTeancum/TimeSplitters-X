@@ -29,8 +29,8 @@ class Session {
     Pad sampled[4]{};
     ControlProfile profiles[4]{};
     Movement movement[4]{};
-    // The authored character pool includes four local slots and 104 other slots.
-    Body bodies[108]{};
+    BodyPool bodies;
+    bool arriving[BodyPool::capacity]{};
     unsigned bodyCount = 0;
     std::unique_ptr<Pursuit[]> pursuits;
     unsigned pursuitCapacity = 0;
@@ -66,9 +66,11 @@ public:
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue, float left, float right);
     const Movement &motion(unsigned slot) const { return movement[slot]; }
-    void solid(unsigned slot, bool enabled) { if (slot<bodyCount) bodies[slot].solid = enabled; }
-    bool setOtherBodies(const Body *others, unsigned count, unsigned reserve=0);
-    void moveBody(unsigned slot, Point feet) { if (slot<bodyCount) bodies[slot].feet = feet; }
+    bool reserveRoster(unsigned capacity);
+    bool spawnBody(unsigned slot,Point feet);
+    void trackBodies();
+    void removeBody(unsigned slot) { if (slot<bodyCount) bodies.remove(slot); }
+    void moveBody(unsigned slot,Point feet) { if (slot<bodyCount) bodies.move(slot,feet); }
     int waypoint(unsigned slot) const;
     int follow(unsigned slot, int target, Point &destination);
     int followActor(unsigned slot, unsigned actor, Point &destination);

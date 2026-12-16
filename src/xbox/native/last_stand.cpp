@@ -80,9 +80,9 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         if (stand.header.level==8 && !site.choice) a.zombie.clip=518;
         a.pose.current={bank.get(a.zombie.clip ? a.zombie.clip : a.clipOffset+3),0,a.scale};
         a.pose.consumeTravel=true;
-        bodies[slot]={a.feet,.5f,1.8f,true,false};
+        if (!session.spawnBody(slot,a.feet)) return false;
         collectors[slot]={a.feet,&a.inventory,true,false,2};
-        if (!session.setOtherBodies(bodies.get()+local,count-local)) return false;
+        session.trackBodies();
         ++stand.spawns;
         if (extra) ++stand.extras;
         standings.revisions=0;

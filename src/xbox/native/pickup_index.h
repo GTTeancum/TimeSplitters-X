@@ -9,7 +9,7 @@ class PickupIndex {
     enum { bags, goals, recovery, equipment, types=equipment+5 };
     struct Entry {
         uint16_t cellNext, typeNext;
-        uint32_t actors[4]; // Original roster has up to 108 slots.
+        uint32_t actors[(BodyPool::capacity+31)/32];
     };
     std::unique_ptr<Entry[]> entries;
     std::unique_ptr<uint16_t[]> cells, returns;

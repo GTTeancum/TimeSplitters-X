@@ -136,7 +136,7 @@ bool Roster::advanceWaves()
         a.yaw=start.view.yaw;
         a.pose.current={bank.get(a.clipOffset+3),0,a.scale};
         a.pose.consumeTravel=true;
-        bodies[slot]={a.feet,0.5f,1.8f,true,false};
+        if (!session.spawnBody(slot,a.feet)) return false;
         collectors[slot]={a.feet,&a.inventory,true,false,2};
         ++w.spawned;
         ++w.alive;
@@ -145,7 +145,8 @@ bool Roster::advanceWaves()
     }
     if (occupied>wavePeak) wavePeak=occupied;
     if (game.mansionEncounter(occupied)) session.effect(43,1,1);
-    return !changed || session.setOtherBodies(bodies.get()+local,count-local);
+    if (changed) session.trackBodies();
+    return true;
 }
 
 bool Roster::storyEntrance(unsigned slot)
