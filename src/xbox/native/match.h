@@ -3,6 +3,31 @@
 #include "level.h"
 
 namespace tsx {
+struct Inventory {
+    float health = 1, armour = 0;
+    unsigned reserve[15]{}, loaded[15]{};
+    bool owned[33]{true};
+    unsigned selected = 0, autoSwitch = 0;
+    unsigned bag = ~0u, captures = 0;
+    bool leftAvailable = true, keepEmpty = false;
+};
+
+struct Collector {
+    Point feet;
+    Inventory *inventory;
+    bool active, excluded;
+    unsigned team = 0;
+    bool blockBag = false, useFeetHeight = false;
+};
+
+struct ItemEvent {
+    enum Kind { Taken, Returned, BagTaken, BagDelivered } kind;
+    unsigned item, actor, sound, variant;
+    Point position;
+    bool first;
+};
+using ItemNotify = void (*)(const ItemEvent &, void *);
+
 struct MatchSetup {
     unsigned number;
     Rules rules;
@@ -25,21 +50,34 @@ class Match {
         Matrix *pose;
         uint16_t rooms[10];
     };
+    struct ItemState {
+        float low, high;
+        uint32_t takenAt;
+    };
     World world;
     Level level;
     LocalPlayers players{};
     std::unique_ptr<Prop[]> props;
     std::unique_ptr<Pickup[]> pickups;
+    std::unique_ptr<ItemState[]> states;
+    Inventory inventory[4]{};
     std::unique_ptr<Placement[]> items;
     std::unique_ptr<Matrix[]> transforms;
     Matrix lightDirections{};
     float spin = 0;
+    unsigned mode = 0, number = 0;
     bool story = false;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;
     bool place(unsigned index, Matrix *pose, const MatchSetup &setup);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     void advanceItems(float gameTicks, uint32_t levelTicks);
+    bool tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors, unsigned count,
+                   Random &rng, ItemNotify notify, void *context);
+    Inventory &equipment(unsigned slot) { return inventory[slot]; }
+    bool available(unsigned i) const {
+        return players.count && i<pickupCount && items[propCount-pickupCount+i].object.playerMask;
+    }
     LocalPlayers &local() { return players; }
     const Level &map() const { return level; }
     unsigned itemCount() const { return pickupCount; }

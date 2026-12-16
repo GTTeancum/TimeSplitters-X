@@ -75,6 +75,14 @@ bool Match::place(unsigned index, Matrix *pose, const MatchSetup &setup)
         if (lights) lights[i] = light;
     }
     Bounds b = rotatedBounds(mesh->bounds(),root);
+    if (pickup) {
+        // Collection uses the authored floor anchor, independent of hover,
+        // display scale and the extra visual height applied to a model.
+        const auto &box = mesh->bounds();
+        auto &state = states[index-(propCount-pickupCount)];
+        const float y = level.waypoint(pickup->location->waypoint).position.y;
+        state = {y+box.minY-0.4f,y+box.maxY+0.4f,0};
+    }
     if (pickup && spins(*pickup,story)) {
         // Keep every orientation in the original room list throughout the cycle.
         const float dx = std::max(p.x-b.lower.x,b.upper.x-p.x);
@@ -113,11 +121,15 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         (setup.modelCount && !setup.models)) return false;
     display.drain();
     spin = 0;
-    story = setup.rules.mode==7;
+    mode = setup.rules.mode;
+    number = setup.number;
+    story = mode==7;
+    for (auto &inv : inventory) inv = {};
     lightDirections = setup.lightDirections;
     players = {};
     props.reset();
     pickups.reset();
+    states.reset();
     items.reset();
     transforms.reset();
     propCount = pickupCount = capacity = 0;
@@ -126,6 +138,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     const unsigned maxItems = level.pickupCount()*2;
     pickups.reset(new(std::nothrow) Pickup[maxItems]);
     if (!level.selectItems(setup.selection,pickups.get(),maxItems,pickupCount,sequence)) return false;
+    states.reset(new(std::nothrow) ItemState[pickupCount]);
+    if (pickupCount && !states) return false;
     propCount = pickupCount;
     for (unsigned i=0; i<level.propCount(); ++i) if (level.prop(i)) ++propCount;
     World::Limits limits = setup.dynamic;

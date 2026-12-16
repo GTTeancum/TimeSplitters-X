@@ -44,8 +44,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(Catalog)==3876);
-    if (std::memcmp(h->magic,"XLV2",4) || h->level!=number || h->story!=story ||
+    static_assert(sizeof(Catalog)==4068);
+    if (std::memcmp(h->magic,"XLV3",4) || h->level!=number || h->story!=story ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
         sizeof(Header)+sizeof(Catalog)+uint64_t(h->nodes)*sizeof(Waypoint)+uint64_t(h->arcs)*sizeof(Connection)+
         uint64_t(h->starts)*sizeof(Start)+uint64_t(h->props)*sizeof(PropLocation)+
@@ -57,6 +57,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     auto *items = reinterpret_cast<PickupLocation *>(objects+h->props);
     const auto *table = reinterpret_cast<const Catalog *>(items+h->pickups);
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
+    for (const auto &c : table->choices) if (c.group>=15) return false;
     for (unsigned i=0; i<h->nodes; ++i)
         if (points[i].first>h->arcs || points[i].neighbors>h->arcs-points[i].first) return false;
     for (unsigned i=0; i<h->arcs; ++i) if (links[i].to>=h->nodes) return false;

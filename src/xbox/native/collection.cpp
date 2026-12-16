@@ -1,0 +1,154 @@
+#include "match.h"
+#include <algorithm>
+
+namespace tsx {
+namespace {
+void credit(const Level &level, Inventory &inv, unsigned group, unsigned amount)
+{
+    const unsigned limit = level.limit(group);
+    const unsigned space = limit-std::min(limit,inv.loaded[group]);
+    unsigned &reserve = inv.reserve[group];
+    reserve = std::min(reserve,space);
+    reserve += std::min(amount,space-reserve);
+}
+
+unsigned itemSound(unsigned selected)
+{
+    if ((selected>=7 && selected<=10) || selected==17) return 134;
+    if (selected>=18 && selected<=20) return 183;
+    return selected==32 ? 135 : 133;
+}
+
+unsigned objectiveSound(unsigned level)
+{
+    switch (level) {
+    case 23: return 223;
+    case 21: return 224;
+    case 14: return 225;
+    case 2: return 226;
+    case 5: return 227;
+    case 9: return 228;
+    case 8: return 229;
+    case 24: return 230;
+    case 27: return 231;
+    default: return 0;
+    }
+}
+
+bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemEvent &event)
+{
+    switch (p.category) {
+    case 4:
+        if (inv.health>=1) return false;
+        inv.health = std::min(1.f,inv.health+p.location->restore);
+        event.sound = 184;
+        break;
+    case 8:
+        if (inv.armour>=1) return false;
+        inv.armour = std::min(1.f,inv.armour+p.location->restore);
+        event.sound = 185;
+        break;
+    case 2: {
+        if (!p.value || p.value>32 || inv.selected>32 || p.group>=15) return false;
+        credit(level,inv,p.group,p.amount);
+        event.first = !inv.owned[p.value];
+        inv.owned[p.value] = true;
+        const auto &next = level.equipment(p.value);
+        const auto &current = level.equipment(inv.selected);
+        const bool preferred = next.rank<=current.rank;
+        const bool allowed = inv.autoSwitch==0 || (inv.autoSwitch==2 && preferred);
+        const bool usable = inv.reserve[p.group] || inv.loaded[p.group] || inv.keepEmpty;
+        if (local ? allowed && usable && (inv.leftAvailable || next.primary!=current.primary)
+                  : preferred) inv.selected = p.value;
+        event.sound = itemSound(inv.selected);
+        break;
+    }
+    case 32:
+        if (p.group>=15) return false;
+        credit(level,inv,p.group,p.value);
+        event.sound = 183;
+        break;
+    default:
+        return false;
+    }
+    if (!local) event.sound = 0;
+    return true;
+}
+}
+
+// Actors are ordered by slot, local players first. The first successful
+// collection wins even when multiple players reach the same item in one tick.
+bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors,
+                      unsigned count, Random &rng, ItemNotify notify, void *context)
+{
+    if (!players.count || !actors || count<players.count || !notify) return false;
+    if (!(gameTicks>0)) return gameTicks==0;
+    for (unsigned a=players.count; a<count; ++a)
+        if (actors[a].active && !actors[a].inventory) return false;
+    const unsigned first = propCount-pickupCount;
+    for (unsigned i=0; i<pickupCount; ++i) {
+        auto &placement = items[first+i];
+        auto &state = states[i];
+        if (placement.object.playerMask || story || pickups[i].category==1 ||
+            levelTicks-state.takenAt<900u) continue;
+        placement.object.playerMask = 15;
+        const Pickup &p = pickups[i];
+        Point pos = level.waypoint(p.location->waypoint).position;
+        pos.y += p.height+(p.category==8 ? 0.5f : 0.f);
+        unsigned views = 0;
+        for (unsigned r=0; r<placement.roomCount; ++r)
+            views |= world.graph().viewMask(placement.rooms[r]);
+        // Offscreen respawns consume no effect random numbers.
+        notify({ItemEvent::Returned,i,~0u,0,views ? rng.next()&3u : ~0u,pos,false},context);
+    }
+    advanceItems(gameTicks,levelTicks);
+    for (unsigned i=0; i<pickupCount; ++i) {
+        if (!available(i)) continue;
+        const Pickup &p = pickups[i];
+        const auto &state = states[i];
+        const Point anchor = level.waypoint(p.location->waypoint).position;
+        for (unsigned a=0; a<count; ++a) {
+            const auto &actor = actors[a];
+            const bool local = a<players.count;
+            if (!actor.active || actor.excluded || (!local && (story || mode==6))) continue;
+            const Point feet = local ? players.views[a].feet : actor.feet;
+            const float y = feet.y-(local || actor.useFeetHeight ? 0.f : 0.35f);
+            if (y<state.low || y>state.high) continue;
+            const float x = feet.x-anchor.x, z = feet.z-anchor.z;
+            if (x*x+z*z>=1.f) continue;
+            ItemEvent event{ItemEvent::Taken,i,a,0,0,feet,false};
+            auto &inv = local ? inventory[a] : *actor.inventory;
+            if (p.category==1) {
+                if (actor.blockBag || inv.bag!=~0u || (mode!=1 && actor.team==p.group)) continue;
+                inv.bag = i;
+                inv.leftAvailable = false;
+                items[first+i].object.playerMask = 0;
+                event.kind = ItemEvent::BagTaken;
+                event.sound = story ? objectiveSound(number) : 232;
+                notify(event,context);
+                break;
+            }
+            if (p.category==16) {
+                if (mode==1 || inv.bag>=pickupCount || actor.team!=p.group) continue;
+                const unsigned bag = inv.bag;
+                if (pickups[bag].category!=1) return false;
+                if (pickups[bag].group!=actor.team) ++inv.captures;
+                inv.bag = ~0u;
+                inv.leftAvailable = true;
+                if (mode!=5) items[first+bag].object.playerMask = 15;
+                event.kind = ItemEvent::BagDelivered;
+                event.variant = bag;
+                event.sound = 233;
+                notify(event,context);
+                continue;
+            }
+            if (!take(level,p,inv,local,event)) continue;
+            items[first+i].object.playerMask = 0;
+            states[i].takenAt = levelTicks;
+            notify(event,context);
+            break;
+        }
+    }
+    return true;
+}
+}

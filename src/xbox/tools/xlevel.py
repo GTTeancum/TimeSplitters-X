@@ -90,6 +90,11 @@ def pickup_catalog(image, number):
         catalog.extend(struct.pack("<5I", model, box, group, amount, single))
     for i in range(320, 385):
         catalog.extend(struct.pack("<48s", image.model(i)[2]))
+    for i in range(15):
+        catalog.extend(struct.pack("<I", *image.read("I", 0x3661a0+8*i)))
+    for i in range(33):
+        rank, _, right = image.read("3h", 0x3690f8+8*i)
+        catalog.extend(struct.pack("<Hh", rank, right))
     return catalog
 
 
@@ -111,7 +116,7 @@ def level_file(image, number, story, setup, data, path):
         row = list(image.read("Ii9I", setup[4]+48*i))
         row[6] = ids[row[6]]
         pickups.extend(struct.pack("<Ii9I", *row))
-    header = struct.pack("<4s5Ii8I", b"XLV2", number, int(story), title, tune, color,
+    header = struct.pack("<4s5Ii8I", b"XLV3", number, int(story), title, tune, color,
                          sky, glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//84, len(pickups)//44)
     with path.open("xb") as out:

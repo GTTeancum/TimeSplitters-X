@@ -39,7 +39,7 @@ struct PickupLocation {
     uint32_t modes;
     int32_t model;
     uint32_t category;
-    float delay;
+    float restore;
     uint32_t settings[2], waypoint;
     float transform[4];
 };
@@ -54,6 +54,7 @@ struct Pickup {
     unsigned model, category, value, group, amount;
     float height, roll, phase, scale;
 };
+struct EquipmentRule { uint16_t rank; int16_t primary; };
 struct SpawnRequest {
     unsigned slot, team;
     bool ai;
@@ -76,6 +77,8 @@ class Level {
         uint8_t sets[18][5], padding[2];
         Choice choices[33];
         char names[65][48];
+        uint32_t capacity[15];
+        EquipmentRule equipment[33];
     };
     struct Header {
         char magic[4];
@@ -115,6 +118,8 @@ public:
     const PropLocation *prop(unsigned i) const;
     unsigned pickupCount() const { return header ? header->pickups : 0; }
     const PickupLocation *pickup(unsigned i) const;
+    unsigned limit(unsigned group) const { return catalog->capacity[group]; }
+    const EquipmentRule &equipment(unsigned id) const { return catalog->equipment[id]; }
     bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
                      unsigned &count, Random &rng) const;
 };
