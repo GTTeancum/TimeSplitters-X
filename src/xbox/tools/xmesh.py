@@ -389,6 +389,18 @@ def room_sections(ordered, vertices, indices):
             if len(points) == limit:
                 finish()
     finish()
+    # Store leaves first, then the union of each consecutive eight boxes.
+    # The last tier fits in one group. The Xbox derives offsets from the
+    # section count and needs no per-node child pointers or draw remapping.
+    level = list(struct.iter_unpack("<6f", boxes))
+    while len(level) > 8:
+        parents = []
+        for first in range(0, len(level), 8):
+            axes = zip(*level[first:first+8])
+            parent = tuple((min if k < 3 else max)(axis) for k, axis in enumerate(axes))
+            boxes.extend(struct.pack("<6f", *parent))
+            parents.append(parent)
+        level = parents
     return draws, parts, boxes
 
 
@@ -776,7 +788,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS2", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS3", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

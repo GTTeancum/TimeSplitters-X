@@ -35,6 +35,22 @@ struct Draw {
 // Parent is an earlier rig entry, or a source palette slot for channel 255.
 struct RigBone { uint8_t channel, output; int16_t parent; };
 struct LocalBounds { float minX, minY, minZ, maxX, maxY, maxZ; };
+// Opaque sections are a forest with at most eight roots. A 16-bit
+// section index needs at most six levels of three bits each.
+struct RoomTree {
+    struct Level { unsigned offset,count; };
+    Level levels[6];
+    unsigned top=0,boxes=0;
+    explicit RoomTree(unsigned count) {
+        for (;;) {
+            levels[top]={boxes,count};
+            boxes+=count;
+            if (count<=8) break;
+            count=(count+7)/8;
+            ++top;
+        }
+    }
+};
 struct PartShape { struct Sphere { float x,y,z,radius; } slots[3]; };
 // draw and first are used only to verify topology at load time. The CPU
 // consumes packed point references followed by byte-sized corner indices.

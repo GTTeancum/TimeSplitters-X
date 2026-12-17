@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMS2")
+    count, offset, stride = header(geometry, "<4sIII", b"XMS3")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -204,7 +204,11 @@ def check_install(stage):
                         raise ValueError(f"Invalid room shader in {path.name} room {room}")
                     # Room meshes have no rig or skeletal shape records.
                     rig, shapes, nodes, faces = struct.unpack("<I24xIII", src.read(40))
-                    end = src.tell()-entries[asset, room]+24*nodes+4*faces+24*(parts-1)
+                    boxes = level_size = parts-1
+                    while level_size > 8:
+                        level_size = (level_size+7)//8
+                        boxes += level_size
+                    end = src.tell()-entries[asset, room]+24*nodes+4*faces+24*boxes
                     if rig or shapes or end>vertex_start or len(hierarchy)!=parts:
                         raise ValueError(f"Invalid room bounds in {path.name} room {room}")
                     covered = 0
@@ -256,7 +260,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-20")):
+                                                b"TSX-NATIVE-21")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

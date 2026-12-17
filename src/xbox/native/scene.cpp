@@ -144,39 +144,75 @@ unsigned Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,u
     for (unsigned v=0;v<4;++v) head[v]=uint16_t(limit);
     unsigned following=0,visible=0;
     constexpr unsigned population[]={0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4};
-    // Store only changes in visibility. Each camera gets alternating
-    // start and exclusive end indices, terminated by the room limit.
-    for (unsigned i=limit;i--;) {
-        const auto &box=boxes[i];
-        unsigned keep=views;
-        for (const auto &plane:edges) {
-            auto support=[](const float *axis,float lo,float hi) {
-                const auto a=_mm_loadu_ps(axis);
-                return _mm_max_ps(_mm_mul_ps(a,_mm_set1_ps(lo)),_mm_mul_ps(a,_mm_set1_ps(hi)));
-            };
-            const auto x=support(plane.x,box.minX,box.maxX);
-            const auto y=support(plane.y,box.minY,box.maxY);
-            const auto z=support(plane.z,box.minZ,box.maxZ);
-            const auto d=_mm_add_ps(_mm_add_ps(x,y),_mm_add_ps(z,_mm_loadu_ps(plane.w)));
-            keep&=~unsigned(_mm_movemask_ps(_mm_cmplt_ps(d,_mm_setzero_ps())));
-            if (!keep) break;
-        }
-        ++stats.roomSections;
+    // Visit intervals back to front. A whole subtree can contribute a
+    // single transition for each camera, even with different view masks.
+    auto emit=[&](unsigned first,unsigned stop,unsigned keep) {
         visible|=keep;
-        stats.sectionViews+=population[keep];
-        auto &after=layer.boundaries[i+1];
-        auto &part=layer.boundaries[i];
+        stats.sectionViews+=population[keep]*(stop-first);
+        auto &after=layer.boundaries[stop];
         const unsigned skipped=population[views&~keep];
-        stats.skippedSections+=skipped;
-        stats.skippedTriangles+=skipped*(after.triangles-part.triangles);
-        // The implicit end at limit is already present. Each other
-        // transition at i+1 belongs to the cameras whose bit changed.
-        for (unsigned m=i+1==limit ? 0 : (keep^following);m;m&=m-1) {
+        stats.skippedSections+=skipped*(stop-first);
+        stats.skippedTriangles+=skipped*(after.triangles-layer.boundaries[first].triangles);
+        for (unsigned m=stop==limit ? 0 : (keep^following);m;m&=m-1) {
             const unsigned v=__builtin_ctz(m);
             after.next[v]=head[v];
-            head[v]=uint16_t(i+1);
+            head[v]=uint16_t(stop);
         }
         following=keep;
+    };
+    const RoomTree tree(limit);
+    struct Cursor { unsigned first,stop,partial,inside; };
+    Cursor stack[6];
+    unsigned level=tree.top;
+    stack[level]={0,tree.levels[level].count,views,0};
+    for (;;) {
+        auto &cursor=stack[level];
+        if (cursor.stop==cursor.first) {
+            if (level==tree.top) break;
+            ++level;
+            continue;
+        }
+        const unsigned i=--cursor.stop;
+        const auto &box=boxes[tree.levels[level].offset+i];
+        unsigned keep=cursor.partial,inside=keep;
+        // The far support point rejects the box. On internal nodes the
+        // opposite point proves containment for the entire descendant set.
+        for (const auto &plane:edges) {
+            auto support=[level](const float *axis,float lo,float hi,__m128 &nearPoint) {
+                const auto a=_mm_loadu_ps(axis);
+                const auto l=_mm_mul_ps(a,_mm_set1_ps(lo)),h=_mm_mul_ps(a,_mm_set1_ps(hi));
+                if (level) nearPoint=_mm_min_ps(l,h);
+                return _mm_max_ps(l,h);
+            };
+            __m128 nx,ny,nz;
+            const auto x=support(plane.x,box.minX,box.maxX,nx);
+            const auto y=support(plane.y,box.minY,box.maxY,ny);
+            const auto z=support(plane.z,box.minZ,box.maxZ,nz);
+            auto outside=[&](__m128 a,__m128 b,__m128 c) {
+                const auto d=_mm_add_ps(_mm_add_ps(a,b),_mm_add_ps(c,_mm_loadu_ps(plane.w)));
+                return unsigned(_mm_movemask_ps(_mm_cmplt_ps(d,_mm_setzero_ps())));
+            };
+            keep&=~outside(x,y,z);
+            if (!keep) break;
+            if (level) inside&=~outside(nx,ny,nz);
+        }
+        if (!level) {
+            ++stats.roomSections;
+            emit(i,i+1,cursor.inside|keep);
+            continue;
+        }
+        ++stats.roomBranches;
+        inside&=keep;
+        if (keep==inside) {
+            const unsigned span=1u<<(3*level);
+            const unsigned first=i*span,stop=std::min(limit,first+span);
+            stats.resolvedSections+=stop-first;
+            emit(first,stop,cursor.inside|inside);
+            continue;
+        }
+        --level;
+        stack[level]={i*8,std::min(tree.levels[level].count,i*8+8),
+                      keep&~inside,cursor.inside|inside};
     }
     for (;following;following&=following-1) {
         const unsigned v=__builtin_ctz(following);

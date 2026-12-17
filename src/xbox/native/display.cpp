@@ -179,6 +179,9 @@ void Display::report()
         Decimal(submits.skippedSections*perFrame).text,Decimal(submits.skippedTriangles*perFrame).text,
         Decimal(submits.roomSpans*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:roomTree] branchesPerFrame=%s sectionsResolvedByBranchesPerFrame=%s\n",
+        Decimal(submits.roomBranches*perFrame).text,Decimal(submits.resolvedSections*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:glassDraw] filteredPerFrame=%s replaysPerFrame=%s emptyGroupsPerFrame=%s\n",
         Decimal(submits.glassPackets*perFrame).text,Decimal(submits.glassReplays*perFrame).text,
         Decimal(submits.glassSkipped*perFrame).text));
@@ -451,6 +454,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.visibleRooms += stats.visibleRooms;
     submits.roomRuns += stats.roomRuns;
     submits.roomSections += stats.roomSections;
+    submits.roomBranches += stats.roomBranches;
+    submits.resolvedSections += stats.resolvedSections;
     submits.sectionViews += stats.sectionViews;
     submits.skippedSections += stats.skippedSections;
     submits.skippedTriangles += stats.skippedTriangles;

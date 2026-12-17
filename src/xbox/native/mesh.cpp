@@ -11,7 +11,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS2",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS3",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -200,13 +200,23 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
                        static_cast<const uint8_t *>(storage);
     if (uint64_t(start)+sizeof(AmbientIndex)>m->vertexStart) return nullptr;
     const auto &tree = m->ambient();
+    const RoomTree sections(room ? m->partCount-1 : 0);
     if (uint64_t(start)+sizeof(AmbientIndex)+uint64_t(tree.count)*sizeof(AmbientNode)+
         uint64_t(tree.faces)*sizeof(AmbientFace)+
-        (room ? (m->partCount-1)*sizeof(LocalBounds) : 0)>m->vertexStart) return nullptr;
-    if (room) for (unsigned i=0;i+1<m->partCount;++i) {
-        const auto &box=m->roomBoxes()[i];
-        if (!(box.minX<=box.maxX && box.minY<=box.maxY && box.minZ<=box.maxZ))
-            return nullptr;
+        sections.boxes*sizeof(LocalBounds)>m->vertexStart) return nullptr;
+    if (room) for (unsigned level=0;level<=sections.top;++level) {
+        const auto &tier=sections.levels[level];
+        const auto *boxes=m->roomBoxes()+tier.offset;
+        for (unsigned i=0;i<tier.count;++i) {
+            const auto &box=boxes[i];
+            if (!(box.minX<=box.maxX && box.minY<=box.maxY && box.minZ<=box.maxZ))
+                return nullptr;
+            if (level==sections.top) continue;
+            const auto &parent=m->roomBoxes()[sections.levels[level+1].offset+i/8];
+            if (!(parent.minX<=box.minX && parent.minY<=box.minY && parent.minZ<=box.minZ &&
+                  parent.maxX>=box.maxX && parent.maxY>=box.maxY && parent.maxZ>=box.maxZ))
+                return nullptr;
+        }
     }
     unsigned covered=0;
     for (unsigned i=0;i<tree.count;++i) {
