@@ -59,7 +59,8 @@ struct Voice {
     {
         // Default one-shots retain a minimum level even beyond 50 units.
         // Quantize before panning, then let the APU mix the stereo bins.
-        constexpr float floor=1024,full=8191;
+        constexpr float full=8191;
+        const float floor=level.ambient ? 0.f : 1024.f;
         const int base=int(floor)+int((cue->gain/100.f)*(full-floor)*level.reach);
         const int left=level.pan>0 ? int(base*(1-level.pan)) : base;
         const int right=level.pan<0 ? int(base+base*level.pan) : base;
@@ -68,7 +69,7 @@ struct Voice {
         float hz = cue->rate * level.pitch;
         if (!(hz>=188 && hz<=191983)) return false;
         const unsigned rate=unsigned(hz+.5f);
-        if (IDirectSoundBuffer_SetFrequency(buffer,rate)<0) return false;
+        if (frequency!=rate && IDirectSoundBuffer_SetFrequency(buffer,rate)<0) return false;
         frequency=rate;
         return IDirectSoundBuffer_SetMixBinVolumes(buffer,&route)>=0;
     }
@@ -200,6 +201,13 @@ struct Audio::Mixer {
     std::unique_ptr<unsigned char[]> storage;
     std::unique_ptr<Music> song;
     Voice voices[VoiceCount];
+    struct Emitter {
+        Handle voice;
+        Point source;
+        float gain,range;
+        SoundLevel last;
+    } emitters[6]{};
+    unsigned emitterCount=0;
     uint32_t started[(CueCount+31)/32]{};
     unsigned distinct=0;
     Point forward{},right{};
@@ -221,6 +229,7 @@ struct Audio::Mixer {
     void reset()
     {
         distinct=0;
+        emitterCount=0;
         std::memset(started,0,sizeof started);
         hasBasis=false;
         // Destroy all external PCM bindings before returning the sample pool.
@@ -386,21 +395,30 @@ bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Poin
     const uint32_t bit=1u<<(cue%32);
     if (word&bit) { ++m.stats.duplicates; return true; }
     if (m.distinct<100) { word|=bit; ++m.distinct; }
+    const auto level=source ? spatial(gain,players,*source,50,false) : SoundLevel{gain,gain,1};
+    return play(cue,level,1)!=0;
+}
+
+SoundLevel Audio::spatial(float gain,const LocalPlayers &players,const Point &position,
+                          float range,bool ambient)
+{
+    auto &m=*mixer;
+    const Point *source=&position;
     SoundLevel level{gain,gain,1};
-    if (source && players.count) {
-        ++m.stats.positioned;
-        constexpr float range=50;
+    level.ambient=ambient;
+    if (players.count) {
+        if (!ambient) ++m.stats.positioned;
         float nearest=range*range;
         for (unsigned i=0;i<players.count;++i) {
             const auto &p=players.views[i].eye;
             const float x=source->x-p.x,y=source->y-p.y,z=source->z-p.z;
             nearest=(std::min)(nearest,x*x+y*y+z*z);
         }
-        if (nearest==range*range) ++m.stats.beyondRange;
+        if (nearest==range*range && !ambient) ++m.stats.beyondRange;
         level.reach=(range-std::sqrt(nearest))/range;
         // Split screens share a centered mix. A single listener uses
         // the camera's right and back axes, including its current tilt.
-        if (players.count==1) {
+        if (players.count==1 && (!ambient || level.reach>0)) {
             const auto &v=players.views[0];
             const float heading=v.yaw+v.yawOffset,tilt=v.pitch+v.pitchOffset;
             if (!m.hasBasis || m.heading!=heading || m.tilt!=tilt) {
@@ -418,11 +436,44 @@ bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Poin
             const float square=right*right+back*back;
             if (square>0) {
                 level.pan=std::clamp(right/std::sqrt(square),-1.f,1.f);
-                if (level.pan!=0) ++m.stats.panned;
+                if (level.pan!=0 && !ambient) ++m.stats.panned;
             }
         }
     }
-    return play(cue,level,1)!=0;
+    return level;
+}
+
+bool Audio::ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range)
+{
+    if (!mixer || mixer->emitterCount>=6 || !(range>0)) return false;
+    auto &m=*mixer;
+    const auto level=spatial(gain,players,source,range,true);
+    const Handle voice=play(cue,level,2);
+    if (!voice) { ++m.stats.loopErrors; return false; }
+    // Some authored sources use a short blank sample with a normal end.
+    // Let it expire. Only the bank's actual repeating regions stay resident.
+    if (m.table[cue].loop!=NoLoop) {
+        m.emitters[m.emitterCount++]={voice,source,gain,range,level};
+        ++m.stats.loops;
+    }
+    return true;
+}
+
+void Audio::listeners(const LocalPlayers &players)
+{
+    if (!mixer || mixer->paused) return;
+    auto &m=*mixer;
+    for (unsigned i=0;i<m.emitterCount;++i) {
+        auto &e=m.emitters[i];
+        const auto level=spatial(e.gain,players,e.source,e.range,true);
+        if (!level.reach) ++m.stats.loopSilent;
+        // The APU keeps sample phase even while the listener is out of range.
+        if (level.reach==e.last.reach && level.pan==e.last.pan) continue;
+        if (update(e.voice,level)) {
+            e.last=level;
+            ++m.stats.loopUpdates;
+        } else ++m.stats.loopErrors;
+    }
 }
 
 Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
@@ -452,6 +503,7 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     }
     auto &c = m.table[cue];
     best->cue = &c;
+    best->frequency=0;
     auto &b = best->buffer;
     if (IDirectSoundBuffer_SetBufferData(b,m.data[cue],c.samples*2)<0 ||
         (c.loop!=NoLoop && IDirectSoundBuffer_SetLoopRegion(b,c.loop*2,(c.samples-c.loop)*2)<0) ||

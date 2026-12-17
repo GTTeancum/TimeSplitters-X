@@ -8,6 +8,22 @@
 #include "../pbkit/ts_scan.h"
 
 namespace tsx {
+namespace {
+// Authored lvSoundsRestart sources. Repeated cue IDs share PCM but have
+// distinct playback positions and independent listener gains.
+struct LevelSound { unsigned map; uint16_t cue; Point source; float range; };
+constexpr LevelSound ambience[]{
+    {11,4,{42.5f,3.4f,-22.5f},15},
+    {11,4,{16.4f,.7f,4.1f},15},
+    {11,5,{21.5f,3.7f,-39.3f},15},
+    {21,16,{4.71f,9.69f,30.64f},15},
+    {21,16,{7.f,4.65f,34.16f},15},
+    {21,15,{3.97f,13.31f,1.43f},5},
+    {17,1,{12.09f,2.69f,9.41f},20},
+    {17,1,{30.28f,2.61f,27.75f},20}
+};
+}
+
 bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                     ItemNotify notify, void *context, const ControlProfile *controls)
 {
@@ -43,7 +59,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
-    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5;
+    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5+sizeof(ambience)/sizeof(*ambience);
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -84,6 +100,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (attached) for (unsigned id=191;id<=195;++id) cues[total++]=uint16_t(id);
     if (burst || attached) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
+    for (const auto &s:ambience) if (s.map==setup.number) cues[total++]=s.cue;
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     char selection[96];
     const int length=std::snprintf(selection,sizeof selection,
@@ -93,6 +110,9 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;
     gain = sound.effects;
+    for (const auto &s:ambience)
+        if (s.map==setup.number && !audio.ambience(s.cue,gain,match.local(),s.source,s.range))
+            ++counters.missedCues;
     listener = notify;
     recipient = context;
     pads.poll();
@@ -243,6 +263,10 @@ void Session::closeSegment()
         a.events,a.duplicates,a.positioned,a.panned,a.beyondRange,
         a.events ? micros(a.eventCycles/a.events) : 0,micros(a.peakEventCycles));
     if (events>0 && unsigned(events)<sizeof line) xboxLogWrite(line,unsigned(events));
+    const int loops=std::snprintf(line,sizeof line,
+        "[TS:ambience] loops=%u gainUpdates=%u silentSourceFrames=%u errors=%u\n",
+        a.loops,a.loopUpdates,a.loopSilent,a.loopErrors);
+    if (loops>0 && unsigned(loops)<sizeof line) xboxLogWrite(line,unsigned(loops));
     const int mixer=std::snprintf(line,sizeof line,
         "[TS:audio] services=%u avgServiceUs=%u peakServiceUs=%u statusChecks=%u retries=%u "
         "fullPoolChecks=%u musicReturns=%u peakReadUs=%u\n",
@@ -453,6 +477,7 @@ bool Session::submit(const Placement *objects,
 {
     if (!active || !pending || remaining) return false;
     pending = false;
+    audio.listeners(match.local());
     counters.audio = audio.service();
     display.recordSimulation(time.level-frameStartTick,__builtin_ia32_rdtsc()-frameStartCycles);
     return match.render(display,objects,count,clearColor,display.nextFrame(),

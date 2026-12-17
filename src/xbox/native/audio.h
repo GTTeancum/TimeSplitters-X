@@ -8,6 +8,7 @@ struct LocalPlayers;
 struct SoundLevel {
     float left = 1, right = 1, pitch = 1;
     float reach = 1, pan = 0;
+    bool ambient = false;
 };
 struct AudioStats {
     unsigned active, peak, stolen, rejected, missing, deviceErrors, sampleBytes;
@@ -15,6 +16,7 @@ struct AudioStats {
     unsigned completions, worstReadUs, statusChecks, retries, pressureChecks;
     unsigned services, peakServiceUs;
     unsigned events, duplicates, positioned, panned, beyondRange;
+    unsigned loops, loopUpdates, loopSilent, loopErrors;
     uint64_t eventCycles, peakEventCycles;
     uint64_t serviceCycles;
 };
@@ -22,6 +24,8 @@ struct AudioStats {
 class Audio {
     struct Mixer;
     std::unique_ptr<Mixer> mixer;
+    SoundLevel spatial(float gain,const LocalPlayers &players,const Point &source,
+                       float range,bool ambient);
 public:
     Audio();
     ~Audio();
@@ -31,6 +35,8 @@ public:
     using Handle = uint32_t;
     void beginFrame();
     bool event(unsigned cue,float gain,const LocalPlayers &players,const Point *source);
+    bool ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range);
+    void listeners(const LocalPlayers &players);
     Handle play(unsigned cue, SoundLevel level, unsigned priority);
     bool update(Handle sound, SoundLevel level);
     void stop(Handle sound);
