@@ -230,6 +230,9 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     setup.number=story ? mission.number : game.maps[game.map].number;
     setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
                  (teams ? 1u : 0u)|(!story && game.radar ? 2u : 0u)};
+    // Standard arcade starts use the first weapon in the active set.
+    // Story, Last Stand and challenges supply their own equipment rules.
+    if (game.mode>=1 && game.mode<=5) setup.rules.flags|=0x200u;
     setup.selection.teamMask=teams ? 6 : 0;
     setup.players=game.players;
     setup.timeLimitTicks=story ? 0 : game.minutes*3600;

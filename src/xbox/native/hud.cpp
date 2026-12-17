@@ -401,8 +401,8 @@ void Hud::Plan::label(Label &line,int x,int y,int align)
 
 void Hud::Plan::panel(int x,int y,int w,uint32_t rgb,Label &title,Label &number)
 {
-    rect(x,y,w,9,0x70000000|rgb,0x70000000|rgb);
-    rect(x,y+9,w,13,0x70000000|rgb,0x08000000|rgb);
+    rect(x,y,w,9,0x80000000|rgb,0x80000000|rgb);
+    rect(x,y+9,w,13,0x80000000|rgb,0x08000000|rgb);
     label(title,x+w/2,y+1);
     label(number,x+w/2,y+10);
 }
@@ -460,7 +460,11 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         b.label(gameplay->challenge,hudX(320),8);
         if (r.objective.deadline) b.label(gameplay->deadline,hudX(320),24);
     } else if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
-        const uint32_t rgb=playerColor(a.settings);
+        // Independent players have a slot color even when all team IDs
+        // are zero. Explicit character colors and team assignments win.
+        constexpr uint32_t slots[]={0x207f20,0x20207f,0x602020,0x60207f};
+        const uint32_t rgb=(r.rules.flags&1) || a.settings.hudColor ?
+                           playerColor(a.settings) : slots[slot];
         int y=win.top+(sy ? 14 : 26);
         int score=r.standings.teams[a.teamRank].score;
         if (st.score!=score) { st.score=score; st.scoreTicks=304; }
