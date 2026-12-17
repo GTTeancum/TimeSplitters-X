@@ -375,7 +375,8 @@ void Effects::light(World &world)
 void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigned count,unsigned tick)
 {
     lineCode=pulseCode={};
-    for (unsigned v=0;v<viewCount;++v) streaks[v].count=streaks[v].pulseCount=0;
+    for (unsigned v=0;v<viewCount;++v)
+        streaks[v].count=streaks[v].pulseCount=streaks[v].runs=0;
     if (count>flightLimit) { viewCount=0; return; }
     if (!count || !viewCount) return;
     // Four camera lanes produce one mask per segment. No screen positions,
@@ -438,29 +439,77 @@ void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigne
         }
         for (;mask;mask&=mask-1) {
             auto &list=streaks[__builtin_ctz(mask)];
+            if (!list.count || bool(list.entries[list.count-1].style)!=bool(style))
+                ++list.runs;
             list.entries[list.count++]={uint8_t(style),uint8_t(i)};
             if (!line) ++list.pulseCount;
         }
     }
 }
 
-bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
+bool Effects::drawViews(Commands &out,const Camera *cameras,unsigned players)
+{
+    if (!viewCount || players!=viewCount) return false;
+    bool particles=false,pulse=false;
+    unsigned longest=0;
+    for (unsigned v=0;v<players;++v) {
+        const auto &list=streaks[v];
+        if (list.runs>longest) {
+            longest=list.runs;
+            pulse=list.entries[0].style!=0;
+        }
+        stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
+        if (frame->lists[v].count || list.count) ++stats.activeViews;
+        if (!frame->lists[v].count) continue;
+        if (!Geometry::beginBillboards(out,cameras[v].view,particles ? nullptr : &particleCode))
+            return false;
+        if (!particles) ++stats.particleLoads;
+        particles=true;
+        if (!drawParticles(out,cameras[v],v)) return false;
+    }
+    if (!particles && !longest) return true;
+
+    // Each camera alternates between line and pulse programs. Starting with
+    // the longest sequence fits every shorter sequence even if it skips
+    // the first pass. A tie with opposite starts needs one additional pass.
+    unsigned cursor[4]{};
+    bool pending=longest!=0;
+    while (pending) {
+        pending=false;
+        auto *program=pulse ? &pulseCode : &lineCode;
+        for (unsigned v=0;v<players;++v) {
+            const auto &list=streaks[v];
+            if (cursor[v]==list.count) continue;
+            if (bool(list.entries[cursor[v]].style)==pulse) {
+                if (!drawRun(out,cameras[v],v,cursor[v],pulse,program)) return false;
+                if (program) ++stats.streakLoads;
+                program=nullptr;
+            }
+            if (cursor[v]<list.count) pending=true;
+        }
+        pulse=!pulse;
+    }
+    if (!Geometry::restoreWorld(out,worldCode)) return false;
+    ++stats.worldRestores;
+    return true;
+}
+
+bool Effects::drawRun(Commands &out,const Camera &camera,unsigned slot,unsigned &cursor,
+                      bool pulse,ConstantPacket *program)
 {
     const auto &list=streaks[slot];
-    if (!list.count) return true;
     if (!Geometry::beginStreaks(out,camera.view,frame->lists[slot].zoom)) return false;
-    stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
     ResidentState state{};
     unsigned previousStyle=4;
-    for (unsigned i=0;i<list.count;++i) {
-        const auto [style,index]=list.entries[i];
+    for (;cursor<list.count;++cursor) {
+        const auto [style,index]=list.entries[cursor];
+        if (bool(style)!=pulse) break;
         if (style!=previousStyle) {
             if (!out.reserve(ResidentState::maxWords) ||
                 !state.bind(out,*materials,streakBindings[style],materials->raster[MaterialBank::Additive],
                             camera.viewport,stats.materialCalls)) return false;
-            const bool change=!i || !style || !previousStyle;
-            if (!Geometry::streakStyle(out,style,change ? (style ? &pulseCode : &lineCode) : nullptr))
-                return false;
+            if (!Geometry::streakStyle(out,style,program)) return false;
+            program=nullptr;
             previousStyle=style;
         }
         auto &segment=segments[index];
@@ -482,11 +531,9 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
     return true;
 }
 
-bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
+bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
 {
-    if (slot>=viewCount) return false;
     const auto &list=frame->lists[slot];
-    if (list.count && !Geometry::beginBillboards(out,camera.view,particleCode)) return false;
     ResidentState state{};
     Geometry::BillboardBatch batch;
     Float4 shapes[spanLength];
@@ -549,8 +596,6 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
         if (smoke) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }
-    if (!drawStreaks(out,camera,slot)) return false;
-    // Restore once after the last effect, before foreground and HUD draws.
-    return (!list.count && !streaks[slot].count) || Geometry::restoreWorld(out,worldCode);
+    return true;
 }
 }

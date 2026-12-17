@@ -388,6 +388,10 @@ void Roster::report() const
         foreground.carried,foreground.pairedActors);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    const int programs=std::snprintf(line,sizeof line,
+        "[TS:effectPrograms] activeViews=%u particleLoads=%u streakLoads=%u worldRestores=%u\n",
+        fx.activeViews,fx.particleLoads,fx.streakLoads,fx.worldRestores);
+    if (programs>0 && unsigned(programs)<sizeof line) xboxLogWrite(line,unsigned(programs));
     const int moving=std::snprintf(line,sizeof line,
         "[TS:flightProps] placements=%u roomChanges=%u throws=%u settled=%u faded=%u\n",
         actions.flightPlacements,actions.flightCrossings,actions.throws,actions.settled,actions.faded);
@@ -633,8 +637,7 @@ void Roster::orient(unsigned slot)
 bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context)
 {
     auto &r = *static_cast<Roster *>(context);
-    return r.effects.draw(out,camera,slot) &&
-           r.drawForeground(out,camera,slot) &&
+    return r.drawForeground(out,camera,slot) &&
            r.hudState.draw(out,camera,slot,r) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }
@@ -784,6 +787,9 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     effects.light(world);
     extraOverlay = hud;
     overlayContext = context;
-    return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this});
+    auto drawEffects=[](Commands &out,const Camera *cameras,unsigned players,void *context) {
+        return static_cast<Roster *>(context)->effects.drawViews(out,cameras,players);
+    };
+    return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this,drawEffects});
 }
 }

@@ -66,6 +66,7 @@ public:
         void (*prepare)(const Camera *,unsigned,void *);
         Overlay draw;
         void *context;
+        bool (*effects)(Commands &,const Camera *,unsigned,void *) = nullptr;
     };
     bool menu(Overlay paint, void *context, unsigned tick);
     bool renderPlayers(World &world, const PlayerView *players, unsigned number,

@@ -81,7 +81,7 @@ struct Geometry {
     };
     static void *createCorners();
     static void releaseCorners(void *data);
-    static bool beginBillboards(Commands &out,const View &view,ConstantPacket &code);
+    static bool beginBillboards(Commands &out,const View &view,ConstantPacket *code);
     static bool restoreWorld(Commands &out,ConstantPacket &packet);
     static bool particlePass(Commands &out,float zoom,bool smoke);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };

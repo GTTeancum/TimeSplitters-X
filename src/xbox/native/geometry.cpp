@@ -347,15 +347,17 @@ bool Geometry::streakStyle(Commands &out,unsigned style,ConstantPacket *programP
     return true;
 }
 
-bool Geometry::beginBillboards(Commands &out,const View &view,ConstantPacket &code)
+bool Geometry::beginBillboards(Commands &out,const View &view,ConstantPacket *code)
 {
     constexpr unsigned size=2+5*(sizeof particle/16);
-    if (!out.corners || !out.reserve(size+3+30+23) || !setView(out,view)) return false;
-    code.shared=true;
-    if (!sharedCommands(out,&code,size,[&] {
-        set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
-        upload(out,particle);
-    })) return false;
+    if (!out.corners || !out.reserve((code ? size+3 : 0)+30+23) || !setView(out,view)) return false;
+    if (code) {
+        code->shared=true;
+        if (!sharedCommands(out,code,size,[&] {
+            set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
+            upload(out,particle);
+        })) return false;
+    }
     bindCorners(out,false,0);
     return true;
 }

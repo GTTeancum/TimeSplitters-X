@@ -420,15 +420,21 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
         ++submits.errors;
         return false;
     }
-    for (unsigned view=0; view<players; ++view) {
-        if (!world.draw(commands,view) ||
-            (overlay.draw && !overlay.draw(commands,cameras[view],view,overlay.context))) {
-            flush();
-            // An interrupted effect pass may still own the model slots.
-            installed=false;
-            ++submits.errors;
-            return false; // never present a partially rendered scene
-        }
+    // Player windows are disjoint. Keep world depth for every camera until
+    // the shared effects pass finishes, then allow foreground depth clears.
+    bool complete=true;
+    for (unsigned view=0; complete && view<players; ++view)
+        complete=world.draw(commands,view);
+    if (complete && overlay.effects)
+        complete=overlay.effects(commands,cameras,players,overlay.context);
+    if (overlay.draw) for (unsigned view=0; complete && view<players; ++view)
+        complete=overlay.draw(commands,cameras[view],view,overlay.context);
+    if (!complete) {
+        flush();
+        // An interrupted effect pass may still own the model slots.
+        installed=false;
+        ++submits.errors;
+        return false;
     }
     submits.drawCycles += cycles()-before-(submits.ownershipCycles-beforeWait);
     const auto &stats = world.stats();

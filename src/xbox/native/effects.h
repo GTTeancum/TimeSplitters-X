@@ -73,10 +73,12 @@ private:
     ConstantPacket particleCode{},pulseCode{},worldCode{},lineCode{};
     struct StreakView {
         struct Entry { uint8_t style,index; } entries[flightLimit];
-        unsigned count,pulseCount;
+        unsigned count,pulseCount,runs;
     };
     std::unique_ptr<StreakView[]> streaks;
-    bool drawStreaks(Commands &out,const Camera &camera,unsigned slot);
+    bool drawRun(Commands &out,const Camera &camera,unsigned slot,unsigned &cursor,
+                 bool pulse,ConstantPacket *program);
+    bool drawParticles(Commands &out,const Camera &camera,unsigned slot);
     void advanceSmoke(unsigned ticks);
     unsigned active=0;
     void update(Group &g);
@@ -97,6 +99,7 @@ public:
         unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
         unsigned linePackets, lineCopies, lineCulled, streakWords;
         unsigned embers, impacts, impactSprites, impactViews;
+        unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
     bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
@@ -109,7 +112,7 @@ public:
     void prepareStreaks(const Camera *cameras,const Flight *flights,
                         unsigned count,unsigned tick);
     void light(World &world);
-    bool draw(Commands &out,const Camera &camera,unsigned slot);
+    bool drawViews(Commands &out,const Camera *cameras,unsigned players);
     bool pending() const { return active!=0; }
 };
 }
