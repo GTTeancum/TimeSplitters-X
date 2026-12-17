@@ -26,6 +26,7 @@ struct AmbientStats {
 };
 struct DecalStats {
     unsigned contacts, missed, candidates, fragments, replaced, packets, replays;
+    unsigned glassAdded, glassFull, glassFaded, glassEvicted, glassMissed;
 };
 
 // All callers must retire the previous scene's GPU fence before changing
@@ -58,12 +59,22 @@ class World {
     Collision surfaces;
     Scene scene;
     AmbientStats ambientStats{};
+    static constexpr const char *decalArt[]={
+        "textures/misc/Bullethole_stone01.qpm","textures/misc/Bullethole_stone03.qpm",
+        "textures/misc/Burnmark01.qpm","textures/misc/Burnmark02.qpm","textures/misc/Burnmark03.qpm",
+        "textures/misc/bullethole_glass01a.qpm","textures/misc/bullethole_glass02a.qpm",
+        "textures/misc/bullethole_glass03.qpm","textures/misc/bullethole_glass04.qpm",
+        "textures/misc/bullethole_glass05.qpm"};
+    static constexpr unsigned glassArt=5, decalTypes=sizeof(decalArt)/sizeof(decalArt[0]);
+    MaterialKey decalMaterials[decalTypes];
     struct Decal {
-        Geometry::SpriteVertex vertices[7];
+        Geometry::SpriteVertex vertices[8];
         ConstantPacket packet;
         MaterialKey material;
+        uint16_t *paneSlot;
         uint16_t room,previous,next;
-        uint8_t count,alpha;
+        uint8_t count,alpha,life,fade;
+        void updateAlpha();
     };
     struct DecalGroup { unsigned cursor; };
     std::unique_ptr<Decal[]> decals;
@@ -72,7 +83,9 @@ class World {
     unsigned decalsPerGroup=0;
     DecalStats decalStats{};
     bool loadDecals(unsigned players,unsigned &budget);
+    void unlinkDecal(unsigned index);
     Decal &newDecal(unsigned room);
+    void fadeGroup(unsigned group);
     bool drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip);
     bool sampleRoom(unsigned room, Point origin, Float4 &color);
     const Mesh *sky = nullptr;
@@ -82,17 +95,21 @@ class World {
     std::unique_ptr<Resident[]> assets;
     std::unique_ptr<MeshLayer[]> layers;
     struct Pane {
+        static constexpr unsigned restoreTicks=60*60, fadeTicks=30;
         Point corners[4], low, high;
         GlassGroup *group;
         unsigned slot, timer=0;
+        uint16_t room,marks[4]{};
         float damage=0;
     };
+    void markGlass(Pane &pane,Point center,Point normal,Random &random);
+    void fadeGlass(Pane &pane,unsigned remaining);
     std::unique_ptr<Pane[]> panes;
-    struct PaneBlock { SpatialBlock index; uint32_t broken=0; };
+    struct PaneBlock { SpatialBlock index; uint32_t broken=0, fadingMarks=0; };
     std::unique_ptr<PaneBlock[]> paneBlocks;
     unsigned paneQueries=0,paneCandidates=0;
     std::unique_ptr<GlassGroup[]> glass;
-    unsigned paneCount=0, intact=0, shattered=0, crossings=0;
+    unsigned glassGroups=0, paneCount=0, intact=0, shattered=0, crossings=0;
     bool loadGlass(unsigned &budget);
     std::unique_ptr<Instance[]> objects;
     std::unique_ptr<Prepared[]> prepared;
@@ -125,9 +142,6 @@ public:
     bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                         const char *const *effects, unsigned effectCount, Limits limits,
                         const char *skyName,unsigned players);
-    static constexpr const char *decalArt[]={
-        "textures/misc/Bullethole_stone01.qpm","textures/misc/Bullethole_stone03.qpm",
-        "textures/misc/Burnmark01.qpm","textures/misc/Burnmark02.qpm","textures/misc/Burnmark03.qpm"};
     void markSurface(Point center,Point normal,unsigned kind,Random &random);
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);

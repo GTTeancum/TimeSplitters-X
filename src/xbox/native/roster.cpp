@@ -80,7 +80,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
-    constexpr unsigned extraArt=27+sizeof(World::decalArt)/sizeof(World::decalArt[0]);
+    constexpr unsigned extraArt=27;
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
     std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
     if (!art) return false;
@@ -90,7 +90,6 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     art[plan.effectCount++]=Effects::smokeAsset;
     art[plan.effectCount++]=Effects::starAsset;
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
-    for (auto name:World::decalArt) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += capacity+flightPieces;
@@ -306,6 +305,10 @@ void Roster::report() const
         marks.contacts,marks.missed,marks.candidates,marks.fragments,marks.replaced,marks.packets,marks.replays);
     if (decals>0 && unsigned(decals)<sizeof line) xboxLogWrite(line,unsigned(decals));
     if (scenery.glassCount()) {
+        const int holes=std::snprintf(line,sizeof line,
+            "[TS:glassMarks] added=%u full=%u clippedAway=%u faded=%u evicted=%u\n",
+            marks.glassAdded,marks.glassFull,marks.glassMissed,marks.glassFaded,marks.glassEvicted);
+        if (holes>0 && unsigned(holes)<sizeof line) xboxLogWrite(line,unsigned(holes));
         const int glass=std::snprintf(line,sizeof line,
             "[TS:glass] panes=%u intact=%u breaks=%u crossings=%u restored=%u levelTicks=%u queries=%u candidates=%u\n",
             scenery.glassCount(),scenery.glassLeft(),scenery.glassBreaks(),scenery.glassCrossings(),

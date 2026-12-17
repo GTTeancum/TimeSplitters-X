@@ -3,6 +3,7 @@
 #include <cstring>
 #include <xboxkrnl/xboxkrnl.h>
 #include <algorithm>
+#include <cmath>
 #include <new>
 
 namespace tsx {
@@ -74,8 +75,14 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
                 !textures.select(*slot.mesh)) return false;
             meshSavings+=(entry.loc.size+4095u)&~4095u;
             packetBytes+=slot.mesh->indexBytes;
-            for (unsigned j=0;j<slot.mesh->drawCount;++j)
-                indexPayload+=2u*slot.mesh->draws()[j].indexCount;
+            for (unsigned j=0;j<slot.mesh->drawCount;++j) {
+                const auto &d=slot.mesh->draws()[j];
+                indexPayload+=2u*d.indexCount;
+                if (d.glassGroup()) {
+                    ++glassGroups;
+                    paneCount+=d.vertexCount/4;
+                }
+            }
         }
         meshSavings-=groupBytes;
     }
@@ -104,7 +111,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     paneBlocks.reset();
     paneQueries=paneCandidates=0;
     glass.reset();
-    paneCount=intact=shattered=crossings=0;
+    glassGroups=paneCount=intact=shattered=crossings=0;
     layers.reset();
     objects.reset();
     prepared.reset();
@@ -140,9 +147,15 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     }
     for (unsigned i = 0; i < effectCount; ++i)
         if (!textures.select(textures.find(effects[i]))) return false;
+    const unsigned marks=paneCount ? decalTypes : glassArt;
+    for (unsigned i=0;i<marks;++i)
+        if (!textures.select(textures.find(decalArt[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
     unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
     if (!materialBank.linkOverlays(textures,effects,effectCount,available)) return false;
+    if (!materialBank.linkOverlays(textures,decalArt,marks,available)) return false;
+    for (unsigned i=0;i<marks;++i)
+        decalMaterials[i]=materialBank.overlay(textures.find(decalArt[i]));
     // Each nonempty room starts one block. Each further block requires
     // another 32 memberships beyond that room's first entry.
     const unsigned total=n+count+unsigned(sky!=nullptr);
@@ -456,27 +469,17 @@ bool World::drawSky(Commands &out, unsigned camera)
 
 bool World::loadGlass(unsigned &budget)
 {
-    unsigned groups=0;
-    for (unsigned i=0;i<rooms.size();++i) {
-        const auto &mesh=*assets[i].mesh;
-        for (unsigned j=0;j<mesh.drawCount;++j) {
-            const auto &d=mesh.draws()[j];
-            if (!d.glassGroup()) continue;
-            ++groups;
-            paneCount+=d.vertexCount/4;
-        }
-    }
-    if (!groups) return true;
+    if (!glassGroups) return true;
     const unsigned blockCount=(paneCount+31)/32;
-    const uint64_t bytes=uint64_t(groups)*sizeof(GlassGroup)+uint64_t(paneCount)*sizeof(Pane)+
+    const uint64_t bytes=uint64_t(glassGroups)*sizeof(GlassGroup)+uint64_t(paneCount)*sizeof(Pane)+
                          uint64_t(blockCount)*sizeof(PaneBlock);
     if (bytes>budget) return false;
     panes.reset(new(std::nothrow) Pane[paneCount]);
     paneBlocks.reset(new(std::nothrow) PaneBlock[blockCount]);
-    glass.reset(new(std::nothrow) GlassGroup[groups]);
+    glass.reset(new(std::nothrow) GlassGroup[glassGroups]);
     if (!panes || !glass || !paneBlocks) return false;
     budget-=unsigned(bytes);
-    groups=0;
+    unsigned groups=0;
     for (unsigned i=0;i<rooms.size();++i) {
         const auto &mesh=*assets[i].mesh;
         auto &layer=layers[2*i+1];
@@ -489,6 +492,7 @@ bool World::loadGlass(unsigned &budget)
                 const unsigned id=intact++;
                 auto &p=panes[id];
                 p.group=group;
+                p.room=uint16_t(i+1);
                 p.slot=k;
                 for (unsigned c=0;c<4;++c) {
                     auto &v=p.corners[c];
@@ -501,18 +505,25 @@ bool World::loadGlass(unsigned &budget)
             }
         }
     }
-    return true;
+    return groups==glassGroups && intact==paneCount;
 }
 
 void World::tickGlass(unsigned ticks,bool restore)
 {
-    if (!restore || intact==paneCount) return;
+    if (intact==paneCount) return;
     for (unsigned base=0;base<paneCount;base+=32) {
         auto &block=paneBlocks[base/32];
-        for (unsigned bits=block.broken;bits;bits&=bits-1) {
+        for (unsigned bits=restore ? block.broken : block.fadingMarks;bits;bits&=bits-1) {
             const unsigned slot=__builtin_ctz(bits);
             auto &p=panes[base+slot];
             p.timer-=std::min(ticks,p.timer);
+            if (block.fadingMarks&(1u<<slot)) {
+                constexpr unsigned end=Pane::restoreTicks-Pane::fadeTicks;
+                const unsigned remaining=p.timer>end ? p.timer-end : 0;
+                fadeGlass(p,remaining);
+                if (!remaining) block.fadingMarks&=~(1u<<slot);
+            }
+            if (!restore) continue;
             if (p.timer<120) p.group->change(p.slot,p.timer);
             if (p.timer) continue;
             p.damage=0;
@@ -534,6 +545,8 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
         return Point{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
     };
     const Point delta=diff(to,from);
+    float fraction=0;
+    Point normal{};
     auto intersects=[&](Point a,Point b,Point c) {
         const Point e=diff(b,a), f=diff(c,a), h=cross(delta,f), s=diff(from,a);
         const float det=dot(e,h);
@@ -542,7 +555,10 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
         if (u<0 || u>1) return false;
         const Point q=cross(s,e);
         const float v=dot(delta,q)*inv, t=dot(f,q)*inv;
-        return v>=0 && u+v<=1 && t>0 && t<=1;
+        if (!(v>=0 && u+v<=1 && t>0 && t<=1)) return false;
+        fraction=t;
+        normal=cross(e,f);
+        return true;
     };
     unsigned hits=0, count=0;
     ++paneQueries;
@@ -561,10 +577,17 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
             ++hits;
             if (!crossing) {
                 p.damage+=power;
-                if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) continue;
+                if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) {
+                    const Point center{from.x+delta.x*fraction,from.y+delta.y*fraction,
+                                       from.z+delta.z*fraction};
+                    const float inv=(dot(normal,delta)>0 ? -1.f : 1.f)/std::sqrt(dot(normal,normal));
+                    markGlass(p,center,{normal.x*inv,normal.y*inv,normal.z*inv},random);
+                    continue;
+                }
             }
             block.broken|=1u<<slot;
-            p.timer=60*60;
+            for (auto mark:p.marks) if (mark) block.fadingMarks|=1u<<slot;
+            p.timer=Pane::restoreTicks;
             p.group->change(p.slot,p.timer);
             --intact;
             ++shattered;

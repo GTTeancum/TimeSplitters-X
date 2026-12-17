@@ -290,13 +290,16 @@ bool MaterialBank::linkOverlays(const Textures &art,const char *const *names,uns
                                 unsigned &budget)
 {
     if (!count) return true;
-    const unsigned bytes=art.nameCount()*sizeof(MaterialKey);
-    if (bytes>budget) return false;
-    overlays.reset(new(std::nothrow) MaterialKey[art.nameCount()]);
-    if (!overlays) return false;
-    budget-=bytes;
-    named=art.nameCount();
-    firstNamed=art.firstNamed();
+    // HUD, effects and room decals share one table for this level.
+    if (!overlays) {
+        const unsigned bytes=art.nameCount()*sizeof(MaterialKey);
+        if (bytes>budget) return false;
+        overlays.reset(new(std::nothrow) MaterialKey[art.nameCount()]);
+        if (!overlays) return false;
+        budget-=bytes;
+        named=art.nameCount();
+        firstNamed=art.firstNamed();
+    }
     Draw draw{};
     draw.material[0]=draw.material[1]=1;
     for (unsigned i=0;i<count;++i) {

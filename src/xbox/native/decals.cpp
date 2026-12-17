@@ -17,13 +17,30 @@ Point cross(Point a,Point b)
 
 struct Corner { Point p; float uv[2]; };
 
-// Intersect an installed triangle with the four sides of the mark. Carry
+struct Projection {
+    Point center,u,v;
+    Projection(Point position,Point normal,float radius,unsigned turn,bool mirror):center(position)
+    {
+        const Point up=std::fabs(normal.y)>.70710678f ? Point{1,0,0} : Point{0,1,0};
+        u=cross(normal,up);
+        u=scale(u,.70710678f/(radius*std::sqrt(dot(u,u))));
+        v=cross(normal,u);
+        if (turn&1) { std::swap(u,v); u=scale(u,-1); }
+        if (turn&2) { u=scale(u,-1); v=scale(v,-1); }
+        if (mirror) v=scale(v,-1);
+    }
+    Corner project(Point p) const {
+        const auto offset=difference(p,center);
+        return {p,{.5f+dot(offset,u),.5f+dot(offset,v)}};
+    }
+};
+
+// Intersect an installed triangle or pane with the four sides of the mark. Carry
 // world positions through the cuts so the fan stays on the rendered plane.
-unsigned clipFace(Corner (&polygon)[7])
+unsigned clipFace(Corner (&polygon)[8],unsigned count)
 {
-    Corner scratch[7];
+    Corner scratch[8];
     Corner *src=polygon,*dst=scratch;
-    unsigned count=3;
     for (unsigned side=0;side<4;++side) {
         const unsigned axis=side/2;
         const float edge=float(side&1);
@@ -35,7 +52,7 @@ unsigned clipFace(Corner (&polygon)[7])
             const Corner &a=src[previous],&b=src[i];
             const float da=distance(a),db=distance(b);
             if ((da<0 && db>0) || (da>0 && db<0)) {
-                if (written==7) return 0;
+                if (written==8) return 0;
                 auto &v=dst[written++];
                 const float t=da/(da-db);
                 v.p={a.p.x+t*(b.p.x-a.p.x),a.p.y+t*(b.p.y-a.p.y),a.p.z+t*(b.p.z-a.p.z)};
@@ -43,7 +60,7 @@ unsigned clipFace(Corner (&polygon)[7])
                 v.uv[1-axis]=a.uv[1-axis]+t*(b.uv[1-axis]-a.uv[1-axis]);
             }
             if (db>=0) {
-                if (written==7) return 0;
+                if (written==8) return 0;
                 dst[written++]=b;
             }
         }
@@ -56,6 +73,14 @@ unsigned clipFace(Corner (&polygon)[7])
     for (unsigned i=0,j=count-1;i<count;j=i++)
         area+=src[j].uv[0]*src[i].uv[1]-src[i].uv[0]*src[j].uv[1];
     return std::fabs(area)>1.e-7f ? count : 0;
+}
+
+void writeFan(Geometry::SpriteVertex *vertices,const Corner *polygon,unsigned count)
+{
+    for (unsigned k=0;k<count;++k) {
+        const auto &c=polygon[k];
+        vertices[k]={c.p.x,c.p.y,c.p.z,0x7fffffffu,c.uv[0],c.uv[1],1};
+    }
 }
 }
 
@@ -79,6 +104,19 @@ bool World::loadDecals(unsigned players,unsigned &budget)
     return true;
 }
 
+void World::unlinkDecal(unsigned index)
+{
+    auto &d=decals[index];
+    if (d.previous) decals[d.previous].next=d.next;
+    else decalHeads[d.room]=d.next;
+    if (d.next) decals[d.next].previous=d.previous;
+    // The room ring can replace a mark before the pane breaks. Clear
+    // its handle so the old pane cannot fade the replacement.
+    if (d.paneSlot) *d.paneSlot=0;
+    d.paneSlot=nullptr;
+    d.room=0;
+}
+
 World::Decal &World::newDecal(unsigned room)
 {
     const unsigned group=room/8;
@@ -87,9 +125,8 @@ World::Decal &World::newDecal(unsigned room)
     cursor=(cursor+1)%decalsPerGroup;
     auto &d=decals[index];
     if (d.room) {
-        if (d.previous) decals[d.previous].next=d.next;
-        else decalHeads[d.room]=d.next;
-        if (d.next) decals[d.next].previous=d.previous;
+        if (d.paneSlot) ++decalStats.glassEvicted;
+        unlinkDecal(index);
         ++decalStats.replaced;
     }
     d.room=uint16_t(room);
@@ -100,8 +137,70 @@ World::Decal &World::newDecal(unsigned room)
     d.packet={};
     d.packet.shared=true;
     d.alpha=127;
+    d.life=10;
+    d.fade=Pane::fadeTicks;
     ++decalStats.fragments;
     return d;
+}
+
+void World::Decal::updateAlpha()
+{
+    const unsigned value=127u*life*fade/(10*Pane::fadeTicks);
+    if (value==alpha) return;
+    alpha=uint8_t(value);
+    for (unsigned i=0;i<count;++i) vertices[i].color=0xffffffu|(value<<24);
+    packet.call=0;
+}
+
+void World::fadeGroup(unsigned group)
+{
+    const unsigned oldest=decalGroups[group].cursor;
+    for (unsigned remaining=0;remaining<std::min(10u,decalsPerGroup);++remaining) {
+        const unsigned slot=(oldest+remaining)%decalsPerGroup;
+        auto &d=decals[1+group*decalsPerGroup+slot];
+        if (!d.room) continue;
+        d.life=uint8_t(remaining);
+        d.updateAlpha();
+    }
+}
+
+void World::markGlass(Pane &pane,Point center,Point normal,Random &random)
+{
+    uint16_t *slot=nullptr;
+    for (auto &index:pane.marks) if (!index) { slot=&index; break; }
+    if (!slot) { ++decalStats.glassFull; return; }
+    const unsigned texture=glassArt+random.next()%(decalTypes-glassArt);
+    const unsigned turn=random.next()&3;
+    const Projection projection(center,normal,.075f,turn,(random.next()&1)!=0);
+    // Installed glass uses strip order. Walk the perimeter once so a
+    // mark crossing the diagonal occupies exactly one decal slot.
+    constexpr unsigned order[]={0,1,3,2};
+    Corner polygon[8];
+    for (unsigned i=0;i<4;++i) polygon[i]=projection.project(pane.corners[order[i]]);
+    const unsigned count=clipFace(polygon,4);
+    if (!count) { ++decalStats.glassMissed; return; }
+    auto &d=newDecal(pane.room);
+    d.paneSlot=slot;
+    *slot=uint16_t(&d-decals.get());
+    d.count=uint8_t(count);
+    d.material=decalMaterials[texture];
+    writeFan(d.vertices,polygon,count);
+    fadeGroup(pane.room/8);
+    ++decalStats.glassAdded;
+}
+
+void World::fadeGlass(Pane &pane,unsigned remaining)
+{
+    for (auto index:pane.marks) if (index) {
+        if (!remaining) {
+            unlinkDecal(index);
+            ++decalStats.glassFaded;
+        } else {
+            auto &d=decals[index];
+            d.fade=uint8_t(remaining);
+            d.updateAlpha();
+        }
+    }
 }
 
 void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
@@ -113,15 +212,9 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
     const bool mirror=(random.next()&1)!=0;
     const bool burn=kind>=5 && kind<=18;
     const unsigned texture=burn ? 2+random.next()%3 : random.next()&1;
-    const auto material=materialBank.overlay(textures.find(decalArt[texture]));
+    const auto material=decalMaterials[texture];
     const float radius=burn ? (kind<8 ? .15f : .5f) : .12f;
-    const Point up=std::fabs(normal.y)>.70710678f ? Point{1,0,0} : Point{0,1,0};
-    Point u=cross(normal,up);
-    u=scale(u,.70710678f/(radius*std::sqrt(dot(u,u))));
-    Point v=cross(normal,u);
-    if (turn&1) { std::swap(u,v); u=scale(u,-1); }
-    if (turn&2) { u=scale(u,-1); v=scale(v,-1); }
-    if (mirror) v=scale(v,-1);
+    const Projection projection(center,normal,radius,turn,mirror);
 
     // Collision and render surfaces are separate meshes. Accept nearby
     // parallel faces and clip each triangle, including across room seams.
@@ -145,47 +238,31 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
                 ++decalStats.candidates;
                 const auto &ref=tree.refs()[node.first+j];
                 const auto &draw=mesh.draws()[ref.draw];
-                Corner polygon[7];
+                Corner polygon[8];
                 for (unsigned k=0;k<3;++k) {
-                    auto &c=polygon[k];
+                    Point position;
                     const auto *p=mesh.vertices(draw)+draw.stride()*mesh.index(draw,ref.index+k);
-                    std::memcpy(&c.p,p,sizeof c.p);
-                    const auto offset=difference(c.p,center);
-                    c.uv[0]=.5f+dot(offset,u);
-                    c.uv[1]=.5f+dot(offset,v);
+                    std::memcpy(&position,p,sizeof position);
+                    polygon[k]=projection.project(position);
                 }
                 const auto a=polygon[0].p;
                 const auto face=cross(difference(polygon[1].p,a),difference(polygon[2].p,a));
                 const float alignment=dot(face,normal),square=dot(face,face);
                 if (!square || alignment*alignment<.94f*square ||
                     std::fabs(dot(face,difference(center,a)))>tolerance*std::fabs(alignment)) continue;
-                const unsigned count=clipFace(polygon);
+                const unsigned count=clipFace(polygon,3);
                 if (!count) continue;
                 auto &d=newDecal(id);
                 d.count=uint8_t(count);
                 d.material=material;
-                for (unsigned k=0;k<count;++k) {
-                    const auto &c=polygon[k];
-                    d.vertices[k]={c.p.x,c.p.y,c.p.z,0x7fffffffu,c.uv[0],c.uv[1],1};
-                }
+                writeFan(d.vertices,polygon,count);
             }
         }
     }
     if (decalStats.fragments==before) { ++decalStats.missed; return; }
     // Fade the next ten entries approaching eviction. Opacity changes
     // only on insertion, so every camera can use the same immutable fan.
-    for (unsigned group=0;group<=rooms.size()/8;++group) {
-        const unsigned oldest=decalGroups[group].cursor;
-        for (unsigned remaining=0;remaining<std::min(10u,decalsPerGroup);++remaining) {
-            const unsigned slot=(oldest+remaining)%decalsPerGroup;
-            auto &d=decals[1+group*decalsPerGroup+slot];
-            const unsigned alpha=remaining*127/10;
-            if (!d.room || d.alpha==alpha) continue;
-            d.alpha=uint8_t(alpha);
-            for (unsigned i=0;i<d.count;++i) d.vertices[i].color=0xffffffu|(alpha<<24);
-            d.packet.call=0;
-        }
-    }
+    for (unsigned group=0;group<=rooms.size()/8;++group) fadeGroup(group);
 }
 
 bool World::drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip)

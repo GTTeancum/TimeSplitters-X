@@ -366,7 +366,7 @@ bool Geometry::particlePass(Commands &out,float zoom,bool smoke)
 
 bool Geometry::decal(Commands &out,const SpriteVertex *polygon,unsigned count,ConstantPacket &packet)
 {
-    if (count<3 || count>7 || !out.reserve(8+7*count)) return false;
+    if (count<3 || count>8 || !out.reserve(8+7*count)) return false;
     return sharedCommands(out,&packet,5+7*count,[&] {
         set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_TRIANGLE_FAN);
         header(out,0x40000000u|0x1818u,7*count);
