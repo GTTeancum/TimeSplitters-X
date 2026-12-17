@@ -1,0 +1,33 @@
+// Each of the twenty quads indexes one shared rotation, time and size.
+// Camera-specific input is just the clip-space origin and velocity.
+struct Input {
+    float3 corner : POSITION;
+    float2 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[55] : C0)
+{
+    Output o;
+    float4 sampleRow=k[v.corner.z];
+    float4 p=k[22]+sampleRow.z*k[23];
+    float4 limits=k[18]; // zoom, minimum divisor, maximum pixel, zero
+    float az=abs(p.z);
+    float inside=step(max(max(abs(p.x),abs(p.y)),az),p.w)*step(limits.y,az);
+    float3 ndc=p.xyz*(inside/max(p.w,limits.y));
+    float3 center=ndc*k[16].xyz+k[17].xyz;
+    float radius=floor(sampleRow.w*limits.x/max(az,limits.y))*sign(p.z)*inside;
+    float2 axis=v.corner.xy*sampleRow.x+float2(-v.corner.y,v.corner.x)*sampleRow.y;
+    // Truncate corners in the original 224-row coordinate system before
+    // applying the display scale and half-pixel offset. Inactive samples
+    // collapse to a single point, including samples crossing the eye.
+    float2 pixel=center.xy*k[19].xy+axis*radius*k[19].zw;
+    pixel=sign(pixel)*floor(min(abs(pixel),limits.z));
+    o.position=float4(pixel*k[20].xy+k[20].zw,floor(center.z)*k[17].w,k[34].y);
+    o.color=k[21];
+    o.tex=float4(v.tex,k[34].xy);
+    return o;
+}

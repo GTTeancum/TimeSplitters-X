@@ -26,12 +26,18 @@ constexpr uint32_t billboard[] = {
 constexpr uint32_t glyph[] = {
 #include "glyph.inl"
 };
+constexpr uint32_t pulse[] = {
+#include "pulse.inl"
+};
 constexpr unsigned actorStart = (sizeof plain + sizeof reflection + sizeof lit)/16;
 constexpr unsigned roomStart = actorStart+sizeof actor/16;
 constexpr unsigned billboardStart = roomStart+sizeof room/16;
 constexpr unsigned glyphStart = billboardStart+sizeof billboard/16;
 constexpr unsigned words = glyphStart*4+sizeof glyph/4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
+// Pulse drawing borrows only the model and actor program slots. Lines
+// between pulses still use the resident room program.
+static_assert(sizeof pulse<=roomStart*16);
 constexpr unsigned program(Shader shader)
 {
     switch (shader) {
@@ -195,12 +201,13 @@ bool Geometry::setScenery(Commands &out,uint32_t call,const Joint &root,
 
 namespace {
 struct Corner { float x,y,base,screen; Float4 tex; };
-struct PulseArt { uint32_t color; float u,v,q; };
+// One constant index and two UV components keep both layouts on one page.
+struct PulseCorner { float x,y,row,u,v; };
 struct Corners {
     Corner billboards[Geometry::billboardCount*4];
-    PulseArt pulses[3][Geometry::pulseLimit*4];
+    PulseCorner pulses[Geometry::Pulse::samples*4];
 };
-static_assert(sizeof(PulseArt)==16 && sizeof(Geometry::PulseVertex)==8);
+static_assert(sizeof(Corners)<=4096);
 static_assert(sizeof(Corner)==32 && Geometry::billboardCount==16);
 }
 
@@ -217,13 +224,12 @@ void *Geometry::createCorners()
         data[4*i+2]={ 1,-1,base,screen,{1,1,0,1}};
         data[4*i+3]={-1,-1,base,screen,{0,1,0,1}};
     }
-    constexpr uint32_t colors[]={0x80ff3030u,0x8030ff30u,0x806080ffu};
-    for (unsigned i=0;i<3;++i)
-        for (unsigned j=0;j<pulseLimit;++j) {
-            auto *p=storage->pulses[i]+4*j;
-            p[0]={colors[i],0,0,1}; p[1]={colors[i],0,1,1};
-            p[2]={colors[i],1,1,1}; p[3]={colors[i],1,0,1};
-        }
+    for (unsigned i=0;i<Pulse::samples;++i) {
+        const float row=float(35+i);
+        auto *p=storage->pulses+4*i;
+        p[0]={ 1, 0,row,0,0}; p[1]={0, 1,row,0,1};
+        p[2]={-1, 0,row,1,1}; p[3]={0,-1,row,1,0};
+    }
     return storage;
 }
 
@@ -232,71 +238,76 @@ void Geometry::releaseCorners(void *data)
     if (data) MmFreeContiguousMemory(data);
 }
 
-Geometry::PulsePage::~PulsePage()
+bool Geometry::pulseProgram(Commands &out,ConstantPacket &packet,const View *view,float zoom)
 {
-    if (vertices) MmFreeContiguousMemory(vertices);
-}
-
-bool Geometry::PulsePage::allocate(unsigned quads)
-{
-    vertices=static_cast<PulseVertex *>(MmAllocateContiguousMemoryEx(
-        quads*4*sizeof(PulseVertex),0,0x03ffafffu,4096,PAGE_READWRITE));
-    return vertices!=nullptr;
-}
-
-bool Geometry::PulsePage::ownsBackBuffer()
-{
-    const auto *current=pb_back_buffer();
-    if (!target) target=current;
-    return target==current;
-}
-
-bool Geometry::pulses(Commands &out,const PulseVertex *vertices,unsigned count,
-                      unsigned style,bool layout,bool invalidate)
-{
-    if (!out.corners || !count || count>pulseLimit || !style || style>3 ||
-        !out.reserve(12+unsigned(layout)*30+unsigned(invalidate)*2)) return false;
-    if (invalidate) set(out,NV097_BREAK_VERTEX_BUFFER_CACHE,0);
-    if (layout) {
-        // The overlay identity matrix remains live. Restore depth in the
-        // same 24-bit domain as the perspective streaks and world pass.
-        const Float4 viewport[]={{1,480.f/224,256,1},{-.5f,-.5f,32768.f*256,0}};
-        constants(out,28,viewport,2);
-        set(out,NV097_SET_TRANSFORM_PROGRAM_START,roomStart);
-        header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
-        for (unsigned i=0;i<16;++i) {
-            unsigned format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
-            if (!i) format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_S32K|(4u<<4)|(sizeof(PulseVertex)<<8);
-            if (i==3) format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_D3D|(4u<<4)|(sizeof(PulseArt)<<8);
-            if (i==9) format|=(3u<<4)|(sizeof(PulseArt)<<8);
-            *out.cursor++=format;
+    const unsigned size=2+5*(view ? sizeof pulse/16 : roomStart);
+    if (!out.reserve(size+3+23)) return false;
+    packet.shared=true;
+    if (!sharedCommands(out,&packet,size,[&] {
+        set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
+        if (view) upload(out,pulse);
+        else {
+            upload(out,plain);
+            upload(out,reflection);
+            upload(out,lit);
+            upload(out,actor);
         }
+    })) return false;
+    if (view) {
+        const Float4 camera[]={
+            {view->scale.x,view->scale.y,-32767,0},
+            {view->bias.x,view->bias.y,32768,256},
+            {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{1,480.f/224,-.5f,-.5f}
+        };
+        constants(out,16,camera,5);
     }
-    const auto *art=static_cast<const Corners *>(out.corners)->pulses[style-1];
-    const auto base=uint32_t(reinterpret_cast<uintptr_t>(art))&0x03ffffffu;
-    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET,uint32_t(reinterpret_cast<uintptr_t>(vertices))&0x03ffffffu);
-    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+12,base);
-    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,base+4);
-    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
-    set(out,0x40000000u|NV097_DRAW_ARRAYS,(count*4-1)<<24);
-    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
     return true;
 }
 
-namespace {
-void bindCorners(Commands &out)
+bool Geometry::Pulse::submit(Commands &out,const Float4 *clip)
 {
-    const auto address=uint32_t(reinterpret_cast<uintptr_t>(out.corners))&0x03ffffffu;
-    set(out,NV097_SET_TRANSFORM_PROGRAM_START,billboardStart);
+    constexpr unsigned size=BillboardBatch::rowWords(samples)+6;
+    if (!out.reserve(11+size+3)) return false;
+    constants(out,22,clip,2);
+    return sharedCommands(out,&packet,size,[&] {
+        for (unsigned i=0;i<samples;i+=8)
+            constants(out,35+i,rows+i,samples-i<8 ? samples-i : 8);
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+        set(out,0x40000000u|NV097_DRAW_ARRAYS,(samples*4-1)<<24);
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    });
+}
+
+namespace {
+void bindCorners(Commands &out,bool pulses=false)
+{
+    const auto *data=static_cast<const Corners *>(out.corners);
+    const auto base=pulses ? reinterpret_cast<uintptr_t>(data->pulses)
+                           : reinterpret_cast<uintptr_t>(data->billboards);
+    const auto address=uint32_t(base)&0x03ffffffu;
+    set(out,NV097_SET_TRANSFORM_PROGRAM_START,pulses ? 0 : billboardStart);
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
     for (unsigned i=0;i<16;++i) {
         unsigned format=NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
-        if (!i || i==9) format|=(sizeof(Corner)<<8)|(4u<<4);
+        if (!i || i==9) {
+            if (pulses) format|=(sizeof(PulseCorner)<<8)|((i ? 2u : 3u)<<4);
+            else format|=(sizeof(Corner)<<8)|(4u<<4);
+        }
         *out.cursor++=format;
     }
     set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET,address);
-    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,address+16);
+    set(out,NV097_SET_VERTEX_DATA_ARRAY_OFFSET+36,address+(pulses ? 12 : 16));
 }
+}
+
+bool Geometry::pulseLayout(Commands &out,unsigned style,bool layout)
+{
+    if (!out.corners || !style || style>3 || !out.reserve(23+7)) return false;
+    if (layout) bindCorners(out,true);
+    constexpr float u=1.f/255;
+    constexpr Float4 colors[]={{1,48*u,48*u,128*u},{48*u,1,48*u,128*u},{96*u,128*u,1,128*u}};
+    constants(out,21,colors+style-1,1);
+    return true;
 }
 
 bool Geometry::beginBillboards(Commands &out,const View &view,bool smoke)

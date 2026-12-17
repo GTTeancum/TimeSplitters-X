@@ -70,13 +70,14 @@ private:
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
     MaterialKey streakBindings[4];
-    // A flight contributes at most one run in roster order. Only lines
-    // need endpoint-dependent UV divisors. Pulse art is GPU resident.
-    static constexpr unsigned pulseCapacity=flightLimit*20;
+    // Each pulse has one shared draw packet. Only the clip-space line
+    // equation varies between cameras, regardless of the sample count.
+    std::unique_ptr<Geometry::Pulse[]> pulses;
+    ConstantPacket pulseCode{},worldCode{};
     struct StreakView {
         struct Run { unsigned style,count; } runs[flightLimit];
-        Geometry::PulsePage pages[3];
-        Geometry::PulseVertex *positions;
+        struct Segment { Float4 clip[2]; unsigned index; } segments[flightLimit];
+        float zoom;
         Geometry::SpriteVertex lines[4*flightLimit];
         unsigned count,lineCount,pulseCount;
         void append(unsigned style) {
@@ -103,10 +104,10 @@ public:
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, depthAccepted;
         unsigned projected, projectedViews, sharedSpans, peakRows, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
-        unsigned pulseRuns, pulsePages, peakPulses;
+        unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
         unsigned embers, impacts, impactSprites, impactViews;
     } stats{};
-    bool open(const World &world,unsigned players,bool usePulses);
+    bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
     void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,

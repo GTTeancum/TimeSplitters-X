@@ -127,7 +127,7 @@ struct Projection {
 };
 }
 
-bool Effects::open(const World &world,unsigned players,bool usePulses)
+bool Effects::open(const World &world,unsigned players)
 {
     if (!players || players>4) return false;
     viewCount=players;
@@ -145,10 +145,8 @@ bool Effects::open(const World &world,unsigned players,bool usePulses)
         if (!resolve(streakAssets[i],streakBindings[i])) return false;
     streaks.reset();
     streaks.reset(new(std::nothrow) StreakView[players]);
-    if (!streaks) return false;
-    for (unsigned i=0;usePulses && i<players;++i)
-        for (auto &page:streaks[i].pages)
-            if (!page.allocate(pulseCapacity)) return false;
+    if (!pulses) pulses.reset(new(std::nothrow) Geometry::Pulse[flightLimit]);
+    if (!streaks || !pulses) return false;
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
     if (!frame) frame.reset(new(std::nothrow) Frame);
@@ -169,8 +167,7 @@ bool Effects::open(const World &world,unsigned players,bool usePulses)
     }
     stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
                   sizeof(Puff)*total+sizeof(Float4)*players*rowsPerView+sizeof(StreakView)*players;
-    if (usePulses)
-        stats.storage+=players*3*((pulseCapacity*4*sizeof(Geometry::PulseVertex)+4095u)&~4095u);
+    stats.storage+=flightLimit*sizeof(Geometry::Pulse);
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
     return true;
 }
@@ -480,15 +477,16 @@ void Effects::light(World &world)
 void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
                              unsigned count,unsigned tick)
 {
+    pulseCode=worldCode={};
     for (unsigned v=0;v<viewCount;++v) {
         auto &list=streaks[v];
         list.count=list.lineCount=list.pulseCount=0;
-        list.positions=nullptr;
+        list.zoom=60/views[v].fov;
     }
     if (count>flightLimit) { viewCount=0; return; }
     if (!count || !viewCount) return;
     // Transform the origin and velocity once across four camera lanes.
-    // Each pulse sample then only needs a linear step in clip space.
+    // The NV2A expands the entire pulse from this line equation.
     __m128 m[4][4];
     for (unsigned i=0;i<4;++i) {
         for (unsigned v=0;v<4;++v)
@@ -514,28 +512,62 @@ void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const
             base[axis]=_mm_add_ps(project(f.origin,axis),m[3][axis]);
             delta[axis]=project(f.velocity,axis);
         }
+        if (!line) {
+            // Reject only segments entirely beyond the same plane. The
+            // GPU tests each sample, including segments crossing the eye.
+            constexpr float lastStep=(Geometry::Pulse::samples-1)*.05f;
+            __m128 last[4];
+            for (unsigned axis=0;axis<4;++axis)
+                last[axis]=_mm_add_ps(base[axis],_mm_mul_ps(delta[axis],_mm_set1_ps(lastStep)));
+            auto reject=_mm_setzero_ps();
+            for (unsigned axis=0;axis<3;++axis) {
+                const auto above=_mm_and_ps(_mm_cmpgt_ps(base[axis],base[3]),
+                                            _mm_cmpgt_ps(last[axis],last[3]));
+                const auto below=_mm_and_ps(_mm_cmplt_ps(base[axis],_mm_sub_ps(_mm_setzero_ps(),base[3])),
+                                            _mm_cmplt_ps(last[axis],_mm_sub_ps(_mm_setzero_ps(),last[3])));
+                reject=_mm_or_ps(reject,_mm_or_ps(above,below));
+            }
+            unsigned mask=all&~unsigned(_mm_movemask_ps(reject));
+            if (!mask) { ++stats.pulseCulled; continue; }
+            auto &pulse=pulses[i];
+            pulse.packet={0,0,0,bool(mask&(mask-1))};
+            for (unsigned j=0;j<Geometry::Pulse::samples;++j) {
+                uint32_t seed=tick*1664525u+i*1013904223u+j*2654435761u;
+                seed=(seed^(seed>>16))*2246822519u;
+                const unsigned angle=seed>>21;
+                pulse.rows[j]={rotation[(angle+512)&2047],rotation[angle],j*.05f,float(50+j)};
+            }
+            _MM_TRANSPOSE4_PS(base[0],base[1],base[2],base[3]);
+            _MM_TRANSPOSE4_PS(delta[0],delta[1],delta[2],delta[3]);
+            for (;mask;mask&=mask-1) {
+                const unsigned v=__builtin_ctz(mask);
+                auto &list=streaks[v];
+                auto &segment=list.segments[list.pulseCount++];
+                segment.index=i;
+                _mm_storeu_ps(&segment.clip[0].x,base[v]);
+                _mm_storeu_ps(&segment.clip[1].x,delta[v]);
+                list.append(style);
+                stats.pulseQuads+=Geometry::Pulse::samples;
+            }
+            continue;
+        }
         unsigned firstMask=0;
         Screen start[4]{};
-        for (unsigned j=0;j<(line ? 2u : 20u);++j) {
-            const auto step=_mm_set1_ps(line ? j*1.1f : j*.05f);
+        for (unsigned j=0;j<2;++j) {
+            const auto step=_mm_set1_ps(j*1.1f);
             auto at=[&](unsigned axis) { return _mm_add_ps(base[axis],_mm_mul_ps(delta[axis],step)); };
             const auto x=at(0),y=at(1),z=at(2),w=at(3);
-            const auto limit=line ? _mm_add_ps(w,w) : w;
+            const auto limit=_mm_add_ps(w,w);
             auto inside=[](__m128 a,__m128 b) {
                 return _mm_and_ps(_mm_cmple_ps(a,b),_mm_cmpge_ps(a,_mm_sub_ps(_mm_setzero_ps(),b)));
             };
             const auto valid=_mm_and_ps(_mm_cmpgt_ps(w,_mm_setzero_ps()),
                 _mm_and_ps(inside(z,w),_mm_and_ps(inside(x,limit),inside(y,limit))));
             unsigned mask=unsigned(_mm_movemask_ps(valid))&all;
-            if (line && j) mask&=firstMask;
-            if (!mask) { if (line) break; continue; }
+            if (j) mask&=firstMask;
+            if (!mask) break;
             float cx[4],cy[4],cz[4],cw[4];
             _mm_storeu_ps(cx,x); _mm_storeu_ps(cy,y); _mm_storeu_ps(cz,z); _mm_storeu_ps(cw,w);
-            // One orientation per sample and game tick, independent of
-            // camera count, culling and the simulation random stream.
-            uint32_t seed=(tick*1664525u+i*1013904223u+j*2654435761u);
-            seed=(seed^(seed>>16))*2246822519u;
-            const unsigned angle=seed>>21;
             for (;mask;mask&=mask-1) {
                 const unsigned v=__builtin_ctz(mask);
                 const auto &view=cameras[v].view;
@@ -544,46 +576,24 @@ void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const
                     (view.bias.y+view.scale.y*(cy[v]*q))*(224.f/480),q,cz[v],
                     uint16_t(32768-32767*(cz[v]*q))};
                 auto &list=streaks[v];
-                if (line) {
-                    if (!j) { start[v]=p; firstMask|=1u<<v; continue; }
-                    const auto &a=start[v];
-                    const float dx=p.x-a.x,dy=p.y-a.y,d2=dx*dx+dy*dy;
-                    if (!(d2>0)) continue;
-                    const float scale=30*zoom/std::sqrt(d2);
-                    const float u=(dx+dy)*scale,t=(dx-dy)*scale;
-                    const float head=1/(5+a.z),tail=1/(5+p.z);
-                    auto *vertices=list.lines+4*list.lineCount++;
-                    auto put=[&](unsigned k,float px,float py) {
-                        const auto &end=k>=2 ? p : a;
-                        vertices[k]={float(pixel(px)),float(pixel(py)),256.f*end.depth,0x80ffffffu,
-                                     k>=2 ? end.q : 0,(k==1 || k==2) ? end.q : 0,end.q};
-                    };
-                    put(0,a.x-t*head,a.y-u*head*.5f);
-                    put(1,a.x-u*head,a.y+t*head*.5f);
-                    put(2,p.x+t*tail,p.y+u*tail*.5f);
-                    put(3,p.x+u*tail,p.y-t*tail*.5f);
-                    ++stats.streakQuads;
-                } else {
-                    if (std::abs(p.z)<.00001f) continue;
-                    const float radius=std::trunc((50+j)*zoom/p.z);
-                    if (!radius) continue;
-                    if (!list.positions) {
-                        for (auto &page:list.pages) if (page.ownsBackBuffer()) {
-                            list.positions=page.vertices;
-                            break;
-                        }
-                        if (!list.positions) { viewCount=0; return; }
-                    }
-                    const float c=radius*rotation[(angle+512)&2047],s=radius*rotation[angle];
-                    auto *vertices=list.positions+4*list.pulseCount++;
-                    const auto depth=int16_t(int(p.depth)-32768);
-                    auto put=[&](unsigned k,float px,float py) {
-                        vertices[k]={pixel(px),pixel(py),depth,1};
-                    };
-                    put(0,p.x+c,p.y+s*.5f); put(1,p.x-s,p.y+c*.5f);
-                    put(2,p.x-c,p.y-s*.5f); put(3,p.x+s,p.y-c*.5f);
-                    ++stats.pulseQuads;
-                }
+                if (!j) { start[v]=p; firstMask|=1u<<v; continue; }
+                const auto &a=start[v];
+                const float dx=p.x-a.x,dy=p.y-a.y,d2=dx*dx+dy*dy;
+                if (!(d2>0)) continue;
+                const float scale=30*zoom/std::sqrt(d2);
+                const float u=(dx+dy)*scale,t=(dx-dy)*scale;
+                const float head=1/(5+a.z),tail=1/(5+p.z);
+                auto *vertices=list.lines+4*list.lineCount++;
+                auto put=[&](unsigned k,float px,float py) {
+                    const auto &end=k>=2 ? p : a;
+                    vertices[k]={float(pixel(px)),float(pixel(py)),256.f*end.depth,0x80ffffffu,
+                                 k>=2 ? end.q : 0,(k==1 || k==2) ? end.q : 0,end.q};
+                };
+                put(0,a.x-t*head,a.y-u*head*.5f);
+                put(1,a.x-u*head,a.y+t*head*.5f);
+                put(2,p.x+t*tail,p.y+u*tail*.5f);
+                put(3,p.x+u*tail,p.y-t*tail*.5f);
+                ++stats.streakQuads;
                 list.append(style);
             }
         }
@@ -596,7 +606,7 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
     if (!list.count) return true;
     if (!Geometry::overlay(out)) return false;
     stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
-    stats.pulsePages+=list.pulseCount!=0;
+    if (list.pulseCount && !Geometry::pulseProgram(out,pulseCode,&camera.view,list.zoom)) return false;
     ResidentState state{};
     unsigned pulse=0,line=0;
     bool packed=false;
@@ -613,16 +623,20 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
             ++stats.streakBatches;
             continue;
         }
-        for (unsigned left=count;left;) {
-            const auto n=std::min(left,Geometry::pulseLimit);
-            if (!Geometry::pulses(out,list.positions+4*pulse,n,style,!packed,!pulse)) return false;
-            packed=true;
-            pulse+=n;
-            left-=n;
+        if (!Geometry::pulseLayout(out,style,!packed)) return false;
+        packed=true;
+        for (unsigned j=0;j<count;++j) {
+            const auto &segment=list.segments[pulse++];
+            auto &batch=pulses[segment.index];
+            const auto previous=batch.packet;
+            if (!batch.submit(out,segment.clip)) return false;
+            if (previous.call && previous.generation==out.generation) ++stats.pulseCopies;
+            else if (batch.packet.call) ++stats.pulsePackets;
             ++stats.streakBatches;
             ++stats.pulseRuns;
         }
     }
+    if (list.pulseCount && !Geometry::pulseProgram(out,worldCode,nullptr,0)) return false;
     return line==list.lineCount && pulse==list.pulseCount;
 }
 
