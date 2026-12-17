@@ -56,6 +56,7 @@ struct View {
 // Reserve only between draws. A draw and its associated state changes
 // must reach the hardware in the same committed span.
 struct Commands {
+    static constexpr unsigned blockWords=48*1024/4;
     uint32_t *cursor, *end;
     class Display *owner = nullptr;
     uint32_t generation = 0;

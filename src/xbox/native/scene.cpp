@@ -368,7 +368,7 @@ bool Scene::submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
                                    object.movingLight ? object.colors : nullptr,packet)) return false;
         ++stats.sceneryCalls;
         if (object.movingLight) {
-            if (pending.cursor-start==2) ++stats.sceneryLightReplays;
+            if (pending.cursor-start==1) ++stats.sceneryLightReplays;
             else ++stats.sceneryLightUpdates;
         }
     } else if (loadModel) {

@@ -124,7 +124,8 @@ bool Geometry::setView(Commands &out, const View &view)
 
 namespace {
 template<class Emit>
-bool sharedCommands(Commands &out,ConstantPacket *packet,unsigned words,Emit emit)
+bool sharedCommands(Commands &out,ConstantPacket *packet,unsigned words,Emit emit,
+                    uint32_t exitWord=0x00020000u)
 {
     // Shared commands live in the same fenced storage as their callers.
     // The call returns before the mesh call, so PFIFO never nests calls.
@@ -145,7 +146,7 @@ bool sharedCommands(Commands &out,ConstantPacket *packet,unsigned words,Emit emi
     }
     emit();
     if (shared) {
-        *out.cursor++=0x00020000u;
+        *out.cursor++=exitWord;
         *out.cursor++=packet->call;
     }
     return true;
@@ -188,7 +189,7 @@ bool Geometry::compileScenery(Commands &out,const Joint &root,const Matrix *colo
 {
     if (!out.fits(sceneryWords(colors!=nullptr))) return false;
     // Two entry points share a single RETURN. A moving light skips the
-    // default direction and color prefix and supplies its own after return.
+    // default direction and color prefix after supplying its own.
     auto *start=out.cursor;
     if (colors) {
         movingLight(out,root,*colors);
@@ -211,8 +212,17 @@ bool Geometry::setScenery(Commands &out,uint32_t call,const Joint &root,
         *out.cursor++=call;
         return true;
     }
-    *out.cursor++=call+4*movingLightWords;
-    return sharedCommands(out,packet,movingLightWords,[&] { movingLight(out,root,*moving); });
+    const auto pose=call+4*movingLightWords;
+    if (!packet || !packet->shared || !out.owner) {
+        if (!out.fits(movingLightWords+1)) return false;
+        movingLight(out,root,*moving);
+        *out.cursor++=pose;
+        return true;
+    }
+    // Tail-jump to the resident pose. Its RETURN goes directly to the
+    // mesh list, keeping a lit placement in the same one-word call slot.
+    return sharedCommands(out,packet,movingLightWords,[&] { movingLight(out,root,*moving); },
+                          (pose&~3u)|1u);
 }
 
 namespace {

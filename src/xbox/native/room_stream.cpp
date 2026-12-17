@@ -309,35 +309,46 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
     return true;
 }
 
-bool SceneryWriter::append(const DrawSource &source,unsigned layer,unsigned mask,SceneStats &stats)
+void ScenerySpan::reset(const DrawSource &source)
 {
-    const auto &range=*source.ranges[layer];
-    const unsigned group=mask|(layer<<4);
-    if (!range.calls || range.words>=limit) return false;
-    const bool start=!stream || key!=group || stream[0]+3+range.words>limit;
-    const unsigned bound=1+range.words+(start ? 0 : 2);
-    if (unsigned(end-next)<bound+(start ? header : 0)) return false;
-    if (start) {
-        stream=next;
-        next+=header;
-        stream[0]=0;
-        stream[1]=stream[2]=range.summary.initial.value;
-        key=group;
-        ++stats.sceneryStreams;
+    // A prop can belong to several rooms. Restore both CPU slots once
+    // before resolving any of its owner cameras for the new frame.
+    for (auto &pass:passes) if (pass.call) {
+        *pass.call=source.sceneryCall;
+        pass.through=0;
     }
+    if (source.movingLight && (passes[0].call || passes[1].call))
+        source.packet->shared=true;
+}
+
+void ScenerySpan::account(const DrawSource &source,unsigned mask,bool joined,SceneStats &stats) const
+{
     const unsigned views=viewCount(mask);
     ++stats.sceneryEntries;
     stats.sceneryViews+=views;
-    stats.roomVisits+=views;
-    stats.sceneryCalls+=views;
-    *next++=source.sceneryCall;
-    MaterialKey binding{stream[2]};
-    ActorStream::Totals totals{};
-    emitRuns(next,binding,source,layer,totals,stats);
-    totals.add(stats,views);
-    stream[0]=unsigned(next-stream)-header;
-    stream[2]=binding.value;
-    return true;
+    for (unsigned p=0;p<2;++p) {
+        if (!passes[p].call) continue;
+        const auto &range=*source.ranges[p];
+        const auto &sum=range.summary;
+        const auto &first=source.mesh->draws()[sum.first];
+        const unsigned extra=joined ? passes[p].transitions : 0;
+        const unsigned calls=views*(range.words-range.count+extra);
+        stats.sceneryCalls+=views;
+        // Include whole-span copies. A newly emitted light below replaces
+        // one of these expected replays with an upload.
+        if (source.movingLight) stats.sceneryLightReplays+=views;
+        stats.roomVisits+=views;
+        stats.liveStateWords+=calls;
+        stats.materialCalls+=calls;
+        stats.linkedPrograms+=views*range.programChanges;
+        stats.linkedAlphaChanges+=views*range.alphaChanges;
+        stats.modelRuns+=views*range.count;
+        stats.modelDraws+=views*(1+sum.draws-range.count);
+        stats.linkedWords+=views*sum.linkedWords;
+        stats.draws+=views*(1+sum.draws);
+        stats.triangles+=views*(first.indexCount/3+sum.triangles);
+        stats.residentWords+=views*(first.packetWords()+sum.packetWords);
+    }
 }
 
 bool Scene::beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
@@ -415,17 +426,55 @@ bool Scene::replayActor(Commands &commands,const Visit &visit,const Carried *hel
     return true;
 }
 
-bool Scene::replayScenery(Commands &commands,const uint32_t *stream,const MaterialBank &bank,
+bool Scene::replayScenery(Commands &commands,ScenerySpan *spans,unsigned base,unsigned entry,
                           Clip clip,unsigned camera,unsigned pass)
 {
-    const unsigned words=stream[0];
+    const unsigned first=(entry>>16)&ScenerySpan::firstMask,last=entry&0xffffu;
+    auto &start=spans[first].passes[pass];
+    const auto &head=ready[base+first].source;
+    const auto &tail=*ready[base+last].source.ranges[pass];
+    const auto *end=spans[last].passes[pass].call+1+tail.words;
+    const unsigned words=unsigned(end-start.call);
     if (!commands.reserve(30+ResidentState::maxWords+words) ||
-        !beginStream(commands,bank,clip,camera,pass,{stream[1]})) return false;
-    // Copy into the main stream. A PFIFO subroutine here would nest the
-    // resident mesh and material calls and destroy the return address.
-    std::memcpy(commands.cursor,stream+SceneryWriter::header,words*sizeof(uint32_t));
-    commands.cursor+=words;
-    materials.binding={stream[2]};
+        !beginStream(commands,*head.layers[pass].bank,clip,camera,pass,
+                     head.ranges[pass]->summary.initial)) return false;
+
+    const uint32_t *next=start.call;
+    if ((entry&ScenerySpan::lit) &&
+        (start.generation!=commands.generation || start.through<=last)) {
+        // A camera may select a shorter prefix than the next camera.
+        // Rebuild only transient light slots, never the mesh or material
+        // calls. Previously issued GPU commands own their original copies.
+        const unsigned generation=commands.generation;
+        start.through=0;
+        for (unsigned i=first;i<=last;++i) {
+            const auto &prop=ready[base+i].source;
+            if (!prop.movingLight) continue;
+            auto *slot=spans[i].passes[pass].call;
+            const unsigned prefix=unsigned(slot-next);
+            if (!commands.reserve(prefix+Geometry::movingLightWords+3)) return false;
+            std::memcpy(commands.cursor,next,prefix*sizeof(uint32_t));
+            commands.cursor+=prefix;
+            auto *before=commands.cursor;
+            if (!Geometry::setScenery(commands,prop.sceneryCall,*prop.pose,prop.colors,
+                                       prop.packet)) return false;
+            if (commands.cursor-before!=1) {
+                --stats.sceneryLightReplays;
+                ++stats.sceneryLightUpdates;
+            }
+            *slot=prop.packet->call;
+            next=slot+1;
+        }
+        if (commands.owner && commands.generation==generation) {
+            start.generation=generation;
+            start.through=uint16_t(last+1);
+        }
+    }
+    const unsigned remaining=unsigned(end-next);
+    if (next!=start.call && !commands.reserve(remaining)) return false;
+    std::memcpy(commands.cursor,next,remaining*sizeof(uint32_t));
+    commands.cursor+=remaining;
+    materials.binding=tail.summary.last;
     currentJoint=nullptr;
     modelLit=false;
     return true;

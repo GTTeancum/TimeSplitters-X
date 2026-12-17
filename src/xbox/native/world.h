@@ -129,6 +129,9 @@ class World {
     std::unique_ptr<ActorStream[]> actorPasses;
     std::unique_ptr<uint32_t[]> actorCalls;
     unsigned actorSlots=0;
+    std::unique_ptr<ScenerySpan[]> scenery;
+    std::unique_ptr<uint32_t[]> sceneryCalls;
+    unsigned sceneryCount=0;
     unsigned meshGroups = 0, meshSavings = 0, meshSplits = 0;
     MeshLayer::LinkStats streamStats{};
     bool loadMeshes(const char *level, const ModelRequest *models, unsigned count,
@@ -149,6 +152,7 @@ public:
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
     bool linkScenery(Instance &object);
+    bool linkPlacements(const Placement *items,unsigned count);
     bool reserveActors(unsigned count);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);

@@ -115,6 +115,9 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     actorPasses.reset();
     actorCalls.reset();
     actorSlots=0;
+    scenery.reset();
+    sceneryCalls.reset();
+    sceneryCount=0;
     layers.reset();
     objects.reset();
     prepared.reset();
@@ -247,6 +250,55 @@ bool World::linkScenery(Instance &object)
     if (!materialBank.linkScenery(object.rigid->root,object.mesh->lighting ? &object.lightColors : nullptr,
                                   linkBudget,object.sceneryCall)) return false;
     geometryBytes+=before-linkBudget;
+    return true;
+}
+
+bool World::linkPlacements(const Placement *items,unsigned count)
+{
+    if (!loaded || (count && !items) || count>ScenerySpan::firstMask+1 || scenery) return false;
+    // Only placements with a fixed transform and fixed mesh range belong
+    // here. Doors and damage states select their own pose or part at runtime.
+    uint64_t words=0;
+    for (unsigned i=0;i<count;++i) {
+        const auto &p=items[i];
+        if (!p.object.sceneryCall || p.object.part) continue;
+        const auto *layersForProp=modelLayers(p.model);
+        if (!layersForProp) return false;
+        for (unsigned pass=0;pass<2;++pass) {
+            const auto &range=layersForProp[pass].whole;
+            if (range.count) words+=3+range.words;
+        }
+    }
+    if (!words) return true;
+    const uint64_t bytes=words*sizeof(uint32_t)+count*sizeof(ScenerySpan);
+    if (bytes>linkBudget) return false;
+    scenery.reset(new(std::nothrow) ScenerySpan[count]{});
+    sceneryCalls.reset(new(std::nothrow) uint32_t[unsigned(words)]);
+    if (!scenery || !sceneryCalls) return false;
+    auto *next=sceneryCalls.get();
+    for (unsigned pass=0;pass<2;++pass) {
+        MaterialKey previous{};
+        for (unsigned i=0;i<count;++i) {
+            const auto &p=items[i];
+            if (!p.object.sceneryCall || p.object.part) continue;
+            const auto &range=modelLayers(p.model)[pass].whole;
+            if (!range.count) continue;
+            auto *before=next;
+            if (previous.program()<3)
+                ResidentState::transition(next,materialBank,previous,range.summary.initial);
+            // A span may begin at any placement. Its entry binding always
+            // comes from the camera's live state, skipping the transition.
+            scenery[i].passes[pass].call=next;
+            scenery[i].passes[pass].transitions=uint16_t(next-before);
+            *next++=p.object.sceneryCall;
+            std::memcpy(next,range.calls,range.words*sizeof(uint32_t));
+            next+=range.words;
+            previous=range.summary.last;
+        }
+    }
+    sceneryCount=count;
+    geometryBytes+=unsigned(bytes);
+    linkBudget-=unsigned(bytes);
     return true;
 }
 
@@ -428,11 +480,8 @@ bool World::prepareLists(unsigned memberships)
 {
     const unsigned n=rooms.size();
     unsigned cursor=0,used=0;
-    // Every membership needs at most one lane. Use only the unclaimed
-    // tail of the existing arena for shared, camera-independent commands.
-    SceneryWriter writer{draws.get()+memberships,draws.get()+linkLimit};
     for (unsigned row=0;row<rooms.activeRooms();++row) {
-        writer.stream=nullptr;
+        unsigned previousMask=0,previousPasses=0;
         const unsigned roomId=rooms.activeRoom(row);
         const unsigned i=roomId-1;
         const unsigned views=rooms.viewMask(roomId);
@@ -453,6 +502,7 @@ bool World::prepareLists(unsigned memberships)
             if (!mask) continue;
             if (!item.source.mesh) {
                 if (!item.plan(objects[id],scene.stats)) return false;
+                if (id>=n && id-n<sceneryCount) scenery[id-n].reset(item.source);
                 if (objects[id].carried) for (unsigned pass:item.passes)
                     scene.stats.carriedPlans+=unsigned(bool(pass&2))+unsigned(bool(pass&4));
             }
@@ -462,15 +512,31 @@ bool World::prepareLists(unsigned memberships)
             ++scene.stats.scheduledObjects;
             scene.stats.passEntries+=unsigned(opaque)+unsigned(alpha);
             unsigned entry=id;
-            auto *previous=writer.stream;
-            if ((mask&(mask-1)) && opaque!=alpha && item.source.sceneryCall &&
-                !item.source.movingLight && !item.fading && !objects[id].actorClips &&
-                !objects[id].carried && writer.append(item.source,unsigned(alpha),mask,scene.stats)) {
-                // Only identical view masks in one room and pass can
-                // share a lane. An intervening individual draw ends it.
-                if (previous==writer.stream) continue;
-                entry=SceneryWriter::marker|unsigned(writer.stream-draws.get());
-            } else writer.stream=nullptr;
+            const unsigned slot=id-n;
+            if (slot<sceneryCount && item.source.sceneryCall && !objects[id].part) {
+                const unsigned passes=unsigned(opaque)+2*unsigned(alpha);
+                if ((opaque && !scenery[slot].passes[0].call) ||
+                    (alpha && !scenery[slot].passes[1].call)) return false;
+                bool join=cursor>list.first && previousMask==mask && previousPasses==passes &&
+                          (draws[cursor-1]&0xffffu)+1==slot;
+                if (join) {
+                    const unsigned first=(draws[cursor-1]>>16)&ScenerySpan::firstMask;
+                    for (unsigned p=0;p<2;++p) if (passes&(1u<<p)) {
+                        const auto length=scenery[slot].passes[p].call-scenery[first].passes[p].call;
+                        if (length+1+item.source.ranges[p]->words>Commands::blockWords) join=false;
+                    }
+                }
+                scenery[slot].account(item.source,mask,join,scene.stats);
+                const unsigned light=item.source.movingLight ? ScenerySpan::lit : 0;
+                if (join) {
+                    draws[cursor-1]=(draws[cursor-1]&0xffff0000u)|light|slot;
+                    continue;
+                }
+                previousMask=mask;
+                previousPasses=passes;
+                entry=ScenerySpan::marker|light|(slot<<16)|slot;
+                ++scene.stats.sceneryStreams;
+            } else previousMask=0;
             if (cursor==memberships) return false;
             const unsigned lane=(cursor-list.first)&31;
             if (!lane) {
@@ -660,9 +726,8 @@ bool World::draw(Commands &out, unsigned camera)
                 const auto *span=draws.get()+list.first+32*j;
                 for (;selected;selected&=selected-1) {
                     const unsigned index=span[__builtin_ctz(selected)];
-                    if (index&SceneryWriter::marker) {
-                        const auto *stream=draws.get()+(index&~SceneryWriter::marker);
-                        if (!scene.replayScenery(out,stream,materialBank,portal,camera,layer))
+                    if (index&ScenerySpan::marker) {
+                        if (!scene.replayScenery(out,scenery.get(),rooms.size(),index,portal,camera,layer))
                             return false;
                         continue;
                     }

@@ -137,14 +137,17 @@ struct Visit {
     unsigned camera;
 };
 
-// A room-local sequence of flat NV2A calls. The CPU header holds the
-// payload length and entry/exit bindings. No push-buffer addresses survive
-// a rewind because every call points into a resident level allocation.
-struct SceneryWriter {
-    static constexpr unsigned marker=0x80000000u, header=3, limit=256;
-    uint32_t *next, *end, *stream=nullptr;
-    unsigned key=0;
-    bool append(const DrawSource &source,unsigned layer,unsigned mask,SceneStats &stats);
+// Authored placement order is also the ordering within every room.
+// A draw lane names the first and last consecutive visible placements.
+struct ScenerySpan {
+    static constexpr unsigned marker=0x80000000u, lit=0x40000000u, firstMask=0x3fffu;
+    struct Pass {
+        uint32_t *call;
+        uint32_t generation;
+        uint16_t through, transitions;
+    } passes[2];
+    void reset(const DrawSource &source);
+    void account(const DrawSource &source,unsigned mask,bool joined,SceneStats &stats) const;
 };
 
 class Scene {
@@ -185,7 +188,7 @@ public:
     bool replay(Commands &commands,const Visit &visit,unsigned pass,bool fading=false);
     bool replayActor(Commands &commands,const Visit &visit,const Carried *held,
                      unsigned pass,unsigned mask);
-    bool replayScenery(Commands &commands,const uint32_t *stream,const MaterialBank &bank,
+    bool replayScenery(Commands &commands,ScenerySpan *spans,unsigned base,unsigned entry,
                        Clip clip,unsigned camera,unsigned pass);
 private:
     bool beginStream(Commands &commands,const MaterialBank &bank,Clip clip,

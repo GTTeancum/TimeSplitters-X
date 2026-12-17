@@ -13,7 +13,6 @@ namespace tsx {
 namespace {
 constexpr unsigned pushBytes = 512*1024;
 constexpr unsigned tailWords = 512; // jump and pbkit's flip/target commands
-constexpr unsigned blockWords = 48*1024/4;
 constexpr uint64_t cpuHz = 733333333; // stock Xbox
 uint64_t cycles() { return __builtin_ia32_rdtsc(); }
 // The console C library lacks floating point printf conversions.
@@ -213,7 +212,7 @@ void Display::report()
         Decimal(submits.meshSequences*perFrame).text,Decimal(submits.interiorRuns*perFrame).text,
         Decimal(submits.breakableRuns*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:sceneryStreams] streamsPerFrame=%s propsCompiledPerFrame=%s propViewsPerFrame=%s\n",
+        "[TS:sceneryStreams] spansPerFrame=%s placementsPerFrame=%s propViewsPerFrame=%s\n",
         Decimal(submits.sceneryStreams*perFrame).text,Decimal(submits.sceneryEntries*perFrame).text,
         Decimal(submits.sceneryViews*perFrame).text));
     write(std::snprintf(line,sizeof line,
@@ -284,7 +283,7 @@ bool Display::acquire(unsigned words)
     }
     start = pb_begin();
     const unsigned available = unsigned(limit-start);
-    const unsigned requested = words>blockWords ? words : blockWords;
+    const unsigned requested = words>Commands::blockWords ? words : Commands::blockWords;
     commands = {start,start+(available<requested ? available : requested),this,generation,corners};
     return commands.fits(words);
 }

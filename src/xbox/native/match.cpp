@@ -343,6 +343,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
                                     obj.mesh->bounds(),props[i].pose.root.world,defense)) return false;
         }
     }
+    if (!world.linkPlacements(items.get(),propCount-pickupCount)) return false;
     // Prepend in reverse so destination queries preserve authored ties.
     if (!pickupIndex.open(pickupCount)) return false;
     for (unsigned i=pickupCount;i--;) pickupIndex.add(i,pickups[i],states[i].anchor);
