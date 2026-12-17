@@ -21,6 +21,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
     if (sky) pass.depthTest=pass.depthWrite=false;
     // Only a skeletal mesh can change its model transform between parts.
     const bool articulated=*mesh.shapeCount()!=0;
+    bool breakable=false;
     constexpr Clip placeholder{0,0,640,480};
     // Count heads before allocating. Only the second pass edits packets,
     // after both texture addresses and physical vertex addresses are final.
@@ -29,17 +30,51 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
         MeshRun run{};
         MaterialState state{};
         const Draw *previous=nullptr;
+        auto *next=calls.get();
+        auto record=[&](Range &span,const uint32_t *head) {
+            const auto &draw=mesh.draws()[run.first];
+            auto &sum=span.summary;
+            if (!span.calls) {
+                span.calls=head;
+                sum.first=run.first;
+                sum.initial=run.initial;
+            } else {
+                // All counts exclude the first draw, already accounted
+                // for by submit. Subsequent run heads are interior draws.
+                ++sum.draws;
+                sum.triangles+=draw.indexCount/3;
+                sum.packetWords+=draw.packetWords();
+            }
+            sum.draws+=run.draws;
+            sum.triangles+=run.triangles;
+            sum.packetWords+=run.packetWords;
+            sum.linkedWords+=run.linkedWords;
+            sum.last=run.last;
+            span.words=unsigned(next-span.calls);
+            span.lit|=draw.shader==Shader::Lit;
+        };
         auto finish=[&]() {
             // Interior material transitions are already in the mesh. Only
             // the entry and exit bindings cross the CPU submission boundary.
             if (run.draws && !materials.link(index,previous->texture,state.binding,budget,run.last))
                 return false;
-            runs[groups-1]=run;
+            if (breakable) {
+                runs[groups-1]=run;
+            } else {
+                const auto &draw=mesh.draws()[run.first];
+                if (whole.calls)
+                    ResidentState::transition(next,materials,whole.summary.last,run.initial);
+                const auto *head=next;
+                *next++=Geometry::drawCall(mesh,draw);
+                record(whole,head);
+                if (separateParts) record(parts[draw.part],head);
+            }
             return true;
         };
         for (unsigned i=0;i<mesh.drawCount;++i) {
             Draw &d=mesh.draws()[i];
             if (d.layer!=layer) continue;
+            if (!phase && d.glassGroup()) breakable=true;
             TextureBinding binding;
             if (!binding.resolve(textures,d,pass)) return false;
             uint32_t scratch[128];
@@ -52,8 +87,8 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                 // consecutive texture registers with one header, and a
                 // filter pair. The clip and raster state stay unchanged.
                 static_assert(6*2+5+2<=Geometry::layoutWords);
-                auto next=state;
-                if (!next.bind(out,binding,pass,placeholder)) return false;
+                auto candidate=state;
+                if (!candidate.bind(out,binding,pass,placeholder)) return false;
                 const unsigned words=unsigned(out.cursor-scratch);
                 if (words<=Geometry::layoutWords) {
                     if (phase && !Geometry::linkNext(mesh,*previous,d,scratch,words)) return false;
@@ -66,7 +101,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                             if (changedAlpha) ++parts[d.part].alphaChanges;
                         }
                     }
-                    state=next;
+                    state=candidate;
                     ++run.draws;
                     run.triangles+=d.indexCount/3;
                     run.packetWords+=d.packetWords()-Geometry::linkedPrefix(*previous,d)+words;
@@ -100,15 +135,27 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             if (!state.bind(out,binding,pass,placeholder)) return false;
         }
         if (phase) {
-            if (groups!=count) return false;
-            return finish();
+            if (groups!=count || !finish()) return false;
+            if (!breakable) {
+                stats.staticRuns+=count;
+                stats.callWords+=whole.words;
+            }
+            return true;
         }
         count=groups;
         if (!count) return true;
-        const unsigned bytes=count*sizeof(MeshRun);
+        // Each head needs one mesh call and at most two material calls
+        // between heads. Entry state is bound against the live camera.
+        const unsigned words=3*count-2;
+        const unsigned bytes=breakable ? count*sizeof(MeshRun) : words*sizeof(uint32_t);
         if (bytes>budget) return false;
-        runs.reset(new(std::nothrow) MeshRun[count]);
-        if (!runs) return false;
+        if (breakable) {
+            runs.reset(new(std::nothrow) MeshRun[count]);
+            if (!runs) return false;
+        } else {
+            calls.reset(new(std::nothrow) uint32_t[words]);
+            if (!calls) return false;
+        }
         budget-=bytes;
     }
     return false;
@@ -142,32 +189,32 @@ bool emitRuns(uint32_t *&next,MaterialKey &binding,const DrawSource &source,
     const auto &range=*source.ranges[layer];
     stats.linkedPrograms+=views*range.programChanges;
     stats.linkedAlphaChanges+=views*range.alphaChanges;
-    bool lit=source.mesh->lighting!=0;
-    for (unsigned i=0;i<range.count;++i) {
-        const auto &run=pass.runs[range.first+i];
-        const auto &draw=source.mesh->draws()[run.first];
-        auto *before=next;
-        ResidentState::transition(next,*pass.bank,binding,run.initial);
-        const unsigned calls=views*unsigned(next-before);
-        stats.materialCalls+=calls;
-        stats.liveStateWords+=calls;
-        *next++=Geometry::drawCall(*source.mesh,draw);
-        binding=run.last;
-        if (source.actor) {
-            stats.characterRuns+=views;
-            stats.characterDraws+=views*run.draws;
-            stats.actorDraws+=views*(1+run.draws);
-        } else {
-            lit|=draw.shader==Shader::Lit;
-            stats.modelRuns+=views;
-            stats.modelDraws+=views*run.draws;
-        }
-        stats.linkedWords+=views*run.linkedWords;
-        stats.draws+=views*(1+run.draws);
-        stats.triangles+=views*(draw.indexCount/3+run.triangles);
-        stats.residentWords+=views*(draw.packetWords()+run.packetWords);
+    const auto &sum=range.summary;
+    ++stats.meshSequences;
+    stats.interiorRuns+=range.count-1;
+    const auto &first=source.mesh->draws()[sum.first];
+    auto *before=next;
+    ResidentState::transition(next,*pass.bank,binding,sum.initial);
+    std::memcpy(next,range.calls,range.words*sizeof(uint32_t));
+    next+=range.words;
+    binding=sum.last;
+    const unsigned calls=views*(unsigned(next-before)-range.count);
+    stats.materialCalls+=calls;
+    stats.liveStateWords+=calls;
+    const unsigned interior=1+sum.draws-range.count;
+    if (source.actor) {
+        stats.characterRuns+=views*range.count;
+        stats.characterDraws+=views*interior;
+        stats.actorDraws+=views*(1+sum.draws);
+    } else {
+        stats.modelRuns+=views*range.count;
+        stats.modelDraws+=views*interior;
     }
-    return lit;
+    stats.linkedWords+=views*sum.linkedWords;
+    stats.draws+=views*(1+sum.draws);
+    stats.triangles+=views*(first.indexCount/3+sum.triangles);
+    stats.residentWords+=views*(first.packetWords()+sum.packetWords);
+    return source.mesh->lighting || range.lit;
 }
 
 void planActor(const Prepared &item,const Carried *held,unsigned layer,SceneStats &stats)
@@ -180,14 +227,16 @@ void planActor(const Prepared &item,const Carried *held,unsigned layer,SceneStat
     auto part=[&](unsigned i)->const DrawSource & {
         return i ? held->sources[i-1] : item.source;
     };
-    // A run contributes a mesh call and up to two material changes.
-    // Unusually long ranges use the native mesh submitter directly.
+    // One pose per source and up to two material calls between sources.
     unsigned bound=0;
-    for (unsigned m=mask;m;m&=m-1)
-        bound+=1+3*part(__builtin_ctz(m)).ranges[layer]->count;
+    for (unsigned m=mask;m;m&=m-1) {
+        const auto &range=*part(__builtin_ctz(m)).ranges[layer];
+        if (!range.calls) return;
+        bound+=1+range.words+(m==mask ? 0 : 2);
+    }
     if (bound>ActorStream::capacity) { ++stats.actorOverflow; return; }
     const auto &head=part(__builtin_ctz(mask));
-    MaterialKey binding=head.layers[layer].runs[head.ranges[layer]->first].initial;
+    MaterialKey binding=head.ranges[layer]->summary.initial;
     stream.initial=binding.value;
     stream.lit=0;
     const unsigned views=viewCount(item.views);
@@ -239,19 +288,15 @@ bool SceneryWriter::append(const DrawSource &source,unsigned layer,unsigned mask
 {
     const auto &range=*source.ranges[layer];
     const unsigned group=mask|(layer<<4);
-    // One transform, one mesh call per run and at most two material calls
-    // per run. Never split an object across streams.
-    if (range.count>(limit-1)/3) return false;
-    const unsigned bound=1+3*range.count;
-    const bool start=!stream || key!=group || stream[0]+bound>limit;
+    if (!range.calls || range.words>=limit) return false;
+    const bool start=!stream || key!=group || stream[0]+3+range.words>limit;
+    const unsigned bound=1+range.words+(start ? 0 : 2);
     if (unsigned(end-next)<bound+(start ? header : 0)) return false;
-    const auto &pass=source.layers[layer];
-    const auto *runs=pass.runs.get()+range.first;
     if (start) {
         stream=next;
         next+=header;
         stream[0]=0;
-        stream[1]=stream[2]=runs->initial.value;
+        stream[1]=stream[2]=range.summary.initial.value;
         key=group;
         ++stats.sceneryStreams;
     }
@@ -364,8 +409,13 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fadi
     const auto &span=*visit.object->ranges[pass];
     stats.linkedPrograms+=span.programChanges;
     stats.linkedAlphaChanges+=span.alphaChanges;
-    for (unsigned i=span.first;i<span.first+span.count;++i) {
-        const MeshRun &run=layer.runs[i];
+    const unsigned entries=span.calls ? 1 : span.count;
+    if (span.calls) {
+        ++stats.meshSequences;
+        stats.interiorRuns+=span.count-1;
+    } else stats.breakableRuns+=entries;
+    for (unsigned i=0;i<entries;++i) {
+        const MeshRun &run=span.calls ? span.summary : layer.runs[span.first+i];
         const Draw &d=mesh.draws()[run.first];
         GlassGroup *group=nullptr;
         if (d.glassGroup()) {
@@ -375,18 +425,21 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fadi
             if (g.missing || g.fading) group=&g;
         }
         const auto &state=fading ? visit.object->layers[1] : layer;
-        if (!submit(commands,run.initial,state,visit,d,group)) return false;
-        if (visit.object->actor) ++stats.characterRuns;
-        else if (d.shader==Shader::Room) ++stats.roomRuns;
-        else ++stats.modelRuns;
+        if (!submit(commands,run.initial,state,visit,d,group,span.calls ? &span : nullptr))
+            return false;
+        const unsigned heads=span.calls ? span.count : 1;
+        const unsigned interior=1+run.draws-heads;
+        if (visit.object->actor) stats.characterRuns+=heads;
+        else if (d.shader==Shader::Room) stats.roomRuns+=heads;
+        else stats.modelRuns+=heads;
         if (!run.draws) continue;
         stats.linkedWords+=run.linkedWords;
         // Linked commands change the texture binding only. The live
         // portal clip and layer raster state carry through unchanged.
         materials.binding=run.last;
-        if (visit.object->actor) stats.characterDraws+=run.draws;
-        else if (d.shader==Shader::Room) stats.compiledDraws+=run.draws;
-        else stats.modelDraws+=run.draws;
+        if (visit.object->actor) stats.characterDraws+=interior;
+        else if (d.shader==Shader::Room) stats.compiledDraws+=interior;
+        else stats.modelDraws+=interior;
         if (d.shader==Shader::Actor) stats.actorDraws+=run.draws;
         stats.draws+=run.draws;
         stats.triangles+=run.triangles;

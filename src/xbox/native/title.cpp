@@ -303,6 +303,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
                     world.meshAllocations(),world.meshBytesSaved(),world.meshAllocationSplits(),
                     world.streamLinks().linearLinks,world.streamLinks().sharedBases);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    n=std::snprintf(line,sizeof line,
+                    "[TS:meshCalls] staticRuns=%u callWords=%u\n",
+                    world.streamLinks().staticRuns,world.streamLinks().callWords);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     unsigned pools=0,vertices=0,materials=0,ranges=0;
     for (unsigned i=0;const auto *mesh=world.model(i);++i) {
         if (!*mesh->shapeCount()) continue;

@@ -43,6 +43,7 @@ struct SceneStats {
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned sceneryCalls, sceneryLightUpdates, sceneryLightReplays;
     unsigned sceneryStreams, sceneryEntries, sceneryViews;
+    unsigned meshSequences, interiorRuns, breakableRuns;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
@@ -57,8 +58,16 @@ static_assert(sizeof(MeshRun)==28);
 struct MeshLayer {
     struct Range {
         unsigned first=0, count=0, programChanges=0, alphaChanges=0;
+        // Whole mesh and selectable parts share one flat call array. A
+        // part starts after the preceding part's material transition.
+        const uint32_t *calls=nullptr;
+        unsigned words=0;
+        MeshRun summary{};
+        bool lit=false;
     };
-    struct LinkStats { unsigned linearLinks=0, sharedBases=0; };
+    struct LinkStats { unsigned linearLinks=0, sharedBases=0, staticRuns=0, callWords=0; };
+    std::unique_ptr<uint32_t[]> calls;
+    // Only breakable room layers need individually addressable runs.
     std::unique_ptr<MeshRun[]> runs;
     std::unique_ptr<Range[]> parts;
     GlassGroup *glass=nullptr;
@@ -163,6 +172,7 @@ private:
     bool beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
                      unsigned camera,unsigned pass,MaterialKey initial);
     bool submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
-                const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);
+                const Visit &visit, const Draw &draw,GlassGroup *glass,
+                const MeshLayer::Range *sequence=nullptr);
 };
 }

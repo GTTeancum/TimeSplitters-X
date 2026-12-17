@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cfloat>
+#include <cstring>
 #include <xmmintrin.h>
 
 namespace tsx {
@@ -331,7 +332,8 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
 }
 
 bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
-                   const Visit &visit, const Draw &d,GlassGroup *glass)
+                   const Visit &visit, const Draw &d,GlassGroup *glass,
+                   const MeshLayer::Range *sequence)
 {
     const auto &object = *visit.object;
     const Mesh &mesh = *object.mesh;
@@ -340,7 +342,8 @@ bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &lay
     const bool actor=d.shader==Shader::Actor;
     const bool model=!actor && d.shader!=Shader::Room;
     auto *packet=object.packet;
-    const bool lit=d.shader==Shader::Lit || (mesh.lighting && (object.sceneryCall || (packet && packet->shared)));
+    const bool lit=d.shader==Shader::Lit || (sequence && sequence->lit) ||
+                   (mesh.lighting && (object.sceneryCall || (packet && packet->shared)));
     if (actor && !object.actor) return false;
     const unsigned index=model && object.actor ? unsigned(mesh.parts()[d.part].palette[0]) : 0;
     if (model && (!object.pose || index>=object.jointCount)) return false;
@@ -351,7 +354,8 @@ bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &lay
     const unsigned modelWords=object.sceneryCall ?
         1+(object.movingLight ? Geometry::movingLightWords+3 : 0) : Geometry::modelWords(lit)+3;
     const unsigned poseWords=loadActor ? Geometry::actorWords+3 : loadModel ? modelWords : 0;
-    const unsigned geometryWords=glass ? Geometry::glassWords(d,*glass)+3 : 1;
+    const unsigned geometryWords=sequence ? sequence->words :
+                                 glass ? Geometry::glassWords(d,*glass)+3 : 1;
     if (!commands.reserve(30+ResidentState::maxWords+poseWords+geometryWords)) return false;
     Commands pending = commands;
     ResidentState state = materials;
@@ -386,7 +390,14 @@ bool Scene::submit(Commands &commands, MaterialKey binding, const MeshLayer &lay
             if (packet && packet->call) ++stats.modelPackets;
         }
     }
-    if (glass) {
+    if (sequence) {
+        // Keep CALLs flat. Nesting a mesh CALL inside another PFIFO
+        // subroutine would overwrite the hardware return address.
+        std::memcpy(pending.cursor,sequence->calls,geometryWords*sizeof(uint32_t));
+        pending.cursor+=geometryWords;
+        calls+=geometryWords-sequence->count;
+        stats.liveStateWords+=geometryWords-sequence->count;
+    } else if (glass) {
         auto *start=pending.cursor;
         if (!Geometry::glass(pending,mesh,d,*glass)) return false;
         if (pending.cursor-start==1) ++stats.glassReplays;
