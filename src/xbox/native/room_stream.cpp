@@ -58,17 +58,23 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             // the entry and exit bindings cross the CPU submission boundary.
             if (run.draws && !materials.link(index,previous->texture,state.binding,budget,run.last))
                 return false;
-            if (breakable) {
-                runs[groups-1]=run;
-            } else {
-                const auto &draw=mesh.draws()[run.first];
-                if (whole.calls)
-                    ResidentState::transition(next,materials,whole.summary.last,run.initial);
-                const auto *head=next;
-                *next++=Geometry::drawCall(mesh,draw);
-                record(whole,head);
-                if (separateParts) record(parts[draw.part],head);
+            const auto &draw=mesh.draws()[run.first];
+            if (whole.calls)
+                ResidentState::transition(next,materials,whole.summary.last,run.initial);
+            auto *head=next;
+            *next++=Geometry::drawCall(mesh,draw);
+            if (draw.glassGroup()) {
+                // Hidden groups enter at the last word. Glass must never
+                // share a packet tail with another draw.
+                if (run.draws || mesh.packet(draw)[draw.packetWords()-1]!=0x00020000u)
+                    return false;
+                auto &group=glass[draw.glassGroup()-1];
+                group.draw=&draw;
+                group.slotCall=head;
+                group.intactCall=*head;
             }
+            record(whole,head);
+            if (separateParts) record(parts[draw.part],head);
             return true;
         };
         for (unsigned i=0;i<mesh.drawCount;++i) {
@@ -119,11 +125,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             }
             if (phase && groups && !finish()) return false;
             if (phase && groups>=count) return false;
-            if (phase && separateParts) {
-                auto &span=parts[d.part];
-                if (!span.count) span.first=groups;
-                ++span.count;
-            }
+            if (phase && separateParts) ++parts[d.part].count;
             ++groups;
             run={};
             run.first=i;
@@ -136,10 +138,8 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
         }
         if (phase) {
             if (groups!=count || !finish()) return false;
-            if (!breakable) {
-                stats.staticRuns+=count;
-                stats.callWords+=whole.words;
-            }
+            stats.staticRuns+=count;
+            stats.callWords+=whole.words;
             return true;
         }
         count=groups;
@@ -147,15 +147,15 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
         // Each head needs one mesh call and at most two material calls
         // between heads. Entry state is bound against the live camera.
         const unsigned words=3*count-2;
-        const unsigned bytes=breakable ? count*sizeof(MeshRun) : words*sizeof(uint32_t);
+        const unsigned bytes=words*sizeof(uint32_t)+(breakable ? sizeof(GlassPlan) : 0);
         if (bytes>budget) return false;
         if (breakable) {
-            runs.reset(new(std::nothrow) MeshRun[count]);
-            if (!runs) return false;
-        } else {
-            calls.reset(new(std::nothrow) uint32_t[words]);
-            if (!calls) return false;
+            if (!glass || separateParts) return false;
+            panes.reset(new(std::nothrow) GlassPlan);
+            if (!panes) return false;
         }
+        calls.reset(new(std::nothrow) uint32_t[words]);
+        if (!calls) return false;
         budget-=bytes;
     }
     return false;
@@ -401,49 +401,112 @@ bool Scene::replayScenery(Commands &commands,const uint32_t *stream,const Materi
     return true;
 }
 
+void MeshLayer::GlassPlan::update(GlassGroup &g,unsigned slot,unsigned ticks)
+{
+    const unsigned count=g.draw->vertexCount/4;
+    const unsigned before=g.missing;
+    const bool wasPartial=before<count && (before || g.fading);
+    if (!g.change(slot,ticks)) return;
+    const bool isPartial=g.missing<count && (g.missing || g.fading);
+    missing=missing-before+g.missing;
+    if (before==count) --hidden;
+    if (g.missing==count) ++hidden;
+    if (wasPartial || before==count) displacedWords-=g.draw->packetWords();
+    if (isPartial || g.missing==count) displacedWords+=g.draw->packetWords();
+
+    // Only CPU call slots change. Earlier submissions own their copies.
+    // An empty group enters its standalone resident packet at RETURN,
+    // preserving the surrounding material transitions and draw order.
+    if (!isPartial)
+        *g.slotCall=g.intactCall+(g.missing ? 4*(g.draw->packetWords()-1) : 0);
+    if (wasPartial || isPartial) ready=false;
+    if (wasPartial==isPartial) return;
+    auto **link=&active;
+    while (*link && (*link)->slotCall<g.slotCall) link=&(*link)->next;
+    if (isPartial) {
+        g.next=*link;
+        *link=&g;
+        ++partial;
+    } else {
+        *link=g.next;
+        g.next=nullptr;
+        --partial;
+    }
+}
+
+bool MeshLayer::GlassPlan::emit(Commands &out,const Mesh &mesh,const Range &span,SceneStats &stats)
+{
+    if (!active || (ready && generation==out.generation)) {
+        std::memcpy(out.cursor,span.calls,span.words*sizeof(uint32_t));
+        out.cursor+=span.words;
+        stats.glassReplays+=partial;
+        return true;
+    }
+    // Only filtered groups reference the fenced push buffer. Fill those
+    // slots in draw order on the first view after a change or rewind.
+    // Reserve each group separately so a large fade can cross a rewind.
+    ready=false;
+    generation=out.generation;
+    const auto *start=span.calls;
+    for (auto *g=active;g;g=g->next) {
+        const unsigned prefix=unsigned(g->slotCall-start);
+        const unsigned words=Geometry::glassWords(*g->draw,*g);
+        if (!out.reserve(prefix+words+3)) return false;
+        std::memcpy(out.cursor,start,prefix*sizeof(uint32_t));
+        out.cursor+=prefix;
+        const bool reuse=out.canReplay(g->packet,words);
+        if (!Geometry::glass(out,mesh,*g->draw,*g)) return false;
+        if (reuse) ++stats.glassReplays;
+        else ++stats.glassPackets;
+        ++stats.breakableRuns;
+        *g->slotCall=g->packet.call;
+        start=g->slotCall+1;
+    }
+    const unsigned tail=unsigned(span.calls+span.words-start);
+    if (!out.reserve(tail)) return false;
+    std::memcpy(out.cursor,start,tail*sizeof(uint32_t));
+    out.cursor+=tail;
+    ready=out.owner && generation==out.generation;
+    return true;
+}
+
 bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fading)
 {
     if (visit.camera>=cameraCount) return false;
-    const Mesh &mesh=*visit.object->mesh;
-    const auto &layer=visit.object->layers[pass];
     const auto &span=*visit.object->ranges[pass];
+    if (!span.count) return true;
+    const auto &layer=visit.object->layers[fading ? 1 : pass];
+    if (!submit(commands,layer,visit,span)) return false;
+    ++stats.meshSequences;
+    stats.interiorRuns+=span.count-1;
     stats.linkedPrograms+=span.programChanges;
     stats.linkedAlphaChanges+=span.alphaChanges;
-    const unsigned entries=span.calls ? 1 : span.count;
-    if (span.calls) {
-        ++stats.meshSequences;
-        stats.interiorRuns+=span.count-1;
-    } else stats.breakableRuns+=entries;
-    for (unsigned i=0;i<entries;++i) {
-        const MeshRun &run=span.calls ? span.summary : layer.runs[span.first+i];
-        const Draw &d=mesh.draws()[run.first];
-        GlassGroup *group=nullptr;
-        if (d.glassGroup()) {
-            if (!layer.glass) return false;
-            auto &g=layer.glass[d.glassGroup()-1];
-            if (g.missing==d.vertexCount/4) { ++stats.glassSkipped; continue; }
-            if (g.missing || g.fading) group=&g;
-        }
-        const auto &state=fading ? visit.object->layers[1] : layer;
-        if (!submit(commands,run.initial,state,visit,d,group,span.calls ? &span : nullptr))
-            return false;
-        const unsigned heads=span.calls ? span.count : 1;
-        const unsigned interior=1+run.draws-heads;
-        if (visit.object->actor) stats.characterRuns+=heads;
-        else if (d.shader==Shader::Room) stats.roomRuns+=heads;
-        else stats.modelRuns+=heads;
-        if (!run.draws) continue;
-        stats.linkedWords+=run.linkedWords;
-        // Linked commands change the texture binding only. The live
-        // portal clip and layer raster state carry through unchanged.
-        materials.binding=run.last;
-        if (visit.object->actor) stats.characterDraws+=interior;
-        else if (d.shader==Shader::Room) stats.compiledDraws+=interior;
-        else stats.modelDraws+=interior;
-        if (d.shader==Shader::Actor) stats.actorDraws+=run.draws;
-        stats.draws+=run.draws;
-        stats.triangles+=run.triangles;
-        stats.residentWords+=run.packetWords;
+    const auto &run=span.summary;
+    const auto &d=visit.object->mesh->draws()[run.first];
+    const unsigned hidden=layer.panes ? layer.panes->hidden : 0;
+    const unsigned heads=span.count-hidden;
+    const unsigned interior=1+run.draws-span.count;
+    if (visit.object->actor) {
+        stats.characterRuns+=heads;
+        stats.characterDraws+=interior;
+    } else if (d.shader==Shader::Room) {
+        stats.roomRuns+=heads;
+        stats.compiledDraws+=interior;
+    } else {
+        stats.modelRuns+=heads;
+        stats.modelDraws+=interior;
+    }
+    stats.linkedWords+=run.linkedWords;
+    materials.binding=run.last;
+    if (d.shader==Shader::Actor) stats.actorDraws+=run.draws;
+    stats.draws+=1+run.draws-hidden;
+    stats.triangles+=d.indexCount/3+run.triangles;
+    stats.residentWords+=d.packetWords()+run.packetWords;
+    if (layer.panes) {
+        stats.glassSkipped+=hidden;
+        stats.triangles-=2*layer.panes->missing;
+        stats.residentWords-=layer.panes->displacedWords;
+        stats.residentWords+=hidden; // RETURN only
     }
     return true;
 }

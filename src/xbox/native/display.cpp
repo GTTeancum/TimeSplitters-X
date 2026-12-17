@@ -209,7 +209,7 @@ void Display::report()
         Decimal(submits.sceneryCalls*perFrame).text,Decimal(submits.sceneryLightUpdates*perFrame).text,
         Decimal(submits.sceneryLightReplays*perFrame).text));
     write(std::snprintf(line,sizeof line,
-        "[TS:meshSequences] copiesPerFrame=%s interiorRunsPerFrame=%s breakableLayerRunsPerFrame=%s\n",
+        "[TS:meshSequences] copiesPerFrame=%s interiorRunsPerFrame=%s glassSlotVisitsPerFrame=%s\n",
         Decimal(submits.meshSequences*perFrame).text,Decimal(submits.interiorRuns*perFrame).text,
         Decimal(submits.breakableRuns*perFrame).text));
     write(std::snprintf(line,sizeof line,

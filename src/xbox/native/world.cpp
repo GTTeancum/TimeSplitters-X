@@ -524,7 +524,7 @@ void World::tickGlass(unsigned ticks,bool restore)
                 if (!remaining) block.fadingMarks&=~(1u<<slot);
             }
             if (!restore) continue;
-            if (p.timer<120) p.group->change(p.slot,p.timer);
+            if (p.timer<120) layers[2*p.room-1].panes->update(*p.group,p.slot,p.timer);
             if (p.timer) continue;
             p.damage=0;
             block.broken&=~(1u<<slot);
@@ -588,7 +588,7 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
             block.broken|=1u<<slot;
             for (auto mark:p.marks) if (mark) block.fadingMarks|=1u<<slot;
             p.timer=Pane::restoreTicks;
-            p.group->change(p.slot,p.timer);
+            layers[2*p.room-1].panes->update(*p.group,p.slot,p.timer);
             --intact;
             ++shattered;
             if (crossing) ++crossings;

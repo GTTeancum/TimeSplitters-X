@@ -11,14 +11,18 @@ struct ConstantPacket {
 };
 struct GlassGroup {
     ConstantPacket packet{};
+    const Draw *draw=nullptr;
+    uint32_t *slotCall=nullptr;
+    uint32_t intactCall=0;
+    GlassGroup *next=nullptr;
     uint32_t broken=0;
     unsigned missing=0, fading=0;
     uint8_t fade[32]{};
-    void change(unsigned slot,unsigned ticks) {
+    bool change(unsigned slot,unsigned ticks) {
         const unsigned bit=1u<<slot;
         const bool hidden=ticks>=120;
         const unsigned alpha=ticks && !hidden ? ((120-ticks)*127+60)/120 : 0;
-        if (bool(broken&bit)==hidden && fade[slot]==alpha) return;
+        if (bool(broken&bit)==hidden && fade[slot]==alpha) return false;
         if (broken&bit) { broken&=~bit; --missing; }
         if (hidden) { broken|=bit; ++missing; }
         if (fade[slot]) --fading;
@@ -26,6 +30,7 @@ struct GlassGroup {
         if (alpha) ++fading;
         packet={};
         packet.shared=true;
+        return true;
     }
 };
 // Flat calls for one pass of a body and its attachments. Only the pose
@@ -135,7 +140,6 @@ struct Geometry {
     static uint32_t drawCall(const Mesh &mesh,const Draw &draw) {
         return (uint32_t(reinterpret_cast<uintptr_t>(mesh.packet(draw)))&0x03ffffffu)|2u;
     }
-    static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
     static unsigned glassWords(const Draw &d,const GlassGroup &group) {
         const unsigned visible=d.vertexCount/4-group.missing;
         return group.fading ? layoutWords+5+28*visible : Draw::prefixWords+3+3*visible;

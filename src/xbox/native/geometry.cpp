@@ -635,12 +635,4 @@ bool Geometry::glass(Commands &out,const Mesh &mesh,const Draw &d,GlassGroup &gr
     });
 }
 
-bool Geometry::draw(Commands &out,const Mesh &mesh,const Draw &d)
-{
-    if (!out.fits(1)) return false;
-    // A single-level PFIFO call. The packet and vertices share one contiguous
-    // allocation whose lifetime extends through the final display fence.
-    *out.cursor++=drawCall(mesh,d);
-    return true;
-}
 }

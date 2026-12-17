@@ -57,7 +57,7 @@ struct MeshRun {
 static_assert(sizeof(MeshRun)==28);
 struct MeshLayer {
     struct Range {
-        unsigned first=0, count=0, programChanges=0, alphaChanges=0;
+        unsigned count=0, programChanges=0, alphaChanges=0;
         // Whole mesh and selectable parts share one flat call array. A
         // part starts after the preceding part's material transition.
         const uint32_t *calls=nullptr;
@@ -67,8 +67,15 @@ struct MeshLayer {
     };
     struct LinkStats { unsigned linearLinks=0, sharedBases=0, staticRuns=0, callWords=0; };
     std::unique_ptr<uint32_t[]> calls;
-    // Only breakable room layers need individually addressable runs.
-    std::unique_ptr<MeshRun[]> runs;
+    struct GlassPlan {
+        GlassGroup *active=nullptr;
+        unsigned partial=0, hidden=0, missing=0, displacedWords=0;
+        uint32_t generation=0;
+        bool ready=false;
+        void update(GlassGroup &group,unsigned slot,unsigned ticks);
+        bool emit(Commands &out,const Mesh &mesh,const Range &span,SceneStats &stats);
+    };
+    std::unique_ptr<GlassPlan> panes;
     std::unique_ptr<Range[]> parts;
     GlassGroup *glass=nullptr;
     Range whole;
@@ -171,8 +178,7 @@ public:
 private:
     bool beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
                      unsigned camera,unsigned pass,MaterialKey initial);
-    bool submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
-                const Visit &visit, const Draw &draw,GlassGroup *glass,
-                const MeshLayer::Range *sequence=nullptr);
+    bool submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
+                const MeshLayer::Range &sequence);
 };
 }
