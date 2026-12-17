@@ -343,7 +343,7 @@ struct Canvas {
             ++hud.batches;
             hud.quads+=size;
         }
-        ok=Geometry::overlay(out);
+        ok=Geometry::overlay(out,true);
     }
 };
 }
@@ -421,7 +421,12 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     auto &b=gameplay->plans[slot];
     b.count=0;
     b.ok=true;
-    const auto win=GameWindow::player(slot,r.local);
+    auto win=GameWindow::player(slot,r.local);
+    // Keep glyphs, bars and ammo icons at the same aspect as at 480p.
+    // Expand the space between anchors instead of stretching the sprites.
+    auto hudX=[](int x) { return int(x*outputMode.x/outputMode.y+.5f); };
+    win.left=hudX(win.left);
+    win.right=hudX(win.right);
     int sx=r.local>2, sy=r.local>1;
     int left=win.left+(32>>sx), w=160>>sx, h=8>>sy;
     auto &st=status[slot];
@@ -452,8 +457,8 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     if (r.rules.mode==6)
         b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     if (r.scenario) {
-        b.label(gameplay->challenge,320,8);
-        if (r.objective.deadline) b.label(gameplay->deadline,320,24);
+        b.label(gameplay->challenge,hudX(320),8);
+        if (r.objective.deadline) b.label(gameplay->deadline,hudX(320),24);
     } else if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
         const uint32_t rgb=playerColor(a.settings);
         int y=win.top+(sy ? 14 : 26);
@@ -505,7 +510,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
 
 bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &world)
 {
-    if (!ready || slot>=gameplay->players || !Geometry::overlay(out)) return false;
+    if (!ready || slot>=gameplay->players || !Geometry::overlay(out,true)) return false;
     Canvas b{out,world.art(),*this,camera.viewport,&world.materials()};
     const auto &plan=gameplay->plans[slot];
     for (unsigned i=0;i<plan.count && b.ok;++i) {

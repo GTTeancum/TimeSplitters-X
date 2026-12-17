@@ -325,6 +325,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    if (measure) video.beginTrace();
     bool paused=false;
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
@@ -338,8 +339,9 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             return false;
         }
         if (measure && time.level>=1800) {
+            const bool traced=video.saveTrace("D:\\scan.bin");
             const bool saved=video.captureLast("D:\\last.565");
-            n=std::snprintf(line,sizeof line,"[TS:capture] ticks=%u saved=%u\n",time.level,unsigned(saved));
+            n=std::snprintf(line,sizeof line,"[TS:capture] ticks=%u saved=%u traced=%u\n",time.level,unsigned(saved),unsigned(traced));
             xboxLogWrite(line,n);
             break;
         }
@@ -405,6 +407,11 @@ int title()
         const bool ok=game.map<game.count && play(video,mixer,game,notice,true);
         constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
+        // Keep the measured output available for inspection after logging.
+        if (ok) {
+            const unsigned start=pb_vbl_count();
+            while (pb_vbl_count()-start<3600) pb_ts_wait_after(pb_vbl_count());
+        }
         return ok ? 0 : 1;
     }
     bool first=true;

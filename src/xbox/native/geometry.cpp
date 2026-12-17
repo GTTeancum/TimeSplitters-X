@@ -397,7 +397,7 @@ bool Geometry::radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &pa
     constexpr unsigned payload=18*7;
     if (!out.reserve(11+payload+5+3)) return false;
     const Float4 viewport[]={{radius*outputMode.y,radius*(outputMode.height/224.f),1,1},
-                             {x*outputMode.x-.5f,y*(outputMode.height/224.f)-.5f,0,0}};
+                             {x*outputMode.y-.5f,y*(outputMode.height/224.f)-.5f,0,0}};
     constants(out,28,viewport,2);
     packet.shared=true;
     return sharedCommands(out,&packet,payload+5,[&] {
@@ -470,11 +470,11 @@ void Geometry::spriteLayout(Commands &out)
     }
 }
 
-bool Geometry::overlay(Commands &out)
+bool Geometry::overlay(Commands &out,bool gameplay)
 {
     if (!out.reserve(52)) return false;
     const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
-    const Float4 screen[] = {{outputMode.x,outputMode.height/224.f,1,1},{-0.5f,-0.5f,0,0}};
+    const Float4 screen[] = {{gameplay ? outputMode.y : outputMode.x,outputMode.height/224.f,1,1},{-0.5f,-0.5f,0,0}};
     constants(out,89,identity,4);
     constants(out,28,screen,2);
     spriteLayout(out);

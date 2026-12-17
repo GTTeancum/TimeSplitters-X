@@ -107,7 +107,7 @@ struct Geometry {
     };
     static bool beginStreaks(Commands &out,const View &view,float zoom);
     static bool streakStyle(Commands &out,unsigned style,ConstantPacket *program);
-    static bool overlay(Commands &out);
+    static bool overlay(Commands &out,bool gameplay=false);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static constexpr unsigned textWords(unsigned count) {
         // Layout, one skipped subroutine with RETURN, five constant updates and calls.

@@ -86,6 +86,8 @@ public:
     uint32_t nextFrame() const { return lastSubmitted==0xffffffffu ? 1u : lastSubmitted+1; }
     SubmitStats submission() const { return submits; }
     void resetMeasurements();
+    void beginTrace();
+    bool saveTrace(const char *path);
     void recordSimulation(unsigned ticks,uint64_t elapsedCycles);
     void report();
 };

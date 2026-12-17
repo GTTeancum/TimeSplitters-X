@@ -13,6 +13,11 @@ extern "C" int pb_ts_back_buffer_on_screen();
 
 namespace tsx {
 namespace {
+// The four-player run lasts 1800 ticks. Retain every scanout event until
+// the run has drained, keeping file and debugger traffic out of gameplay.
+TsScanSample samples[1800];
+unsigned sampleCount;
+bool tracing;
 constexpr unsigned pushBytes = 512*1024;
 constexpr unsigned planBytes = 256*1024;
 constexpr unsigned tailWords = 512; // jump and pbkit's flip/target commands
@@ -66,6 +71,8 @@ void Display::collect()
             previous = queued = 0;
             continue;
         }
+        if (tracing && sampleCount<1800)
+            samples[sampleCount++]={frame,s.scriptRead,blank,uint32_t(now),uint32_t(now>>32)};
         ++scanIndex;
         if (!frame) {
             ++scans.untagged;
@@ -97,6 +104,24 @@ void Display::collect()
         lastCycles = now;
         lastBlank = blank;
     }
+}
+
+void Display::beginTrace()
+{
+    collect();
+    sampleCount=0;
+    tracing=true;
+}
+
+bool Display::saveTrace(const char *path)
+{
+    drain();
+    tracing=false;
+    auto *file=std::fopen(path,"wb");
+    if (!file) return false;
+    const auto written=std::fwrite(samples,sizeof samples[0],sampleCount,file);
+    return std::fclose(file)==0 && written==sampleCount &&
+           sampleCount==scans.distinct+scans.repeated+scans.untagged && !scans.lost;
 }
 
 void Display::resetMeasurements()
