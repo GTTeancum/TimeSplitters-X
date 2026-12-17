@@ -37,6 +37,9 @@ struct SubmitStats {
 class Display {
     friend struct Commands;
     uint32_t *head = nullptr, *start = nullptr;
+    uint32_t *storage = nullptr, *next = nullptr;
+    bool submissionFailed = false;
+    bool submitMethods();
     Commands commands{};
     void *corners = nullptr;
     const void *submittedPixels=nullptr;

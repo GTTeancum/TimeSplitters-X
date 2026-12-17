@@ -2,6 +2,8 @@
 #include "../pbkit/ts_scan.h"
 #include "../xbox_log.h"
 #include <cstdio>
+#include <cstring>
+#include <xboxkrnl/xboxkrnl.h>
 #include <hal/video.h>
 #include <pbkit/pbkit.h>
 #include <windows.h>
@@ -12,6 +14,7 @@ extern "C" int pb_ts_back_buffer_on_screen();
 namespace tsx {
 namespace {
 constexpr unsigned pushBytes = 512*1024;
+constexpr unsigned planBytes = 256*1024;
 constexpr unsigned tailWords = 512; // jump and pbkit's flip/target commands
 constexpr uint64_t cpuHz = 733333333; // stock Xbox
 uint64_t cycles() { return __builtin_ia32_rdtsc(); }
@@ -124,6 +127,7 @@ Display::~Display()
     report();
     pb_kill();
     Geometry::releaseCorners(corners);
+    MmFreeContiguousMemory(storage);
 }
 
 void Display::report()
@@ -261,6 +265,10 @@ bool Display::open()
     if (pb_init()!=0) return false;
     corners=Geometry::createCorners();
     if (!corners) { pb_kill(); return false; }
+    // Keep the addressable shared packets separate from the GPU reader.
+    storage=next=static_cast<uint32_t *>(MmAllocateContiguousMemoryEx(
+        planBytes,0,0x03ffafffu,4096,PAGE_READWRITE));
+    if (!storage) { Geometry::releaseCorners(corners); pb_kill(); return false; }
     xboxLogToScreen(false);
     pb_show_front_screen();
     pb_ts_rewind(0);
@@ -270,31 +278,85 @@ bool Display::open()
     return true;
 }
 
+// The stock console faulted at consecutive PFIFO calls with the return
+// register still active. Resolve references here and publish only complete
+// NV097 methods. The hardware ring can wrap independently of shared data.
+bool Display::submitMethods()
+{
+    const uint32_t *pc=start, *resume=nullptr;
+    const auto *end=commands.cursor;
+    auto *limit=head+pushBytes/4-tailWords;
+    auto *dst=pb_begin();
+    unsigned remaining=4*1024*1024; // bound corrupt or cyclic packet links
+    bool ok=true;
+    while (resume || pc!=end) {
+        if (!remaining-- || (!resume && (pc<start || pc>end)) ||
+            (resume && uintptr_t(pc)>=0x83ffb000u)) { ok=false; break; }
+        const uint32_t op=*pc;
+        if (op==0x00020000u) {
+            if (!resume) { ok=false; break; }
+            pc=resume;
+            resume=nullptr;
+            continue;
+        }
+        if (op&3) {
+            if (op<4096 || op>=0x03ffb000u || (op&3)==3) { ok=false; break; }
+            if (op&2) {
+                if (resume) { ok=false; break; }
+                resume=pc+1;
+            }
+            pc=reinterpret_cast<const uint32_t *>(0x80000000u|(op&~3u));
+            continue;
+        }
+        const unsigned words=1+((op>>18)&2047);
+        if ((op&0xa0030000u) || (!resume && unsigned(end-pc)<words) ||
+            (resume && uintptr_t(pc)+4*words>0x83ffb000u)) { ok=false; break; }
+        if (limit-dst<int(words)) {
+            pb_end(dst);
+            const auto before=cycles();
+            const unsigned state=pb_ts_rewind(0);
+            submits.rewindCycles+=cycles()-before;
+            ++submits.rewinds;
+            if (state & TS_PUSH_QUEUED) ++submits.readerWaits;
+            dst=pb_begin();
+        }
+        std::memcpy(dst,pc,words*sizeof(uint32_t));
+        dst+=words;
+        pc+=words;
+        submits.words+=words;
+    }
+    pb_end(dst);
+    if (!ok) {
+        char line[96];
+        const int n=std::snprintf(line,sizeof line,"[TS:submit] invalid packet pc=%08x resume=%08x\n",
+                                  unsigned(uintptr_t(pc)),unsigned(uintptr_t(resume)));
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
+    return ok;
+}
+
 void Display::flush()
 {
     if (!start) return;
-    submits.words += unsigned(commands.cursor-start);
     ++submits.blocks;
-    pb_end(commands.cursor);
+    if (!submitMethods()) { submissionFailed=true; ++submits.errors; }
+    next=commands.cursor;
     commands = {};
     start = nullptr;
 }
 
 bool Display::acquire(unsigned words)
 {
-    if (!active || words>pushBytes/4-tailWords) return false;
+    if (!active || words>planBytes/4) return false;
     flush();
-    uint32_t *limit = head+pushBytes/4-tailWords;
-    if (limit-pb_ts_put()<int(words)) {
-        const auto before = cycles();
-        const unsigned state = pb_ts_rewind(0);
-        ++generation; // All calls into the old push buffer expire here.
-        submits.rewindCycles += cycles()-before;
-        ++submits.rewinds;
-        if (state & TS_PUSH_QUEUED) ++submits.readerWaits;
+    if (submissionFailed) return false;
+    uint32_t *limit=storage+planBytes/4;
+    if (limit-next<int(words)) {
+        next=storage;
+        if (!++generation) ++generation;
     }
-    start = pb_begin();
-    const unsigned available = unsigned(limit-start);
+    start=next;
+    const unsigned available=unsigned(limit-start);
     const unsigned requested = words>Commands::blockWords ? words : Commands::blockWords;
     commands = {start,start+(available<requested ? available : requested),this,generation,corners};
     return commands.fits(words);
@@ -361,6 +423,7 @@ bool Display::begin(uint32_t color)
 bool Display::finish(uint32_t gameFrame, uint32_t tick)
 {
     flush();
+    if (submissionFailed) return false;
     submittedPixels=pb_back_buffer();
     const auto before = cycles();
     for (;;) {
