@@ -40,16 +40,16 @@ void Roster::hitBase(unsigned base,float power)
     if (game.defenseDamage(base)<1) return;
     const bool blue=game.defenseModel(base)==201;
     if (blue) {
-        session.effect(24,1,1);
+        session.effect(24);
         delayedCues[base]=10;
-    } else session.effect(98+session.sequence().next()%6,1,1);
+    } else session.effectAt(98+session.sequence().next()%6,game.defenseCenter(base));
     effects.explode(game.defenseCenter(base),blue ? 2 : 5,session.sequence());
 }
 
 void Roster::burstAt(const Flight &f,Point center,unsigned style)
 {
     auto &rng=session.sequence();
-    session.effect(98+rng.next()%6,1,1);
+    session.effectAt(98+rng.next()%6,center);
     effects.explode(center,style,rng);
     if (ActionRule::attached(f.kind)) effects.impactSmoke(center,rng);
     // Each flight can publish only one event before leaving the pool.
@@ -112,7 +112,7 @@ bool Roster::advanceBurstFlight(Flight &f)
         if (dot(f.velocity,f.velocity)<.0025f) f.velocity={};
         else {
             f.velocity.y-=1.f/120;
-            if (f.rebounds<4) session.effect(179+f.rebounds,1,1);
+            if (f.rebounds<4) session.effectAt(179+f.rebounds,f.origin);
             ++f.rebounds;
             ++actions.rebounds;
         }
@@ -238,8 +238,8 @@ bool Roster::advanceThrown(Flight &f)
             f.velocity.y-=1.f/120;
             f.angularVelocity=offset({},f.angularVelocity,.9f);
             f.angularVelocity.x=-f.angularVelocity.x;
-            if (!timed) session.effect(136,1,1);
-            else if (f.rebounds<4) session.effect(179+f.rebounds,1,1);
+            if (!timed) session.effectAt(136,f.origin);
+            else if (f.rebounds<4) session.effectAt(179+f.rebounds,f.origin);
             ++f.rebounds;
             ++actions.rebounds;
         }
@@ -329,7 +329,7 @@ bool Roster::advanceProximity(Flight &f)
     }
     if (m.sounds < unsigned(f.elapsedSeconds*.5f)) {
         ++m.sounds;
-        session.effect(193,1,1);
+        session.effectAt(193,f.origin);
     }
     return true;
 }
@@ -385,7 +385,7 @@ bool Roster::advanceAttachment(Flight &f)
             f.velocity={};
             f.settled=true;
             ++actions.mounted;
-            session.effect(194,1,1);
+            session.effectAt(194,f.origin);
         } else {
             f.velocity.y-=1.f/120;
             f.rotation.y+=12;
@@ -405,7 +405,7 @@ bool Roster::advanceAttachment(Flight &f)
         if (f.angle>360) f.angle-=360;
         if (int(m.sounds)<int(2*f.elapsedSeconds-1)) {
             ++m.sounds;
-            if (m.sounds<=10) session.effect(m.sounds==10 ? 192 : 191,1,1);
+            if (m.sounds<=10) session.effectAt(m.sounds==10 ? 192 : 191,f.origin);
         }
     }
     return true;

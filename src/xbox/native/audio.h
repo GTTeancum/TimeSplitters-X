@@ -3,14 +3,19 @@
 #include <memory>
 
 namespace tsx {
+struct Point;
+struct LocalPlayers;
 struct SoundLevel {
     float left = 1, right = 1, pitch = 1;
+    float reach = 1, pan = 0;
 };
 struct AudioStats {
     unsigned active, peak, stolen, rejected, missing, deviceErrors, sampleBytes;
     unsigned packets, starved, streamErrors;
     unsigned completions, worstReadUs, statusChecks, retries, pressureChecks;
     unsigned services, peakServiceUs;
+    unsigned events, duplicates, positioned, panned, beyondRange;
+    uint64_t eventCycles, peakEventCycles;
     uint64_t serviceCycles;
 };
 
@@ -24,6 +29,8 @@ public:
     // Scene changes stop all effects. Budget covers aligned PCM storage.
     bool preload(const uint16_t *cues, unsigned count, unsigned budget);
     using Handle = uint32_t;
+    void beginFrame();
+    bool event(unsigned cue,float gain,const LocalPlayers &players,const Point *source);
     Handle play(unsigned cue, SoundLevel level, unsigned priority);
     bool update(Handle sound, SoundLevel level);
     void stop(Handle sound);

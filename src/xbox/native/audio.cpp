@@ -1,5 +1,7 @@
 #include "audio.h"
 #include "audio_device.h"
+#include "level.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -36,7 +38,7 @@ struct Voice {
     {
         Format fmt{1,1,48000,96000,2,16,0};
         Gain bins[] = {{0,0},{1,0}};
-        Route stereo{2,bins};
+        apu::Route stereo{2,bins};
         BufferDesc desc{sizeof(BufferDesc),0xa0,0,&fmt,&stereo,0};
         return DirectSoundCreateBuffer(&desc,&buffer)>=0 && buffer;
     }
@@ -55,9 +57,14 @@ struct Voice {
     }
     bool apply(SoundLevel level)
     {
-        float scale = cue->gain * 0.01f;
-        Gain stereo[] = {{0,volume(level.left * scale)}, {1,volume(level.right * scale)}};
-        Route route{2,stereo};
+        // Default one-shots retain a minimum level even beyond 50 units.
+        // Quantize before panning, then let the APU mix the stereo bins.
+        constexpr float floor=1024,full=8191;
+        const int base=int(floor)+int((cue->gain/100.f)*(full-floor)*level.reach);
+        const int left=level.pan>0 ? int(base*(1-level.pan)) : base;
+        const int right=level.pan<0 ? int(base+base*level.pan) : base;
+        Gain stereo[] = {{0,volume(level.left*(left/full))},{1,volume(level.right*(right/full))}};
+        apu::Route route{2,stereo};
         float hz = cue->rate * level.pitch;
         if (!(hz>=188 && hz<=191983)) return false;
         const unsigned rate=unsigned(hz+.5f);
@@ -193,6 +200,11 @@ struct Audio::Mixer {
     std::unique_ptr<unsigned char[]> storage;
     std::unique_ptr<Music> song;
     Voice voices[VoiceCount];
+    uint32_t started[(CueCount+31)/32]{};
+    unsigned distinct=0;
+    Point forward{},right{};
+    float heading=0,tilt=0;
+    bool hasBasis=false;
     Voice *firstDue=nullptr;
     uint64_t pauseStart=0;
     AudioStats stats{};
@@ -208,6 +220,9 @@ struct Audio::Mixer {
     }
     void reset()
     {
+        distinct=0;
+        std::memset(started,0,sizeof started);
+        hasBasis=false;
         // Destroy all external PCM bindings before returning the sample pool.
         firstDue=nullptr;
         for (auto &v : voices) v.release();
@@ -341,6 +356,73 @@ bool Audio::preload(const uint16_t *ids, unsigned count, unsigned budget)
     }
     m.stats.sampleBytes = bytes;
     return true;
+}
+
+void Audio::beginFrame()
+{
+    if (!mixer || !mixer->distinct) return;
+    std::memset(mixer->started,0,sizeof mixer->started);
+    mixer->distinct=0;
+}
+
+bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Point *source)
+{
+    if (!mixer || mixer->paused) return false;
+    auto &m=*mixer;
+    struct Measure {
+        AudioStats &stats;
+        uint64_t start=__builtin_ia32_rdtsc();
+        ~Measure() {
+            const uint64_t elapsed=__builtin_ia32_rdtsc()-start;
+            stats.eventCycles+=elapsed;
+            if (elapsed>stats.peakEventCycles) stats.peakEventCycles=elapsed;
+        }
+    } measure{m.stats};
+    ++m.stats.events;
+    if (cue>=CueCount) { ++m.stats.missing; return false; }
+    // The first occurrence wins, including its position. The original
+    // tracks up to 100 distinct cue IDs for one displayed update.
+    auto &word=m.started[cue/32];
+    const uint32_t bit=1u<<(cue%32);
+    if (word&bit) { ++m.stats.duplicates; return true; }
+    if (m.distinct<100) { word|=bit; ++m.distinct; }
+    SoundLevel level{gain,gain,1};
+    if (source && players.count) {
+        ++m.stats.positioned;
+        constexpr float range=50;
+        float nearest=range*range;
+        for (unsigned i=0;i<players.count;++i) {
+            const auto &p=players.views[i].eye;
+            const float x=source->x-p.x,y=source->y-p.y,z=source->z-p.z;
+            nearest=(std::min)(nearest,x*x+y*y+z*z);
+        }
+        if (nearest==range*range) ++m.stats.beyondRange;
+        level.reach=(range-std::sqrt(nearest))/range;
+        // Split screens share a centered mix. A single listener uses
+        // the camera's right and back axes, including its current tilt.
+        if (players.count==1) {
+            const auto &v=players.views[0];
+            const float heading=v.yaw+v.yawOffset,tilt=v.pitch+v.pitchOffset;
+            if (!m.hasBasis || m.heading!=heading || m.tilt!=tilt) {
+                m.forward=v.direction();
+                const auto d=m.forward;
+                const float length=std::sqrt(d.x*d.x+d.z*d.z);
+                m.right=length>0 ? Point{-d.z/length,0,d.x/length} : Point{};
+                m.heading=heading;
+                m.tilt=tilt;
+                m.hasBasis=true;
+            }
+            const float x=source->x-v.eye.x,y=source->y-v.eye.y,z=source->z-v.eye.z;
+            const float right=m.right.x*x+m.right.z*z;
+            const float back=-(m.forward.x*x+m.forward.y*y+m.forward.z*z);
+            const float square=right*right+back*back;
+            if (square>0) {
+                level.pan=std::clamp(right/std::sqrt(square),-1.f,1.f);
+                if (level.pan!=0) ++m.stats.panned;
+            }
+        }
+    }
+    return play(cue,level,1)!=0;
 }
 
 Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)

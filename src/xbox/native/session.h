@@ -64,7 +64,8 @@ public:
     FrameTime nextTick();
     const Pad &input(unsigned slot) const { return sampled[slot]; }
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
-    void effect(unsigned cue, float left, float right);
+    void effect(unsigned cue);
+    void effectAt(unsigned cue,Point position);
     const Movement &motion(unsigned slot) const { return movement[slot]; }
     bool reserveRoster(unsigned capacity);
     bool spawnBody(unsigned slot,Point feet);

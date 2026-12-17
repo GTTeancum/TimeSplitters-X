@@ -144,7 +144,7 @@ bool Roster::advanceWaves()
         changed=true;
     }
     if (occupied>wavePeak) wavePeak=occupied;
-    if (game.mansionEncounter(occupied)) session.effect(43,1,1);
+    if (game.mansionEncounter(occupied)) session.effect(43);
     if (changed) session.trackBodies();
     return true;
 }
@@ -215,7 +215,7 @@ bool Roster::storyEntrance(unsigned slot)
     if (a.entrance==Phase::Returning) {
         if (a.coverDelay>0) return true;
         ++returnsToCover;
-        session.effect(138,1,1);
+        session.effect(138);
         a.yaw=a.postYaw;
         a.entrance=Phase::Waiting;
         beginClip(outward);

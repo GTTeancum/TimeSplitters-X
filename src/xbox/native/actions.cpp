@@ -81,13 +81,8 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         ++actions.emitted;
     }
     actions.peak = std::max(actions.peak,flying);
-    // Mix a world event once for the shared output, using the closest local listener.
-    float volume = 0;
-    for (unsigned i=0; i<local; ++i) {
-        const float d = length2(minus(session.game().local().views[i].eye,origin));
-        volume = std::max(volume,1.f/std::sqrt(1.f+d*0.04f));
-    }
-    session.effect(rule.cue,volume,volume);
+    if (slot<local) session.effect(rule.cue);
+    else session.effectAt(rule.cue,origin);
 }
 
 void Roster::act(unsigned slot)
@@ -158,7 +153,7 @@ void Roster::act(unsigned slot)
             if (selected) {
                 state.age[0]=0;
                 actions.manual+=selected;
-                session.effect(195,1,1);
+                session.effect(195);
             }
         }
         return;
@@ -243,14 +238,7 @@ unsigned Roster::hitGlass(Point from,Point to,float power,bool crossing)
     auto &game=session.game();
     World::GlassBreak events[5];
     const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events,crossing);
-    for (unsigned i=0;i<broken;++i) {
-        float volume=0;
-        for (unsigned j=0;j<local;++j) {
-            const float d=length2(minus(game.local().views[j].eye,events[i].origin));
-            volume=std::max(volume,1.f/std::sqrt(1.f+d*.04f));
-        }
-        session.effect(events[i].cue,volume,volume);
-    }
+    for (unsigned i=0;i<broken;++i) session.effectAt(events[i].cue,events[i].origin);
     return broken;
 }
 

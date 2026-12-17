@@ -122,7 +122,7 @@ bool Roster::moveZombie(unsigned slot,Point destination)
         if (x*x+y*y+r*r<6.25f && std::fabs(std::remainder(std::atan2(x,r)/radians-a.yaw,360.f))<20 &&
             !session.game().environment().collision().blocked(
                 {a.feet.x,a.feet.y+1,a.feet.z},{target.x,target.y+1,target.z},56)) {
-            session.effect(171+(rng.next()&1),1,1);
+            session.effect(171+(rng.next()&1));
             // The upper half of the original selection range shares clip 529.
             const unsigned choice=rng.next()>>30;
             start(choice<2 ? 526+choice : 529);
@@ -165,7 +165,7 @@ bool Roster::advanceStand()
             if (!spawnStand(b.group,b.target,false)) return false;
             if (s.spawns!=before) {
                 ++occupied;
-                if (!s.repetition && !s.batch && !s.issued) session.effect(220,1,1);
+                if (!s.repetition && !s.batch && !s.issued) session.effect(220);
                 s.interval=b.spacing;
                 if (++s.issued==b.amount) {
                     s.interval=b.pause;
@@ -186,7 +186,7 @@ bool Roster::advanceStand()
         s.bonus=points*s.number;
         for (unsigned i=0;i<local;++i) actors[i].objectivePoints+=s.bonus;
         s.noticeUntil=time.level+120;
-        session.effect(220,1,1);
+        session.effect(220);
         if (s.index+1<s.header.waves) ++s.index;
         ++s.number;
         s.repetition=s.batch=s.issued=0;
@@ -201,7 +201,7 @@ bool Roster::advanceStand()
                     target=(target+1)%bases;
                 const unsigned before=s.spawns;
                 if (!spawnStand(s.header.extra,target,true)) return false;
-                if (s.spawns!=before) { ++occupied; session.effect(221,1,1); }
+                if (s.spawns!=before) { ++occupied; session.effect(221); }
             }
             s.extraDelay=-1;
         }

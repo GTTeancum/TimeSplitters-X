@@ -237,6 +237,12 @@ void Session::closeSegment()
         "[TS:voices] peak=%u stolen=%u rejected=%u missing=%u deviceErrors=%u packets=%u streamErrors=%u\n",
         a.peak,a.stolen,a.rejected,a.missing,a.deviceErrors,a.packets,a.streamErrors);
     if (voices>0 && unsigned(voices)<sizeof line) xboxLogWrite(line,unsigned(voices));
+    const int events=std::snprintf(line,sizeof line,
+        "[TS:soundEvents] requests=%u duplicates=%u positioned=%u panned=%u beyondRange=%u "
+        "avgUsPerRequest=%u peakRequestUs=%u\n",
+        a.events,a.duplicates,a.positioned,a.panned,a.beyondRange,
+        a.events ? micros(a.eventCycles/a.events) : 0,micros(a.peakEventCycles));
+    if (events>0 && unsigned(events)<sizeof line) xboxLogWrite(line,unsigned(events));
     const int mixer=std::snprintf(line,sizeof line,
         "[TS:audio] services=%u avgServiceUs=%u peakServiceUs=%u statusChecks=%u retries=%u "
         "fullPoolChecks=%u musicReturns=%u peakReadUs=%u\n",
@@ -331,6 +337,7 @@ FrameTime Session::begin()
     resume = false;
     frameStartTick=time.level;
     frameStartCycles=__builtin_ia32_rdtsc();
+    audio.beginFrame();
     pads.poll();
     for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
     time.interfaceTicks = elapsed;
@@ -366,7 +373,7 @@ FrameTime Session::step()
     time.elapsed = paused ? 0 : 1;
     time.level += time.elapsed;
     if (!paused) {
-        if (match.advanceDoors(time.elapsed)) effect(45,1,1);
+        if (match.advanceDoors(time.elapsed)) effect(45);
         auto &players = match.local();
         Sweep intent[4]{};
         unsigned moving=0;
@@ -375,7 +382,7 @@ FrameTime Session::step()
             const auto &pad = input(i);
             if (!pad.attached) ++disconnected[i];
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
-            if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9,1,1);
+            if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);
             players.views[i].advanceZoom(float(time.elapsed));
             intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed));
             moving|=1u<<i;
@@ -397,14 +404,19 @@ FrameTime Session::step()
     return time;
 }
 
-void Session::effect(unsigned cue, float left, float right)
+void Session::effect(unsigned cue)
 {
-    if (!audio.play(cue,{gain*left,gain*right,1},1)) ++counters.missedCues;
+    if (!audio.event(cue,gain,match.local(),nullptr)) ++counters.missedCues;
+}
+
+void Session::effectAt(unsigned cue,Point position)
+{
+    if (!audio.event(cue,gain,match.local(),&position)) ++counters.missedCues;
 }
 
 void Session::countdownCue(unsigned cue)
 {
-    if (!audio.play(cue,{gain,gain,1},1)) ++counters.missedCues;
+    effect(cue);
 }
 
 void Session::event(const ItemEvent &item, void *context)
@@ -416,7 +428,10 @@ void Session::event(const ItemEvent &item, void *context)
     case ItemEvent::BagTaken: ++s.counters.carried; break;
     case ItemEvent::BagDelivered: ++s.counters.delivered; break;
     }
-    if (item.sound && !s.audio.play(item.sound,{s.gain,s.gain,1},1)) ++s.counters.missedCues;
+    if (item.sound) {
+        if (item.kind==ItemEvent::Returned) s.effect(item.sound);
+        else s.effectAt(item.sound,item.position);
+    }
     s.listener(item,s.recipient);
 }
 

@@ -663,7 +663,7 @@ bool Roster::simulateTick()
         }
         for (auto &cue : delayedCues) if (cue) {
             cue-=std::min(cue,unsigned(time.elapsed));
-            if (!cue) session.effect(25,1,1);
+            if (!cue) session.effect(25);
         }
     }
     const bool playing=time.elapsed && objective.outcome==ObjectiveState::Playing;
