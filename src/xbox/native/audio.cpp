@@ -1,4 +1,4 @@
-#include "shutdown_trace.h"
+#include "run_log.h"
 #include "audio.h"
 #include "audio_device.h"
 #include "level.h"
@@ -134,6 +134,11 @@ struct Music {
         return true;
     }
 
+    static DWORD WINAPI guardedFeed(LPVOID context)
+    {
+        return guardMusic(feed,context);
+    }
+
     static DWORD WINAPI feed(LPVOID context)
     {
         auto &music = *static_cast<Music *>(context);
@@ -188,7 +193,7 @@ struct Music {
             IDirectSoundStream_Pause(stream,1)<0 ||
             IDirectSoundStream_SetVolume(stream,volume(gain))<0) return false;
         for (unsigned i=0; i<Depth; ++i) if (!queue(i)) return false;
-        worker = CreateThread(nullptr,32768,feed,this,0,nullptr);
+        worker = CreateThread(nullptr,32768,guardedFeed,this,0,nullptr);
         return worker && (paused || IDirectSoundStream_Pause(stream,0)>=0);
     }
 };
@@ -223,13 +228,13 @@ struct Audio::Mixer {
 
     ~Mixer()
     {
-        shutdownStep("releasing mixer");
+        logStage("releasing mixer");
         song.reset();
         reset();
         if (bank) std::fclose(bank);
-        shutdownStep("releasing DirectSound");
+        logStage("releasing DirectSound");
         if (device) IDirectSound_Release(device);
-        shutdownStep("mixer released");
+        logStage("mixer released");
     }
     void reset()
     {

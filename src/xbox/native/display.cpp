@@ -1,4 +1,4 @@
-#include "shutdown_trace.h"
+#include "run_log.h"
 #include "display.h"
 #include "../pbkit/ts_scan.h"
 #include "../xbox_log.h"
@@ -114,14 +114,27 @@ void Display::beginTrace()
     tracing=true;
 }
 
-bool Display::saveTrace(const char *path)
+bool Display::saveTrace()
 {
     drain();
     tracing=false;
-    auto *file=std::fopen(path,"wb");
-    if (!file) return false;
-    const auto written=std::fwrite(samples,sizeof samples[0],sampleCount,file);
-    return std::fclose(file)==0 && written==sampleCount &&
+    // One text log. Batch the raw samples after timing ends, bypassing
+    // the on-screen overlay and the debugger's short message ring.
+    char block[4096];
+    unsigned used=0;
+    for (unsigned i=0;i<sampleCount;++i) {
+        const auto &s=samples[i];
+        if (sizeof block-used<96) {
+            if (!writeRunLog(block,used)) return false;
+            used=0;
+        }
+        const int n=std::snprintf(block+used,sizeof block-used,
+            "[TS:scan] frame=%u tick=%u blank=%u cycles=%08x%08x\n",
+            s.game,s.scriptRead,s.vblank,s.cyclesHi,s.cyclesLo);
+        if (n<=0 || unsigned(n)>=sizeof block-used) return false;
+        used+=unsigned(n);
+    }
+    return used && writeRunLog(block,used) &&
            sampleCount==scans.distinct+scans.repeated+scans.untagged && !scans.lost;
 }
 
@@ -150,14 +163,14 @@ void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles)
 Display::~Display()
 {
     if (!active) return;
-    shutdownStep("final display report");
+    logStage("final display report");
     report();
-    shutdownStep("entering pb_kill");
+    logStage("entering pb_kill");
     pb_kill();
-    shutdownStep("pb_kill returned");
+    logStage("pb_kill returned");
     Geometry::releaseCorners(corners);
     MmFreeContiguousMemory(storage);
-    shutdownStep("display released");
+    logStage("display released");
 }
 
 void Display::report()
@@ -294,7 +307,7 @@ bool Display::open()
     if (request) std::fclose(request);
     outputMode=request ? OutputMode{1280,720,2.f,1.5f} : OutputMode{};
     const int width=outputMode.width,height=outputMode.height;
-    shutdownStep(height==720 ? "opening 1280x720" : "opening 640x480");
+    logStage(height==720 ? "opening 1280x720" : "opening 640x480");
     if (!XVideoSetMode(width,height,32,REFRESH_60HZ) ||
         !XVideoSetMode(width,height,16,REFRESH_60HZ)) {
         constexpr char failure[]="[TS:video] requested mode unavailable\n";

@@ -1,4 +1,7 @@
 #include "xbox_log.h"
+#ifdef TSX_TITLE
+#include "native/run_log.h"
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -145,6 +148,9 @@ void xboxLogWrite(const char *text, unsigned length)
     }
     if (g_toScreen)
         debugPrint("%.*s", static_cast<int>(length), text);
+#ifdef TSX_TITLE
+    tsx::writeRunLog(text,length);
+#else
     if (g_logFile)
     {
         if (g_logFileBytes + length > kLogFileLimit)
@@ -156,6 +162,7 @@ void xboxLogWrite(const char *text, unsigned length)
             g_logFileBytes += length;
         }
     }
+#endif
 }
 
 namespace

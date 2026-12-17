@@ -87,7 +87,7 @@ public:
     SubmitStats submission() const { return submits; }
     void resetMeasurements();
     void beginTrace();
-    bool saveTrace(const char *path);
+    bool saveTrace();
     void recordSimulation(unsigned ticks,uint64_t elapsedCycles);
     void report();
 };

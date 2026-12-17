@@ -1,4 +1,4 @@
-#include "shutdown_trace.h"
+#include "run_log.h"
 #include "session.h"
 #include "../xbox_log.h"
 #include <algorithm>
@@ -400,17 +400,17 @@ void Session::closeSegment()
 void Session::end()
 {
     if (active) {
-        shutdownStep("session reports");
+        logStage("session reports");
         match.reportDoors();
         closeSegment();
-        shutdownStep("stopping music");
+        logStage("stopping music");
         audio.stopMusic();
-        shutdownStep("releasing samples");
+        logStage("releasing samples");
         audio.preload(nullptr,0,0);
         audio.pause(false);
         counters.audio = audio.service();
     }
-    if (active) shutdownStep("session ended");
+    if (active) logStage("session ended");
     active = pending = paused = resume = false;
 }
 

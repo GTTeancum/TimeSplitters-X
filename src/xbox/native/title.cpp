@@ -1,4 +1,4 @@
-#include "shutdown_trace.h"
+#include "run_log.h"
 #ifdef TSX_TITLE
 #include "roster.h"
 #include "campaign.h"
@@ -207,6 +207,7 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         }
         if (game.mode!=8) menu.brief=nullptr;
         std::snprintf(label[7],32,"%s",waiting ? "Connect Controllers" : notice);
+        setRunPhase("menu",video.nextFrame());
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
     }
 }
@@ -329,14 +330,17 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    logStage("gameplay");
     if (measure) video.beginTrace();
     bool paused=false;
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
+        setRunPhase("simulation",video.nextFrame());
         auto time=roster.begin();
         if (!time.interfaceTicks) return false;
         unsigned key=0;
         for (unsigned i=0;i<game.players;++i) key|=session.input(i).pressed;
+        setRunPhase("render",video.nextFrame());
         if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr)) {
             n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
@@ -344,12 +348,13 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         }
         if (measure && time.level>=1800) {
             // Finish timing before any synchronous journal writes.
+            setRunPhase("drain",video.nextFrame()-1);
             video.drain();
-            shutdownStep("final frame drained; saving scan.bin");
-            const bool traced=video.saveTrace("D:\\scan.bin");
-            shutdownStep(traced ? "scan saved; saving last.565" : "scan failed; saving last.565");
+            logStage("final frame drained; saving frame timings");
+            const bool traced=video.saveTrace();
+            logStage(traced ? "scan saved; saving last.565" : "scan failed; saving last.565");
             const bool saved=video.captureLast("D:\\last.565");
-            shutdownStep(saved ? "frame saved" : "frame save failed");
+            logStage(saved ? "frame saved" : "frame save failed");
             n=std::snprintf(line,sizeof line,"[TS:capture] ticks=%u saved=%u traced=%u\n",time.level,unsigned(saved),unsigned(traced));
             xboxLogWrite(line,n);
             break;
@@ -392,15 +397,12 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
 
 int title()
 {
+    beginRunLog();
     xboxLogInit();
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
-    if (request) {
-        std::fclose(request);
-        beginShutdownTrace();
-        xboxLogOpenFile("D:\\measure.log");
-    }
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-21\n";
+    if (request) std::fclose(request);
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-22\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
@@ -415,16 +417,19 @@ int title()
             if (!std::strcmp(game.maps[game.map].name,"Tomb")) break;
         const char *notice=nullptr;
         const bool ok=game.map<game.count && play(video,mixer,game,notice,true);
-        shutdownStep(ok ? "match released" : "match failed");
+        logStage(ok ? "match released" : "match failed");
         constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
         // Keep the measured output available for inspection after logging.
         if (ok) {
-            shutdownStep("holding final frame for 3600 refreshes");
+            logStage("holding final frame for 3600 refreshes");
             const unsigned start=pb_vbl_count();
-            while (pb_vbl_count()-start<3600) pb_ts_wait_after(pb_vbl_count());
+            while (pb_vbl_count()-start<3600) {
+                pb_ts_wait_after(pb_vbl_count());
+                setRunPhase("final frame hold",video.nextFrame()-1);
+            }
         }
-        shutdownStep("leaving title");
+        logStage("leaving title");
         return ok ? 0 : 1;
     }
     bool first=true;
@@ -439,8 +444,8 @@ int title()
 
 int main()
 {
-    const int result=tsx::title();
-    tsx::shutdownStep(result ? "main returning failure" : "main returning success");
+    const int result=tsx::guardTitle(tsx::title);
+    tsx::logStage(result ? "main returning failure" : "main returning success");
     return result;
 }
 #endif
