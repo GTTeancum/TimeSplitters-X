@@ -258,11 +258,25 @@ void Display::report()
 bool Display::open()
 {
     if (active) return true;
-    if (!XVideoSetMode(640,480,16,REFRESH_60HZ)) return false;
+    // Establish the full display mode before switching to the RGB565
+    // scanout format. XVideoSetMode releases the startup buffer on switch.
+    if (!XVideoSetMode(640,480,32,REFRESH_60HZ) ||
+        !XVideoSetMode(640,480,16,REFRESH_60HZ)) return false;
     pb_set_color_format(NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5,false);
     pb_ts_set_depth_format(NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
     pb_size(pushBytes);
     if (pb_init()!=0) return false;
+    const auto mode=XVideoGetMode();
+    const unsigned pitch=pb_back_buffer_pitch();
+    char line[128];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:video] mode=%dx%d bpp=%d refresh=%d pitch=%u encoder=%08x\n",
+        mode.width,mode.height,mode.bpp,mode.refresh,pitch,unsigned(XVideoGetEncoderSettings()));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (mode.width!=640 || mode.height!=480 || mode.bpp!=16 || pitch!=1280) {
+        pb_kill();
+        return false;
+    }
     corners=Geometry::createCorners();
     if (!corners) { pb_kill(); return false; }
     // Keep the addressable shared packets separate from the GPU reader.
