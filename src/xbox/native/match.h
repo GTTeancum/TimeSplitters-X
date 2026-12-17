@@ -96,6 +96,7 @@ class Match {
         Bounds bounds;
     };
     Door doors[14]{};
+    unsigned activeDoors=0,doorTicks=0,doorVisits=0;
     unsigned doorCount=0, doorStage=0, doorMoves=0, linkMisses=0, difficulty=0;
     bool initDoors();
     void positionDoors(unsigned ticks);

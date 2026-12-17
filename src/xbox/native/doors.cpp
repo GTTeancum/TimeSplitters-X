@@ -11,6 +11,7 @@ bool Match::setDoor(unsigned id,bool open,bool locked)
         if (unsigned(props[d.prop].source->extra)!=id) continue;
         d.opening=open;
         d.locked=locked;
+        activeDoors|=1u<<i;
         return true;
     }
     return false;
@@ -24,6 +25,7 @@ void Match::route(unsigned a,unsigned b,bool enable)
 bool Match::initDoors()
 {
     doorCount=doorStage=doorMoves=linkMisses=0;
+    activeDoors=doorTicks=doorVisits=0;
     auto &graph=world.graph();
     world.collision().clearPanels();
     for (unsigned i=0;i<propCount-pickupCount;++i) {
@@ -93,6 +95,7 @@ bool Match::initDoors()
         route(1742,1018); route(1029,1030); route(1065,1067); route(1070,1570);
         break;
     }
+    activeDoors=(1u<<doorCount)-1;
     positionDoors(0);
     return true;
 }
@@ -100,8 +103,10 @@ bool Match::initDoors()
 void Match::positionDoors(unsigned ticks)
 {
     auto &collision=world.collision();
-    collision.clearPanels();
-    for (unsigned i=0;i<doorCount;++i) {
+    if (ticks) ++doorTicks;
+    for (unsigned bits=activeDoors;bits;bits&=bits-1) {
+        const unsigned i=__builtin_ctz(bits);
+        if (ticks) ++doorVisits;
         auto &d=doors[i];
         auto &prop=props[d.prop];
         const auto &p=*prop.source;
@@ -109,7 +114,12 @@ void Match::positionDoors(unsigned ticks)
         d.fraction=std::clamp(previous+(d.opening ? .02f : -.02f)*ticks,0.f,1.f);
         if (d.fraction<1) d.held=0;
         else if (!d.locked && (d.held+=ticks)>180) d.opening=false;
-        if (previous!=d.fraction) ++doorMoves;
+        // An unlocked open door stays scheduled for its hold timer. A
+        // command wakes a stationary door even if only its lock changes.
+        if ((!d.opening && d.fraction==0) || (d.opening && d.locked && d.fraction==1))
+            activeDoors&=~(1u<<i);
+        if (ticks && previous==d.fraction) continue;
+        if (ticks) ++doorMoves;
         const auto &axis=d.rest.rows[0];
         const Point delta{axis.x*p.slide*d.fraction,p.lift*d.fraction,axis.z*p.slide*d.fraction};
         const Point center{p.position.x+delta.x,p.position.y+delta.y,p.position.z+delta.z};
@@ -121,7 +131,7 @@ void Match::positionDoors(unsigned ticks)
             v->y+=delta.y;
             v->z+=delta.z;
         }
-        collision.panel(center,p.extent,axis.x,-axis.z);
+        collision.positionPanel(i,center,p.extent,axis.x,-axis.z);
     }
 }
 
@@ -152,6 +162,7 @@ bool Match::interact(unsigned player)
         auto &d=doors[i];
         if (d.locked || !nearby(props[d.prop].source->position)) continue;
         d.opening=!d.opening;
+        activeDoors|=1u<<i;
         break;
     }
     return false;
@@ -229,6 +240,9 @@ void Match::reportDoors() const
     char line[128];
     int n=std::snprintf(line,sizeof line,"[TS:doors] level=%u count=%u moves=%u stage=%u unresolvedLinks=%u\n",
                         number,doorCount,doorMoves,doorStage,linkMisses);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    n=std::snprintf(line,sizeof line,"[TS:doorSchedule] ticks=%u scheduled=%u possible=%u\n",
+                    doorTicks,doorVisits,doorTicks*doorCount);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
 }
 }

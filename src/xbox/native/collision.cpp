@@ -64,7 +64,8 @@ bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, un
     storage.reset();
     allocateScenery(0);
     ground = barriers = {};
-    bytes = queries = candidates = peak = panelCount = 0;
+    bytes = queries = candidates = peak = 0;
+    clearPanels();
     playerStats={};
     MeshLocation loc;
     if (!rooms || rooms>4096 || !archive.find(level,~0u,loc) ||
@@ -233,29 +234,62 @@ void Collision::floorAt(Point p, uint16_t mask, Ground &best) const
     });
 }
 
-void Collision::panel(Point center, Point extent, float c, float s)
+void Collision::positionPanel(unsigned slot,Point center,Point extent,float c,float s)
 {
-    if (panelCount+4>14*4) return;
+    if (slot>=14) return;
+    panelCount=std::max(panelCount,slot+1);
     auto corner=[&](float x,float z) {
         return XZ{center.x+c*x+s*z,center.z-s*x+c*z};
     };
     const float w=extent.x*.5f, d=extent.z*.5f, h=extent.y*.5f;
-    XZ points[4]={corner(-w,-d),corner(w,-d),corner(w,d),corner(-w,d)};
-    auto &bounds=panelBounds[panelCount/4];
-    bounds={{FLT_MAX,center.y-h,FLT_MAX},{-FLT_MAX,center.y+h,-FLT_MAX}};
-    for (auto p:points) {
-        bounds.low.x=std::min(bounds.low.x,p.x);
-        bounds.low.z=std::min(bounds.low.z,p.z);
-        bounds.high.x=std::max(bounds.high.x,p.x);
-        bounds.high.z=std::max(bounds.high.z,p.z);
+    auto &panel=panels[slot];
+    panel={{corner(-w,-d),corner(w,-d),corner(w,d),corner(-w,d)},
+           center.y-h,center.y+h,slot,0,true,false};
+    auto &b=panelBlocks[slot/4];
+    const unsigned lane=slot%4;
+    b.ly[lane]=panel.bottom;
+    b.hy[lane]=panel.top;
+    b.lx[lane]=b.lz[lane]=FLT_MAX;
+    b.hx[lane]=b.hz[lane]=-FLT_MAX;
+    for (auto p:panel.corners) {
+        b.lx[lane]=std::min(b.lx[lane],p.x);
+        b.lz[lane]=std::min(b.lz[lane],p.z);
+        b.hx[lane]=std::max(b.hx[lane],p.x);
+        b.hz[lane]=std::max(b.hz[lane],p.z);
     }
-    for (unsigned i=0;i<4;++i)
-        panels[panelCount++]={0,0,points[i],points[(i+1)%4],center.y-h,center.y+h};
+}
+
+unsigned Collision::panelCandidates(Point low,Point high) const
+{
+    if (!panelCount) return 0;
+    ++panelQueries;
+    auto apart=[](const float *lo,const float *hi,float a,float b) {
+        return _mm_or_ps(_mm_cmpgt_ps(_mm_loadu_ps(lo),_mm_set1_ps(b)),
+                         _mm_cmplt_ps(_mm_loadu_ps(hi),_mm_set1_ps(a)));
+    };
+    unsigned excluded=0;
+    for (unsigned i=0;i<panelCount;i+=4) {
+        const auto &b=panelBlocks[i/4];
+        auto reject=_mm_or_ps(apart(b.lx,b.hx,low.x,high.x),apart(b.lz,b.hz,low.z,high.z));
+        reject=_mm_or_ps(reject,apart(b.ly,b.hy,low.y,high.y));
+        excluded|=unsigned(_mm_movemask_ps(reject))<<i;
+    }
+    return ((1u<<panelCount)-1)&~excluded;
+}
+
+void Collision::sweepPanel(unsigned slot,const Sweep &q,Contact &best) const
+{
+    for (unsigned j=0;j<4;++j) collide(panels[slot].edge(j),~0u,slot*4+j,q,best);
 }
 
 void Collision::sweepPanels(const Sweep &q, Contact &best) const
 {
-    for (unsigned i=0;i<panelCount;++i) collide(panels[i],~0u,i,q,best);
+    if (!panelCount) return;
+    const SweepBounds box(q);
+    for (unsigned bits=panelCandidates(box.low,box.high);bits;bits&=bits-1) {
+        ++panelVisits;
+        sweepPanel(__builtin_ctz(bits),q,best);
+    }
 }
 
 bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) const
@@ -291,8 +325,11 @@ bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) co
         const float y=a.y+t*d.y;
         return u>=0 && u<=1 && y>=w.low && y<=w.high && record(t,{edge.z,0,-edge.x});
     };
-    for (unsigned i=0;i<panelCount;++i)
-        if (crosses(panels[i])) return true;
+    for (unsigned bits=panelCandidates(low,high);bits;bits&=bits-1) {
+        ++panelVisits;
+        const auto &panel=panels[__builtin_ctz(bits)];
+        for (unsigned j=0;j<4;++j) if (crosses(panel.edge(j))) return true;
+    }
     if (scenery.size && walk(scenery,low,high,[&](unsigned,unsigned i) {
         ++solidVisits;
         const auto &s=solids[i];
@@ -575,13 +612,15 @@ void Collision::sweepPlayers(const Sweep (&q)[4],Contact (&hits)[4],unsigned mas
             if (s.active) for (unsigned j=0;j<4;++j)
                 collide(s.edge(j),room,0x80000000u|(s.prop*4+j),q[v],hits[v]);
         });
-        for (unsigned i=0;i<panelCount;i+=4) {
+        for (unsigned i=0;i<panelCount;++i) {
             ++stats.panelGroups;
-            const auto &b=panelBounds[i/4];
-            for (unsigned lanes=overlap(b.low,b.high);lanes;lanes&=lanes-1) {
+            const auto &b=panelBlocks[i/4];
+            const unsigned k=i%4;
+            const Point low{b.lx[k],b.ly[k],b.lz[k]},high{b.hx[k],b.hy[k],b.hz[k]};
+            for (unsigned lanes=overlap(low,high);lanes;lanes&=lanes-1) {
                 ++stats.panelHits;
                 const unsigned v=__builtin_ctz(lanes);
-                for (unsigned j=i;j<i+4;++j) collide(panels[j],~0u,j,q[v],hits[v]);
+                sweepPanel(i,q[v],hits[v]);
             }
         }
     }

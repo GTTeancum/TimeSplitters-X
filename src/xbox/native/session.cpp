@@ -258,6 +258,10 @@ void Session::closeSegment()
         sweep.ticks,sweep.players,sweep.sharedTicks,sweep.ticks ? micros(sweep.cycles/sweep.ticks) : 0,
         micros(sweep.peakCycles),sweep.nodes,sweep.sharedNodes,sweep.panelGroups,sweep.panelHits);
     if (sweepLine>0 && unsigned(sweepLine)<sizeof line) xboxLogWrite(line,unsigned(sweepLine));
+    const int panels=std::snprintf(line,sizeof line,
+        "[TS:panelQueries] individualQueries=%u visitedPanels=%u\n",
+        collision.singlePanelQueries(),collision.singlePanelVisits());
+    if (panels>0 && unsigned(panels)<sizeof line) xboxLogWrite(line,unsigned(panels));
     const auto &motion=bodies.stats();
     const int actors=std::snprintf(line,sizeof line,
         "[TS:bodies] sweeps=%u candidates=%u peakPerSweep=%u relocations=%u bytes=%u\n",

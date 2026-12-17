@@ -128,8 +128,14 @@ class Collision {
     std::unique_ptr<uint8_t[]> storage;
     const Floor *floors = nullptr;
     const Barrier *walls = nullptr;
-    Barrier panels[14*4]{};
-    struct PanelBounds { Point low,high; } panelBounds[14]{};
+    // Fixed slots keep contact IDs stable as panels start and stop moving.
+    Solid panels[14]{};
+    struct PanelBlock {
+        float lx[4],ly[4],lz[4],hx[4],hy[4],hz[4];
+    } panelBlocks[4]{};
+    unsigned panelCandidates(Point low,Point high) const;
+    void sweepPanel(unsigned slot,const Sweep &query,Contact &best) const;
+    mutable unsigned panelQueries=0,panelVisits=0;
     mutable PlayerSweepStats playerStats{};
     unsigned panelCount=0;
     const XZ *points = nullptr;
@@ -156,8 +162,10 @@ public:
     unsigned visitedSurfaces() const { return candidates; }
     unsigned peakSurfaces() const { return peak; }
     bool blocked(Point from, Point to, uint16_t mask, SegmentHit *closest=nullptr) const;
-    void clearPanels() { panelCount=0; }
-    void panel(Point center, Point extent, float cosine, float sine);
+    void clearPanels() { panelCount=panelQueries=panelVisits=0; }
+    void positionPanel(unsigned slot,Point center,Point extent,float cosine,float sine);
+    unsigned singlePanelQueries() const { return panelQueries; }
+    unsigned singlePanelVisits() const { return panelVisits; }
     void sweepPanels(const Sweep &query, Contact &best) const;
     static void collide(const Barrier &wall, unsigned room, unsigned id,
                         const Sweep &query, Contact &best);
