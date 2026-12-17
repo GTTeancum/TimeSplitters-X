@@ -49,6 +49,7 @@ bool Hud::open(const Textures &textures)
         icons[i] = assets[i+5] ? textures.find(assets[i+5]) : Textures::None;
     frames=radarSources=radarDots=sharedLabels=labelReplays=0;
     radarBatches=radarEdge=radarObjectives=0;
+    readoutLayouts=sharedReadouts=retainedReadouts=plannedElements=0;
     ready=false;
     gameplay.reset();
     return spot!=Textures::None;
@@ -72,8 +73,10 @@ bool Hud::openGameplay(const Textures &textures)
         g.resume.layout(*this,textures,1,"START  RESUME    BACK  QUIT");
 }
 
-bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const char *s)
+bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const char *s,
+                        Float4 *storage,unsigned capacity)
 {
+    vertices=storage;
     Surface a{};
     if (!art.surface(hud.atlas[index],a)) return false;
     const float du=1.f/a.pitchWidth,dv=1.f/a.pitchHeight;
@@ -88,6 +91,7 @@ bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const 
         const auto &g=f.glyphs[s[n]-32];
         const int k=s[n+1]>=32 && s[n+1]<=126 ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
         if ((g.w>>half) && (g.h>>half)) {
+            if (count==capacity) return false;
             const float x=float(width),y=float(g.top>>half);
             const float right=x+(g.w>>half),bottom=y+(g.h>>half);
             const float u=g.x*du,v=g.y*dv,u1=(g.x+g.w)*du,v1=(g.y+g.h)*dv;
@@ -100,19 +104,83 @@ bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const 
     return true;
 }
 
+Hud::Label *Hud::readout(const Textures &art,Format format,unsigned font,int64_t value)
+{
+    auto &g=*gameplay;
+    // Plans reference these slots directly. Pin each selected slot until
+    // every view has finished and retain unchanged geometry across frames.
+    for (unsigned bits=g.valid;bits;bits&=bits-1) {
+        const unsigned i=__builtin_ctz(bits);
+        auto &entry=g.readouts[i];
+        if (entry.format==format && entry.font==font && entry.value==value) {
+            if (g.used&(1u<<i)) ++sharedReadouts;
+            else ++retainedReadouts;
+            g.used|=1u<<i;
+            return &entry.line;
+        }
+    }
+    // At most one score, one rank and two inventory counts per player.
+    const unsigned vacant=0xffffu&~g.valid;
+    const unsigned available=vacant ? vacant : 0xffffu&~g.used;
+    if (!available) return nullptr;
+    const unsigned slot=__builtin_ctz(available);
+    auto &entry=g.readouts[slot];
+    g.valid&=~(1u<<slot);
+    entry.format=format;
+    entry.font=font;
+    entry.value=value;
+    char buf[16];
+    switch (format) {
+    case Score: std::snprintf(buf,sizeof buf,"%d",int(value)); break;
+    case Clock: std::snprintf(buf,sizeof buf,"%d:%02d",int(value)/3600,int(value)/60%60); break;
+    case Quantity: std::snprintf(buf,sizeof buf,"%u",unsigned(value)); break;
+    case Rank: {
+        const unsigned rank=unsigned(value),digit=rank%10;
+        const char *suffix=rank%100>=11 && rank%100<=13 ? "th" :
+                           digit==1 ? "st" : digit==2 ? "nd" : digit==3 ? "rd" : "th";
+        std::snprintf(buf,sizeof buf,"%u%s",rank,suffix);
+        break;
+    }
+    }
+    ++readoutLayouts;
+    if (!entry.line.layout(*this,art,font,buf)) return nullptr;
+    g.valid|=1u<<slot;
+    g.used|=1u<<slot;
+    return &entry.line;
+}
+
 void Hud::prepare(Roster &r)
 {
     ready=false;
     if (!gameplay || !r.local || r.local>4 || r.count>BodyPool::capacity) return;
     auto &radar=gameplay->radar;
+    auto &game=r.session.game();
+    const auto &art=game.environment().art();
+    gameplay->used=0;
+    gameplay->players=r.local;
     static_assert(BodyPool::capacity+20<=Radar::capacity);
     if (r.rules.mode==6) {
         char buf[32];
         if (r.time.level<r.stand.noticeUntil)
             std::snprintf(buf,sizeof buf,"BONUS %u",r.stand.bonus);
         else std::snprintf(buf,sizeof buf,"WAVE %u",r.stand.number);
-        if (!gameplay->notice.layout(*this,r.session.game().environment().art(),1,buf)) return;
+        if (!gameplay->notice.layout(*this,art,1,buf)) return;
     }
+    if (r.scenario) {
+        char buf[32];
+        if (r.rules.barrelBlast()) std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
+        else if (r.rules.glassChallenge()) std::snprintf(buf,sizeof buf,"%u",game.environment().glassLeft());
+        else r.scenario->format(buf,sizeof buf,r.challengeValue);
+        if (!gameplay->challenge.layout(*this,art,0,buf)) return;
+        if (r.objective.deadline) {
+            // Challenge deadlines expire on the first tick past the limit.
+            const unsigned seconds=(r.standings.remainingTicks+58)/60;
+            std::snprintf(buf,sizeof buf,"%u:%02u",seconds/60,seconds%60);
+            if (!gameplay->deadline.layout(*this,art,0,buf)) return;
+        }
+    }
+    for (unsigned v=0;v<r.local;++v)
+        if (!prepareView(r,v)) return;
     ++frames;
     ready=true;
     if (!(r.rules.flags&2)) return;
@@ -166,7 +234,6 @@ void Hud::prepare(Roster &r)
         project(a.feet,lanes,(r.rules.flags&1) ? playerColor(a.settings) : 0x7f1010,false);
     }
     if (r.time.level&16) {
-        const auto &game=r.session.game();
         for (unsigned i=0;i<game.radarBagCount();++i) {
             const auto id=game.radarBag(i);
             if (game.available(id)) project(game.itemPosition(id),live,0x7f7f7f,true);
@@ -187,7 +254,7 @@ struct Canvas {
     const MaterialBank *materials=nullptr;
     ResidentState resident{};
     MaterialState state{};
-    Vertex vertices[4*64];
+    Vertex vertices[4*8];
     unsigned count = 0;
     uint32_t current = plain;
     bool ok = true;
@@ -220,7 +287,7 @@ struct Canvas {
     }
     void push(uint32_t texture, Vertex a, Vertex b, Vertex c, Vertex d)
     {
-        if (texture!=current || count==64) flush();
+        if (texture!=current || count==8) flush();
         if (!ok) return;
         current = texture;
         Vertex *p = vertices+4*count++;
@@ -235,7 +302,7 @@ struct Canvas {
     }
     void text(unsigned index,const char *s,int x,int y,int align)
     {
-        Hud::Label line;
+        Hud::Line<64> line;
         if (!line.layout(hud,art,index,s)) { ok=false; return; }
         label(line,x,y,align,false);
     }
@@ -256,13 +323,6 @@ struct Canvas {
         hud.batches+=5;
         hud.glyphs+=line.count;
         hud.textWords+=unsigned(out.cursor-start);
-    }
-    void panel(int x,int y,int w,uint32_t rgb,Hud::Label &title,const char *number)
-    {
-        rect(x,y,w,9,0x70000000|rgb,0x70000000|rgb);
-        rect(x,y+9,w,13,0x70000000|rgb,0x08000000|rgb);
-        label(title,x+w/2,y+1);
-        text(3,number,x+w/2,y+10,1);
     }
     void radar(float x,float y,float radius,const Hud::Radar &dots)
     {
@@ -321,13 +381,46 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     return b.ok;
 }
 
-bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
+void Hud::Plan::add(Element element)
 {
-    if (!ready || slot>=r.local || !Geometry::overlay(out)) return false;
+    if (count>=sizeof(elements)/sizeof(elements[0])) { ok=false; return; }
+    elements[count++]=element;
+}
+
+void Hud::Plan::rect(float x,float y,float w,float h,uint32_t top,uint32_t bottom,
+                     uint32_t texture,float right,float lower)
+{
+    if (w>0 && h>0) add({Rectangle,x,y,w,h,nullptr,top,bottom,texture,right,lower});
+}
+
+void Hud::Plan::label(Label &line,int x,int y,int align)
+{
+    x-=(line.width-1)*align/2;
+    add({Text,float(x),float(y),0,0,&line});
+}
+
+void Hud::Plan::panel(int x,int y,int w,uint32_t rgb,Label &title,Label &number)
+{
+    rect(x,y,w,9,0x70000000|rgb,0x70000000|rgb);
+    rect(x,y+9,w,13,0x70000000|rgb,0x08000000|rgb);
+    label(title,x+w/2,y+1);
+    label(number,x+w/2,y+10);
+}
+
+void Hud::Plan::radar(float x,float y,float radius)
+{
+    add({Scanner,x,y,radius});
+}
+
+bool Hud::prepareView(Roster &r,unsigned slot)
+{
     auto &game=r.session.game();
     auto &inv=r.equipment(slot);
     const auto &a=r.actors[slot];
-    Canvas b{out,game.environment().art(),*this,camera.viewport,&game.environment().materials()};
+    const auto &art=game.environment().art();
+    auto &b=gameplay->plans[slot];
+    b.count=0;
+    b.ok=true;
     const auto win=GameWindow::player(slot,r.local);
     int sx=r.local>2, sy=r.local>1;
     int left=win.left+(32>>sx), w=160>>sx, h=8>>sy;
@@ -353,23 +446,14 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         b.rect(left,top,w*hp,h,color,color);
         if (r.rules.flags&2) {
             int radius=sx ? 40 : 50;
-            b.radar(win.right-8-radius,win.top+4+radius/2,radius,gameplay->radar[slot]);
+            b.radar(win.right-8-radius,win.top+4+radius/2,radius);
         }
     }
-    char buf[32];
     if (r.rules.mode==6)
         b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     if (r.scenario) {
-        if (r.rules.barrelBlast()) std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
-        else if (r.rules.glassChallenge()) std::snprintf(buf,sizeof buf,"%u",game.environment().glassLeft());
-        else r.scenario->format(buf,sizeof buf,r.challengeValue);
-        b.text(0,buf,320,8,1);
-        if (r.objective.deadline) {
-            // Challenge deadlines expire on the first tick past the limit.
-            const unsigned seconds=(r.standings.remainingTicks+58)/60;
-            std::snprintf(buf,sizeof buf,"%u:%02u",seconds/60,seconds%60);
-            b.text(0,buf,320,24,1);
-        }
+        b.label(gameplay->challenge,320,8);
+        if (r.objective.deadline) b.label(gameplay->deadline,320,24);
     } else if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
         const uint32_t rgb=playerColor(a.settings);
         int y=win.top+(sy ? 14 : 26);
@@ -379,16 +463,14 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         int width=timed ? 100 : 54;
         int slide=last ? width+4 : (width+4)*int(std::min(32u,std::min(st.scoreTicks,304-st.scoreTicks)))/32;
         if (slide) {
-            if (timed) std::snprintf(buf,sizeof buf,"%d:%02d",score/3600,score/60%60);
-            else std::snprintf(buf,sizeof buf,"%d",score);
-            b.panel(left+slide-width-4,y,width,rgb,gameplay->score,buf);
+            auto *line=readout(art,timed ? Clock : Score,3,score);
+            if (!line) return false;
+            b.panel(left+slide-width-4,y,width,rgb,gameplay->score,*line);
         }
         if (!last) {
-            unsigned rank=a.teamRank+1, digit=rank%10;
-            const char *suffix=rank%100>=11 && rank%100<=13 ? "th" :
-                               digit==1 ? "st" : digit==2 ? "nd" : digit==3 ? "rd" : "th";
-            std::snprintf(buf,sizeof buf,"%u%s",rank,suffix);
-            b.panel(left+slide,y,54,rgb,gameplay->rank,buf);
+            auto *line=readout(art,Rank,3,a.teamRank+1);
+            if (!line) return false;
+            b.panel(left+slide,y,54,rgb,gameplay->rank,*line);
         }
     }
     if (a.active && inv.selected) {
@@ -396,17 +478,19 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         unsigned group=gear.group;
         if (group<15 && icons[group]!=plain) {
             Surface icon{};
-            if (!b.art.surface(icons[group],icon)) return false;
+            if (!art.surface(icons[group],icon)) return false;
             int margin=sx ? 60 : 80;
             int x=gear.hands==2 && inv.leftAvailable ? win.left+margin : win.right-margin;
             int y=win.bottom-(sy ? 14 : 20);
             b.rect(x-16,y-2*sy,icon.width,icon.height/2,white,white,icons[group],
-                   0,0,float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
-            std::snprintf(buf,sizeof buf,"%u",inv.reserve[group]);
-            b.text(sy,buf,x+16,y+2,0);
+                   float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
+            auto *reserve=readout(art,Quantity,sy,inv.reserve[group]);
+            if (!reserve) return false;
+            b.label(*reserve,x+16,y+2,0);
             if (gear.capacity>0) {
-                std::snprintf(buf,sizeof buf,"%u",inv.loaded[group]);
-                b.text(sy,buf,x-20,y+2,2);
+                auto *loaded=readout(art,Quantity,sy,inv.loaded[group]);
+                if (!loaded) return false;
+                b.label(*loaded,x-20,y+2,2);
             }
         }
     }
@@ -414,6 +498,29 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,Roster &r)
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
         b.label(gameplay->paused,(win.left+win.right)/2,(win.top+win.bottom)/2-10);
         b.label(gameplay->resume,(win.left+win.right)/2,(win.top+win.bottom)/2+4);
+    }
+    plannedElements+=b.count;
+    return b.ok;
+}
+
+bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &world)
+{
+    if (!ready || slot>=gameplay->players || !Geometry::overlay(out)) return false;
+    Canvas b{out,world.art(),*this,camera.viewport,&world.materials()};
+    const auto &plan=gameplay->plans[slot];
+    for (unsigned i=0;i<plan.count && b.ok;++i) {
+        const auto &e=plan.elements[i];
+        switch (e.kind) {
+        case Plan::Rectangle:
+            b.rect(e.x,e.y,e.w,e.h,e.top,e.bottom,e.texture,0,0,e.right,e.lower);
+            break;
+        case Plan::Text:
+            b.label(*e.line,int(e.x),int(e.y),0);
+            break;
+        case Plan::Scanner:
+            b.radar(e.x,e.y,e.w,gameplay->radar[slot]);
+            break;
+        }
     }
     b.flush();
     if (b.ok) ++views;

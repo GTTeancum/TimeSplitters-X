@@ -24,11 +24,18 @@ struct Hud {
     };
     Font fonts[4];
     struct Label {
-        Float4 vertices[4*64];
+        Float4 *vertices;
         ConstantPacket packet{};
         unsigned count, font;
         int width;
-        bool layout(const Hud &hud,const Textures &textures,unsigned index,const char *text);
+        bool layout(const Hud &hud,const Textures &textures,unsigned index,const char *text,
+                    Float4 *storage,unsigned capacity);
+    };
+    template<unsigned N> struct Line : Label {
+        Float4 storage[4*N];
+        bool layout(const Hud &hud,const Textures &art,unsigned index,const char *text) {
+            return Label::layout(hud,art,index,text,storage,N);
+        }
     };
     struct Radar {
         static constexpr unsigned capacity=128;
@@ -41,8 +48,42 @@ struct Hud {
             markers[i/Geometry::billboardCount].put(i%Geometry::billboardCount,x,y,1,1,0,color);
         }
     };
+    struct Plan {
+        enum Kind { Rectangle, Text, Scanner };
+        struct Element {
+            Kind kind;
+            float x,y,w,h;
+            Label *line;
+            uint32_t top,bottom,texture;
+            float right,lower;
+        };
+        // Five health quads, radar, two four-element panels, notice,
+        // three inventory elements and three pause elements.
+        Element elements[21];
+        unsigned count;
+        bool ok;
+        void add(Element element);
+        void rect(float x,float y,float w,float h,uint32_t top,uint32_t bottom,
+                  uint32_t texture=Textures::None,float right=1,float lower=1);
+        void label(Label &line,int x,int y,int align=1);
+        void panel(int x,int y,int w,uint32_t rgb,Label &title,Label &number);
+        void radar(float x,float y,float radius);
+    };
+    enum Format { Score, Clock, Rank, Quantity };
+    struct Readout {
+        Format format;
+        unsigned font;
+        int64_t value;
+        Line<12> line;
+    };
     struct Gameplay {
-        Label rank,score,notice,paused,resume;
+        Line<5> rank,score;
+        Line<16> notice,deadline;
+        Line<32> challenge,resume;
+        Line<6> paused;
+        Plan plans[4];
+        Readout readouts[16];
+        unsigned valid=0,used=0,players=0;
         Radar radar[4];
         Geometry::SpriteVertex fan[18];
         ConstantPacket fanPacket{},sizePacket{};
@@ -50,6 +91,7 @@ struct Hud {
     std::unique_ptr<Gameplay> gameplay;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
     unsigned radarBatches=0, radarEdge=0, radarObjectives=0;
+    unsigned readoutLayouts=0,sharedReadouts=0,retainedReadouts=0,plannedElements=0;
     bool ready=false;
     Status status[4]{};
     uint32_t atlas[4]{}, icons[15]{}, spot = Textures::None;
@@ -58,6 +100,9 @@ struct Hud {
     bool open(const Textures &textures);
     bool openGameplay(const Textures &textures);
     void prepare(Roster &roster);
-    bool draw(Commands &out, const Camera &camera, unsigned slot, Roster &roster);
+    bool draw(Commands &out,const Camera &camera,unsigned slot,const World &world);
+private:
+    Label *readout(const Textures &art,Format format,unsigned font,int64_t value);
+    bool prepareView(Roster &roster,unsigned slot);
 };
 }

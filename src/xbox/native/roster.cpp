@@ -382,6 +382,11 @@ void Roster::report() const
         hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords,
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
+    const int plans=std::snprintf(line,sizeof line,
+        "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u gameplayBytes=%u\n",
+        hudState.plannedElements,hudState.readoutLayouts,hudState.sharedReadouts,
+        hudState.retainedReadouts,unsigned(sizeof(Hud::Gameplay)));
+    if (plans>0 && unsigned(plans)<sizeof line) xboxLogWrite(line,unsigned(plans));
     const int radar=std::snprintf(line,sizeof line,
         "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",
         hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
@@ -642,7 +647,7 @@ bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, voi
 {
     auto &r = *static_cast<Roster *>(context);
     return r.drawForeground(out,camera,slot) &&
-           r.hudState.draw(out,camera,slot,r) &&
+           r.hudState.draw(out,camera,slot,r.session.game().environment()) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }
 
