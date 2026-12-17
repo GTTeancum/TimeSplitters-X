@@ -206,7 +206,7 @@ struct Audio::Mixer {
         Point source;
         float gain,range;
         SoundLevel last;
-    } emitters[6]{};
+    } emitters[sourceLimit]{};
     unsigned emitterCount=0;
     uint32_t started[(CueCount+31)/32]{};
     unsigned distinct=0;
@@ -445,7 +445,7 @@ SoundLevel Audio::spatial(float gain,const LocalPlayers &players,const Point &po
 
 bool Audio::ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range)
 {
-    if (!mixer || mixer->emitterCount>=6 || !(range>0)) return false;
+    if (!mixer || mixer->emitterCount>=sourceLimit || !(range>0)) return false;
     auto &m=*mixer;
     const auto level=spatial(gain,players,source,range,true);
     const Handle voice=play(cue,level,2);

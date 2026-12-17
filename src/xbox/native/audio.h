@@ -27,6 +27,7 @@ class Audio {
     SoundLevel spatial(float gain,const LocalPlayers &players,const Point &source,
                        float range,bool ambient);
 public:
+    static constexpr unsigned sourceLimit=6;
     Audio();
     ~Audio();
     bool open();

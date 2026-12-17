@@ -22,6 +22,38 @@ constexpr LevelSound ambience[]{
     {17,1,{12.09f,2.69f,9.41f},20},
     {17,1,{30.28f,2.61f,27.75f},20}
 };
+
+// Collect only mode-enabled placements during load. Each active source
+// needs a voice even when several instances use the same resident PCM.
+struct SceneSounds {
+    struct Source { uint16_t cue; Point position; float range; };
+    Source sources[Audio::sourceLimit];
+    unsigned count=0;
+
+    bool add(uint16_t cue,Point position,float range)
+    {
+        if (count==Audio::sourceLimit) return false;
+        sources[count++]={cue,position,range};
+        return true;
+    }
+
+    bool collect(const Level &level)
+    {
+        for (const auto &s:ambience)
+            if (s.map==level.number() && !add(s.cue,s.source,s.range)) return false;
+        for (unsigned i=0;i<level.propCount();++i) {
+            const auto *p=level.prop(i);
+            if (!p) continue;
+            switch (p->model) {
+            case 246: if (!add(12,p->position,25)) return false; break; // scanner
+            case 253: if (!add(6,p->position,40)) return false; break;  // fans
+            case 258: if (!add(17,p->position,25)) return false; break; // electricity
+            case 276: if (!add(21,p->position,100)) return false; break; // waterfall
+            }
+        }
+        return true;
+    }
+};
 }
 
 bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
@@ -59,7 +91,9 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
-    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5+sizeof(ambience)/sizeof(*ambience);
+    SceneSounds scene;
+    if (!scene.collect(match.map())) return false;
+    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -100,7 +134,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (attached) for (unsigned id=191;id<=195;++id) cues[total++]=uint16_t(id);
     if (burst || attached) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
-    for (const auto &s:ambience) if (s.map==setup.number) cues[total++]=s.cue;
+    for (unsigned i=0;i<scene.count;++i) cues[total++]=scene.sources[i].cue;
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     char selection[96];
     const int length=std::snprintf(selection,sizeof selection,
@@ -110,9 +144,10 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     const unsigned tune = match.map().tune();
     if (tune && !audio.music(tune,sound.music)) return false;
     gain = sound.effects;
-    for (const auto &s:ambience)
-        if (s.map==setup.number && !audio.ambience(s.cue,gain,match.local(),s.source,s.range))
-            ++counters.missedCues;
+    for (unsigned i=0;i<scene.count;++i) {
+        const auto &s=scene.sources[i];
+        if (!audio.ambience(s.cue,gain,match.local(),s.position,s.range)) ++counters.missedCues;
+    }
     listener = notify;
     recipient = context;
     pads.poll();
