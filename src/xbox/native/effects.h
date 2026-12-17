@@ -23,7 +23,8 @@ private:
     struct Puff {
         Point center;
         float spin, previousAngle;
-        float driftX,driftZ;
+        union { float driftX; float baseHeight; };
+        float driftZ;
         void drift(unsigned ticks)
         {
             const float seconds=float(ticks)/60;
@@ -50,7 +51,7 @@ private:
     static_assert(trailLimit<256 && sampleLimit<=255 && spanLimit<=65535);
     struct List {
         Float4 *screen;
-        unsigned count, bursts, rows;
+        unsigned count, transparent, rows;
         uint16_t indices[spanLimit];
     };
     struct Frame {
@@ -63,7 +64,8 @@ private:
     unsigned rowsPerView=0, viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
-    static constexpr unsigned ember=5;
+    static constexpr unsigned ember=5, impact=6;
+    Trail &newTrail(unsigned style);
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
@@ -102,10 +104,11 @@ public:
         unsigned projected, projectedViews, sharedSpans, peakRows, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
         unsigned pulseRuns, pulsePages, peakPulses;
-        unsigned embers;
+        unsigned embers, impacts, impactSprites, impactViews;
     } stats{};
     bool open(const World &world,unsigned players,bool usePulses);
     void explode(Point center, unsigned style, Random &random);
+    void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);
     void timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,bool moving);

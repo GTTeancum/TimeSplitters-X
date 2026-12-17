@@ -11,8 +11,9 @@ constexpr Definition definitions[]={
     {255,88,56,500},{255,88,56,200},{56,88,255,500},
     {40,40,255,500},{255,40,40,400},{40,255,40,400}
 };
-// Trail styles 1, 4, 5, 6, 2 and 3 in Xbox ARGB order.
-constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f,0x005f4f4f,0x005f6f2f};
+// Trail styles 1, 4, 5, 6, 2, 3 and free smoke in Xbox ARGB order.
+constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f,
+                                  0x005f4f4f,0x005f6f2f,0x002f2f2f};
 float rotation[2048];
 
 // Four lanes hold x, y, z and w. Bound the homogeneous coordinates directly
@@ -66,7 +67,7 @@ struct Projection {
         }
     }
 
-    template<bool Smoke>
+    template<bool Smoke,bool Impact=false>
     unsigned sample(Point p,float radius,float opacity,float growth,unsigned mask,
                     Float4 **rows,unsigned index) const
     {
@@ -88,11 +89,20 @@ struct Projection {
         auto size=_mm_mul_ps(_mm_mul_ps(_mm_set1_ps(radius),zoom),inv);
         auto alpha=_mm_set1_ps(opacity);
         if constexpr (Smoke) {
+            if constexpr (Impact) {
+                // Free smoke uses clip Z for size and W for screen position.
+                const auto valid=_mm_cmpneq_ps(cz,zero);
+                accepted&=unsigned(_mm_movemask_ps(valid));
+                const auto divisorZ=_mm_or_ps(_mm_and_ps(valid,cz),_mm_andnot_ps(valid,one));
+                size=_mm_div_ps(_mm_mul_ps(_mm_set1_ps(radius),zoom),divisorZ);
+            }
             size=_mm_mul_ps(size,_mm_set1_ps(growth));
             ndc=_mm_max_ps(_mm_set1_ps(-1),_mm_sub_ps(ndc,_mm_set1_ps(100.f/32767)));
-            const auto reversed=_mm_sub_ps(_mm_set1_ps(32768),_mm_mul_ps(_mm_set1_ps(32767),ndc));
-            alpha=_mm_min_ps(_mm_set1_ps(127),_mm_mul_ps(_mm_set1_ps(opacity*300),
-                             _mm_mul_ps(reversed,_mm_set1_ps(1.f/32768))));
+            if constexpr (!Impact) {
+                const auto reversed=_mm_sub_ps(_mm_set1_ps(32768),_mm_mul_ps(_mm_set1_ps(32767),ndc));
+                alpha=_mm_min_ps(_mm_set1_ps(127),_mm_mul_ps(_mm_set1_ps(opacity*300),
+                                 _mm_mul_ps(reversed,_mm_set1_ps(1.f/32768))));
+            }
         }
         float sizes[4],alphas[4],depths[4];
         _mm_storeu_ps(sizes,size);
@@ -101,7 +111,9 @@ struct Projection {
         for (;mask;mask&=mask-1) {
             const unsigned v=__builtin_ctz(mask);
             auto &row=rows[v][index];
-            if (!(accepted&(1u<<v)) || sizes[v]<(Smoke ? 1.f : 2.f) || (Smoke && alphas[v]<1)) {
+            const float extent=Impact ? std::fabs(sizes[v]) : sizes[v];
+            if (!(accepted&(1u<<v)) || !(extent>= (Smoke ? 1.f : 2.f) && extent<2147483648.f) ||
+                (Smoke && alphas[v]<1)) {
                 row={};
                 accepted&=~(1u<<v);
                 continue;
@@ -183,27 +195,50 @@ void Effects::timedTrail(Point center,unsigned age,Random &random,unsigned &smok
     for (unsigned i=0;i<n;++i) emitTrail(center,ember,random,stars);
 }
 
+Effects::Trail &Effects::newTrail(unsigned style)
+{
+    if (trailCount==trailLimit) {
+        const unsigned oldest=order[0];
+        puffCount-=trails[oldest].count;
+        --trailCount;
+        for (unsigned i=0;i<trailCount;++i) order[i]=order[i+1];
+        vacant[trailCount]=uint8_t(oldest);
+        ++stats.smokeReplaced;
+    }
+    const unsigned slot=vacant[trailCount];
+    order[trailCount++]=uint8_t(slot);
+    if (serial>=~0u/trailLimit-1) serial=0;
+    auto &t=trails[slot];
+    t.serial=(++serial)*trailLimit+slot;
+    t.count=t.age=0;
+    t.style=style;
+    return t;
+}
+
+void Effects::impactSmoke(Point center,Random &random)
+{
+    auto &t=newTrail(impact);
+    t.count=5/period;
+    for (unsigned j=0;j<t.count;++j) {
+        auto &p=t.samples[j];
+        p={};
+        p.center=center;
+        p.baseHeight=center.y;
+        p.spin=(float(random.next())*0x1p-32f-.5f)*180;
+    }
+    puffCount+=t.count;
+    ++stats.impacts;
+    stats.impactSprites+=t.count;
+    stats.smokeEmitted+=t.count;
+    stats.smokePeak=std::max(stats.smokePeak,puffCount);
+}
+
 void Effects::emitTrail(Point center,unsigned style,Random &random,unsigned &handle)
 {
     Trail *t=handle ? &trails[handle%trailLimit] : nullptr;
     if (!t || t->serial!=handle || t->count==trailCapacity || (style==ember && t->age>=42)) {
-        if (trailCount==trailLimit) {
-            const unsigned oldest=order[0];
-            puffCount-=trails[oldest].count;
-            --trailCount;
-            for (unsigned i=0;i<trailCount;++i) order[i]=order[i+1];
-            vacant[trailCount]=uint8_t(oldest);
-            ++stats.smokeReplaced;
-        }
-        const unsigned slot=vacant[trailCount];
-        order[trailCount]=uint8_t(slot);
-        if (serial>=~0u/trailLimit-1) serial=0;
-        handle=(++serial)*trailLimit+slot;
-        t=&trails[slot];
-        t->serial=handle;
-        t->count=t->age=0;
-        t->style=style;
-        ++trailCount;
+        t=&newTrail(style);
+        handle=t->serial;
     }
     auto &p=t->samples[t->count++];
     ++puffCount;
@@ -232,7 +267,8 @@ void Effects::advanceSmoke(unsigned ticks)
         const auto slot=order[i];
         auto &t=trails[slot];
         t.age+=ticks;
-        if (t.age<(t.style==ember ? 42u : 330u)) {
+        const unsigned lifetime=t.style==ember ? 42u : t.style==impact ? 120u : 330u;
+        if (t.age<lifetime) {
             if (t.style==ember)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
             order[keep++]=slot;
@@ -251,7 +287,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     Float4 *rows[4]{};
     for (unsigned v=0;v<players;++v) {
         auto &list=frame->lists[v];
-        list.count=list.bursts=list.rows=0;
+        list.count=list.transparent=list.rows=0;
         rows[v]=list.screen=screen.get()+v*rowsPerView;
     }
     if (!active && !puffCount) return;
@@ -285,22 +321,10 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         }
         ++spans;
     };
-    unsigned liveCount=0;
-    for (unsigned i=0;i<active;++i) {
-        const auto &g=groups[i];
-        for (unsigned j=0;j<g.count;++j)
-            if (g.sprites[j].radius) frame->live[liveCount++]=g.sprites+j;
-    }
-    for (unsigned first=0;first<liveCount;first+=spanLength) {
-        append(trailLimit,first,std::min(spanLength,liveCount-first),all,[&](unsigned j) {
-            const auto &s=*frame->live[first+j];
-            return projection.sample<false>(s.center,s.radius,float(s.color>>24),1,all,rows,j);
-        });
-    }
-    for (unsigned v=0;v<players;++v) frame->lists[v].bursts=frame->lists[v].count;
-    if (!puffCount) return;
+    // Resolve alpha spans before additive light, preserving creation order
+    // within the smoke pool even when cameras reject different spans.
     SmokeClip clip[4];
-    for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
+    if (puffCount) for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         auto &t=trails[slot];
@@ -308,10 +332,11 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         // simulation state between frames, including across a pause.
         float ages[sampleLimit];
         const bool star=t.style==ember;
+        const bool cloud=t.style==impact;
         unsigned first=t.count,end=0;
         for (unsigned j=0;j<t.count;++j) {
-            const float age=star ? float(t.age) : t.age-30.f*j/t.count;
-            if (!star && (age<=0 || age>=300)) continue;
+            const float age=star ? float(t.age) : cloud ? float(t.age)-6.f*j : t.age-30.f*j/t.count;
+            if (!star && (age<=0 || age>=(cloud ? 90.f : 300.f))) continue;
             first=std::min(first,j);
             end=j+1;
             ages[j]=age;
@@ -321,6 +346,10 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             const float delta=angle-p.previousAngle;
             p.previousAngle=angle;
             if (star) continue;
+            if (cloud) {
+                p.center.y=p.baseHeight+.01f*std::fabs(angle);
+                continue;
+            }
             p.center.x+=delta*.002f;
             p.center.z+=delta*.002f;
             p.center.y+=std::fabs(delta)*(t.style ? .015f : .005f);
@@ -342,6 +371,11 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             }
             append(slot,first,limit-first,mask,[&](unsigned j) {
                 const float age=ages[first+j];
+                if (cloud) {
+                    const float fade=age<30 ? age/30 : age>60 ? (90-age)/30 : 1;
+                    return projection.sample<true,true>(t.samples[first+j].center,150,40*fade,
+                                                       1+age/60,mask,rows,j);
+                }
                 if (star) return projection.sample<true>(t.samples[first+j].center,4,
                                                          1-age/42,1+age/42,mask,rows,j);
                 const float opacity=std::min(1.f,std::min(age/30.f,(300-age)/180.f));
@@ -349,6 +383,19 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                                                1+1.2f*(age/300.f),mask,rows,j);
             });
         }
+    }
+    for (unsigned v=0;v<players;++v) frame->lists[v].transparent=frame->lists[v].count;
+    unsigned liveCount=0;
+    for (unsigned i=0;i<active;++i) {
+        const auto &g=groups[i];
+        for (unsigned j=0;j<g.count;++j)
+            if (g.sprites[j].radius) frame->live[liveCount++]=g.sprites+j;
+    }
+    for (unsigned first=0;first<liveCount;first+=spanLength) {
+        append(trailLimit,first,std::min(spanLength,liveCount-first),all,[&](unsigned j) {
+            const auto &s=*frame->live[first+j];
+            return projection.sample<false>(s.center,s.radius,float(s.color>>24),1,all,rows,j);
+        });
     }
 }
 
@@ -588,16 +635,17 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
     Geometry::BillboardBatch batch;
     const Float4 *rows=list.screen;
     for (unsigned i=0;i<list.count;++i) {
-        const bool smoke=i>=list.bursts;
+        const bool smoke=i<list.transparent;
         auto &span=frame->spans[list.indices[i]];
         const auto binding=smoke ? (trails[span.trail].style==ember ? starBinding : smokeBinding)
                                  : sparkBinding;
-        const bool layout=!i || i==list.bursts;
+        const bool layout=!i || i==list.transparent;
         if (layout && !Geometry::beginBillboards(out,camera.view,smoke)) return false;
         if (layout || state.binding.value!=binding.value) {
             if (!out.reserve(ResidentState::maxWords) ||
                 !state.bind(out,*materials,binding,
-                            materials->raster[MaterialBank::Transparent],camera.viewport,stats.materialCalls))
+                            materials->raster[smoke ? MaterialBank::Transparent : MaterialBank::Additive],
+                            camera.viewport,stats.materialCalls))
                 return false;
         }
         const unsigned count=span.count;
@@ -611,7 +659,11 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
                 const auto &s=trail.samples[span.first+j];
                 const unsigned k=unsigned(int(s.previousAngle*(2048.f/360.f)+.5f))&2047u;
                 const auto p=s.center;
-                batch.put(j,p.x,p.y,p.z,rotation[(k+512)&2047],rotation[k],smokeColors[trail.style]);
+                const float c=rotation[(k+512)&2047],sn=rotation[k];
+                // Free smoke uses four axial points around the center.
+                if (trail.style==impact)
+                    batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),smokeColors[impact]);
+                else batch.put(j,p.x,p.y,p.z,c,sn,smokeColors[trail.style]);
             }
         } else if (!replay) {
             for (unsigned j=0;j<count;++j) {
@@ -629,6 +681,7 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
         if (smoke) stats.smokeSubmitted+=count;
+        if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }
     return rows==list.screen+list.rows && drawStreaks(out,camera,slot);
 }

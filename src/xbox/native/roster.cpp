@@ -414,6 +414,10 @@ void Roster::report() const
         fx.smokeEmitted,fx.smokePeak,fx.smokeReplaced,fx.smokeSubmitted,
         fx.smokeCandidates,fx.smokeCulled);
     if (smoke>0 && unsigned(smoke)<sizeof line) xboxLogWrite(line,unsigned(smoke));
+    const int clouds=std::snprintf(line,sizeof line,
+        "[TS:impactSmoke] groups=%u samples=%u submittedAcrossViews=%u\n",
+        fx.impacts,fx.impactSprites,fx.impactViews);
+    if (clouds>0 && unsigned(clouds)<sizeof line) xboxLogWrite(line,unsigned(clouds));
     const int sprites=std::snprintf(line,sizeof line,
         "[TS:billboards] worldPackets=%u worldReplays=%u acceptedBeforeScreenClip=%u\n",
         fx.worldPackets,fx.worldReplays,fx.depthAccepted);

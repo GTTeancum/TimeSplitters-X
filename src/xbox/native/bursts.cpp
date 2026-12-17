@@ -51,6 +51,7 @@ void Roster::burstAt(const Flight &f,Point center,unsigned style)
     auto &rng=session.sequence();
     session.effect(98+rng.next()%6,1,1);
     effects.explode(center,style,rng);
+    if (ActionRule::attached(f.kind)) effects.impactSmoke(center,rng);
     // Each flight can publish only one event before leaving the pool.
     auto &batch=bursts[burstCursor];
     batch.events[batch.count++]={center,f.source,f.kind};

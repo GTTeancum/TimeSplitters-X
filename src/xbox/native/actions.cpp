@@ -321,9 +321,13 @@ bool Roster::advanceFlight(Flight &f)
     auto &world=game.environment();
     SegmentHit wall{};
     const bool checkGlass=world.glassLeft()!=0;
-    const bool blocked=world.collision().blocked(f.origin,end,114,checkGlass ? &wall : nullptr);
-    if (checkGlass) hitGlass(f.origin,add(f.origin,minus(end,f.origin),wall.fraction),f.power);
-    if (blocked && (!checkGlass || wall.fraction<1)) {
+    const bool smoke=f.kind<=4;
+    const bool needPoint=checkGlass || smoke;
+    const bool blocked=world.collision().blocked(f.origin,end,114,needPoint ? &wall : nullptr);
+    const Point contactPoint=add(f.origin,minus(end,f.origin),wall.fraction);
+    if (checkGlass) hitGlass(f.origin,contactPoint,f.power);
+    if (blocked && (!needPoint || wall.fraction<1)) {
+        if (smoke) effects.impactSmoke(contactPoint,session.sequence());
         ++actions.stopped;
         return false;
     }
