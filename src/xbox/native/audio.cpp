@@ -1,3 +1,4 @@
+#include "shutdown_trace.h"
 #include "audio.h"
 #include "audio_device.h"
 #include "level.h"
@@ -222,10 +223,13 @@ struct Audio::Mixer {
 
     ~Mixer()
     {
+        shutdownStep("releasing mixer");
         song.reset();
         reset();
         if (bank) std::fclose(bank);
+        shutdownStep("releasing DirectSound");
         if (device) IDirectSound_Release(device);
+        shutdownStep("mixer released");
     }
     void reset()
     {

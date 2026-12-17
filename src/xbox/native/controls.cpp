@@ -1,11 +1,14 @@
+#include "shutdown_trace.h"
 #include "controls.h"
 #include <SDL.h>
 
 namespace tsx {
 Controllers::~Controllers()
 {
+    shutdownStep("closing controllers");
     for (auto *pad : devices) if (pad) SDL_GameControllerClose(pad);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+    shutdownStep("controllers closed");
 }
 
 bool Controllers::open()

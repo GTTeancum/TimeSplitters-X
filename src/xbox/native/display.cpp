@@ -1,3 +1,4 @@
+#include "shutdown_trace.h"
 #include "display.h"
 #include "../pbkit/ts_scan.h"
 #include "../xbox_log.h"
@@ -149,10 +150,14 @@ void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles)
 Display::~Display()
 {
     if (!active) return;
+    shutdownStep("final display report");
     report();
+    shutdownStep("entering pb_kill");
     pb_kill();
+    shutdownStep("pb_kill returned");
     Geometry::releaseCorners(corners);
     MmFreeContiguousMemory(storage);
+    shutdownStep("display released");
 }
 
 void Display::report()
@@ -289,6 +294,7 @@ bool Display::open()
     if (request) std::fclose(request);
     outputMode=request ? OutputMode{1280,720,2.f,1.5f} : OutputMode{};
     const int width=outputMode.width,height=outputMode.height;
+    shutdownStep(height==720 ? "opening 1280x720" : "opening 640x480");
     if (!XVideoSetMode(width,height,32,REFRESH_60HZ) ||
         !XVideoSetMode(width,height,16,REFRESH_60HZ)) {
         constexpr char failure[]="[TS:video] requested mode unavailable\n";

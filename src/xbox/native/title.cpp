@@ -1,3 +1,4 @@
+#include "shutdown_trace.h"
 #ifdef TSX_TITLE
 #include "roster.h"
 #include "campaign.h"
@@ -342,8 +343,13 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             return false;
         }
         if (measure && time.level>=1800) {
+            // Finish timing before any synchronous journal writes.
+            video.drain();
+            shutdownStep("final frame drained; saving scan.bin");
             const bool traced=video.saveTrace("D:\\scan.bin");
+            shutdownStep(traced ? "scan saved; saving last.565" : "scan failed; saving last.565");
             const bool saved=video.captureLast("D:\\last.565");
+            shutdownStep(saved ? "frame saved" : "frame save failed");
             n=std::snprintf(line,sizeof line,"[TS:capture] ticks=%u saved=%u traced=%u\n",time.level,unsigned(saved),unsigned(traced));
             xboxLogWrite(line,n);
             break;
@@ -391,6 +397,7 @@ int title()
     const bool measure=request!=nullptr;
     if (request) {
         std::fclose(request);
+        beginShutdownTrace();
         xboxLogOpenFile("D:\\measure.log");
     }
     constexpr char banner[]="[TS:boot] TSX-NATIVE-21\n";
@@ -408,13 +415,16 @@ int title()
             if (!std::strcmp(game.maps[game.map].name,"Tomb")) break;
         const char *notice=nullptr;
         const bool ok=game.map<game.count && play(video,mixer,game,notice,true);
+        shutdownStep(ok ? "match released" : "match failed");
         constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
         // Keep the measured output available for inspection after logging.
         if (ok) {
+            shutdownStep("holding final frame for 3600 refreshes");
             const unsigned start=pb_vbl_count();
             while (pb_vbl_count()-start<3600) pb_ts_wait_after(pb_vbl_count());
         }
+        shutdownStep("leaving title");
         return ok ? 0 : 1;
     }
     bool first=true;
@@ -427,5 +437,10 @@ int title()
 }
 }
 
-int main() { return tsx::title(); }
+int main()
+{
+    const int result=tsx::title();
+    tsx::shutdownStep(result ? "main returning failure" : "main returning success");
+    return result;
+}
 #endif
