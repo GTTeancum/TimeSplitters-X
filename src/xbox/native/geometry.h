@@ -33,15 +33,7 @@ struct GlassGroup {
         return true;
     }
 };
-// Flat calls for one pass of a body and its attachments. Only the pose
-// slots reference the GPU push buffer and expire on a rewind.
-struct ActorStream {
-    static constexpr unsigned capacity=32;
-    uint32_t calls[capacity], initial, last, generation;
-    uint8_t words, slot[3], lit;
-    bool ready;
-};
-static_assert(sizeof(ActorStream)==148);
+struct ActorStream;
 struct ActorPalette {
     Float4 columns[54];
     Matrix directions;

@@ -340,21 +340,18 @@ bool Scene::submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
     const Mesh &mesh = *object.mesh;
     // Actor, model and camera registers are independent. A model joint
     // remains valid across changes of view, material and actor palette.
-    const bool actor=d.shader==Shader::Actor;
-    const bool model=!actor && d.shader!=Shader::Room;
+    if (object.actor || d.shader==Shader::Actor) return false;
+    const bool model=d.shader!=Shader::Room;
     auto *packet=object.packet;
     const bool lit=sequence.lit ||
                    (mesh.lighting && (object.sceneryCall || (packet && packet->shared)));
-    if (actor && !object.actor) return false;
-    const unsigned index=model && object.actor ? unsigned(mesh.parts()[d.part].palette[0]) : 0;
-    if (model && (!object.pose || index>=object.jointCount)) return false;
-    const bool loadActor=actor && currentActor!=object.actor;
-    const auto *joint=model ? object.pose+index : nullptr;
+    if (model && (!object.pose || !object.jointCount)) return false;
+    const auto *joint=model ? object.pose : nullptr;
     const bool loadModel=joint && (currentJoint!=joint || (lit && !modelLit));
     // Reserve for a fresh packet even on reuse. A reserve can rewind PFIFO.
     const unsigned modelWords=object.sceneryCall ?
         1+(object.movingLight ? Geometry::movingLightWords+3 : 0) : Geometry::modelWords(lit)+3;
-    const unsigned poseWords=loadActor ? Geometry::actorWords+3 : loadModel ? modelWords : 0;
+    const unsigned poseWords=loadModel ? modelWords : 0;
     const unsigned geometryWords=sequence.words;
     if (!commands.reserve(30+ResidentState::maxWords+poseWords+geometryWords)) return false;
     Commands pending = commands;
@@ -365,12 +362,6 @@ bool Scene::submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
     unsigned calls=0;
     if (!state.bind(pending,*layer.bank,binding,layer.raster,visit.clip,calls)) return false;
     const unsigned stateWords=unsigned(pending.cursor-beforeState);
-    if (loadActor) {
-        auto *start=pending.cursor;
-        if (!Geometry::setActor(pending,*object.actor,*object.colors)) return false;
-        if (pending.cursor-start==1) ++stats.paletteReplays;
-        else if (object.actor->packet.call) ++stats.palettePackets;
-    }
     if (loadModel && object.sceneryCall) {
         auto *start=pending.cursor;
         if (!Geometry::setScenery(pending,object.sceneryCall,*joint,
@@ -400,11 +391,7 @@ bool Scene::submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
     }
     calls+=geometryWords-sequence.count;
     stats.liveStateWords+=geometryWords-sequence.count;
-    if (actor) {
-        currentActor=object.actor;
-        ++stats.actorDraws;
-        if (loadActor) ++stats.paletteLoads;
-    } else if (loadModel) {
+    if (loadModel) {
         currentJoint=joint;
         modelLit=lit;
     } else if (joint) ++stats.modelReuses;

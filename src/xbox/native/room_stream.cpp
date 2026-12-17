@@ -172,6 +172,23 @@ bool DrawSource::select(unsigned part)
     return true;
 }
 
+void ActorStream::Totals::add(SceneStats &stats,unsigned views) const
+{
+    stats.linkedPrograms+=views*programs;
+    stats.linkedAlphaChanges+=views*alpha;
+    stats.materialCalls+=views*materials;
+    stats.liveStateWords+=views*materials;
+    stats.characterRuns+=views*bodyRuns;
+    stats.characterDraws+=views*(bodyDraws-bodyRuns);
+    stats.actorDraws+=views*bodyDraws;
+    stats.modelRuns+=views*modelRuns;
+    stats.modelDraws+=views*(modelDraws-modelRuns);
+    stats.linkedWords+=views*linked;
+    stats.draws+=views*(bodyDraws+modelDraws);
+    stats.triangles+=views*triangles;
+    stats.residentWords+=views*resident;
+}
+
 namespace {
 unsigned viewCount(unsigned mask)
 {
@@ -180,15 +197,13 @@ unsigned viewCount(unsigned mask)
     return views;
 }
 
-// Both fixed scenery and animated characters use the same flat material
-// and mesh commands. The caller supplies one pose slot per source.
+// Link resident material and geometry calls after a pose slot. Keep a
+// single-view tally so changing visibility never invalidates the list.
 bool emitRuns(uint32_t *&next,MaterialKey &binding,const DrawSource &source,
-              unsigned layer,unsigned views,SceneStats &stats)
+              unsigned layer,ActorStream::Totals &totals,SceneStats &stats)
 {
     const auto &pass=source.layers[layer];
     const auto &range=*source.ranges[layer];
-    stats.linkedPrograms+=views*range.programChanges;
-    stats.linkedAlphaChanges+=views*range.alphaChanges;
     const auto &sum=range.summary;
     ++stats.meshSequences;
     stats.interiorRuns+=range.count-1;
@@ -198,59 +213,65 @@ bool emitRuns(uint32_t *&next,MaterialKey &binding,const DrawSource &source,
     std::memcpy(next,range.calls,range.words*sizeof(uint32_t));
     next+=range.words;
     binding=sum.last;
-    const unsigned calls=views*(unsigned(next-before)-range.count);
-    stats.materialCalls+=calls;
-    stats.liveStateWords+=calls;
-    const unsigned interior=1+sum.draws-range.count;
+    totals.programs+=range.programChanges;
+    totals.alpha+=range.alphaChanges;
+    totals.materials+=unsigned(next-before)-range.count;
     if (source.actor) {
-        stats.characterRuns+=views*range.count;
-        stats.characterDraws+=views*interior;
-        stats.actorDraws+=views*(1+sum.draws);
+        totals.bodyRuns+=range.count;
+        totals.bodyDraws+=1+sum.draws;
     } else {
-        stats.modelRuns+=views*range.count;
-        stats.modelDraws+=views*interior;
+        totals.modelRuns+=range.count;
+        totals.modelDraws+=1+sum.draws;
     }
-    stats.linkedWords+=views*sum.linkedWords;
-    stats.draws+=views*(1+sum.draws);
-    stats.triangles+=views*(first.indexCount/3+sum.triangles);
-    stats.residentWords+=views*(first.packetWords()+sum.packetWords);
+    totals.linked+=sum.linkedWords;
+    totals.triangles+=first.indexCount/3+sum.triangles;
+    totals.resident+=first.packetWords()+sum.packetWords;
     return source.mesh->lighting || range.lit;
 }
 
-void planActor(const Prepared &item,const Carried *held,unsigned layer,SceneStats &stats)
+bool planActor(const Prepared &item,const Carried *held,unsigned layer,SceneStats &stats)
 {
-    auto &stream=item.source.actor->passes[layer];
-    stream.words=0;
-    stream.ready=false;
     const unsigned mask=item.passes[layer];
-    if (!mask || !(item.views&(item.views-1))) return;
+    if (!mask) return true;
+    auto &stream=item.source.actor->passes[layer];
+    // Pose addresses belong to this frame, even if the same roster slot
+    // and the same mesh survived a respawn.
+    stream.ready=false;
     auto part=[&](unsigned i)->const DrawSource & {
         return i ? held->sources[i-1] : item.source;
     };
-    // One pose per source and up to two material calls between sources.
-    unsigned bound=0;
-    for (unsigned m=mask;m;m&=m-1) {
-        const auto &range=*part(__builtin_ctz(m)).ranges[layer];
-        if (!range.calls) return;
-        bound+=1+range.words+(m==mask ? 0 : 2);
-    }
-    if (bound>ActorStream::capacity) { ++stats.actorOverflow; return; }
-    const auto &head=part(__builtin_ctz(mask));
-    MaterialKey binding=head.ranges[layer]->summary.initial;
-    stream.initial=binding.value;
-    stream.lit=0;
-    const unsigned views=viewCount(item.views);
-    auto *next=stream.calls;
+    const MeshLayer::Range *ranges[3]{};
     for (unsigned m=mask;m;m&=m-1) {
         const unsigned i=__builtin_ctz(m);
-        stream.slot[i]=uint8_t(next-stream.calls);
-        *next++=0;
-        if (emitRuns(next,binding,part(i),layer,views,stats)) stream.lit|=1u<<i;
-        if (i) stats.carriedPasses+=views;
+        ranges[i]=part(i).ranges[layer];
     }
-    stream.last=binding.value;
-    stream.words=uint8_t(next-stream.calls);
-    ++stats.actorStreams;
+    if (ranges[0]==stream.parts[0] && ranges[1]==stream.parts[1] && ranges[2]==stream.parts[2]) {
+        ++stats.actorRetained;
+    } else {
+        MaterialKey binding=ranges[__builtin_ctz(mask)]->summary.initial;
+        stream.initial=binding.value;
+        stream.lit=0;
+        stream.totals={};
+        auto *next=stream.calls;
+        for (unsigned m=mask;m;m&=m-1) {
+            const unsigned i=__builtin_ctz(m);
+            const auto &range=*ranges[i];
+            const unsigned used=unsigned(next-stream.calls);
+            if (!range.calls || used+1+range.words+(m==mask ? 0 : 2)>stream.capacity)
+                return false;
+            stream.slot[i]=used;
+            *next++=0;
+            if (emitRuns(next,binding,part(i),layer,stream.totals,stats)) stream.lit|=1u<<i;
+        }
+        for (unsigned i=0;i<3;++i) stream.parts[i]=ranges[i];
+        stream.last=binding.value;
+        stream.words=unsigned(next-stream.calls);
+        ++stats.actorStreams;
+    }
+    const unsigned views=viewCount(item.views);
+    stream.totals.add(stats,views);
+    stats.carriedPasses+=views*viewCount(mask>>1);
+    return true;
 }
 }
 
@@ -271,6 +292,7 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
         passes[1]=1;
     }
     auto *held=object.carried;
+    if (held && (!source.actor || held->count>2)) return false;
     for (unsigned hand=0;held && hand<held->count;++hand) {
         auto &pose=held->hands[hand];
         auto &child=held->sources[hand];
@@ -279,8 +301,11 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
         for (unsigned layer=0;layer<2;++layer)
             if (child.ranges[layer]->count) passes[layer]|=2u<<hand;
     }
-    if (source.actor && source.actor->passes)
-        for (unsigned layer=0;layer<2;++layer) planActor(*this,held,layer,stats);
+    if (source.actor) {
+        if (!source.actor->passes) return false;
+        for (unsigned layer=0;layer<2;++layer)
+            if (!planActor(*this,held,layer,stats)) return false;
+    }
     return true;
 }
 
@@ -307,7 +332,9 @@ bool SceneryWriter::append(const DrawSource &source,unsigned layer,unsigned mask
     stats.sceneryCalls+=views;
     *next++=source.sceneryCall;
     MaterialKey binding{stream[2]};
-    emitRuns(next,binding,source,layer,views,stats);
+    ActorStream::Totals totals{};
+    emitRuns(next,binding,source,layer,totals,stats);
+    totals.add(stats,views);
     stream[0]=unsigned(next-stream)-header;
     stream[2]=binding.value;
     return true;
@@ -360,16 +387,19 @@ bool Scene::replayActor(Commands &commands,const Visit &visit,const Carried *hel
             if (!i) {
                 if (!Geometry::setActor(commands,*body.actor,*body.colors)) return false;
                 if (commands.cursor-start==1) ++stats.paletteReplays;
-                else ++stats.palettePackets;
+                else if (body.actor->packet.call) ++stats.palettePackets;
             } else {
                 const bool lit=stream.lit&(1u<<i);
                 if (!Geometry::setModel(commands,*source.pose,lit ? source.colors : nullptr,
                                         source.packet)) return false;
                 if (commands.cursor-start==1) ++stats.modelReplays;
-                else { ++stats.modelLoads; ++stats.modelPackets; }
+                else {
+                    ++stats.modelLoads;
+                    if (source.packet->call) ++stats.modelPackets;
+                }
             }
-            // The upload just emitted the first CALL. Patch its CPU copy
-            // for later views and emit only the following resident calls.
+            // Single-view poses are inline. Shared poses supply the CALL
+            // for subsequent views in the same push-buffer generation.
             const auto &packet=i ? *source.packet : body.actor->packet;
             stream.calls[stream.slot[i]]=packet.call;
             stream.ready&=packet.call && packet.generation==commands.generation;
@@ -379,7 +409,7 @@ bool Scene::replayActor(Commands &commands,const Visit &visit,const Carried *hel
             commands.cursor+=end-begin;
         }
     }
-    if (mask&1) { currentActor=body.actor; ++stats.paletteLoads; }
+    if (mask&1) ++stats.paletteLoads;
     if (mask>>1) { currentJoint=nullptr; modelLit=false; }
     materials.binding={stream.last};
     return true;
@@ -486,10 +516,7 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fadi
     const unsigned hidden=layer.panes ? layer.panes->hidden : 0;
     const unsigned heads=span.count-hidden;
     const unsigned interior=1+run.draws-span.count;
-    if (visit.object->actor) {
-        stats.characterRuns+=heads;
-        stats.characterDraws+=interior;
-    } else if (d.shader==Shader::Room) {
+    if (d.shader==Shader::Room) {
         stats.roomRuns+=heads;
         stats.compiledDraws+=interior;
     } else {
@@ -498,7 +525,6 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fadi
     }
     stats.linkedWords+=run.linkedWords;
     materials.binding=run.last;
-    if (d.shader==Shader::Actor) stats.actorDraws+=run.draws;
     stats.draws+=1+run.draws-hidden;
     stats.triangles+=d.indexCount/3+run.triangles;
     stats.residentWords+=d.packetWords()+run.packetWords;

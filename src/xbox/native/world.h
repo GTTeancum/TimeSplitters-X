@@ -126,6 +126,9 @@ class World {
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
     unsigned geometryBytes = 0, packetBytes = 0, indexPayload = 0;
     unsigned linkBudget=0;
+    std::unique_ptr<ActorStream[]> actorPasses;
+    std::unique_ptr<uint32_t[]> actorCalls;
+    unsigned actorSlots=0;
     unsigned meshGroups = 0, meshSavings = 0, meshSplits = 0;
     MeshLayer::LinkStats streamStats{};
     bool loadMeshes(const char *level, const ModelRequest *models, unsigned count,
@@ -146,6 +149,7 @@ public:
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
     bool linkScenery(Instance &object);
+    bool reserveActors(unsigned count);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
     void beginSampling() { sampled = 0; }

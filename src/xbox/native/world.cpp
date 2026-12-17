@@ -112,6 +112,9 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     paneQueries=paneCandidates=0;
     glass.reset();
     glassGroups=paneCount=intact=shattered=crossings=0;
+    actorPasses.reset();
+    actorCalls.reset();
+    actorSlots=0;
     layers.reset();
     objects.reset();
     prepared.reset();
@@ -201,6 +204,41 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     return true;
 }
 
+bool World::reserveActors(unsigned count)
+{
+    if (!loaded || !count || count>objectLimit || actorSlots) return false;
+    // Each layer can reference a body and two copies of a carried model.
+    // Root-only ranges are slices of the whole model's flat call list.
+    unsigned capacity[2]{};
+    for (unsigned pass=0;pass<2;++pass) {
+        unsigned body=0,hand=0;
+        for (unsigned i=0;i<modelCount;++i) {
+            const auto &layer=modelLayers(i)[pass];
+            if (*model(i)->shapeCount()) body=std::max(body,layer.whole.words);
+            else if (layer.parts) hand=std::max(hand,layer.whole.words);
+        }
+        // At most three poses and two material changes of two calls each.
+        capacity[pass]=body+2*hand+7;
+    }
+    const uint64_t words=uint64_t(count)*(capacity[0]+capacity[1]);
+    const uint64_t bytes=words*sizeof(uint32_t)+2*count*sizeof(ActorStream);
+    if (bytes>linkBudget) return false;
+    actorPasses.reset(new(std::nothrow) ActorStream[2*count]{});
+    actorCalls.reset(new(std::nothrow) uint32_t[unsigned(words)]);
+    if (!actorPasses || !actorCalls) return false;
+    auto *next=actorCalls.get();
+    for (unsigned i=0;i<2*count;++i) {
+        auto &stream=actorPasses[i];
+        stream.calls=next;
+        stream.capacity=capacity[i&1];
+        next+=stream.capacity;
+    }
+    actorSlots=count;
+    linkBudget-=unsigned(bytes);
+    geometryBytes+=unsigned(bytes);
+    return true;
+}
+
 bool World::linkScenery(Instance &object)
 {
     if (!loaded || !object.mesh || !object.rigid || object.motion || object.sceneryCall ||
@@ -281,6 +319,10 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         objects[base+i].mesh = assets[n+item.model].mesh;
         prepared[base+i].source.layers=modelLayers(item.model);
         auto &object=objects[base+i];
+        if (object.actor) {
+            if (i>=actorSlots) return false;
+            object.actor->passes=actorPasses.get()+2*i;
+        }
         if (object.actorClips) {
             if (item.roomCount!=1 || !item.rooms[0] || item.rooms[0]>n) return false;
             const unsigned home=item.rooms[0];
@@ -629,19 +671,13 @@ bool World::draw(Commands &out, unsigned camera)
                     const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
                     ++scene.stats.roomVisits;
                     const unsigned mask=item.passes[layer];
-                    if (item.source.actor && item.source.actor->passes &&
-                        item.source.actor->passes[layer].words) {
+                    if (item.source.actor) {
                         if (!scene.replayActor(out,{&item.source,clip,camera},object.carried,layer,mask))
                             return false;
                         continue;
                     }
                     if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},item.fading ? 0 : layer,
                                                   item.fading)) return false;
-                    for (unsigned hands=mask>>1;hands;hands&=hands-1) {
-                        const auto &child=object.carried->sources[__builtin_ctz(hands)];
-                        if (!scene.replay(out,{&child,clip,camera},layer)) return false;
-                        ++scene.stats.carriedPasses;
-                    }
                 }
             }
         }

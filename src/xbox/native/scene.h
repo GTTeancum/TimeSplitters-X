@@ -35,7 +35,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws, carriedPasses;
     unsigned carriedPlans;
-    unsigned actorStreams, actorCopies, actorRelinks, actorOverflow;
+    unsigned actorStreams, actorCopies, actorRelinks, actorRetained;
     unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
@@ -86,6 +86,20 @@ struct MeshLayer {
     }
     bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
               bool sky,bool separateParts,LinkStats &stats,MaterialBank &materials,MaterialIndex &index);
+};
+
+// A level owns the call storage and mesh ranges. Only the three pose
+// references expire each frame or when the GPU push buffer rewinds.
+struct ActorStream {
+    const MeshLayer::Range *parts[3];
+    uint32_t *calls, initial, last, generation;
+    unsigned capacity, words, slot[3], lit;
+    bool ready;
+    struct Totals {
+        unsigned programs, alpha, materials, linked, triangles, resident;
+        unsigned bodyRuns, bodyDraws, modelRuns, modelDraws;
+        void add(SceneStats &stats,unsigned views) const;
+    } totals;
 };
 
 // Camera-independent inputs for a room, model, actor or attachment.
@@ -148,14 +162,12 @@ class Scene {
     unsigned currentCamera = 4;
     const Joint *currentJoint = nullptr;
     bool modelLit = false;
-    const ActorPalette *currentActor = nullptr;
 public:
     void invalidateState() {
         materials = {};
         currentCamera = 4;
         currentJoint = nullptr;
         modelLit = false;
-        currentActor = nullptr;
     }
     SceneStats stats{};
     const View &view(unsigned camera) const { return cameras[camera].view; }
