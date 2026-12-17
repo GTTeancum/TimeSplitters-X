@@ -177,6 +177,7 @@ void writeRaster(uint32_t *&p,uint32_t &raster,const Pass &pass)
 
 void writeClip(uint32_t *&p,uint32_t &clipX,uint32_t &clipY,Clip clip)
 {
+    clip=clip.raster();
     const uint32_t x = uint32_t(clip.left) | (uint32_t(clip.right-1) << 16);
     const uint32_t y = uint32_t(clip.top) | (uint32_t(clip.bottom-1) << 16);
     if (x != clipX || y != clipY) {

@@ -3,7 +3,13 @@
 #include "textures.h"
 
 namespace tsx {
-struct Clip { int left, top, right, bottom; };
+struct Clip {
+    int left, top, right, bottom;
+    Clip raster() const {
+        return {outputMode.column(left),outputMode.row(top),
+                outputMode.column(right),outputMode.row(bottom)};
+    }
+};
 enum class Blend : uint8_t { Opaque, Alpha, Add, Subtract };
 struct Pass {
     Blend blend = Blend::Opaque;

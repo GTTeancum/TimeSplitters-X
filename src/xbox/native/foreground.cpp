@@ -10,6 +10,7 @@ constexpr float radians=.017453292519943295f;
 // geometry its own depth range without touching another player's window.
 bool clearDepth(Commands &out,Clip clip)
 {
+    clip=clip.raster();
     if (!out.reserve(7)) return false;
     const unsigned channel=uint32_t(SUBCH_3D)<<13;
     *out.cursor++=(2u<<18)|channel|NV097_SET_CLEAR_RECT_HORIZONTAL;

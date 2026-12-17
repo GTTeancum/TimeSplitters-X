@@ -35,7 +35,7 @@ Output main(Input v, uniform float4 k[93] : C0)
     float orientation=sign(divisor)*step(k[34].y,alpha);
     float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
     float3 base=float3(ndc.xy,depth)*k[28].xyz+k[29].xyz;
-    o.position=float4(base.xy+axis*float2(width,height)*orientation,base.z,k[34].y);
+    o.position=float4(base.xy+axis*float2(width*k[34].w,height)*orientation,base.z,k[34].y);
     o.color=float4(tint.rgb,alpha*units.y);
     o.tex=v.tex;
     return o;

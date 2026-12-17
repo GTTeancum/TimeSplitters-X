@@ -2,6 +2,15 @@
 #include "mesh.h"
 
 namespace tsx {
+// Visibility and HUD layout use logical 640x480 coordinates. Convert only
+// at the raster boundary so shared edges agree across every draw pass.
+struct OutputMode {
+    unsigned width=640, height=480;
+    float x=1, y=1;
+    int column(int n) const { return n*int(width)/640; }
+    int row(int n) const { return (n*int(height)+240)/480; }
+};
+inline OutputMode outputMode;
 struct Float4 { float x,y,z,w; };
 struct Matrix { Float4 rows[4]; };
 struct ConstantPacket {

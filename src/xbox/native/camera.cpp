@@ -110,7 +110,7 @@ bool Lens::projectWindow(Camera &out, GameWindow window, Clip clip, float aspect
 
     const float angle = verticalRadians*0.5f;
     const float sy = std::cos(angle)/std::sin(angle);
-    const float sx = sy/aspect;
+    const float sx = sy/aspect*(outputMode.y/outputMode.x);
     const float z = -(nearPlane+farPlane)/(farPlane-nearPlane);
     const float offset = -(2*nearPlane*farPlane)/(farPlane-nearPlane);
     const float tx = -dot(right,eye), ty = -dot(up,eye), tz = -dot(back,eye);

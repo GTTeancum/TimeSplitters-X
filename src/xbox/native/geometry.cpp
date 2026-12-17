@@ -108,7 +108,7 @@ bool Geometry::install(Commands &out)
         (NV097_SET_TRANSFORM_EXECUTION_MODE_RANGE_MODE_PRIV << 2));
     set(out, NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN, 0);
     uploadWorld<words/4>(out);
-    const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
+    const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,outputMode.y}};
     constants(out, 33, literals, 2);
     return true;
 }
@@ -116,7 +116,8 @@ bool Geometry::install(Commands &out)
 bool Geometry::setView(Commands &out, const View &view)
 {
     if (!out.fits(30)) return false;
-    const Float4 viewport[] = {view.scale, view.bias};
+    Float4 viewport[] = {view.scale, view.bias};
+    for (auto &v:viewport) { v.x*=outputMode.x; v.y*=outputMode.y; }
     constants(out, 28, viewport, 2);
     constants(out, 89, view.projectionView.rows, 4);
     return true;
@@ -319,7 +320,7 @@ bool Geometry::beginStreaks(Commands &out,const View &view,float zoom)
     const Float4 camera[]={
         {view.scale.x,view.scale.y,-32767,0},
         {view.bias.x,view.bias.y,32768,256},
-        {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{1,480.f/224,-.5f,-.5f},
+        {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{outputMode.x,outputMode.height/224.f,-.5f,-.5f},
         {},{1.1f,30,5,1.e-20f}
     };
     constants(out,16,camera,7);
@@ -370,7 +371,7 @@ bool Geometry::particlePass(Commands &out,float zoom,bool smoke)
     const Float4 rows[]={
         {zoom,smoke ? 1.f : 1.e20f,smoke ? 100.f/32767 : 0,smoke ? 1.f : 0},
         {1.e-20f,1.f/255,32767.f/32768,127},
-        {smoke ? -240.f/224 : -480.f/224,smoke ? 1.f : .5f,smoke ? 1.f : 2.f,2147483648.f}
+        {-float(outputMode.height)*(smoke ? .5f : 1.f)/224.f,smoke ? 1.f : .5f,smoke ? 1.f : 2.f,2147483648.f}
     };
     constants(out,30,rows,3);
     return true;
@@ -395,7 +396,8 @@ bool Geometry::radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &pa
     // scale change across players. Share a single closed 16-triangle fan.
     constexpr unsigned payload=18*7;
     if (!out.reserve(11+payload+5+3)) return false;
-    const Float4 viewport[]={{radius,radius*(480.f/224),1,1},{x-.5f,y*(480.f/224)-.5f,0,0}};
+    const Float4 viewport[]={{radius*outputMode.y,radius*(outputMode.height/224.f),1,1},
+                             {x*outputMode.x-.5f,y*(outputMode.height/224.f)-.5f,0,0}};
     constants(out,28,viewport,2);
     packet.shared=true;
     return sharedCommands(out,&packet,payload+5,[&] {
@@ -416,7 +418,7 @@ bool Geometry::radarMarkers(Commands &out,ConstantPacket &sizes)
     bindCorners(out);
     sizes.shared=true;
     return sharedCommands(out,&sizes,words,[&] {
-        const Float4 size{2,-480.f/224,128.f/255,1};
+        const Float4 size{2*outputMode.y,-float(outputMode.height)/224,128.f/255,1};
         constants(out,67,&size,1);
     });
 }
@@ -472,7 +474,7 @@ bool Geometry::overlay(Commands &out)
 {
     if (!out.reserve(52)) return false;
     const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
-    const Float4 screen[] = {{1,480.f/224.f,1,1},{-0.5f,-0.5f,0,0}};
+    const Float4 screen[] = {{outputMode.x,outputMode.height/224.f,1,1},{-0.5f,-0.5f,0,0}};
     constants(out,89,identity,4);
     constants(out,28,screen,2);
     spriteLayout(out);

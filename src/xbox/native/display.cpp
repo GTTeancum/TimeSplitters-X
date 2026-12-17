@@ -260,8 +260,16 @@ bool Display::open()
     if (active) return true;
     // Establish the full display mode before switching to the RGB565
     // scanout format. XVideoSetMode releases the startup buffer on switch.
-    if (!XVideoSetMode(640,480,32,REFRESH_60HZ) ||
-        !XVideoSetMode(640,480,16,REFRESH_60HZ)) return false;
+    auto *request=std::fopen("D:\\720p.flag","rb");
+    if (request) std::fclose(request);
+    outputMode=request ? OutputMode{1280,720,2.f,1.5f} : OutputMode{};
+    const int width=outputMode.width,height=outputMode.height;
+    if (!XVideoSetMode(width,height,32,REFRESH_60HZ) ||
+        !XVideoSetMode(width,height,16,REFRESH_60HZ)) {
+        constexpr char failure[]="[TS:video] requested mode unavailable\n";
+        xboxLogWrite(failure,sizeof failure-1);
+        return false;
+    }
     pb_set_color_format(NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5,false);
     pb_ts_set_depth_format(NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
     pb_size(pushBytes);
@@ -273,7 +281,21 @@ bool Display::open()
         "[TS:video] mode=%dx%d bpp=%d refresh=%d pitch=%u encoder=%08x\n",
         mode.width,mode.height,mode.bpp,mode.refresh,pitch,unsigned(XVideoGetEncoderSettings()));
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
-    if (mode.width!=640 || mode.height!=480 || mode.bpp!=16 || pitch!=1280) {
+    // Read back the scanout stride and pixel format independently of
+    // pbkit's render target. Restore the index after the indexed reads.
+    auto *crtc=reinterpret_cast<volatile unsigned char *>(0xfd6013d4u);
+    const unsigned char saved=crtc[0];
+    auto reg=[&](unsigned char index) { crtc[0]=index; return unsigned(crtc[1]); };
+    const unsigned low=reg(0x13), high=reg(0x19), pixel=reg(0x28);
+    const unsigned horizontal=reg(1), vertical=reg(0x12), overflow=reg(7);
+    crtc[0]=saved;
+    const unsigned stride=(low+((high&0xe0)<<3))*8;
+    const unsigned rows=1+vertical+((overflow&2)<<7)+((overflow&64)<<3);
+    const int len=std::snprintf(line,sizeof line,
+        "[TS:scanout] columns=%u rows=%u pitch=%u pixel=%02x\n",
+        (horizontal+1)*8,rows,stride,pixel);
+    if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+    if (mode.width!=width || mode.height!=height || mode.bpp!=16 || pitch!=2*outputMode.width) {
         pb_kill();
         return false;
     }
@@ -420,11 +442,11 @@ bool Display::begin(uint32_t color)
     set(p,NV097_SET_FOG_ENABLE,0);
     for (unsigned unit=1; unit<4; ++unit) set(p,NV097_SET_TEXTURE_CONTROL0+64*unit,0);
     method(p,NV097_SET_WINDOW_CLIP_HORIZONTAL,16);
-    for (unsigned i=0; i<8; ++i) *p++ = 639u<<16;
-    for (unsigned i=0; i<8; ++i) *p++ = 479u<<16;
+    for (unsigned i=0; i<8; ++i) *p++ = (outputMode.width-1)<<16;
+    for (unsigned i=0; i<8; ++i) *p++ = (outputMode.height-1)<<16;
     method(p,NV097_SET_CLEAR_RECT_HORIZONTAL,2);
-    *p++ = 639u<<16;
-    *p++ = 479u<<16;
+    *p++ = (outputMode.width-1)<<16;
+    *p++ = (outputMode.height-1)<<16;
     method(p,NV097_SET_ZSTENCIL_CLEAR_VALUE,3);
     *p++ = 0; // reversed Z
     // The colour target is R5G6B5. Each clear word covers two pixels.
@@ -457,14 +479,14 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
 bool Display::captureLast(const char *path)
 {
     drain();
-    if (!submittedPixels || previous!=lastSubmitted || pb_back_buffer_pitch()<1280) return false;
+    if (!submittedPixels || previous!=lastSubmitted || pb_back_buffer_pitch()<2*outputMode.width) return false;
     auto *file=std::fopen(path,"wb");
     if (!file) return false;
     const auto *row=static_cast<const unsigned char *>(submittedPixels);
     unsigned y=0;
-    for (;y<480;++y,row+=pb_back_buffer_pitch())
-        if (std::fwrite(row,1,1280,file)!=1280) break;
-    return std::fclose(file)==0 && y==480;
+    for (;y<outputMode.height;++y,row+=pb_back_buffer_pitch())
+        if (std::fwrite(row,1,2*outputMode.width,file)!=2*outputMode.width) break;
+    return std::fclose(file)==0 && y==outputMode.height;
 }
 
 bool Display::menu(Overlay paint, void *context, unsigned tick)
