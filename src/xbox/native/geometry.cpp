@@ -411,17 +411,13 @@ bool Geometry::radarMarkers(Commands &out,ConstantPacket &sizes)
 {
     // All markers share the same pixel footprint and opacity. Corner Y
     // runs upwards in the resident quad, while HUD coordinates run down.
-    constexpr unsigned words=BillboardBatch::rowWords(billboardCount);
-    if (!out.corners || !out.reserve(23+7+words+3)) return false;
+    constexpr unsigned words=7;
+    if (!out.corners || !out.reserve(23+words+3)) return false;
     bindCorners(out);
-    const Float4 limits{.00001f,2,0,0};
-    constants(out,30,&limits,1);
     sizes.shared=true;
     return sharedCommands(out,&sizes,words,[&] {
-        Float4 rows[8];
-        for (auto &r:rows) r={2,-480.f/224,128.f/255,1};
-        constants(out,67,rows,8);
-        constants(out,75,rows,8);
+        const Float4 size{2,-480.f/224,128.f/255,1};
+        constants(out,67,&size,1);
     });
 }
 

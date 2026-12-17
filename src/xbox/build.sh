@@ -10,7 +10,7 @@ mkdir -p "$TMPDIR"
 export TEMP="$(cygpath -m "$TMPDIR")"
 export TMP="$TEMP" PYTHONDONTWRITEBYTECODE=1
 export XDK_LIB_DIR="${XDK_LIB_DIR:-C:/XDK/Xbox/lib}"
-for lib in dsound.lib libcmt.lib; do
+for lib in dsound.lib xapilib.lib xboxkrnl.lib; do
     if [[ ! -f "$XDK_LIB_DIR/$lib" ]]; then
         printf 'Missing Xbox audio dependency %s/%s\n' "$XDK_LIB_DIR" "$lib" >&2
         exit 1

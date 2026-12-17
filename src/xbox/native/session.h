@@ -27,6 +27,7 @@ class Session {
     Match match;
     Controllers pads;
     Pad sampled[4]{};
+    unsigned measurementRead=0;
     ControlProfile profiles[4]{};
     Movement movement[4]{};
     BodyPool bodies;
@@ -60,6 +61,7 @@ public:
     void pause(bool enabled);
     void end();
     FrameTime begin();
+    void measureFourPlayers() { measurementRead=1; }
     bool moreTicks() const { return remaining!=0; }
     FrameTime nextTick();
     const Pad &input(unsigned slot) const { return sampled[slot]; }

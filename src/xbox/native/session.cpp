@@ -72,11 +72,22 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         used |= 1u<<port;
     }
     end();
+    measurementRead=0;
     counters = {};
     random.seed(seed);
-    if (!display.open() || !audio.open() || !pads.open()) return false;
+    auto stage=[](const char *name) {
+        char line[80];
+        const int n=std::snprintf(line,sizeof line,"[TS:load] stage=%s\n",name);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    };
+    if (!display.open()) return false;
+    stage("audio");
+    if (!audio.open()) return false;
+    stage("controllers");
+    if (!pads.open()) return false;
     display.resetMeasurements();
     // Drop the old sample pool before reserving the next level's GPU pages.
+    stage("match");
     if (!audio.preload(nullptr,0,0) || !match.load(display,setup,random)) return false;
     frozen = 0;
     bodies={};
@@ -139,6 +150,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (burst || attached) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
     for (unsigned i=0;i<scene.count;++i) cues[total++]=scene.sources[i].cue;
+    stage("samples");
     if (!audio.preload(cues.get(),total,sound.budget)) return false;
     char selection[96];
     const int length=std::snprintf(selection,sizeof selection,
@@ -146,7 +158,9 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         unsigned(match.foregroundChoices()),unsigned(audible & ~match.foregroundChoices()));
     if (length>0 && unsigned(length)<sizeof selection) xboxLogWrite(selection,unsigned(length));
     const unsigned tune = match.map().tune();
+    stage("music");
     if (tune && !audio.music(tune,sound.music)) return false;
+    stage("roster");
     gain = sound.effects;
     for (unsigned i=0;i<scene.count;++i) {
         const auto &s=scene.sources[i];
@@ -411,6 +425,25 @@ FrameTime Session::begin()
     audio.beginFrame();
     pads.poll();
     for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
+    if (measurementRead) {
+        // Same eight 24-read movements as arcade-4p.pad, staggered by
+        // two steps per player. Only this match sees the synthetic pads.
+        constexpr float moves[][3]={{0,1,.5f},{0,1,.5f},{0,1,0},{0,1,-.5f},
+            {0,1,-.5f},{-.75f,.5f,0},{.75f,.5f,0},{0,-.75f,.25f}};
+        const unsigned read=measurementRead++-1;
+        for (unsigned i=0;i<4;++i) {
+            auto &p=sampled[i];
+            p={};
+            p.attached=true;
+            if (read<30) continue;
+            const unsigned t=read-30;
+            const auto &m=moves[(t/24+2*i)%8];
+            p.lx=m[0]; p.ly=m[1]; p.rx=m[2];
+            if (t%24<6) p.held=RightTrigger;
+            if (!(t%24)) p.pressed=RightTrigger;
+            if (t%24==6) p.released=RightTrigger;
+        }
+    }
     time.interfaceTicks = elapsed;
     remaining=0;
     if (!paused) {

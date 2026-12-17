@@ -361,6 +361,7 @@ bool Display::begin(uint32_t color)
 bool Display::finish(uint32_t gameFrame, uint32_t tick)
 {
     flush();
+    submittedPixels=pb_back_buffer();
     const auto before = cycles();
     for (;;) {
         const uint32_t observed = pb_vbl_count();
@@ -374,6 +375,19 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     lastSubmitted = gameFrame;
     collect();
     return true;
+}
+
+bool Display::captureLast(const char *path)
+{
+    drain();
+    if (!submittedPixels || previous!=lastSubmitted || pb_back_buffer_pitch()<1280) return false;
+    auto *file=std::fopen(path,"wb");
+    if (!file) return false;
+    const auto *row=static_cast<const unsigned char *>(submittedPixels);
+    unsigned y=0;
+    for (;y<480;++y,row+=pb_back_buffer_pitch())
+        if (std::fwrite(row,1,1280,file)!=1280) break;
+    return std::fclose(file)==0 && y==480;
 }
 
 bool Display::menu(Overlay paint, void *context, unsigned tick)

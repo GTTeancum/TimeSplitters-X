@@ -55,8 +55,8 @@ $(VERTEX): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)
 $(OUT)/main.exe: $(OBJECTS)
 	@printf '%s\n' $(patsubst $(OUT)/%,%,$(OBJECTS)) $(NXDK_LIBS) \
-	    '"$(XDK_LIB_DIR)/dsound.lib"' '"$(XDK_LIB_DIR)/libcmt.lib"' > $(OUT)/link.rsp
-	@cd $(OUT) && nxdk-link -include:_automount_d_drive -stack:0x40000 -map:main.map -out:main.exe @link.rsp
+	    '"$(XDK_LIB_DIR)/dsound.lib"' '"$(XDK_LIB_DIR)/xapilib.lib"' '"$(XDK_LIB_DIR)/xboxkrnl.lib"' > $(OUT)/link.rsp
+	@cd $(OUT) && nxdk-link -opt:ref -include:_automount_d_drive -stack:0x40000 -map:main.map -out:main.exe @link.rsp
 
 CXBE := $(NXDK_DIR)/tools/cxbe/cxbe.exe
 XBOX_TITLE_ID := 0x54530001

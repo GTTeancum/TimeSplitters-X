@@ -1,5 +1,6 @@
-// c35..66 hold world centers, rotations and colors for all four views.
-// c67..82 hold this camera's quantized size, opacity and reversed depth.
+// Only HUD radar markers use this resident program. The HUD supplies
+// normalized centers, and radarFan installs the scale and pixel origin.
+// World particles have their own program and projection.
 struct Input {
     float4 corner : POSITION;
     float4 tex : TEXCOORD0;
@@ -13,13 +14,9 @@ Output main(Input v, uniform float4 k[93] : C0)
 {
     Output o;
     float b=v.corner.z;
-    float4 world=k[b], tint=k[b+1], screen=k[v.corner.w];
-    float4 p=world.x*k[89]+world.y*k[90]+world.z*k[91]+k[92];
-    float2 center=p.xy*(1.0/max(p.w,k[30].x));
-    float visible=step(max(abs(center.x),abs(center.y)),k[30].y);
-    float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
-    float3 base=float3(center,screen.w)*k[28].xyz+k[29].xyz;
-    o.position=float4(base.xy+axis*screen.xy*visible,base.z,k[34].y);
+    float4 center=k[b], tint=k[b+1], screen=k[67];
+    float3 base=center.xyz*k[28].xyz+k[29].xyz;
+    o.position=float4(base.xy+v.corner.xy*screen.xy,base.z,k[34].y);
     o.color=float4(tint.rgb,screen.z);
     o.tex=v.tex;
     return o;

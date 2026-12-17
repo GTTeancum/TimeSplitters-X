@@ -39,6 +39,7 @@ class Display {
     uint32_t *head = nullptr, *start = nullptr;
     Commands commands{};
     void *corners = nullptr;
+    const void *submittedPixels=nullptr;
     uint32_t generation = 1;
     bool active = false, installed = false;
     unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;
@@ -62,6 +63,7 @@ public:
     bool open();
     // Call before replacing any asset memory referenced by submitted commands.
     void drain();
+    bool captureLast(const char *path);
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);
     struct GameOverlay {
         void (*prepare)(const Camera *,unsigned,void *);

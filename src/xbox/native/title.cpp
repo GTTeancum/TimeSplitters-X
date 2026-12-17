@@ -221,7 +221,7 @@ struct Events {
     }
 };
 
-bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
+bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool measure=false)
 {
     MatchSetup setup{};
     const bool story=game.mode==7;
@@ -291,6 +291,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         xboxLogWrite(failure,sizeof failure-1);
         return false;
     }
+    if (measure) session.measureFourPlayers();
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u "
@@ -336,6 +337,12 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
+        if (measure && time.level>=1800) {
+            const bool saved=video.captureLast("D:\\last.565");
+            n=std::snprintf(line,sizeof line,"[TS:capture] ticks=%u saved=%u\n",time.level,unsigned(saved));
+            xboxLogWrite(line,n);
+            break;
+        }
         if (roster.objectives().outcome!=ObjectiveState::Playing) {
             if (!elapsed) elapsed=roster.completionTick();
             continue;
@@ -375,12 +382,31 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
+    auto *request=std::fopen("D:\\measure.4p","rb");
+    const bool measure=request!=nullptr;
+    if (request) {
+        std::fclose(request);
+        xboxLogOpenFile("D:\\measure.log");
+    }
     constexpr char banner[]="[TS:boot] TSX-NATIVE-21\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
     Audio mixer;
-    if (!video.open() || !game.read()) return 1;
+    if (!video.open()) { xboxLogWrite("[TS:boot] video failed\n",23); return 1; }
+    if (!game.read()) { xboxLogWrite("[TS:boot] catalog failed\n",25); return 1; }
+    if (measure) {
+        game.players=4;
+        game.limit=0;
+        for (unsigned i=0;i<4;++i) game.ports[i]=i;
+        for (game.map=0;game.map<game.count;++game.map)
+            if (!std::strcmp(game.maps[game.map].name,"Tomb")) break;
+        const char *notice=nullptr;
+        const bool ok=game.map<game.count && play(video,mixer,game,notice,true);
+        constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
+        xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
+        return ok ? 0 : 1;
+    }
     bool first=true;
     const char *notice=game.story.readProgress() ? "Start Game" : "Save unavailable";
     while (configure(video,game,first,notice)) {

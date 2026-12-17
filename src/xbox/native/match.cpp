@@ -1,4 +1,5 @@
 #include "match.h"
+#include "../xbox_log.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -305,9 +306,13 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     const auto solidBytes=Collision::sceneryBytes(solids);
     if (solidBytes>=limits.geometryAndTextures) return false;
     limits.geometryAndTextures-=solidBytes;
+    constexpr char loadWorld[]="[TS:load] stage=world\n";
+    xboxLogWrite(loadWorld,sizeof loadWorld-1);
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
                               setup.effectCount,limits,level.sky(),setup.players)) return false;
     list.reset();
+    constexpr char loadObjects[]="[TS:load] stage=placements\n";
+    xboxLogWrite(loadObjects,sizeof loadObjects-1);
     for (unsigned id:viewModels) if (id!=~0u) {
         const auto *mesh=world.model(id);
         if (!mesh || !mesh->jointCount || mesh->jointCount>16) return false;

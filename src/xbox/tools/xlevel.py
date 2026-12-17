@@ -206,7 +206,8 @@ def story_cast(image, number, setup, ids, path):
         # An unused Mansion record contains a placement rather than a wave.
         if not active or not total or not (mask & 448):
             continue
-        if not 0 <= person < len(people) or not -1 <= item < 5 or flags not in (2, 4, 6):
+        # Zero is a timed wave without a waypoint or carried-item gate.
+        if not 0 <= person < len(people) or not -1 <= item < 5 or flags & ~6:
             raise ValueError("Invalid reinforcement")
         near = far = 0
         if spawn < 0:
