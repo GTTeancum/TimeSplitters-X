@@ -306,7 +306,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (solidBytes>=limits.geometryAndTextures) return false;
     limits.geometryAndTextures-=solidBytes;
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
-                              setup.effectCount,limits,level.sky())) return false;
+                              setup.effectCount,limits,level.sky(),setup.players)) return false;
     list.reset();
     for (unsigned id:viewModels) if (id!=~0u) {
         const auto *mesh=world.model(id);

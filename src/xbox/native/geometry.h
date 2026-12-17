@@ -87,6 +87,7 @@ struct Geometry {
     static bool restoreWorld(Commands &out,ConstantPacket &packet);
     static bool particlePass(Commands &out,float zoom,bool smoke);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
+    static bool decal(Commands &out,const SpriteVertex *polygon,unsigned count,ConstantPacket &packet);
     static bool radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &packet,
                          float x,float y,float radius);
     static bool radarMarkers(Commands &out,ConstantPacket &sizes);

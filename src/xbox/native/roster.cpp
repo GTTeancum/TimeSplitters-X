@@ -80,8 +80,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
     MatchSetup plan = setup;
-    if (setup.effectCount>65508 || (setup.effectCount && !setup.effects)) return false;
-    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+27]);
+    constexpr unsigned extraArt=27+sizeof(World::decalArt)/sizeof(World::decalArt[0]);
+    if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
+    std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
     if (!art) return false;
     if (setup.effectCount) std::copy_n(setup.effects,setup.effectCount,art.get());
     for (auto name : Hud::assets) if (name) art[plan.effectCount++] = name;
@@ -89,6 +90,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     art[plan.effectCount++]=Effects::smokeAsset;
     art[plan.effectCount++]=Effects::starAsset;
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
+    for (auto name:World::decalArt) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
     plan.dynamic.instances += capacity+flightPieces;
@@ -298,6 +300,11 @@ void Roster::report() const
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     const auto &scenery=session.game().environment();
+    const auto &marks=scenery.decalReport();
+    const int decals=std::snprintf(line,sizeof line,
+        "[TS:decals] contacts=%u missed=%u candidates=%u fragments=%u replaced=%u packets=%u replays=%u\n",
+        marks.contacts,marks.missed,marks.candidates,marks.fragments,marks.replaced,marks.packets,marks.replays);
+    if (decals>0 && unsigned(decals)<sizeof line) xboxLogWrite(line,unsigned(decals));
     if (scenery.glassCount()) {
         const int glass=std::snprintf(line,sizeof line,
             "[TS:glass] panes=%u intact=%u breaks=%u crossings=%u restored=%u levelTicks=%u queries=%u candidates=%u\n",

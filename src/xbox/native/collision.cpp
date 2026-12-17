@@ -266,6 +266,7 @@ bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) co
     // A visibility ray can end on a surface. A moving object must also
     // register a contact exactly at the end of its current tick.
     auto inRange=[&](float t) { return t>0 && (closest ? t<=1 : t<1); };
+    bool roomSurface=false;
     auto record=[&](float t,Point normal) {
         if (!closest) return true;
         if (!found || t<closest->fraction) {
@@ -273,7 +274,7 @@ bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) co
             const float side=d.x*normal.x+d.y*normal.y+d.z*normal.z;
             const float k=(side>0 ? -1.f : 1.f)/std::sqrt(
                 normal.x*normal.x+normal.y*normal.y+normal.z*normal.z);
-            *closest={t,{normal.x*k,normal.y*k,normal.z*k}};
+            *closest={t,{normal.x*k,normal.y*k,normal.z*k},roomSurface};
         }
         return false;
     };
@@ -303,6 +304,7 @@ bool Collision::blocked(Point a, Point b, uint16_t mask, SegmentHit *closest) co
         return inRange(t) && inside(s.corners,4,{a.x+t*d.x,0,a.z+t*d.z}) &&
                record(t,{0,1,0});
     })) return true;
+    roomSurface=true;
     if (walk(barriers,low,high,[&](unsigned,unsigned i) { return crosses(walls[i]); }))
         return true;
     return walk(ground,low,high,[&](unsigned,unsigned i) {

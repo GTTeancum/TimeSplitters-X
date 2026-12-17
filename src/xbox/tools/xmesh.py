@@ -203,7 +203,7 @@ def localize(vertices, begin, count, stride, palette, pose, clouds, channels):
 
 
 def ambient_index(draws, vertices, indices):
-    """Build a stackless XZ tree over the opaque room triangles."""
+    """Index opaque surfaces for both lighting and projected decals."""
     faces = []
     for pos in range(0, len(draws), 32):
         vb, ib, _, count, mode, layer = struct.unpack_from("<IIHHBB", draws, pos+16)
@@ -213,7 +213,9 @@ def ambient_index(draws, vertices, indices):
         for first in range(0, count, 3):
             tri = struct.unpack_from("<3H", indices, ib+2*first)
             a, b, c = [struct.unpack_from("<f4xf", vertices, vb+i*stride) for i in tri]
-            if (b[0]-a[0])*(c[1]-a[1]) == (c[0]-a[0])*(b[1]-a[1]):
+            # Vertical surfaces have zero XZ area but receive wall marks.
+            # Only repeated indices are certainly degenerate in 3D.
+            if len(set(tri)) < 3:
                 continue
             faces.append((*map(min, zip(a,b,c)), *map(max, zip(a,b,c)), pos//32, first))
     nodes, refs = bytearray(), bytearray()
@@ -693,7 +695,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSF", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSG", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

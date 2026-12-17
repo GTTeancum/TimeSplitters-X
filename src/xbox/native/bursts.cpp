@@ -82,6 +82,7 @@ bool Roster::advanceBurstFlight(Flight &f)
             const float t=traceActor(i,f.origin,d,region);
             if (t<=hit.fraction) {
                 hit.fraction=t;
+                hit.roomSurface=false;
                 impact=true;
             }
         }
@@ -90,6 +91,7 @@ bool Roster::advanceBurstFlight(Flight &f)
             const float t=game.defenseContact(i,f.origin,d);
             if (t<=hit.fraction) {
                 hit.fraction=t;
+                hit.roomSurface=false;
                 impact=true;
             }
         }
@@ -99,6 +101,8 @@ bool Roster::advanceBurstFlight(Flight &f)
         const Point center=offset(f.origin,d,impact ? hit.fraction : 0);
         const unsigned style=accelerating ? 0 : timed ? 4 : f.kind==11 ? 2 : 3;
         burstAt(f,center,style);
+        if (impact && hit.roomSurface)
+            game.environment().markSurface(center,hit.normal,f.kind,session.sequence());
         return false;
     }
     if (impact) {

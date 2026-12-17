@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSF")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSG")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:

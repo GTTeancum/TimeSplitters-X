@@ -4,7 +4,7 @@
 
 namespace tsx {
 struct XZ { float x, z; };
-struct SegmentHit { float fraction=1; Point normal{}; };
+struct SegmentHit { float fraction=1; Point normal{}; bool roomSurface=false; };
 struct Ground {
     float height = -FLT_MAX;
     unsigned room = 0, polygon = 0;

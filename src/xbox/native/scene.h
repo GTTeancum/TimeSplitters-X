@@ -142,6 +142,7 @@ public:
         currentActor = nullptr;
     }
     SceneStats stats{};
+    const View &view(unsigned camera) const { return cameras[camera].view; }
     void clearLights() { movingCount=0; }
     void addLight(MovingLight light) { if (movingCount<32) moving[movingCount++]=light; }
     bool prepare(const Camera *views, unsigned count, Instance *instances, unsigned size,

@@ -24,6 +24,9 @@ struct Placement {
 struct AmbientStats {
     unsigned queries, nodes, triangles, hits, portalHits, misses;
 };
+struct DecalStats {
+    unsigned contacts, missed, candidates, fragments, replaced, packets, replays;
+};
 
 // All callers must retire the previous scene's GPU fence before changing
 // residency. No model or texture I/O is allowed while traversing a view.
@@ -55,6 +58,22 @@ class World {
     Collision surfaces;
     Scene scene;
     AmbientStats ambientStats{};
+    struct Decal {
+        Geometry::SpriteVertex vertices[7];
+        ConstantPacket packet;
+        MaterialKey material;
+        uint16_t room,previous,next;
+        uint8_t count,alpha;
+    };
+    struct DecalGroup { unsigned cursor; };
+    std::unique_ptr<Decal[]> decals;
+    std::unique_ptr<DecalGroup[]> decalGroups;
+    std::unique_ptr<uint16_t[]> decalHeads;
+    unsigned decalsPerGroup=0;
+    DecalStats decalStats{};
+    bool loadDecals(unsigned players,unsigned &budget);
+    Decal &newDecal(unsigned room);
+    bool drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip);
     bool sampleRoom(unsigned room, Point origin, Float4 &color);
     const Mesh *sky = nullptr;
     Point eyes[4]{};
@@ -105,7 +124,12 @@ public:
     };
     bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                         const char *const *effects, unsigned effectCount, Limits limits,
-                        const char *skyName);
+                        const char *skyName,unsigned players);
+    static constexpr const char *decalArt[]={
+        "textures/misc/Bullethole_stone01.qpm","textures/misc/Bullethole_stone03.qpm",
+        "textures/misc/Burnmark01.qpm","textures/misc/Burnmark02.qpm","textures/misc/Burnmark03.qpm"};
+    void markSurface(Point center,Point normal,unsigned kind,Random &random);
+    const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
     bool linkScenery(Instance &object);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,

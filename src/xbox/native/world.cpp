@@ -84,11 +84,14 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
 
 bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                            const char *const *effects, unsigned effectCount, Limits limits,
-                           const char *skyName)
+                           const char *skyName,unsigned players)
 {
     loaded = frameReady = false;
     sky = nullptr;
     ambientStats = {};
+    decals.reset();
+    decalGroups.reset();
+    decalHeads.reset();
     scene.clearLights();
     sampled = 0;
     if ((count && !models) || (effectCount && !effects) || !archive.open() ||
@@ -154,7 +157,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     lists.reset(new (std::nothrow) RoomList[n]);
     if (!layers || !draws || !blocks || !lists) return false;
     available-=bytes;
-    if (!loadGlass(available)) return false;
+    if (!loadGlass(available) || !loadDecals(players,available)) return false;
     streamStats={};
     {
         MaterialIndex materialIndex;
@@ -586,6 +589,7 @@ bool World::draw(Commands &out, unsigned camera)
         // clips within it. Actor windows inherit that same invariant.
         const Clip portal=rooms.visibility(camera,id).clip;
         for (unsigned layer=0;layer<2;++layer) {
+            if (layer && decalHeads[id] && !drawDecals(out,camera,id,portal)) return false;
             for (unsigned j=0;j<list.blocks;++j) {
                 uint32_t selected=blocks[list.firstBlock+j].selected[layer][camera];
                 const auto *span=draws.get()+list.first+32*j;
