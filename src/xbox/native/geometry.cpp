@@ -29,6 +29,9 @@ constexpr uint32_t glyph[] = {
 constexpr uint32_t pulse[] = {
 #include "pulse.inl"
 };
+constexpr uint32_t streak[] = {
+#include "streak.inl"
+};
 constexpr uint32_t particle[] = {
 #include "particle.inl"
 };
@@ -38,9 +41,8 @@ constexpr unsigned billboardStart = roomStart+sizeof room/16;
 constexpr unsigned glyphStart = billboardStart+sizeof billboard/16;
 constexpr unsigned words = glyphStart*4+sizeof glyph/4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
-// Pulse drawing borrows only the model and actor program slots. Lines
-// between pulses still use the resident room program.
-static_assert(sizeof pulse<=roomStart*16 && sizeof particle<=136*16);
+// Each effect program owns the instruction store until the next switch.
+static_assert(sizeof pulse<=136*16 && sizeof particle<=136*16 && sizeof streak<=136*16);
 constexpr unsigned program(Shader shader)
 {
     switch (shader) {
@@ -79,6 +81,24 @@ template<unsigned N> void upload(Commands &out, const uint32_t (&code)[N])
     }
 }
 
+// Only the prefix touched by the effect programs needs restoring. Stop
+// at shader boundaries so the normal installation and restore share code.
+constexpr unsigned effectBytes=sizeof particle>sizeof pulse ? sizeof particle : sizeof pulse;
+constexpr unsigned overlayBytes=sizeof streak>effectBytes ? sizeof streak : effectBytes;
+constexpr unsigned restoreSlots=overlayBytes<=roomStart*16 ? roomStart :
+    overlayBytes<=billboardStart*16 ? billboardStart :
+    overlayBytes<=glyphStart*16 ? glyphStart : words/4;
+template<unsigned slots> void uploadWorld(Commands &out)
+{
+    set(out, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
+    upload(out, plain);
+    upload(out, reflection);
+    upload(out, lit);
+    upload(out, actor);
+    if constexpr (slots>roomStart) upload(out, room);
+    if constexpr (slots>billboardStart) upload(out, billboard);
+    if constexpr (slots>glyphStart) upload(out, glyph);
+}
 }
 
 bool Geometry::install(Commands &out)
@@ -87,14 +107,7 @@ bool Geometry::install(Commands &out)
     set(out, NV097_SET_TRANSFORM_EXECUTION_MODE, NV097_SET_TRANSFORM_EXECUTION_MODE_MODE_PROGRAM |
         (NV097_SET_TRANSFORM_EXECUTION_MODE_RANGE_MODE_PRIV << 2));
     set(out, NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN, 0);
-    set(out, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
-    upload(out, plain);
-    upload(out, reflection);
-    upload(out, lit);
-    upload(out, actor);
-    upload(out, room);
-    upload(out, billboard);
-    upload(out, glyph);
+    uploadWorld<words/4>(out);
     const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,0}};
     constants(out, 33, literals, 2);
     return true;
@@ -208,7 +221,7 @@ struct Corner { float x,y,base,screen; Float4 tex; };
 struct PulseCorner { float x,y,row,u,v; };
 struct Corners {
     Corner billboards[Geometry::billboardCount*4];
-    PulseCorner pulses[Geometry::Pulse::samples*4];
+    PulseCorner pulses[Geometry::Streak::samples*4];
 };
 static_assert(sizeof(Corners)<=4096);
 static_assert(sizeof(Corner)==32 && Geometry::billboardCount==16);
@@ -227,8 +240,8 @@ void *Geometry::createCorners()
         data[4*i+2]={ 1,-1,base,screen,{1,1,0,1}};
         data[4*i+3]={-1,-1,base,screen,{0,1,0,1}};
     }
-    for (unsigned i=0;i<Pulse::samples;++i) {
-        const float row=float(35+i);
+    for (unsigned i=0;i<Streak::samples;++i) {
+        const float row=float(37+i);
         auto *p=storage->pulses+4*i;
         p[0]={ 1, 0,row,0,0}; p[1]={0, 1,row,0,1};
         p[2]={-1, 0,row,1,1}; p[3]={0,-1,row,1,0};
@@ -241,50 +254,29 @@ void Geometry::releaseCorners(void *data)
     if (data) MmFreeContiguousMemory(data);
 }
 
-bool Geometry::restoreModels(Commands &out,ConstantPacket &packet)
+bool Geometry::restoreWorld(Commands &out,ConstantPacket &packet)
 {
-    constexpr unsigned size=2+5*roomStart;
+    constexpr unsigned size=2+5*restoreSlots;
     if (!out.reserve(size+3)) return false;
     packet.shared=true;
-    return sharedCommands(out,&packet,size,[&] {
-        set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
-        upload(out,plain);
-        upload(out,reflection);
-        upload(out,lit);
-        upload(out,actor);
-    });
+    return sharedCommands(out,&packet,size,[&] { uploadWorld<restoreSlots>(out); });
 }
 
-bool Geometry::pulseProgram(Commands &out,ConstantPacket &packet,const View &view,float zoom)
+bool Geometry::Streak::submit(Commands &out,bool line,unsigned &wordsWritten)
 {
-    constexpr unsigned size=2+5*(sizeof pulse/16);
-    if (!out.reserve(size+3+23)) return false;
-    packet.shared=true;
+    const unsigned n=line ? 2 : 2+samples;
+    const unsigned size=BillboardBatch::rowWords(n)+6;
+    if (!out.reserve(size+3)) return false;
+    auto *start=out.cursor;
     if (!sharedCommands(out,&packet,size,[&] {
-        set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
-        upload(out,pulse);
-    })) return false;
-    const Float4 camera[]={
-        {view.scale.x,view.scale.y,-32767,0},
-        {view.bias.x,view.bias.y,32768,256},
-        {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{1,480.f/224,-.5f,-.5f}
-    };
-    constants(out,16,camera,5);
-    return true;
-}
-
-bool Geometry::Pulse::submit(Commands &out,const Float4 *clip)
-{
-    constexpr unsigned size=BillboardBatch::rowWords(samples)+6;
-    if (!out.reserve(11+size+3)) return false;
-    constants(out,22,clip,2);
-    return sharedCommands(out,&packet,size,[&] {
-        for (unsigned i=0;i<samples;i+=8)
-            constants(out,35+i,rows+i,samples-i<8 ? samples-i : 8);
+        for (unsigned i=0;i<n;i+=8)
+            constants(out,35+i,rows+i,n-i<8 ? n-i : 8);
         set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
-        set(out,0x40000000u|NV097_DRAW_ARRAYS,(samples*4-1)<<24);
+        set(out,0x40000000u|NV097_DRAW_ARRAYS,((line ? 1 : samples)*4-1)<<24);
         set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
-    });
+    })) return false;
+    wordsWritten+=unsigned(out.cursor-start);
+    return true;
 }
 
 namespace {
@@ -309,13 +301,39 @@ void bindCorners(Commands &out,bool pulses=false,unsigned programStart=billboard
 }
 }
 
-bool Geometry::pulseLayout(Commands &out,unsigned style,bool layout)
+bool Geometry::beginStreaks(Commands &out,const View &view,float zoom)
 {
-    if (!out.corners || !style || style>3 || !out.reserve(23+7)) return false;
-    if (layout) bindCorners(out,true,0);
+    if (!out.corners || !out.reserve(23+19+31)) return false;
+    bindCorners(out,true,0);
+    constants(out,89,view.projectionView.rows,4);
+    const Float4 camera[]={
+        {view.scale.x,view.scale.y,-32767,0},
+        {view.bias.x,view.bias.y,32768,256},
+        {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{1,480.f/224,-.5f,-.5f},
+        {},{1.1f,30,5,1.e-20f}
+    };
+    constants(out,16,camera,7);
+    return true;
+}
+
+bool Geometry::streakStyle(Commands &out,unsigned style,ConstantPacket *programPacket)
+{
+    if (style>3) return false;
+    if (programPacket) {
+        const unsigned size=2+5*(style ? sizeof pulse : sizeof streak)/16;
+        if (!out.reserve(size+3+2+7)) return false;
+        programPacket->shared=true;
+        if (!sharedCommands(out,programPacket,size,[&] {
+            set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
+            if (style) upload(out,pulse);
+            else upload(out,streak);
+        })) return false;
+        set(out,NV097_SET_TRANSFORM_PROGRAM_START,0);
+    } else if (!out.reserve(7)) return false;
     constexpr float u=1.f/255;
-    constexpr Float4 colors[]={{1,48*u,48*u,128*u},{48*u,1,48*u,128*u},{96*u,128*u,1,128*u}};
-    constants(out,21,colors+style-1,1);
+    constexpr Float4 colors[]={{1,1,1,128*u},{1,48*u,48*u,128*u},
+                               {48*u,1,48*u,128*u},{96*u,128*u,1,128*u}};
+    constants(out,21,colors+style,1);
     return true;
 }
 
@@ -332,21 +350,7 @@ bool Geometry::beginBillboards(Commands &out,const View &view,ConstantPacket &co
     return true;
 }
 
-bool Geometry::endBillboards(Commands &out,ConstantPacket &packet)
-{
-    // A longer particle program may occupy the room or HUD slots.
-    // Restore these before any interleaved line and pulse draws.
-    if constexpr (sizeof particle<=roomStart*16) return true;
-    constexpr unsigned size=2+5*(words/4-roomStart);
-    if (!out.reserve(size+3)) return false;
-    packet.shared=true;
-    return sharedCommands(out,&packet,size,[&] {
-        set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,roomStart);
-        upload(out,room);
-        upload(out,billboard);
-        upload(out,glyph);
-    });
-}
+
 
 bool Geometry::particlePass(Commands &out,float zoom,bool smoke)
 {

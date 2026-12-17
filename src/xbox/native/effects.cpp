@@ -72,8 +72,8 @@ bool Effects::open(const World &world,unsigned players)
         if (!resolve(streakAssets[i],streakBindings[i])) return false;
     streaks.reset();
     streaks.reset(new(std::nothrow) StreakView[players]);
-    if (!pulses) pulses.reset(new(std::nothrow) Geometry::Pulse[flightLimit]);
-    if (!streaks || !pulses) return false;
+    if (!segments) segments.reset(new(std::nothrow) Geometry::Streak[flightLimit]);
+    if (!streaks || !segments) return false;
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
     if (!frame) frame.reset(new(std::nothrow) Frame);
@@ -91,7 +91,7 @@ bool Effects::open(const World &world,unsigned players)
     }
     stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
                   sizeof(Puff)*total+sizeof(StreakView)*players;
-    stats.storage+=flightLimit*sizeof(Geometry::Pulse);
+    stats.storage+=flightLimit*sizeof(Geometry::Streak);
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
     return true;
 }
@@ -210,7 +210,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         list.count=list.transparent=0;
         list.zoom=60/views[v].fov;
     }
-    particleCode=worldCode=roomCode={};
+    particleCode=worldCode={};
     if (!active && !puffCount) return;
     unsigned spans=0;
     // Keep the same lane order for every camera. Each list references
@@ -372,19 +372,14 @@ void Effects::light(World &world)
     }
 }
 
-void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
-                             unsigned count,unsigned tick)
+void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigned count,unsigned tick)
 {
-    pulseCode={};
-    for (unsigned v=0;v<viewCount;++v) {
-        auto &list=streaks[v];
-        list.count=list.lineCount=list.pulseCount=0;
-        list.zoom=60/views[v].fov;
-    }
+    lineCode=pulseCode={};
+    for (unsigned v=0;v<viewCount;++v) streaks[v].count=streaks[v].pulseCount=0;
     if (count>flightLimit) { viewCount=0; return; }
     if (!count || !viewCount) return;
-    // Transform the origin and velocity once across four camera lanes.
-    // The NV2A expands the entire pulse from this line equation.
+    // Four camera lanes produce one mask per segment. No screen positions,
+    // corner vertices or camera-specific constants are stored per flight.
     __m128 m[4][4];
     for (unsigned i=0;i<4;++i) {
         for (unsigned v=0;v<4;++v)
@@ -396,8 +391,7 @@ void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const
                            _mm_mul_ps(m[1][axis],_mm_set1_ps(p.y)));
         return _mm_add_ps(xy,_mm_mul_ps(m[2][axis],_mm_set1_ps(p.z)));
     };
-    struct Screen { float x,y,q,z; uint16_t depth; };
-    auto pixel=[](float a) { return int16_t(std::clamp(a,-32767.f,32767.f)); };
+    const auto zero=_mm_setzero_ps();
     const unsigned all=(1u<<viewCount)-1;
     for (unsigned i=0;i<count;++i) {
         const auto &f=flights[i];
@@ -405,95 +399,47 @@ void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const
         ++stats.movingSegments;
         const bool line=f.kind<=4;
         const unsigned style=line ? 0 : f.kind-4;
-        __m128 base[4],delta[4];
+        const auto step=_mm_set1_ps(line ? 1.1f : (Geometry::Streak::samples-1)*.05f);
+        __m128 first[4],last[4];
         for (unsigned axis=0;axis<4;++axis) {
-            base[axis]=_mm_add_ps(project(f.origin,axis),m[3][axis]);
-            delta[axis]=project(f.velocity,axis);
+            first[axis]=_mm_add_ps(project(f.origin,axis),m[3][axis]);
+            last[axis]=_mm_add_ps(first[axis],_mm_mul_ps(project(f.velocity,axis),step));
         }
-        if (!line) {
-            // Reject only segments entirely beyond the same plane. The
-            // GPU tests each sample, including segments crossing the eye.
-            constexpr float lastStep=(Geometry::Pulse::samples-1)*.05f;
-            __m128 last[4];
-            for (unsigned axis=0;axis<4;++axis)
-                last[axis]=_mm_add_ps(base[axis],_mm_mul_ps(delta[axis],_mm_set1_ps(lastStep)));
-            auto reject=_mm_setzero_ps();
-            for (unsigned axis=0;axis<3;++axis) {
-                const auto above=_mm_and_ps(_mm_cmpgt_ps(base[axis],base[3]),
-                                            _mm_cmpgt_ps(last[axis],last[3]));
-                const auto below=_mm_and_ps(_mm_cmplt_ps(base[axis],_mm_sub_ps(_mm_setzero_ps(),base[3])),
-                                            _mm_cmplt_ps(last[axis],_mm_sub_ps(_mm_setzero_ps(),last[3])));
-                reject=_mm_or_ps(reject,_mm_or_ps(above,below));
-            }
-            unsigned mask=all&~unsigned(_mm_movemask_ps(reject));
-            if (!mask) { ++stats.pulseCulled; continue; }
-            auto &pulse=pulses[i];
-            pulse.packet={0,0,0,bool(mask&(mask-1))};
-            for (unsigned j=0;j<Geometry::Pulse::samples;++j) {
-                uint32_t seed=tick*1664525u+i*1013904223u+j*2654435761u;
-                seed=(seed^(seed>>16))*2246822519u;
-                const unsigned angle=seed>>21;
-                pulse.rows[j]={rotation[(angle+512)&2047],rotation[angle],j*.05f,float(50+j)};
-            }
-            _MM_TRANSPOSE4_PS(base[0],base[1],base[2],base[3]);
-            _MM_TRANSPOSE4_PS(delta[0],delta[1],delta[2],delta[3]);
-            for (;mask;mask&=mask-1) {
-                const unsigned v=__builtin_ctz(mask);
-                auto &list=streaks[v];
-                auto &segment=list.segments[list.pulseCount++];
-                segment.index=i;
-                _mm_storeu_ps(&segment.clip[0].x,base[v]);
-                _mm_storeu_ps(&segment.clip[1].x,delta[v]);
-                list.append(style);
-                stats.pulseQuads+=Geometry::Pulse::samples;
-            }
+        // Lines require both endpoints in the enlarged window. Pulses
+        // survive unless both ends lie beyond the same frustum plane.
+        auto rejected=[&](__m128 a,__m128 b) {
+            return line ? _mm_or_ps(a,b) : _mm_and_ps(a,b);
+        };
+        auto reject=rejected(_mm_cmple_ps(first[3],zero),_mm_cmple_ps(last[3],zero));
+        for (unsigned axis=0;axis<3;++axis) {
+            const bool wide=line && axis<2;
+            const auto a=wide ? _mm_add_ps(first[3],first[3]) : first[3];
+            const auto b=wide ? _mm_add_ps(last[3],last[3]) : last[3];
+            const auto above=rejected(_mm_cmpgt_ps(first[axis],a),_mm_cmpgt_ps(last[axis],b));
+            const auto below=rejected(_mm_cmplt_ps(first[axis],_mm_sub_ps(zero,a)),
+                                      _mm_cmplt_ps(last[axis],_mm_sub_ps(zero,b)));
+            reject=_mm_or_ps(reject,_mm_or_ps(above,below));
+        }
+        unsigned mask=all&~unsigned(_mm_movemask_ps(reject));
+        if (!mask) {
+            if (line) ++stats.lineCulled;
+            else ++stats.pulseCulled;
             continue;
         }
-        unsigned firstMask=0;
-        Screen start[4]{};
-        for (unsigned j=0;j<2;++j) {
-            const auto step=_mm_set1_ps(j*1.1f);
-            auto at=[&](unsigned axis) { return _mm_add_ps(base[axis],_mm_mul_ps(delta[axis],step)); };
-            const auto x=at(0),y=at(1),z=at(2),w=at(3);
-            const auto limit=_mm_add_ps(w,w);
-            auto inside=[](__m128 a,__m128 b) {
-                return _mm_and_ps(_mm_cmple_ps(a,b),_mm_cmpge_ps(a,_mm_sub_ps(_mm_setzero_ps(),b)));
-            };
-            const auto valid=_mm_and_ps(_mm_cmpgt_ps(w,_mm_setzero_ps()),
-                _mm_and_ps(inside(z,w),_mm_and_ps(inside(x,limit),inside(y,limit))));
-            unsigned mask=unsigned(_mm_movemask_ps(valid))&all;
-            if (j) mask&=firstMask;
-            if (!mask) break;
-            float cx[4],cy[4],cz[4],cw[4];
-            _mm_storeu_ps(cx,x); _mm_storeu_ps(cy,y); _mm_storeu_ps(cz,z); _mm_storeu_ps(cw,w);
-            for (;mask;mask&=mask-1) {
-                const unsigned v=__builtin_ctz(mask);
-                const auto &view=cameras[v].view;
-                const float q=1/cw[v],zoom=60/views[v].fov;
-                const Screen p{view.bias.x+view.scale.x*(cx[v]*q),
-                    (view.bias.y+view.scale.y*(cy[v]*q))*(224.f/480),q,cz[v],
-                    uint16_t(32768-32767*(cz[v]*q))};
-                auto &list=streaks[v];
-                if (!j) { start[v]=p; firstMask|=1u<<v; continue; }
-                const auto &a=start[v];
-                const float dx=p.x-a.x,dy=p.y-a.y,d2=dx*dx+dy*dy;
-                if (!(d2>0)) continue;
-                const float scale=30*zoom/std::sqrt(d2);
-                const float u=(dx+dy)*scale,t=(dx-dy)*scale;
-                const float head=1/(5+a.z),tail=1/(5+p.z);
-                auto *vertices=list.lines+4*list.lineCount++;
-                auto put=[&](unsigned k,float px,float py) {
-                    const auto &end=k>=2 ? p : a;
-                    vertices[k]={float(pixel(px)),float(pixel(py)),256.f*end.depth,0x80ffffffu,
-                                 k>=2 ? end.q : 0,(k==1 || k==2) ? end.q : 0,end.q};
-                };
-                put(0,a.x-t*head,a.y-u*head*.5f);
-                put(1,a.x-u*head,a.y+t*head*.5f);
-                put(2,p.x+t*tail,p.y+u*tail*.5f);
-                put(3,p.x+u*tail,p.y-t*tail*.5f);
-                ++stats.streakQuads;
-                list.append(style);
-            }
+        auto &segment=segments[i];
+        segment.packet={0,0,0,bool(mask&(mask-1))};
+        segment.rows[0]={f.origin.x,f.origin.y,f.origin.z,1};
+        segment.rows[1]={f.velocity.x,f.velocity.y,f.velocity.z,0};
+        if (!line) for (unsigned j=0;j<Geometry::Streak::samples;++j) {
+            uint32_t seed=tick*1664525u+i*1013904223u+j*2654435761u;
+            seed=(seed^(seed>>16))*2246822519u;
+            const unsigned angle=seed>>21;
+            segment.rows[j+2]={rotation[(angle+512)&2047],rotation[angle],j*.05f,float(50+j)};
+        }
+        for (;mask;mask&=mask-1) {
+            auto &list=streaks[__builtin_ctz(mask)];
+            list.entries[list.count++]={uint8_t(style),uint8_t(i)};
+            if (!line) ++list.pulseCount;
         }
     }
 }
@@ -502,39 +448,38 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &list=streaks[slot];
     if (!list.count) return true;
-    if (!Geometry::overlay(out)) return false;
+    if (!Geometry::beginStreaks(out,camera.view,frame->lists[slot].zoom)) return false;
     stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
-    if (list.pulseCount && !Geometry::pulseProgram(out,pulseCode,camera.view,list.zoom)) return false;
     ResidentState state{};
-    unsigned pulse=0,line=0;
-    bool packed=false;
+    unsigned previousStyle=4;
     for (unsigned i=0;i<list.count;++i) {
-        const auto [style,count]=list.runs[i];
-        if (!out.reserve(ResidentState::maxWords) ||
-            !state.bind(out,*materials,streakBindings[style],materials->raster[MaterialBank::Additive],
-                        camera.viewport,stats.materialCalls)) return false;
-        if (!style) {
-            if ((packed && !Geometry::overlay(out)) || !out.reserve(5+28*count) ||
-                !Geometry::sprites(out,list.lines+4*line,count)) return false;
-            packed=false;
-            line+=count;
-            ++stats.streakBatches;
-            continue;
+        const auto [style,index]=list.entries[i];
+        if (style!=previousStyle) {
+            if (!out.reserve(ResidentState::maxWords) ||
+                !state.bind(out,*materials,streakBindings[style],materials->raster[MaterialBank::Additive],
+                            camera.viewport,stats.materialCalls)) return false;
+            const bool change=!i || !style || !previousStyle;
+            if (!Geometry::streakStyle(out,style,change ? (style ? &pulseCode : &lineCode) : nullptr))
+                return false;
+            previousStyle=style;
         }
-        if (!Geometry::pulseLayout(out,style,!packed)) return false;
-        packed=true;
-        for (unsigned j=0;j<count;++j) {
-            const auto &segment=list.segments[pulse++];
-            auto &batch=pulses[segment.index];
-            const auto previous=batch.packet;
-            if (!batch.submit(out,segment.clip)) return false;
-            if (previous.call && previous.generation==out.generation) ++stats.pulseCopies;
-            else if (batch.packet.call) ++stats.pulsePackets;
-            ++stats.streakBatches;
+        auto &segment=segments[index];
+        const auto previous=segment.packet;
+        if (!segment.submit(out,!style,stats.streakWords)) return false;
+        const bool replay=previous.call && previous.generation==out.generation;
+        if (style) {
+            if (replay) ++stats.pulseCopies;
+            else if (segment.packet.call) ++stats.pulsePackets;
             ++stats.pulseRuns;
+            stats.pulseQuads+=Geometry::Streak::samples;
+        } else {
+            if (replay) ++stats.lineCopies;
+            else if (segment.packet.call) ++stats.linePackets;
+            ++stats.streakQuads;
         }
+        ++stats.streakBatches;
     }
-    return line==list.lineCount && pulse==list.pulseCount;
+    return true;
 }
 
 bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
@@ -604,11 +549,8 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
         if (smoke) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }
-    if (list.count && !Geometry::endBillboards(out,roomCode)) return false;
     if (!drawStreaks(out,camera,slot)) return false;
-    // Both effect programs borrow the same low slots. Restore only once
-    // before the foreground model or the next player's world uses them.
-    return (!list.count && !streaks[slot].pulseCount) ||
-           Geometry::restoreModels(out,worldCode);
+    // Restore once after the last effect, before foreground and HUD draws.
+    return (!list.count && !streaks[slot].count) || Geometry::restoreWorld(out,worldCode);
 }
 }

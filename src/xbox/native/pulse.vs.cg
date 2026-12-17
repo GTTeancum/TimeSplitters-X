@@ -1,5 +1,5 @@
 // Each of the twenty quads indexes one shared rotation, time and size.
-// Camera-specific input is just the clip-space origin and velocity.
+// Project the same world-space segment independently in every viewport.
 struct Input {
     float3 corner : POSITION;
     float2 tex : TEXCOORD0;
@@ -9,11 +9,14 @@ struct Output {
     float4 color : COLOR0;
     float4 tex : TEXCOORD0;
 };
-Output main(Input v, uniform float4 k[55] : C0)
+Output main(Input v, uniform float4 k[93] : C0)
 {
     Output o;
     float4 sampleRow=k[v.corner.z];
-    float4 p=k[22]+sampleRow.z*k[23];
+    float4 origin=k[35], velocity=k[36];
+    float4 a=origin.x*k[89]+origin.y*k[90]+origin.z*k[91]+k[92];
+    float4 delta=velocity.x*k[89]+velocity.y*k[90]+velocity.z*k[91];
+    float4 p=a+sampleRow.z*delta;
     float4 limits=k[18]; // zoom, minimum divisor, maximum pixel, zero
     float az=abs(p.z);
     float inside=step(max(max(abs(p.x),abs(p.y)),az),p.w)*step(limits.y,az);

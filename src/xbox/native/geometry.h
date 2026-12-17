@@ -84,22 +84,21 @@ struct Geometry {
     static void *createCorners();
     static void releaseCorners(void *data);
     static bool beginBillboards(Commands &out,const View &view,ConstantPacket &code);
-    static bool endBillboards(Commands &out,ConstantPacket &packet);
-    static bool restoreModels(Commands &out,ConstantPacket &packet);
+    static bool restoreWorld(Commands &out,ConstantPacket &packet);
     static bool particlePass(Commands &out,float zoom,bool smoke);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
     static bool radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &packet,
                          float x,float y,float radius);
     static bool radarMarkers(Commands &out,ConstantPacket &sizes);
     static bool radarBatch(Commands &out,const BillboardBatch &batch,unsigned count);
-    struct Pulse {
+    struct Streak {
         static constexpr unsigned samples=20;
-        Float4 rows[samples];
+        Float4 rows[2+samples];
         ConstantPacket packet;
-        bool submit(Commands &out,const Float4 *clip);
+        bool submit(Commands &out,bool line,unsigned &wordsWritten);
     };
-    static bool pulseProgram(Commands &out,ConstantPacket &packet,const View &view,float zoom);
-    static bool pulseLayout(Commands &out,unsigned style,bool layout);
+    static bool beginStreaks(Commands &out,const View &view,float zoom);
+    static bool streakStyle(Commands &out,unsigned style,ConstantPacket *program);
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);
     static constexpr unsigned textWords(unsigned count) {

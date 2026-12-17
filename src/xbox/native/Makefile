@@ -40,7 +40,7 @@ VP20   := $(NXDK_DIR)/tools/vp20compiler/vp20compiler.exe
 SHADERS := $(OUT)/gen/shaders
 MODEL_lit := -DMODEL_LIT
 MODEL_env := -DMODEL_REFLECTION
-NATIVE_VERTEX := $(foreach v,actor room billboard glyph pulse particle,$(SHADERS)/$(v).inl)
+NATIVE_VERTEX := $(foreach v,actor room billboard glyph pulse particle streak,$(SHADERS)/$(v).inl)
 $(NATIVE_VERTEX): $(SHADERS)/%.inl: $(XBOX)/native/%.vs.cg
 	@mkdir -p $(dir $@)
 	@$(CGC) -profile vp20 -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp

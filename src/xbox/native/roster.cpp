@@ -402,9 +402,13 @@ void Roster::report() const
         fx.spawned,fx.peak,fx.replaced,fx.submitted,fx.batches,fx.lights,fx.billboardWords);
     if (particles>0 && unsigned(particles)<sizeof line) xboxLogWrite(line,unsigned(particles));
     const int streaks=std::snprintf(line,sizeof line,
-        "[TS:streaks] segments=%u visibleLines=%u submittedPulseQuads=%u batches=%u\n",
-        fx.movingSegments,fx.streakQuads,fx.pulseQuads,fx.streakBatches);
+        "[TS:streaks] segments=%u submittedLines=%u submittedPulseQuads=%u draws=%u drawWords=%u\n",
+        fx.movingSegments,fx.streakQuads,fx.pulseQuads,fx.streakBatches,fx.streakWords);
     if (streaks>0 && unsigned(streaks)<sizeof line) xboxLogWrite(line,unsigned(streaks));
+    const int lines=std::snprintf(line,sizeof line,
+        "[TS:lineStream] packets=%u replays=%u culledSegments=%u\n",
+        fx.linePackets,fx.lineCopies,fx.lineCulled);
+    if (lines>0 && unsigned(lines)<sizeof line) xboxLogWrite(line,unsigned(lines));
     const int pulses=std::snprintf(line,sizeof line,
         "[TS:pulseStream] packets=%u replays=%u draws=%u peakSegmentsPerView=%u culledSegments=%u\n",
         fx.pulsePackets,fx.pulseCopies,fx.pulseRuns,fx.peakPulses,fx.pulseCulled);
@@ -771,7 +775,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
         r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0);
-        r.effects.prepareStreaks(cameras,r.session.game().local().views,r.flights.get(),r.flying,r.time.level);
+        r.effects.prepareStreaks(cameras,r.flights.get(),r.flying,r.time.level);
         r.hudState.prepare(r);
     };
     effects.light(world);

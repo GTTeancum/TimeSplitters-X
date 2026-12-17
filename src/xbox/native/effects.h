@@ -68,20 +68,12 @@ private:
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
     MaterialKey streakBindings[4];
-    // Each pulse has one shared draw packet. Only the clip-space line
-    // equation varies between cameras, regardless of the sample count.
-    std::unique_ptr<Geometry::Pulse[]> pulses;
-    ConstantPacket particleCode{},pulseCode{},worldCode{},roomCode{};
+    // All views reference the same ordered set of world-space segments.
+    std::unique_ptr<Geometry::Streak[]> segments;
+    ConstantPacket particleCode{},pulseCode{},worldCode{},lineCode{};
     struct StreakView {
-        struct Run { unsigned style,count; } runs[flightLimit];
-        struct Segment { Float4 clip[2]; unsigned index; } segments[flightLimit];
-        float zoom;
-        Geometry::SpriteVertex lines[4*flightLimit];
-        unsigned count,lineCount,pulseCount;
-        void append(unsigned style) {
-            if (!count || runs[count-1].style!=style) runs[count++]={style,0};
-            ++runs[count-1].count;
-        }
+        struct Entry { uint8_t style,index; } entries[flightLimit];
+        unsigned count,pulseCount;
     };
     std::unique_ptr<StreakView[]> streaks;
     bool drawStreaks(Commands &out,const Camera &camera,unsigned slot);
@@ -103,6 +95,7 @@ public:
         unsigned uniqueSprites, sharedSpans, peakSpans, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
         unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
+        unsigned linePackets, lineCopies, lineCulled, streakWords;
         unsigned embers, impacts, impactSprites, impactViews;
     } stats{};
     bool open(const World &world,unsigned players);
@@ -113,7 +106,7 @@ public:
     void timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,bool moving);
     void advance(unsigned ticks);
     void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance);
-    void prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
+    void prepareStreaks(const Camera *cameras,const Flight *flights,
                         unsigned count,unsigned tick);
     void light(World &world);
     bool draw(Commands &out,const Camera &camera,unsigned slot);

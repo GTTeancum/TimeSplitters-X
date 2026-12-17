@@ -1,0 +1,39 @@
+// One world-space segment supplies all four corners in every viewport.
+// The first pulse quad has the same axial corners and UV winding.
+struct Input {
+    float3 corner : POSITION;
+    float2 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[93] : C0)
+{
+    Output o;
+    float4 origin=k[35], velocity=k[36];
+    float4 a=origin.x*k[89]+origin.y*k[90]+origin.z*k[91]+k[92];
+    float4 delta=velocity.x*k[89]+velocity.y*k[90]+velocity.z*k[91];
+    float4 b=a+delta*k[22].x;
+    float2 q=k[34].yy/max(float2(a.w,b.w),k[22].ww);
+    float2 head=(a.xy*q.x*k[16].xy+k[17].xy)*k[19].xy;
+    float2 tail=(b.xy*q.y*k[16].xy+k[17].xy)*k[19].xy;
+    float2 d=tail-head;
+    float len2=dot(d,d);
+    float scale=k[22].y*k[18].x*rsqrt(max(len2,k[22].w));
+    float2 axis=float2(d.x-d.y,d.x+d.y)*scale;
+    float2 offset=float2(-dot(axis,v.corner.xy),
+                         dot(float2(-axis.y,axis.x),v.corner.xy))*k[19].zw;
+    // Select the endpoint without subtracting unequal reciprocal depths.
+    float2 pick=float2(k[34].y-v.tex.x,v.tex.x);
+    float z=dot(float2(a.z,b.z),pick);
+    float inv=dot(q,pick);
+    float2 pixel=head*pick.x+tail*pick.y+offset/(k[22].z+z);
+    pixel=sign(pixel)*floor(min(abs(pixel),k[18].z))*step(k[22].w,len2);
+    float depth=floor(z*inv*k[16].z+k[17].z);
+    o.position=float4(pixel*k[20].xy+k[20].zw,depth*k[17].w,k[34].y);
+    o.color=k[21];
+    o.tex=float4(v.tex*inv,k[34].x,inv);
+    return o;
+}
