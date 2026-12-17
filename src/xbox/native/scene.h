@@ -41,6 +41,7 @@ struct SceneStats {
     unsigned linkedPrograms, linkedAlphaChanges, materialCalls;
     unsigned modelLoads, modelReuses, modelPackets, modelReplays, liveStateWords;
     unsigned sceneryCalls, sceneryLightUpdates, sceneryLightReplays;
+    unsigned sceneryStreams, sceneryEntries, sceneryViews;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
@@ -105,6 +106,16 @@ struct Visit {
     unsigned camera;
 };
 
+// A room-local sequence of flat NV2A calls. The CPU header holds the
+// payload length and entry/exit bindings. No push-buffer addresses survive
+// a rewind because every call points into a resident level allocation.
+struct SceneryWriter {
+    static constexpr unsigned marker=0x80000000u, header=3, limit=256;
+    uint32_t *next, *end, *stream=nullptr;
+    unsigned key=0;
+    bool append(const DrawSource &source,unsigned layer,unsigned mask,SceneStats &stats);
+};
+
 class Scene {
     const Camera *cameras;
     struct PlaneGroup { float x[4],y[4],z[4],w[4]; } frustum[6];
@@ -142,6 +153,8 @@ public:
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
     bool replay(Commands &commands,const Visit &visit,unsigned pass,bool fading=false);
+    bool replayScenery(Commands &commands,const uint32_t *stream,const MaterialBank &bank,
+                       Clip clip,unsigned camera,unsigned pass);
 private:
     bool submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
                 const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);

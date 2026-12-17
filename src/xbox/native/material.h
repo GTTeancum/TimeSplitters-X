@@ -73,6 +73,11 @@ struct ResidentState {
     MaterialKey binding{};
     uint32_t raster=0, clipX=~0u, clipY=~0u;
     static constexpr unsigned maxWords=3+17;
+    // At most two calls. The caller owns the raster and clip for the span.
+    static void transition(uint32_t *&p,const MaterialBank &bank,MaterialKey from,MaterialKey to) {
+        if (from.program()!=to.program()) *p++=bank.transition[from.program()][to.program()];
+        if (to.value && from.value!=to.value) *p++=to.call();
+    }
     bool bind(Commands &out,const MaterialBank &bank,MaterialKey target,uint32_t pass,
               Clip clip,unsigned &calls);
 };

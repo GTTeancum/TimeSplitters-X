@@ -308,7 +308,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         }
         if (!scene.include(base+i, mask)) return false;
     }
-    frameReady=prepareLists();
+    frameReady=prepareLists(used);
     return frameReady;
 }
 
@@ -366,11 +366,15 @@ bool World::prepareProp(unsigned member)
     return true;
 }
 
-bool World::prepareLists()
+bool World::prepareLists(unsigned memberships)
 {
     const unsigned n=rooms.size();
     unsigned cursor=0,used=0;
+    // Every membership needs at most one lane. Use only the unclaimed
+    // tail of the existing arena for shared, camera-independent commands.
+    SceneryWriter writer{draws.get()+memberships,draws.get()+linkLimit};
     for (unsigned row=0;row<rooms.activeRooms();++row) {
+        writer.stream=nullptr;
         const unsigned roomId=rooms.activeRoom(row);
         const unsigned i=roomId-1;
         const unsigned views=rooms.viewMask(roomId);
@@ -397,13 +401,25 @@ bool World::prepareLists()
             const bool opaque=item.passes[0]!=0;
             const bool alpha=item.passes[1]!=0;
             if (!opaque && !alpha) continue;
-            if (cursor==linkLimit) return false;
+            ++scene.stats.scheduledObjects;
+            scene.stats.passEntries+=unsigned(opaque)+unsigned(alpha);
+            unsigned entry=id;
+            auto *previous=writer.stream;
+            if ((mask&(mask-1)) && opaque!=alpha && item.source.sceneryCall &&
+                !item.source.movingLight && !item.fading && !objects[id].actorClips &&
+                !objects[id].carried && writer.append(item.source,unsigned(alpha),mask,scene.stats)) {
+                // Only identical view masks in one room and pass can
+                // share a lane. An intervening individual draw ends it.
+                if (previous==writer.stream) continue;
+                entry=SceneryWriter::marker|unsigned(writer.stream-draws.get());
+            } else writer.stream=nullptr;
+            if (cursor==memberships) return false;
             const unsigned lane=(cursor-list.first)&31;
             if (!lane) {
                 if (used==blockLimit) return false;
                 blocks[used++]={};
             }
-            draws[cursor++]=id;
+            draws[cursor++]=entry;
             auto &block=blocks[used-1];
             const unsigned bit=1u<<lane;
             for (unsigned m=mask;m;m&=m-1) {
@@ -411,11 +427,9 @@ bool World::prepareLists()
                 if (opaque) block.selected[0][v]|=bit;
                 if (alpha) block.selected[1][v]|=bit;
             }
-            scene.stats.passEntries+=unsigned(opaque)+unsigned(alpha);
         }
         list.blocks=used-list.firstBlock;
     }
-    scene.stats.scheduledObjects=cursor;
     scene.stats.drawBlocks=used;
     return true;
 }
@@ -577,6 +591,12 @@ bool World::draw(Commands &out, unsigned camera)
                 const auto *span=draws.get()+list.first+32*j;
                 for (;selected;selected&=selected-1) {
                     const unsigned index=span[__builtin_ctz(selected)];
+                    if (index&SceneryWriter::marker) {
+                        const auto *stream=draws.get()+(index&~SceneryWriter::marker);
+                        if (!scene.replayScenery(out,stream,materialBank,portal,camera,layer))
+                            return false;
+                        continue;
+                    }
                     const auto &item=prepared[index];
                     const auto &object=objects[index];
                     const Clip clip=object.actorClips ? object.actorClips[camera] : portal;

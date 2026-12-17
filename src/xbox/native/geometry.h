@@ -126,6 +126,9 @@ struct Geometry {
     static bool setScenery(Commands &out,uint32_t call,const Joint &root,
                            const Matrix *moving,ConstantPacket *packet);
     // The caller binds material, viewport and clip state in scene order.
+    static uint32_t drawCall(const Mesh &mesh,const Draw &draw) {
+        return (uint32_t(reinterpret_cast<uintptr_t>(mesh.packet(draw)))&0x03ffffffu)|2u;
+    }
     static bool draw(Commands &out, const Mesh &mesh, const Draw &draw);
     static unsigned glassWords(const Draw &d,const GlassGroup &group) {
         const unsigned visible=d.vertexCount/4-group.missing;

@@ -1,4 +1,5 @@
 #include "scene.h"
+#include <cstring>
 #include <new>
 
 namespace tsx {
@@ -150,6 +151,80 @@ bool Prepared::plan(const Instance &object)
         for (unsigned layer=0;layer<2;++layer)
             if (child.ranges[layer]->count) passes[layer]|=2u<<hand;
     }
+    return true;
+}
+
+bool SceneryWriter::append(const DrawSource &source,unsigned layer,unsigned mask,SceneStats &stats)
+{
+    const auto &range=*source.ranges[layer];
+    const unsigned group=mask|(layer<<4);
+    // One transform, one mesh call per run and at most two material calls
+    // per run. Never split an object across streams.
+    if (range.count>(limit-1)/3) return false;
+    const unsigned bound=1+3*range.count;
+    const bool start=!stream || key!=group || stream[0]+bound>limit;
+    if (unsigned(end-next)<bound+(start ? header : 0)) return false;
+    const auto &pass=source.layers[layer];
+    const auto *runs=pass.runs.get()+range.first;
+    if (start) {
+        stream=next;
+        next+=header;
+        stream[0]=0;
+        stream[1]=stream[2]=runs->initial.value;
+        key=group;
+        ++stats.sceneryStreams;
+    }
+    unsigned views=0;
+    for (;mask;mask&=mask-1) ++views;
+    ++stats.sceneryEntries;
+    stats.sceneryViews+=views;
+    stats.roomVisits+=views;
+    stats.sceneryCalls+=views;
+    stats.linkedPrograms+=views*range.programChanges;
+    stats.linkedAlphaChanges+=views*range.alphaChanges;
+    *next++=source.sceneryCall;
+    MaterialKey binding{stream[2]};
+    for (unsigned i=0;i<range.count;++i) {
+        const auto &run=runs[i];
+        const auto &draw=source.mesh->draws()[run.first];
+        auto *before=next;
+        ResidentState::transition(next,*pass.bank,binding,run.initial);
+        const unsigned calls=views*unsigned(next-before);
+        stats.materialCalls+=calls;
+        stats.liveStateWords+=calls;
+        *next++=Geometry::drawCall(*source.mesh,draw);
+        binding=run.last;
+        stats.modelRuns+=views;
+        stats.modelDraws+=views*run.draws;
+        stats.linkedWords+=views*run.linkedWords;
+        stats.draws+=views*(1+run.draws);
+        stats.triangles+=views*(draw.indexCount/3+run.triangles);
+        stats.residentWords+=views*(draw.packetWords()+run.packetWords);
+    }
+    stream[0]=unsigned(next-stream)-header;
+    stream[2]=binding.value;
+    return true;
+}
+
+bool Scene::replayScenery(Commands &commands,const uint32_t *stream,const MaterialBank &bank,
+                          Clip clip,unsigned camera,unsigned pass)
+{
+    const unsigned words=stream[0];
+    if (camera>=cameraCount || !commands.reserve(30+ResidentState::maxWords+words)) return false;
+    if (currentCamera!=camera && !Geometry::setView(commands,cameras[camera].view)) return false;
+    currentCamera=camera;
+    unsigned calls=0;
+    auto *before=commands.cursor;
+    if (!materials.bind(commands,bank,{stream[1]},bank.raster[pass],clip,calls)) return false;
+    stats.liveStateWords+=unsigned(commands.cursor-before);
+    stats.materialCalls+=calls;
+    // Copy into the main stream. A PFIFO subroutine here would nest the
+    // resident mesh and material calls and destroy the return address.
+    std::memcpy(commands.cursor,stream+SceneryWriter::header,words*sizeof(uint32_t));
+    commands.cursor+=words;
+    materials.binding={stream[2]};
+    currentJoint=nullptr;
+    modelLit=false;
     return true;
 }
 

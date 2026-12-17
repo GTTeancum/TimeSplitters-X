@@ -342,9 +342,7 @@ bool ResidentState::bind(Commands &out,const MaterialBank &bank,MaterialKey targ
     auto *p=out.cursor;
     // Calls return before the next one starts. Mesh packets never call
     // these routines internally, so the GPU needs only one return address.
-    if (binding.program()!=target.program())
-        *p++=bank.transition[binding.program()][target.program()];
-    if (target.value && binding.value!=target.value) *p++=target.call();
+    transition(p,bank,binding,target);
     binding=target;
     if (raster!=pass) { *p++=pass; raster=pass; }
     calls+=unsigned(p-out.cursor);

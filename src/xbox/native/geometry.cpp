@@ -577,8 +577,7 @@ bool Geometry::draw(Commands &out,const Mesh &mesh,const Draw &d)
     if (!out.fits(1)) return false;
     // A single-level PFIFO call. The packet and vertices share one contiguous
     // allocation whose lifetime extends through the final display fence.
-    const auto address=uint32_t(reinterpret_cast<uintptr_t>(mesh.packet(d)))&0x03ffffffu;
-    *out.cursor++=address|2u;
+    *out.cursor++=drawCall(mesh,d);
     return true;
 }
 }

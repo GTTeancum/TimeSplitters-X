@@ -97,7 +97,7 @@ class World {
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
     bool prepareProp(unsigned member);
-    bool prepareLists();
+    bool prepareLists(unsigned memberships);
     bool drawSky(Commands &out, unsigned camera);
 public:
     struct Limits {
