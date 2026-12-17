@@ -20,15 +20,43 @@ bool action(const Pad &pad, unsigned button, bool toggle, bool active)
     return toggle ? active!=bool(pad.pressed&button) : bool(pad.held&button);
 }
 
+struct PlayerMoves {
+    const World &world;
+    LocalPlayers &players;
+    Movement (&moves)[4];
+    BodyPool &bodies;
+    float ticks;
+    Point probes[4]{};
+    unsigned pending=0;
+
+    void finish(bool barrier)
+    {
+        if (!pending) return;
+        Ground hits[4]{};
+        world.collision().playerFloors(probes,hits,pending,barrier);
+        for (;pending;pending&=pending-1) {
+            const unsigned i=__builtin_ctz(pending);
+            auto &view=players.views[i];
+            moves[i].settle(world,view,ticks,bodies[i].feet,hits[i]);
+            bodies.move(i,view.feet);
+        }
+    }
+};
+
 Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsigned &contacts,
-                   Actors actors,SlidePath &path)
+                   Actors actors,SlidePath &path,PlayerMoves *players=nullptr)
 {
     path.count=0;
     Point &p=query.feet;
     XZ &delta=query.delta;
     for (unsigned pass=0; pass<3; ++pass) {
         if (pass) hit=world.sweep(query);
-        actors.collide(query,hit);
+        const float travel=std::sqrt(delta.x*delta.x+delta.z*delta.z);
+        const auto nearby=actors.candidates(query,travel);
+        // The body grid uses X and Z only. Settling an earlier slot
+        // changes its height but cannot invalidate this candidate set.
+        if (players && (nearby.bits[0]&players->pending)) players->finish(true);
+        actors.collide(query,hit,travel,nearby);
         if (hit.overlapping()) {
             const float push = 0.005f+(1-std::sqrt(hit.distanceSquared)/radius)*ticks*(4.f/60);
             p.x += hit.nearestNormal.x*push;
@@ -121,14 +149,32 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
     return {view.feet,{momentum.x*ticks,momentum.z*ticks},radius,height,0xffff};
 }
 
-void Movement::resolve(const World &world,PlayerView &view,float ticks,Actors actors,
-                       const Sweep &intent,const Contact &terrain)
+void Movement::resolvePlayers(const World &world,LocalPlayers &players,Movement (&moves)[4],
+                              BodyPool &bodies,unsigned count,float ticks,
+                              const Sweep (&intent)[4],unsigned moving)
 {
-    const Point old=intent.feet;
-    Point next=resolveSlide(world,intent,terrain,ticks,contacts,actors,path);
+    Contact terrain[4]{};
+    world.collision().sweepPlayers(intent,terrain,moving);
+    PlayerMoves group{world,players,moves,bodies,ticks};
+    for (unsigned bits=moving;bits;bits&=bits-1) {
+        const unsigned i=__builtin_ctz(bits);
+        auto &m=moves[i];
+        const Point next=resolveSlide(world,intent[i],terrain[i],ticks,m.contacts,
+                                      {bodies,count,i},m.path,&group);
+        // Publish the horizontal result immediately, including any slide.
+        // Vertical resolution can wait until another player needs it.
+        bodies.move(i,next);
+        group.probes[i]={next.x,intent[i].feet.y+step,next.z};
+        group.pending|=1u<<i;
+    }
+    group.finish(false);
+}
+
+void Movement::settle(const World &world,PlayerView &view,float ticks,Point next,const Ground &ground)
+{
+    const Point old=view.feet;
     if (falling) vertical = std::max(-0.6f,vertical-0.01f*ticks);
     next.y += (falling ? vertical : -0.02f)*ticks;
-    const auto ground = world.groundAt({next.x,old.y+step,next.z},0xffff);
     if (ground.room && (ground.height>=next.y ||
         (!falling && floor.room && std::abs(floor.height-ground.height)<=step))) {
         if (falling) ++landings;

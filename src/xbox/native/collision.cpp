@@ -212,24 +212,34 @@ bool Collision::walk(Tree tree, Point low, Point high, Visit visit) const
     return false;
 }
 
+void Collision::considerFloor(Point p,uint16_t mask,unsigned room,unsigned i,Ground &best) const
+{
+    const auto &f=floors[i];
+    if (f.mask && !(f.mask&mask)) return;
+    if ((f.flags&16) && f.constant>=p.y) return;
+    if (!inside(points+f.first,f.count,p)) return;
+    const Point n=f.normal;
+    const float y=f.flags&16 ? f.constant : (f.constant-n.x*p.x-n.z*p.z)/n.y;
+    if (best.height<y && y<p.y)
+        best={y,room,i,f.flags,(f.flags&16) ? Point{0,1,0} : n};
+}
+
+void Collision::considerSolid(Point p,unsigned room,unsigned i,Ground &best) const
+{
+    ++solidVisits;
+    const auto &s=solids[i];
+    if (s.active && best.height<s.top && s.top<p.y && inside(s.corners,4,p))
+        best={s.top,room,0x80000000u|s.prop,16,{0,1,0}};
+}
+
 void Collision::floorAt(Point p, uint16_t mask, Ground &best) const
 {
     walk(ground,{p.x,-FLT_MAX,p.z},{p.x,FLT_MAX,p.z},[&](unsigned room,unsigned i) {
-        const auto &f = floors[i];
-        if (f.mask && !(f.mask & mask)) return false;
-        if ((f.flags & 16) && f.constant>=p.y) return false;
-        if (!inside(points+f.first,f.count,p)) return false;
-        const Point n = f.normal;
-        const float y = f.flags & 16 ? f.constant : (f.constant-n.x*p.x-n.z*p.z)/n.y;
-        if (best.height<y && y<p.y)
-            best = {y,room,i,f.flags,(f.flags&16) ? Point{0,1,0} : n};
+        considerFloor(p,mask,room,i,best);
         return false;
     });
     if (scenery.size) walk(scenery,{p.x,best.height,p.z},p,[&](unsigned room,unsigned i) {
-        ++solidVisits;
-        const auto &s=solids[i];
-        if (s.active && best.height<s.top && s.top<p.y && inside(s.corners,4,p))
-            best={s.top,room,0x80000000u|s.prop,16,{0,1,0}};
+        considerSolid(p,room,i,best);
         return false;
     });
 }
@@ -480,14 +490,18 @@ BodyPool::Candidates BodyPool::query(Point from,Point to,float radius,unsigned c
     return result;
 }
 
-void Actors::collide(const Sweep &q, Contact &best) const
+BodyPool::Candidates Actors::candidates(const Sweep &q,float travel) const
 {
-    if (self>=count || !bodies[self].solid) return;
-    const float travelSq = dot(q.delta,q.delta);
-    const float travel = std::sqrt(travelSq);
-    const XZ direction = travel>0 ? mul(q.delta,1/travel) : XZ{};
+    if (self>=count || !bodies[self].solid) return {};
     auto nearby=bodies.query(q.feet,q.feet,q.radius+Body::radius+travel+.001f,count);
     nearby.bits[self/32]&=~(1u<<(self%32));
+    return nearby;
+}
+
+void Actors::collide(const Sweep &q,Contact &best,float travel,BodyPool::Candidates nearby) const
+{
+    if (self>=count || !bodies[self].solid) return;
+    const XZ direction = travel>0 ? mul(q.delta,1/travel) : XZ{};
     auto &stats=bodies.counters;
     ++stats.queries;
     unsigned seen=0;
@@ -543,6 +557,76 @@ void Collision::sweepWalls(const Sweep &q, Contact &best) const
     });
 }
 
+// Keep leaf order for every player, including equal-height floors and
+// simultaneous contacts. Only skip a branch when all active lanes miss.
+template<class Overlap,class Visit>
+void Collision::walkPlayers(Tree tree,Overlap overlap,Visit visit,unsigned &nodes,unsigned &shared) const
+{
+    if (!tree.size) return;
+    ++queries;
+    unsigned seen=0;
+    for (unsigned i=0;i<tree.size;) {
+        const Node &n=tree.nodes[i];
+        const unsigned lanes=overlap(n.low,n.high);
+        ++nodes;
+        if (!lanes) { i=n.escape; continue; }
+        ++i;
+        shared+=(lanes&(lanes-1))!=0;
+        seen+=n.size;
+        for (unsigned j=n.first;j<n.first+n.size;++j)
+            for (unsigned bits=lanes;bits;bits&=bits-1)
+                visit(n.room,j,unsigned(__builtin_ctz(bits)));
+    }
+    candidates+=seen;
+    peak=std::max(peak,seen);
+}
+
+void Collision::playerFloors(const Point (&p)[4],Ground (&hits)[4],unsigned mask,bool barrier) const
+{
+    if (!mask) return;
+    const auto start=__builtin_ia32_rdtsc();
+    auto &stats=playerStats;
+    ++stats.floorGroups;
+    stats.floorBarriers+=barrier;
+    for (unsigned bits=mask;bits;bits&=bits-1) {
+        hits[__builtin_ctz(bits)]={};
+        ++stats.floorPlayers;
+    }
+    if (!(mask&(mask-1))) {
+        const unsigned v=__builtin_ctz(mask);
+        floorAt(p[v],0xffff,hits[v]);
+    } else {
+        ++stats.sharedFloors;
+        const auto x=_mm_setr_ps(p[0].x,p[1].x,p[2].x,p[3].x);
+        const auto z=_mm_setr_ps(p[0].z,p[1].z,p[2].z,p[3].z);
+        auto horizontal=[&](Point lo,Point hi) {
+            auto outside=[](__m128 coord,float a,float b) {
+                return _mm_or_ps(_mm_cmplt_ps(coord,_mm_set1_ps(a)),_mm_cmpgt_ps(coord,_mm_set1_ps(b)));
+            };
+            return _mm_or_ps(outside(x,lo.x,hi.x),outside(z,lo.z,hi.z));
+        };
+        // Slopes require the exact polygon plane at each probe. Only
+        // scenery has a vertical search interval bounded by that result.
+        walkPlayers(ground,[&](Point lo,Point hi) {
+            return mask&~unsigned(_mm_movemask_ps(horizontal(lo,hi)));
+        },[&](unsigned room,unsigned i,unsigned v) {
+            considerFloor(p[v],0xffff,room,i,hits[v]);
+        },stats.floorNodes,stats.sharedFloorNodes);
+        const auto bottom=_mm_setr_ps(hits[0].height,hits[1].height,hits[2].height,hits[3].height);
+        const auto top=_mm_setr_ps(p[0].y,p[1].y,p[2].y,p[3].y);
+        walkPlayers(scenery,[&](Point lo,Point hi) {
+            const auto vertical=_mm_or_ps(_mm_cmpgt_ps(bottom,_mm_set1_ps(hi.y)),
+                                          _mm_cmplt_ps(top,_mm_set1_ps(lo.y)));
+            return mask&~unsigned(_mm_movemask_ps(_mm_or_ps(horizontal(lo,hi),vertical)));
+        },[&](unsigned room,unsigned i,unsigned v) {
+            considerSolid(p[v],room,i,hits[v]);
+        },stats.floorNodes,stats.sharedFloorNodes);
+    }
+    const uint64_t elapsed=__builtin_ia32_rdtsc()-start;
+    stats.floorCycles+=elapsed;
+    stats.peakFloorCycles=std::max(stats.peakFloorCycles,elapsed);
+}
+
 void Collision::sweepPlayers(const Sweep (&q)[4],Contact (&hits)[4],unsigned mask) const
 {
     mask&=15;
@@ -581,37 +665,15 @@ void Collision::sweepPlayers(const Sweep (&q)[4],Contact (&hits)[4],unsigned mas
             reject=_mm_or_ps(reject,apart(ly,hy,lo.y,hi.y));
             return mask&~unsigned(_mm_movemask_ps(reject));
         };
-        // Skip a subtree only when every active slot misses it. Within a
-        // leaf keep each player's authored edge order, including equal hits.
-        auto traverse=[&](Tree tree,auto visit) {
-            if (!tree.size) return;
-            ++queries;
-            unsigned seen=0;
-            for (unsigned i=0;i<tree.size;) {
-                const Node &n=tree.nodes[i];
-                unsigned lanes=overlap(n.low,n.high);
-                ++stats.nodes;
-                if (!lanes) { i=n.escape; continue; }
-                ++i;
-                stats.sharedNodes+=(lanes&(lanes-1))!=0;
-                if (!n.size) continue;
-                seen+=n.size;
-                for (unsigned j=n.first;j<n.first+n.size;++j)
-                    for (unsigned bits=lanes;bits;bits&=bits-1)
-                        visit(n.room,j,unsigned(__builtin_ctz(bits)));
-            }
-            candidates+=seen;
-            peak=std::max(peak,seen);
-        };
-        traverse(barriers,[&](unsigned room,unsigned i,unsigned v) {
+        walkPlayers(barriers,overlap,[&](unsigned room,unsigned i,unsigned v) {
             collide(walls[i],room,i,q[v],hits[v]);
-        });
-        traverse(scenery,[&](unsigned room,unsigned i,unsigned v) {
+        },stats.nodes,stats.sharedNodes);
+        walkPlayers(scenery,overlap,[&](unsigned room,unsigned i,unsigned v) {
             ++solidVisits;
             const auto &s=solids[i];
             if (s.active) for (unsigned j=0;j<4;++j)
                 collide(s.edge(j),room,0x80000000u|(s.prop*4+j),q[v],hits[v]);
-        });
+        },stats.nodes,stats.sharedNodes);
         for (unsigned i=0;i<panelCount;++i) {
             ++stats.panelGroups;
             const auto &b=panelBlocks[i/4];

@@ -20,7 +20,9 @@ struct Movement {
     unsigned contacts = 0, landings = 0;
     void start(const World &world, const PlayerView &view);
     Sweep plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks);
-    void resolve(const World &world,PlayerView &view,float ticks,Actors actors,
-                 const Sweep &intent,const Contact &terrain);
+    void settle(const World &world,PlayerView &view,float ticks,Point next,const Ground &ground);
+    static void resolvePlayers(const World &world,LocalPlayers &players,Movement (&moves)[4],
+                               BodyPool &bodies,unsigned count,float ticks,
+                               const Sweep (&intent)[4],unsigned moving);
 };
 }

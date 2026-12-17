@@ -82,7 +82,8 @@ public:
 struct Actors {
     const BodyPool &bodies;
     unsigned count, self;
-    void collide(const Sweep &query, Contact &best) const;
+    BodyPool::Candidates candidates(const Sweep &query,float travel) const;
+    void collide(const Sweep &query,Contact &best,float travel,BodyPool::Candidates nearby) const;
 };
 struct Barrier {
     uint16_t mask, flags;
@@ -92,6 +93,8 @@ struct Barrier {
 struct PlayerSweepStats {
     unsigned ticks, players, sharedTicks, nodes, sharedNodes, panelGroups, panelHits;
     uint64_t cycles, peakCycles;
+    unsigned floorGroups, sharedFloors, floorPlayers, floorBarriers, floorNodes, sharedFloorNodes;
+    uint64_t floorCycles, peakFloorCycles;
 };
 class Collision {
     struct Node {
@@ -119,6 +122,10 @@ class Collision {
     mutable unsigned queries=0, candidates=0, peak=0;
     template<class Visit>
     bool walk(Tree tree, Point low, Point high, Visit visit) const;
+    template<class Overlap,class Visit>
+    void walkPlayers(Tree tree,Overlap overlap,Visit visit,unsigned &nodes,unsigned &shared) const;
+    void considerFloor(Point p,uint16_t mask,unsigned room,unsigned i,Ground &best) const;
+    void considerSolid(Point p,unsigned room,unsigned i,Ground &best) const;
     struct Floor {
         uint32_t first;
         uint16_t count, mask, flags, padding;
@@ -155,6 +162,7 @@ public:
     unsigned visitedProps() const { return solidVisits; }
     // Accumulate contacts across rooms in authored order, including moving props.
     void floorAt(Point p, uint16_t mask, Ground &best) const;
+    void playerFloors(const Point (&probes)[4],Ground (&hits)[4],unsigned mask,bool barrier) const;
     void sweepWalls(const Sweep &query, Contact &best) const;
     void sweepPlayers(const Sweep (&intents)[4],Contact (&results)[4],unsigned mask) const;
     const PlayerSweepStats &playerSweeps() const { return playerStats; }

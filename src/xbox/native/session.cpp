@@ -263,6 +263,13 @@ void Session::closeSegment()
         sweep.ticks,sweep.players,sweep.sharedTicks,sweep.ticks ? micros(sweep.cycles/sweep.ticks) : 0,
         micros(sweep.peakCycles),sweep.nodes,sweep.sharedNodes,sweep.panelGroups,sweep.panelHits);
     if (sweepLine>0 && unsigned(sweepLine)<sizeof line) xboxLogWrite(line,unsigned(sweepLine));
+    const int floors=std::snprintf(line,sizeof line,
+        "[TS:playerFloors] players=%u groups=%u shared=%u earlyGroups=%u nodes=%u sharedNodes=%u "
+        "avgUsPerTick=%u peakUsPerGroup=%u\n",
+        sweep.floorPlayers,sweep.floorGroups,sweep.sharedFloors,sweep.floorBarriers,
+        sweep.floorNodes,sweep.sharedFloorNodes,sweep.ticks ? micros(sweep.floorCycles/sweep.ticks) : 0,
+        micros(sweep.peakFloorCycles));
+    if (floors>0 && unsigned(floors)<sizeof line) xboxLogWrite(line,unsigned(floors));
     const int panels=std::snprintf(line,sizeof line,
         "[TS:panelQueries] individualQueries=%u visitedPanels=%u\n",
         collision.singlePanelQueries(),collision.singlePanelVisits());
@@ -362,7 +369,6 @@ FrameTime Session::step()
         if (match.advanceDoors(time.elapsed)) effect(45,1,1);
         auto &players = match.local();
         Sweep intent[4]{};
-        Contact terrain[4]{};
         unsigned moving=0;
         for (unsigned i=0; i<players.count; ++i) {
             movement[i].path.count=0;
@@ -374,14 +380,10 @@ FrameTime Session::step()
             intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed));
             moving|=1u<<i;
         }
-        // Doors have advanced for this tick. Only the first world sweep is
-        // independent of other players' updated positions and slide normals.
-        if (moving) match.environment().collision().sweepPlayers(intent,terrain,moving);
+        if (moving) Movement::resolvePlayers(match.environment(),players,movement,bodies,
+                                             bodyCount,float(time.elapsed),intent,moving);
         for (unsigned i=0;i<players.count;++i) {
             if (!(moving&(1u<<i))) continue;
-            movement[i].resolve(match.environment(),players.views[i],float(time.elapsed),
-                                obstacles(i),intent[i],terrain[i]);
-            bodies.move(i,players.views[i].feet);
             players.occupied[i] = match.navigation().track(players.occupied[i],bodies[i].feet);
         }
         if (++waypointFrame==7) {
