@@ -15,6 +15,7 @@ struct ActorLighting {
     Float4 ambientColor{};
 };
 struct Placement {
+    static constexpr unsigned roomLimit=10;
     Instance object;
     unsigned model;
     const uint16_t *rooms;
@@ -42,7 +43,7 @@ class World {
         uint16_t views=15, slot=0;
     };
     struct RoomList {
-        unsigned head, tail;
+        unsigned head, dynamic;
         unsigned first, firstBlock, blocks;
         unsigned firstGroup=0, groups=0;
     };
@@ -135,12 +136,10 @@ class World {
     std::unique_ptr<Member[]> members;
     const Placement *residentProps = nullptr;
     unsigned propCount = 0, propLinks = 0;
+    unsigned relocations=0,changedLinks=0;
+    bool insertPickup(unsigned slot);
     Scene::Animate animateProp = nullptr;
     void *propContext = nullptr;
-    unsigned &dynamicHead(unsigned room) {
-        auto &list=lists[room];
-        return list.tail==~0u ? list.head : members[list.tail].next;
-    }
     unsigned modelCount = 0, objectLimit = 0, poseLimit = 0, linkLimit = 0;
     unsigned geometryBytes = 0, packetBytes = 0, indexPayload = 0;
     unsigned linkBudget=0;
@@ -169,6 +168,9 @@ public:
     void markSurface(Point center,Point normal,unsigned kind,Random &random);
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
+    bool relocatePickup(unsigned slot,const uint16_t *previous,unsigned count);
+    unsigned pickupMoves() const { return relocations; }
+    unsigned pickupLinkChanges() const { return changedLinks; }
     bool linkScenery(Instance &object);
     bool linkPlacements(const Placement *items,unsigned count);
     bool reserveActors(unsigned count);

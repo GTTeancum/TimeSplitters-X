@@ -43,7 +43,8 @@ bool Match::initDoors()
         auto &item=items[i];
         bool found=false;
         for (unsigned j=0;j<item.roomCount;++j) found|=item.rooms[j]==p.doorRoom;
-        if (!found && item.roomCount<10) props[i].rooms[item.roomCount++]=uint16_t(p.doorRoom);
+        if (!found && item.roomCount<Placement::roomLimit)
+            props[i].rooms[item.roomCount++]=uint16_t(p.doorRoom);
     }
     if (!doorCount) return true;
     using Pair=unsigned[2];

@@ -133,7 +133,7 @@ bool Match::place(unsigned index, const Point *drop)
         const auto model=pickup ? pickup->model : entry.source->model;
         const float radius=std::max(box.maxX-box.minX,box.maxZ-box.minZ)*(model==310 ? 1.f : .5f);
         const float halfHeight=(box.maxY-box.minY)*.5f;
-        for (unsigned id=1; id<=rooms.size() && item.roomCount<10; ++id) {
+        for (unsigned id=1; id<=rooms.size() && item.roomCount<Placement::roomLimit; ++id) {
             const auto &r=rooms.get(id);
             if (center.x+radius<r.lower.x || center.y+halfHeight<r.lower.y || center.z+radius<r.lower.z ||
                 center.x-radius>r.upper.x || center.y-halfHeight>r.upper.y || center.z-radius>r.upper.z)
@@ -193,7 +193,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         (setup.modelCount && !setup.models)) return false;
     display.drain();
     spin = 0;
-    propsDirty=true;
+    placementFailed=false;
     spinStarted=false;
     mode = setup.rules.mode;
     difficulty = setup.rules.difficulty;
@@ -220,11 +220,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     propCount = pickupCount;
     for (unsigned i=0; i<level.propCount(); ++i) if (level.prop(i)) ++propCount;
     World::Limits limits = setup.dynamic;
-    if (propCount>6553 || limits.instances>65535-propCount ||
-        limits.links>65535-10*propCount) return false;
+    if (propCount>65535/Placement::roomLimit || limits.instances>65535-propCount ||
+        limits.links>65535-Placement::roomLimit*propCount) return false;
     capacity = limits.instances;
     limits.instances += propCount;
-    limits.links += 10*propCount;
+    limits.links += Placement::roomLimit*propCount;
     props.reset(new(std::nothrow) Prop[propCount]);
     items.reset(new(std::nothrow) Placement[propCount]);
     constexpr unsigned flightCount=sizeof(flightAssets)/sizeof(*flightAssets);
@@ -343,12 +343,16 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
                                     obj.mesh->bounds(),props[i].pose.root.world,defense)) return false;
         }
     }
-    if (!world.linkPlacements(items.get(),propCount-pickupCount)) return false;
+    // Door setup can append an authored room. Freeze membership only
+    // after that addition so all owner slots belong to the same object.
+    collision.finishScenery();
+    if (!initDoors() || !world.linkPlacements(items.get(),propCount-pickupCount)) return false;
     // Prepend in reverse so destination queries preserve authored ties.
     if (!pickupIndex.open(pickupCount)) return false;
     for (unsigned i=pickupCount;i--;) pickupIndex.add(i,pickups[i],states[i].anchor);
-    collision.finishScenery();
-    if (!initDoors() || !level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
+    if (!level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
+    auto animate=[](void *ctx,unsigned i) { return static_cast<Match *>(ctx)->animateProp(i); };
+    if (!world.bindProps(items.get(),propCount,animate,this)) return false;
     rng = sequence;
     return true;
 }
@@ -424,11 +428,7 @@ bool Match::render(Display &display, const Placement *dynamic, unsigned count,
                    uint32_t gameFrame, uint32_t tick, Display::GameOverlay overlay)
 {
     if (!players.count || count>capacity || (count && !dynamic)) return false;
-    if (propsDirty) {
-        auto animate=[](void *ctx,unsigned i) { return static_cast<Match *>(ctx)->animateProp(i); };
-        if (!world.bindProps(items.get(),propCount,animate,this)) return false;
-        propsDirty=false;
-    }
+    if (placementFailed) return false;
     return display.renderPlayers(world,players.views,players.count,dynamic,count,
                                  clearColor,gameFrame,tick,overlay);
 }

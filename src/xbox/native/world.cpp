@@ -206,7 +206,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     members.reset(new (std::nothrow) Member[linkLimit]);
     if (!objects || !prepared || !poses || !members) return false;
     for (unsigned i = 0; i < n; ++i) {
-        lists[i]={i,end};
+        lists[i]={end,i};
         members[i]={i,end};
         const auto &r = rooms.get(i+1);
         Bounds box{{r.lower.x,r.lower.y,r.lower.z,1}, {r.upper.x,r.upper.y,r.upper.z,1}};
@@ -292,10 +292,10 @@ bool World::indexPlacements(const Placement *items,unsigned count)
         auto &list=lists[room];
         list.firstGroup=groups;
         unsigned fixed=0,lanes=0;
-        for (unsigned k=list.head;k!=room;k=members[k].next) {
+        for (unsigned k=list.head;k!=end;k=members[k].next) {
             draws[order++]=k;
             if (items[members[k].object-n].object.sceneryCall) ++fixed;
-            if (++lanes==32 || members[k].next==room) {
+            if (++lanes==32 || members[k].next==end) {
                 ++groups;
                 if (fixed>1) nodes+=nodeCount(nodeCount,fixed);
                 fixed=lanes=0;
@@ -303,7 +303,7 @@ bool World::indexPlacements(const Placement *items,unsigned count)
         }
         list.groups=groups-list.firstGroup;
         list.first=order; // Temporary exclusive end of this room's links.
-        list.head=room;
+        list.head=end;
     }
     if (order!=used || nodes>65535) return false;
     const unsigned bytes=groups*sizeof(PropGroup)+nodes*sizeof(PropNode);
@@ -454,32 +454,58 @@ bool World::bindProps(const Placement *items,unsigned count,Scene::Animate anima
     const unsigned n=rooms.size();
     if (!loaded || count<authoredCount || count>objectLimit-n || (count && (!items || !animate)))
         return false;
-    for (unsigned i=0;i<n;++i) {
-        lists[i].head=i;
-        lists[i].tail=end;
-    }
-    // Relocating a collectible leaves the authored spatial index intact.
-    unsigned used=n+authoredLinks;
-    for (unsigned i=count;i>authoredCount;) {
-        --i;
-        const auto &p=items[i];
-        if (p.model>=modelCount || (p.roomCount && !p.rooms)) return false;
-        for (unsigned j=0;j<p.roomCount;++j) {
-            const unsigned room=p.rooms[j]-1u;
-            if (room>=n || used==linkLimit) return false;
-            auto &list=lists[room];
-            if (list.tail==end) list.tail=used;
-            // The links for one prop are consecutive in placement order,
-            // even though each room has a different traversal chain.
-            members[used]={n+i,list.head,0,uint16_t(j)};
-            list.head=used++;
-        }
-    }
+    // Match reserves roomLimit entries per prop at level load. Keep a
+    // stable consecutive slice for every pickup, including unused slots.
+    if (count-authoredCount>(linkLimit-n-authoredLinks)/Placement::roomLimit) return false;
+    for (unsigned i=0;i<n;++i) lists[i].head=end;
     residentProps=items;
     propCount=count;
-    propLinks=used-n;
+    propLinks=authoredLinks+(count-authoredCount)*Placement::roomLimit;
     animateProp=animate;
     propContext=context;
+    relocations=changedLinks=0;
+    for (unsigned i=count;i>authoredCount;)
+        if (!insertPickup(--i)) return false;
+    return true;
+}
+
+bool World::insertPickup(unsigned slot)
+{
+    const auto &p=residentProps[slot];
+    const unsigned n=rooms.size();
+    if (p.model>=modelCount || p.roomCount>Placement::roomLimit || (p.roomCount && !p.rooms))
+        return false;
+    const unsigned first=n+authoredLinks+(slot-authoredCount)*Placement::roomLimit;
+    for (unsigned j=0;j<p.roomCount;++j) {
+        const unsigned room=p.rooms[j]-1u;
+        if (room>=n) return false;
+        // Match the original placement order after any sequence of drops.
+        unsigned *link=&lists[room].head;
+        while (*link!=end && members[*link].object<n+slot) link=&members[*link].next;
+        members[first+j]={n+slot,*link,0,uint16_t(j)};
+        *link=first+j;
+    }
+    return true;
+}
+
+bool World::relocatePickup(unsigned slot,const uint16_t *previous,unsigned count)
+{
+    if (slot<authoredCount || slot>=propCount || count>Placement::roomLimit) return false;
+    const auto &p=residentProps[slot];
+    ++relocations;
+    if (count==p.roomCount && std::equal(previous,previous+count,p.rooms)) return true;
+    const unsigned n=rooms.size();
+    const unsigned first=n+authoredLinks+(slot-authoredCount)*Placement::roomLimit;
+    for (unsigned j=0;j<count;++j) {
+        const unsigned room=previous[j]-1u;
+        if (room>=n) return false;
+        unsigned *link=&lists[room].head;
+        while (*link!=end && *link!=first+j) link=&members[*link].next;
+        if (*link==end) return false;
+        *link=members[first+j].next;
+    }
+    if (!insertPickup(slot)) return false;
+    changedLinks+=count+p.roomCount;
     return true;
 }
 
@@ -506,7 +532,12 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
     scene.stats.poseJoints = sampled;
     scene.stats.residentProps=propCount;
     sampled = 0;
-    for (unsigned i=0;i<n;++i) dynamicHead(i)=i;
+    // Only visible rooms accept frame-local actors. Their chains end at
+    // the room mesh and never become part of the persistent pickup list.
+    for (unsigned row=0;row<rooms.activeRooms();++row) {
+        const unsigned i=rooms.activeRoom(row)-1;
+        lists[i].dynamic=i;
+    }
     // Prepend in reverse so room lists keep the game's instance order.
     unsigned used = n+propLinks;
     for (unsigned i = count; i--;) {
@@ -545,7 +576,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
                         if (owner[j]!=home) ++scene.stats.adjacentViews;
                     }
                 if (used==linkLimit) return false;
-                auto &head=dynamicHead(owner[v]-1);
+                auto &head=lists[owner[v]-1].dynamic;
                 members[used]={base+i,head,uint16_t(group)};
                 head=used++;
                 mask&=~group;
@@ -559,7 +590,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
             if (!views) continue;
             mask |= views;
             if (used == linkLimit) return false;
-            auto &head=dynamicHead(id-1);
+            auto &head=lists[id-1].dynamic;
             members[used] = {base+i, head};
             head = used++;
         }
@@ -648,6 +679,7 @@ bool World::prepareLists(unsigned memberships)
         // Keep authored props, dynamic actors and room geometry in their
         // original order. Both passes address this same sequence.
         unsigned group=0,lanes=0,groupFirst=0,live=list.head;
+        unsigned dynamic=list.dynamic;
         for (;;) {
             while (!lanes && group<list.groups) {
                 const auto &batch=propGroups[list.firstGroup+group++];
@@ -659,7 +691,11 @@ bool World::prepareLists(unsigned memberships)
                 k=members[groupFirst+__builtin_ctz(lanes)].next;
                 lanes&=lanes-1;
             } else {
-                if (live==end) break;
+                if (live==end) {
+                    if (dynamic==end) break;
+                    live=dynamic;
+                    dynamic=end;
+                }
                 k=live;
                 live=members[k].next;
             }

@@ -78,9 +78,18 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 
 void Match::moveBag(unsigned i, const Point *drop)
 {
-    propsDirty=true;
+    if (placementFailed) return;
     const unsigned index = propCount-pickupCount+i;
-    if (!place(index,drop) && drop) place(index);
+    const unsigned count=items[index].roomCount;
+    uint16_t previous[Placement::roomLimit];
+    std::copy_n(items[index].rooms,count,previous);
+    // A failed drop returns to the authored location. Publish just the
+    // final placement so the old room links survive the intermediate try.
+    if (!place(index,drop) && (!drop || !place(index))) {
+        placementFailed=true;
+        return;
+    }
+    placementFailed=!world.relocatePickup(index,previous,count);
 }
 
 void Match::dropBag(Inventory &inv, Point feet)

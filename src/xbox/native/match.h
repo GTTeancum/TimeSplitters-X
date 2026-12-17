@@ -55,7 +55,7 @@ class Match {
         const Pickup *pickup;
         RigidPose pose;
         Matrix directions;
-        uint16_t rooms[10];
+        uint16_t rooms[Placement::roomLimit];
     };
     struct ItemState {
         float low, high;
@@ -80,7 +80,7 @@ class Match {
     std::unique_ptr<Placement[]> items;
     float spin = 0;
     float spinCos=1, spinSin=0, bobTime=0;
-    bool propsDirty=true, spinStarted=false;
+    bool placementFailed=false, spinStarted=false;
     bool animateProp(unsigned index);
     unsigned mode = 0, number = 0;
     bool story = false;
