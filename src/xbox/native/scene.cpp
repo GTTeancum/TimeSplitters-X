@@ -113,9 +113,9 @@ unsigned Scene::visibleViews(const Bounds &box,unsigned mask)
     return mask;
 }
 
-void Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsigned views)
+unsigned Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsigned views)
 {
-    if (!layer.whole.count) return;
+    if (!layer.whole.count) return 0;
     // In homogeneous coordinates each portal edge is a plane. Expand
     // by two pixels for raster rounding and leave near/far clipping to
     // NV2A. One SIMD lane per camera, including disjoint split screens.
@@ -139,14 +139,15 @@ void Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsig
         }
     }
     const auto *boxes=mesh.roomBoxes();
-    auto *head=layer.whole.next;
-    for (unsigned v=0;v<4;++v) head[v]=0;
-    unsigned complete=views;
-    // Prepend in reverse packet order. A camera only follows visible
-    // sections, or copies the entire linked range when nothing was cut.
-    for (unsigned i=mesh.partCount-1;i--;) {
+    const unsigned limit=mesh.partCount-1;
+    auto *head=layer.boundaries[limit].next;
+    for (unsigned v=0;v<4;++v) head[v]=uint16_t(limit);
+    unsigned following=0,visible=0;
+    constexpr unsigned population[]={0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4};
+    // Store only changes in visibility. Each camera gets alternating
+    // start and exclusive end indices, terminated by the room limit.
+    for (unsigned i=limit;i--;) {
         const auto &box=boxes[i];
-        auto &part=layer.parts[i];
         unsigned keep=views;
         for (const auto &plane:edges) {
             auto support=[](const float *axis,float lo,float hi) {
@@ -161,20 +162,28 @@ void Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsig
             if (!keep) break;
         }
         ++stats.roomSections;
-        complete&=keep;
-        for (unsigned m=keep;m;m&=m-1) {
+        visible|=keep;
+        stats.sectionViews+=population[keep];
+        auto &after=layer.boundaries[i+1];
+        auto &part=layer.boundaries[i];
+        const unsigned skipped=population[views&~keep];
+        stats.skippedSections+=skipped;
+        stats.skippedTriangles+=skipped*(after.triangles-part.triangles);
+        // The implicit end at limit is already present. Each other
+        // transition at i+1 belongs to the cameras whose bit changed.
+        for (unsigned m=i+1==limit ? 0 : (keep^following);m;m&=m-1) {
             const unsigned v=__builtin_ctz(m);
-            part.next[v]=head[v];
+            after.next[v]=head[v];
             head[v]=uint16_t(i+1);
-            ++stats.sectionViews;
         }
-        for (unsigned m=views&~keep;m;m&=m-1) {
-            ++stats.skippedSections;
-            stats.skippedTriangles+=part.summary.triangles+
-                                    mesh.draws()[part.summary.first].indexCount/3;
-        }
+        following=keep;
     }
-    for (;complete;complete&=complete-1) head[__builtin_ctz(complete)]=0xffff;
+    for (;following;following&=following-1) {
+        const unsigned v=__builtin_ctz(following);
+        layer.boundaries[0].next[v]=head[v];
+        head[v]=0;
+    }
+    return visible;
 }
 
 bool Scene::nearestLight(Instance &object, Float4 &direction) const

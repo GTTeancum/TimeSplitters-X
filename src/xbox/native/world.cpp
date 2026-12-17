@@ -186,11 +186,15 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
         MaterialIndex materialIndex;
         for (unsigned i=0;i<total;++i) {
             const bool separate=i>=n && i<n+count && models[i-n].separateParts;
-            for (unsigned layer=0;layer<2;++layer)
+            for (unsigned layer=0;layer<2;++layer) {
+                using Partition=MeshLayer::Partition;
+                const auto partition=i<n && !layer ? Partition::RoomSections :
+                                     separate ? Partition::ModelParts : Partition::Whole;
                 if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,
-                                           i==n+count,separate || (i<n && !layer),
+                                           i==n+count,partition,
                                            streamStats,materialBank,materialIndex))
                     return false;
+            }
         }
         available+=materialIndex.bytes;
     }
@@ -640,7 +644,7 @@ bool World::prepareLists(unsigned memberships)
             const unsigned v=__builtin_ctz(m);
             apertures[v]=rooms.visibility(v,roomId).clip;
         }
-        scene.selectRoom(*assets[i].mesh,layers[2*i],apertures,views);
+        const unsigned opaqueRoom=scene.selectRoom(*assets[i].mesh,layers[2*i],apertures,views);
         // Keep authored props, dynamic actors and room geometry in their
         // original order. Both passes address this same sequence.
         unsigned group=0,lanes=0,groupFirst=0,live=list.head;
@@ -673,7 +677,10 @@ bool World::prepareLists(unsigned memberships)
                 if (objects[id].carried) for (unsigned pass:item.passes)
                     scene.stats.carriedPlans+=unsigned(bool(pass&2))+unsigned(bool(pass&4));
             }
-            const bool opaque=item.passes[0]!=0;
+            // Opaque sections can all miss a portal while glass, decals
+            // or other transparent geometry in the same room remain visible.
+            const unsigned opaqueViews=id==i ? mask&opaqueRoom : mask;
+            const bool opaque=item.passes[0] && opaqueViews;
             const bool alpha=item.passes[1]!=0;
             if (!opaque && !alpha) continue;
             ++scene.stats.scheduledObjects;
@@ -715,7 +722,7 @@ bool World::prepareLists(unsigned memberships)
             const unsigned bit=1u<<lane;
             for (unsigned m=mask;m;m&=m-1) {
                 const unsigned v=__builtin_ctz(m);
-                if (opaque) block.selected[0][v]|=bit;
+                if (opaque && (opaqueViews&(1u<<v))) block.selected[0][v]|=bit;
                 if (alpha) block.selected[1][v]|=bit;
             }
         }

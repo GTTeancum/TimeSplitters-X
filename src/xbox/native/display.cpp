@@ -174,9 +174,10 @@ void Display::report()
         Decimal(submits.roomRuns*perFrame).text,Decimal(submits.compiledDraws*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:roomSections] testedPerFrame=%s submittedViewsPerFrame=%s "
-        "skippedViewsPerFrame=%s skippedTrianglesPerFrame=%s\n",
+        "skippedViewsPerFrame=%s skippedTrianglesPerFrame=%s spansPerFrame=%s\n",
         Decimal(submits.roomSections*perFrame).text,Decimal(submits.sectionViews*perFrame).text,
-        Decimal(submits.skippedSections*perFrame).text,Decimal(submits.skippedTriangles*perFrame).text));
+        Decimal(submits.skippedSections*perFrame).text,Decimal(submits.skippedTriangles*perFrame).text,
+        Decimal(submits.roomSpans*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:glassDraw] filteredPerFrame=%s replaysPerFrame=%s emptyGroupsPerFrame=%s\n",
         Decimal(submits.glassPackets*perFrame).text,Decimal(submits.glassReplays*perFrame).text,
@@ -447,6 +448,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.sectionViews += stats.sectionViews;
     submits.skippedSections += stats.skippedSections;
     submits.skippedTriangles += stats.skippedTriangles;
+    submits.roomSpans += stats.roomSpans;
     submits.compiledDraws += stats.compiledDraws;
     submits.glassPackets += stats.glassPackets;
     submits.glassReplays += stats.glassReplays;

@@ -4,13 +4,23 @@
 
 namespace tsx {
 bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
-                     bool sky,bool separateParts,LinkStats &stats,MaterialBank &materials,MaterialIndex &index)
+                     bool sky,Partition partition,LinkStats &stats,MaterialBank &materials,MaterialIndex &index)
 {
     auto pass=levelPass(layer);
     bank=&materials;
     raster=materials.raster[layer+2*unsigned(sky)];
     whole={};
-    if (separateParts) {
+    const bool separateParts=partition!=Partition::Whole;
+    if (partition==Partition::RoomSections) {
+        // The final transparent part doubles as the end boundary.
+        if (layer) return false;
+        if (mesh.partCount==1) return true; // No opaque sections.
+        const unsigned bytes=mesh.partCount*sizeof(Boundary);
+        if (bytes>budget) return false;
+        boundaries.reset(new(std::nothrow) Boundary[mesh.partCount]);
+        if (!boundaries) return false;
+        budget-=bytes;
+    } else if (separateParts) {
         const unsigned bytes=mesh.partCount*sizeof(Range);
         if (bytes>budget) return false;
         parts.reset(new(std::nothrow) Range[mesh.partCount]);
@@ -74,7 +84,26 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                 group.intactCall=*head;
             }
             record(whole,head);
-            if (separateParts) record(parts[draw.part],head);
+            if (parts) record(parts[draw.part],head);
+            if (boundaries) {
+                if (draw.part+1u>=mesh.partCount) return false;
+                auto &start=boundaries[draw.part];
+                if (!start.begin) {
+                    start.begin=head;
+                    start.initial=run.initial;
+                }
+                auto &stop=boundaries[draw.part+1];
+                stop.end=next;
+                stop.last=run.last;
+                const auto &first=mesh.draws()[whole.summary.first];
+                stop.heads=groups;
+                stop.draws=whole.summary.draws+1;
+                stop.triangles=whole.summary.triangles+first.indexCount/3;
+                stop.packetWords=whole.summary.packetWords+first.packetWords();
+                stop.linkedWords=whole.summary.linkedWords;
+                stop.programs=whole.programChanges;
+                stop.alpha=whole.alphaChanges;
+            }
             return true;
         };
         for (unsigned i=0;i<mesh.drawCount;++i) {
@@ -102,7 +131,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
                         ++whole.programChanges;
                         const bool changedAlpha=state.binding.program && binding.program;
                         if (changedAlpha) ++whole.alphaChanges;
-                        if (separateParts) {
+                        if (parts) {
                             ++parts[d.part].programChanges;
                             if (changedAlpha) ++parts[d.part].alphaChanges;
                         }
@@ -125,7 +154,7 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
             }
             if (phase && groups && !finish()) return false;
             if (phase && groups>=count) return false;
-            if (phase && separateParts) ++parts[d.part].count;
+            if (phase && parts) ++parts[d.part].count;
             ++groups;
             run={};
             run.first=i;
@@ -549,30 +578,59 @@ bool MeshLayer::GlassPlan::emit(Commands &out,const Mesh &mesh,const Range &span
     return true;
 }
 
+bool Scene::replayRoom(Commands &commands,const Visit &visit,const MeshLayer &layer)
+{
+    const unsigned camera=visit.camera,limit=visit.object->mesh->partCount-1;
+    const auto *bound=layer.boundaries.get();
+    unsigned first=bound[limit].next[camera];
+    if (first==limit) return true;
+    // At most two material calls between mesh heads. The room clip,
+    // raster state and camera are the same across all visible intervals.
+    if (!commands.reserve(30+ResidentState::maxWords+3*layer.whole.count-2) ||
+        !beginStream(commands,*layer.bank,visit.clip,camera,0,bound[first].initial))
+        return false;
+    do {
+        const auto &start=bound[first];
+        const unsigned last=start.next[camera];
+        const auto &stop=bound[last];
+        const unsigned heads=stop.heads-start.heads;
+        const unsigned draws=stop.draws-start.draws;
+        const unsigned words=unsigned(stop.end-start.begin);
+        auto *before=commands.cursor;
+        // Only gaps need a fresh transition. All intervening changes
+        // already reside in the linked list, in authored order.
+        ResidentState::transition(commands.cursor,*layer.bank,materials.binding,start.initial);
+        std::memcpy(commands.cursor,start.begin,words*sizeof(uint32_t));
+        commands.cursor+=words;
+        materials.binding=stop.last;
+
+        const unsigned changes=unsigned(commands.cursor-before)-heads;
+        stats.materialCalls+=changes;
+        stats.liveStateWords+=changes;
+        ++stats.roomSpans;
+        ++stats.meshSequences;
+        stats.interiorRuns+=heads-1;
+        stats.roomRuns+=heads;
+        stats.compiledDraws+=draws-heads;
+        stats.draws+=draws;
+        stats.triangles+=stop.triangles-start.triangles;
+        stats.residentWords+=stop.packetWords-start.packetWords;
+        stats.linkedWords+=stop.linkedWords-start.linkedWords;
+        stats.linkedPrograms+=stop.programs-start.programs;
+        stats.linkedAlphaChanges+=stop.alpha-start.alpha;
+        if (last==limit) break;
+        first=stop.next[camera];
+    } while (first!=limit);
+    return true;
+}
+
 bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fading)
 {
     if (visit.camera>=cameraCount) return false;
     const auto &span=*visit.object->ranges[pass];
     if (!span.count) return true;
     const auto &layer=visit.object->layers[fading ? 1 : pass];
-    if (!pass && !fading && layer.parts && !visit.object->mesh->jointCount &&
-        visit.object->mesh->draws()[span.summary.first].shader==Shader::Room) {
-        unsigned section=span.next[visit.camera];
-        if (section!=0xffff) {
-            while (section) {
-                const auto &part=layer.parts[section-1];
-                if (!replayRange(commands,visit,layer,part)) return false;
-                section=part.next[visit.camera];
-            }
-            return true;
-        }
-    }
-    return replayRange(commands,visit,layer,span);
-}
-
-bool Scene::replayRange(Commands &commands,const Visit &visit,const MeshLayer &layer,
-                        const MeshLayer::Range &span)
-{
+    if (layer.boundaries) return replayRoom(commands,visit,layer);
     if (!submit(commands,layer,visit,span)) return false;
     ++stats.meshSequences;
     stats.interiorRuns+=span.count-1;

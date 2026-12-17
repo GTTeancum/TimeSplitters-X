@@ -46,7 +46,7 @@ struct SceneStats {
     unsigned meshSequences, interiorRuns, breakableRuns;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned propNodeTests, skippedLinks;
-    unsigned roomSections, sectionViews, skippedSections, skippedTriangles;
+    unsigned roomSections, sectionViews, skippedSections, skippedTriangles, roomSpans;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
 
@@ -66,9 +66,19 @@ struct MeshLayer {
         unsigned words=0;
         MeshRun summary{};
         bool lit=false;
-        // One-based next visible room section per camera. Zero ends the list.
-        uint16_t next[4]{};
     };
+    // A boundary separates the preceding section's final mesh call from
+    // the next one's first call. Between them are material changes that
+    // only apply when both sections are submitted together.
+    struct Boundary {
+        const uint32_t *begin=nullptr, *end=nullptr;
+        MaterialKey initial{}, last{};
+        uint16_t next[4]{};
+        // Cumulative totals before this boundary, for any visible interval.
+        unsigned heads=0, draws=0, triangles=0, packetWords=0, linkedWords=0;
+        unsigned programs=0, alpha=0;
+    };
+    enum class Partition { Whole, ModelParts, RoomSections };
     struct LinkStats { unsigned linearLinks=0, sharedBases=0, staticRuns=0, callWords=0; };
     std::unique_ptr<uint32_t[]> calls;
     struct GlassPlan {
@@ -81,6 +91,7 @@ struct MeshLayer {
     };
     std::unique_ptr<GlassPlan> panes;
     std::unique_ptr<Range[]> parts;
+    std::unique_ptr<Boundary[]> boundaries;
     GlassGroup *glass=nullptr;
     Range whole;
     const MaterialBank *bank=nullptr;
@@ -89,7 +100,7 @@ struct MeshLayer {
         return part ? parts[part==Instance::rootOnly ? 0 : part] : whole;
     }
     bool link(Mesh &mesh, const Textures &textures, unsigned layer, unsigned &budget,
-              bool sky,bool separateParts,LinkStats &stats,MaterialBank &materials,MaterialIndex &index);
+              bool sky,Partition partition,LinkStats &stats,MaterialBank &materials,MaterialIndex &index);
 };
 
 // A level owns the call storage and mesh ranges. Only the three pose
@@ -178,7 +189,7 @@ public:
     }
     SceneStats stats{};
     unsigned visibleViews(const Bounds &box,unsigned mask);
-    void selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsigned views);
+    unsigned selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsigned views);
     const View &view(unsigned camera) const { return cameras[camera].view; }
     void clearLights() { movingCount=0; }
     void addLight(MovingLight light) { if (movingCount<32) moving[movingCount++]=light; }
@@ -197,8 +208,7 @@ public:
     bool replayScenery(Commands &commands,ScenerySpan *spans,unsigned base,unsigned entry,
                        Clip clip,unsigned camera,unsigned pass);
 private:
-    bool replayRange(Commands &commands,const Visit &visit,const MeshLayer &layer,
-                     const MeshLayer::Range &span);
+    bool replayRoom(Commands &commands,const Visit &visit,const MeshLayer &layer);
     bool beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
                      unsigned camera,unsigned pass,MaterialKey initial);
     bool submit(Commands &commands,const MeshLayer &layer,const Visit &visit,

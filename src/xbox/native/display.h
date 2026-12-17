@@ -28,7 +28,7 @@ struct SubmitStats {
     uint64_t meshSequences, interiorRuns, breakableRuns;
     uint64_t residentProps, visibleProps, animatedProps;
     uint64_t propNodeTests, skippedLinks;
-    uint64_t roomSections, sectionViews, skippedSections, skippedTriangles;
+    uint64_t roomSections, sectionViews, skippedSections, skippedTriangles, roomSpans;
     uint64_t posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
 };
