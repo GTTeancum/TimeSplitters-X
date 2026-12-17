@@ -79,6 +79,10 @@ struct Mesh {
     const AmbientIndex &ambient() const {
         return *reinterpret_cast<const AmbientIndex *>(shapeReach());
     }
+    // Static rooms end with a single transparent part, even when empty.
+    const LocalBounds *roomBoxes() const {
+        return reinterpret_cast<const LocalBounds *>(ambient().refs()+ambient().faces);
+    }
     const uint8_t *vertices(const Draw &d) const {
         return reinterpret_cast<const uint8_t *>(this) + vertexStart + d.vertexOffset;
     }

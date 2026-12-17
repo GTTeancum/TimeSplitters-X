@@ -113,6 +113,70 @@ unsigned Scene::visibleViews(const Bounds &box,unsigned mask)
     return mask;
 }
 
+void Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsigned views)
+{
+    if (!layer.whole.count) return;
+    // In homogeneous coordinates each portal edge is a plane. Expand
+    // by two pixels for raster rounding and leave near/far clipping to
+    // NV2A. One SIMD lane per camera, including disjoint split screens.
+    PlaneGroup edges[4]{};
+    for (unsigned m=views;m;m&=m-1) {
+        const unsigned v=__builtin_ctz(m);
+        const auto &view=cameras[v].view;
+        const auto c=clips[v];
+        const float offset[]={view.bias.x-c.left+2,c.right-view.bias.x+2,
+                              view.bias.y-c.top+2,c.bottom-view.bias.y+2};
+        for (unsigned i=0;i<4;++i) {
+            const float scale=(i<2 ? view.scale.x : view.scale.y)*(i&1 ? -1.f : 1.f);
+            auto coefficient=[&](const Float4 &r) {
+                return scale*(i<2 ? r.x : r.y)+offset[i]*r.w;
+            };
+            const auto *rows=view.projectionView.rows;
+            edges[i].x[v]=coefficient(rows[0]);
+            edges[i].y[v]=coefficient(rows[1]);
+            edges[i].z[v]=coefficient(rows[2]);
+            edges[i].w[v]=coefficient(rows[3]);
+        }
+    }
+    const auto *boxes=mesh.roomBoxes();
+    auto *head=layer.whole.next;
+    for (unsigned v=0;v<4;++v) head[v]=0;
+    unsigned complete=views;
+    // Prepend in reverse packet order. A camera only follows visible
+    // sections, or copies the entire linked range when nothing was cut.
+    for (unsigned i=mesh.partCount-1;i--;) {
+        const auto &box=boxes[i];
+        auto &part=layer.parts[i];
+        unsigned keep=views;
+        for (const auto &plane:edges) {
+            auto support=[](const float *axis,float lo,float hi) {
+                const auto a=_mm_loadu_ps(axis);
+                return _mm_max_ps(_mm_mul_ps(a,_mm_set1_ps(lo)),_mm_mul_ps(a,_mm_set1_ps(hi)));
+            };
+            const auto x=support(plane.x,box.minX,box.maxX);
+            const auto y=support(plane.y,box.minY,box.maxY);
+            const auto z=support(plane.z,box.minZ,box.maxZ);
+            const auto d=_mm_add_ps(_mm_add_ps(x,y),_mm_add_ps(z,_mm_loadu_ps(plane.w)));
+            keep&=~unsigned(_mm_movemask_ps(_mm_cmplt_ps(d,_mm_setzero_ps())));
+            if (!keep) break;
+        }
+        ++stats.roomSections;
+        complete&=keep;
+        for (unsigned m=keep;m;m&=m-1) {
+            const unsigned v=__builtin_ctz(m);
+            part.next[v]=head[v];
+            head[v]=uint16_t(i+1);
+            ++stats.sectionViews;
+        }
+        for (unsigned m=views&~keep;m;m&=m-1) {
+            ++stats.skippedSections;
+            stats.skippedTriangles+=part.summary.triangles+
+                                    mesh.draws()[part.summary.first].indexCount/3;
+        }
+    }
+    for (;complete;complete&=complete-1) head[__builtin_ctz(complete)]=0xffff;
+}
+
 bool Scene::nearestLight(Instance &object, Float4 &direction) const
 {
     if (!movingCount || !object.mesh->lighting) return false;

@@ -46,6 +46,7 @@ struct SceneStats {
     unsigned meshSequences, interiorRuns, breakableRuns;
     unsigned residentProps, visibleProps, animatedProps;
     unsigned propNodeTests, skippedLinks;
+    unsigned roomSections, sectionViews, skippedSections, skippedTriangles;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
 
@@ -65,6 +66,8 @@ struct MeshLayer {
         unsigned words=0;
         MeshRun summary{};
         bool lit=false;
+        // One-based next visible room section per camera. Zero ends the list.
+        uint16_t next[4]{};
     };
     struct LinkStats { unsigned linearLinks=0, sharedBases=0, staticRuns=0, callWords=0; };
     std::unique_ptr<uint32_t[]> calls;
@@ -175,6 +178,7 @@ public:
     }
     SceneStats stats{};
     unsigned visibleViews(const Bounds &box,unsigned mask);
+    void selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,unsigned views);
     const View &view(unsigned camera) const { return cameras[camera].view; }
     void clearLights() { movingCount=0; }
     void addLight(MovingLight light) { if (movingCount<32) moving[movingCount++]=light; }
@@ -193,6 +197,8 @@ public:
     bool replayScenery(Commands &commands,ScenerySpan *spans,unsigned base,unsigned entry,
                        Clip clip,unsigned camera,unsigned pass);
 private:
+    bool replayRange(Commands &commands,const Visit &visit,const MeshLayer &layer,
+                     const MeshLayer::Range &span);
     bool beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
                      unsigned camera,unsigned pass,MaterialKey initial);
     bool submit(Commands &commands,const MeshLayer &layer,const Visit &visit,

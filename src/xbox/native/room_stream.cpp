@@ -555,6 +555,24 @@ bool Scene::replay(Commands &commands,const Visit &visit,unsigned pass,bool fadi
     const auto &span=*visit.object->ranges[pass];
     if (!span.count) return true;
     const auto &layer=visit.object->layers[fading ? 1 : pass];
+    if (!pass && !fading && layer.parts && !visit.object->mesh->jointCount &&
+        visit.object->mesh->draws()[span.summary.first].shader==Shader::Room) {
+        unsigned section=span.next[visit.camera];
+        if (section!=0xffff) {
+            while (section) {
+                const auto &part=layer.parts[section-1];
+                if (!replayRange(commands,visit,layer,part)) return false;
+                section=part.next[visit.camera];
+            }
+            return true;
+        }
+    }
+    return replayRange(commands,visit,layer,span);
+}
+
+bool Scene::replayRange(Commands &commands,const Visit &visit,const MeshLayer &layer,
+                        const MeshLayer::Range &span)
+{
     if (!submit(commands,layer,visit,span)) return false;
     ++stats.meshSequences;
     stats.interiorRuns+=span.count-1;

@@ -188,7 +188,8 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
             const bool separate=i>=n && i<n+count && models[i-n].separateParts;
             for (unsigned layer=0;layer<2;++layer)
                 if (!layers[2*i+layer].link(*assets[i].mesh,textures,layer,available,
-                                           i==n+count,separate,streamStats,materialBank,materialIndex))
+                                           i==n+count,separate || (i<n && !layer),
+                                           streamStats,materialBank,materialIndex))
                     return false;
         }
         available+=materialIndex.bytes;
@@ -634,6 +635,12 @@ bool World::prepareLists(unsigned memberships)
         prepared[i]={};
         prepared[i].source.layers=layers.get()+2*i;
         if (!scene.include(i,views)) return false;
+        Clip apertures[4]{};
+        for (unsigned m=views;m;m&=m-1) {
+            const unsigned v=__builtin_ctz(m);
+            apertures[v]=rooms.visibility(v,roomId).clip;
+        }
+        scene.selectRoom(*assets[i].mesh,layers[2*i],apertures,views);
         // Keep authored props, dynamic actors and room geometry in their
         // original order. Both passes address this same sequence.
         unsigned group=0,lanes=0,groupFirst=0,live=list.head;

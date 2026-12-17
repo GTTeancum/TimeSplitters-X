@@ -310,6 +310,52 @@ def draw_packets(draws, indices):
     return packets
 
 
+def room_sections(ordered, vertices, indices):
+    """Bound consecutive opaque triangles without reordering depth ties."""
+    draws, parts, boxes = bytearray(), bytearray(), bytearray()
+    first, points = 0, []
+    limit = 128 * 3
+
+    def finish():
+        nonlocal first
+        if not points:
+            return
+        axes = tuple(zip(*points))
+        boxes.extend(struct.pack("<6f", *(fn(axis) for fn in (min, max) for axis in axes)))
+        parts.extend(struct.pack("<12xHH", first, len(draws)//32-first))
+        first = len(draws)//32
+        points.clear()
+
+    for pos in range(0, len(ordered), 32):
+        record = ordered[pos:pos+32]
+        if record[29]:
+            # Translucency and breakable panes share the final part.
+            finish()
+            struct.pack_into("<H", record, 30, len(parts)//16)
+            draws.extend(record)
+            continue
+        vb, ib, _, count = struct.unpack_from("<IIHH", record, 16)
+        if not count or count % 3:
+            raise ValueError("Invalid opaque room draw")
+        # Prefer material boundaries when the current section is nearly full.
+        if len(points) >= 3*limit//4 and len(points)+count > limit:
+            finish()
+        while count:
+            take = min(count, limit-len(points))
+            for index in struct.unpack_from(f"<{take}H", indices, ib):
+                points.append(struct.unpack_from("<3f", vertices, vb+28*index))
+            struct.pack_into("<I", record, 20, ib)
+            struct.pack_into("<H", record, 26, take)
+            struct.pack_into("<H", record, 30, len(parts)//16)
+            draws.extend(record)
+            ib += 2*take
+            count -= take
+            if len(points) == limit:
+                finish()
+    finish()
+    return draws, parts, boxes
+
+
 def append_glass(data, textures, room, part, vertices, indices, draws, low, high):
     root, = struct.unpack_from("<I", data, 4)
     table, = struct.unpack_from("<I", data, root + room*44 + 16)
@@ -463,19 +509,18 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
                     ordered.extend(draws[pos:pos+32])
                     struct.pack_into("<H", ordered, len(ordered)-8, len(room_pool))
                     struct.pack_into("<H", ordered, len(ordered)-2, 0)
-        draws = ordered
-        parts = 1
-        hierarchy = bytearray(struct.pack("<12xHH", 0, len(draws)//32))
+        draws, hierarchy, boxes = room_sections(ordered, vertices, indices)
     if shapes:
         draws, vertices, indices, spatial = actor_geometry(draws, vertices, indices)
     else:
         spatial = ambient_index(draws, vertices, indices) if room else bytes(8)
     if world_space:
-        first = len(draws)//32
-        groups = append_glass(data, textures, room, parts, vertices, indices, draws, low, high)
-        if groups:
-            hierarchy.extend(struct.pack("<12xHH", first, groups))
-            parts += 1
+        spatial += boxes
+        parts = len(hierarchy)//16
+        append_glass(data, textures, room, parts, vertices, indices, draws, low, high)
+        first = next((i//32 for i in range(0, len(draws), 32) if draws[i+29]), len(draws)//32)
+        hierarchy.extend(struct.pack("<12xHH", first, len(draws)//32-first))
+        parts += 1
     indices = draw_packets(draws, indices)
     result = bytearray(32) + hierarchy + draws
     result.extend(skeleton)
@@ -695,7 +740,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSG", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMSH", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

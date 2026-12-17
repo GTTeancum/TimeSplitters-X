@@ -11,7 +11,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSG",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSH",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -122,6 +122,7 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
         reinterpret_cast<const uint8_t *>(m->shapes())-static_cast<const uint8_t *>(storage)
         +shapes*sizeof(PartShape)+sizeof(float)>m->vertexStart)) return nullptr;
     unsigned channels[128]{};
+    if (room && shapes) return nullptr;
     if (shapes) {
         constexpr int parents[]={-1,0,1,2,3,4,5,2,7,8,9,2,0,12,13,0,15,16};
         if (m->jointCount<18 || !std::isfinite(*m->shapeReach()) || *m->shapeReach()<0)
@@ -159,8 +160,10 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
     for (unsigned i = 0; i < m->partCount; ++i) {
         const auto &part = m->parts()[i];
         if (part.first != next || part.count > m->drawCount - next) return nullptr;
+        if (room && i+1<m->partCount && !part.count) return nullptr;
         for (unsigned j = 0; j < part.count; ++j) {
             const auto &d = m->draws()[next++];
+            if (room && d.layer!=unsigned(i+1==m->partCount)) return nullptr;
             if (d.glassGroup() && (d.glassGroup()!=++glass || i+1!=m->partCount ||
                 d.layer!=1 || d.vertexCount>128 || d.vertexCount%4 ||
                 d.indexCount!=6*(d.vertexCount/4))) return nullptr;
@@ -177,7 +180,13 @@ Mesh *MeshArchive::load(MeshLocation loc, void *storage, uint32_t capacity, bool
     if (uint64_t(start)+sizeof(AmbientIndex)>m->vertexStart) return nullptr;
     const auto &tree = m->ambient();
     if (uint64_t(start)+sizeof(AmbientIndex)+uint64_t(tree.count)*sizeof(AmbientNode)+
-        uint64_t(tree.faces)*sizeof(AmbientFace)>m->vertexStart) return nullptr;
+        uint64_t(tree.faces)*sizeof(AmbientFace)+
+        (room ? (m->partCount-1)*sizeof(LocalBounds) : 0)>m->vertexStart) return nullptr;
+    if (room) for (unsigned i=0;i+1<m->partCount;++i) {
+        const auto &box=m->roomBoxes()[i];
+        if (!(box.minX<=box.maxX && box.minY<=box.maxY && box.minZ<=box.maxZ))
+            return nullptr;
+    }
     unsigned covered=0;
     for (unsigned i=0;i<tree.count;++i) {
         const auto &node=tree.nodes()[i];

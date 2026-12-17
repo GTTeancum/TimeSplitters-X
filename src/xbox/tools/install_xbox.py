@@ -85,7 +85,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+4*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMSG")
+    count, offset, stride = header(geometry, "<4sIII", b"XMSH")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -196,10 +196,33 @@ def check_install(stage):
                     parts, joints, lighting, draws = struct.unpack("<4I", src.read(16))
                     if not 0 < parts <= 65535 or joints or lighting or draws > 65535:
                         raise ValueError(f"Invalid static room {room} for {path.name}")
-                    src.seek(entries[asset, room]+32+16*parts)
+                    vertex_start, = struct.unpack("<I", src.read(4))
+                    src.seek(entries[asset, room]+32)
+                    hierarchy = list(struct.iter_unpack("<12xHH", src.read(16*parts)))
                     data = src.read(32*draws)
                     if len(data) != 32*draws or any(shader != 1 for shader in data[28::32]):
                         raise ValueError(f"Invalid room shader in {path.name} room {room}")
+                    # Room meshes have no rig or skeletal shape records.
+                    rig, shapes, nodes, faces = struct.unpack("<I24xIII", src.read(40))
+                    end = src.tell()-entries[asset, room]+24*nodes+4*faces+24*(parts-1)
+                    if rig or shapes or end>vertex_start or len(hierarchy)!=parts:
+                        raise ValueError(f"Invalid room bounds in {path.name} room {room}")
+                    covered = 0
+                    for section, (first, length) in enumerate(hierarchy):
+                        if first != covered or first+length > draws:
+                            raise ValueError(f"Invalid section in {path.name} room {room}")
+                        covered += length
+                        opaque = section < parts-1
+                        indices = 0
+                        for pos in range(first*32, covered*32, 32):
+                            size, layer, part = struct.unpack_from("<HxBH", data, pos+26)
+                            if part != section or layer != int(not opaque) or not size or size % 3:
+                                raise ValueError(f"Invalid section draw in {path.name} room {room}")
+                            indices += size
+                        if opaque and not 0 < indices <= 128*3:
+                            raise ValueError(f"Invalid opaque section in {path.name} room {room}")
+                    if covered != draws:
+                        raise ValueError(f"Unassigned room draws in {path.name} room {room}")
                     groups = 0
                     for group, verts, indices, layer, part in struct.iter_unpack("<12xI8xHHxBH", data):
                         if not group:
@@ -233,7 +256,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-18")):
+                                                b"TSX-NATIVE-19")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
