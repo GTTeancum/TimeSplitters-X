@@ -413,13 +413,16 @@ bool Geometry::radarMarkers(Commands &out,ConstantPacket &sizes)
 {
     // All markers share the same pixel footprint and opacity. Corner Y
     // runs upwards in the resident quad, while HUD coordinates run down.
-    constexpr unsigned words=7;
+    constexpr unsigned words=11;
     if (!out.corners || !out.reserve(23+words+3)) return false;
     bindCorners(out);
     sizes.shared=true;
     return sharedCommands(out,&sizes,words,[&] {
-        const Float4 size{2*outputMode.y,-float(outputMode.height)/224,128.f/255,1};
-        constants(out,67,&size,1);
+        // radarspot.qpm stores the five-texel disc in the upper left of
+        // a 16x8 surface. Keep the full quad UVs for world billboards.
+        const Float4 rows[]={{2*outputMode.y,-float(outputMode.height)/224,128.f/255,1},
+                             {5.f/16,5.f/8,1,1}};
+        constants(out,67,rows,2);
     });
 }
 

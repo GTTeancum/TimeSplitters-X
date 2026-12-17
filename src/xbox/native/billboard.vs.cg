@@ -18,6 +18,6 @@ Output main(Input v, uniform float4 k[93] : C0)
     float3 base=center.xyz*k[28].xyz+k[29].xyz;
     o.position=float4(base.xy+v.corner.xy*screen.xy,base.z,k[34].y);
     o.color=float4(tint.rgb,screen.z);
-    o.tex=v.tex;
+    o.tex=v.tex*k[68];
     return o;
 }
