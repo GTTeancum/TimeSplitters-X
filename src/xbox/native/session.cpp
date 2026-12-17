@@ -26,14 +26,14 @@ constexpr LevelSound ambience[]{
 // Collect only mode-enabled placements during load. Each active source
 // needs a voice even when several instances use the same resident PCM.
 struct SceneSounds {
-    struct Source { uint16_t cue; Point position; float range; };
+    struct Source { uint16_t cue; Point position; float range; const Point *tracked; };
     Source sources[Audio::sourceLimit];
     unsigned count=0;
 
-    bool add(uint16_t cue,Point position,float range)
+    bool add(uint16_t cue,Point position,float range,const Point *tracked=nullptr)
     {
         if (count==Audio::sourceLimit) return false;
-        sources[count++]={cue,position,range};
+        sources[count++]={cue,position,range,tracked};
         return true;
     }
 
@@ -41,6 +41,10 @@ struct SceneSounds {
     {
         for (const auto &s:ambience)
             if (s.map==level.number() && !add(s.cue,s.source,s.range)) return false;
+        for (unsigned i=0;i<level.vehicleCount();++i) {
+            const auto &v=level.vehicle(i);
+            if (v.route->model==312 && !add(26,v.position,180,&v.position)) return false;
+        }
         for (unsigned i=0;i<level.propCount();++i) {
             const auto *p=level.prop(i);
             if (!p) continue;
@@ -146,7 +150,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     gain = sound.effects;
     for (unsigned i=0;i<scene.count;++i) {
         const auto &s=scene.sources[i];
-        if (!audio.ambience(s.cue,gain,match.local(),s.position,s.range)) ++counters.missedCues;
+        if (!audio.ambience(s.cue,gain,match.local(),s.position,s.range,s.tracked)) ++counters.missedCues;
     }
     listener = notify;
     recipient = context;
@@ -302,6 +306,14 @@ void Session::closeSegment()
         "[TS:ambience] loops=%u gainUpdates=%u silentSourceFrames=%u errors=%u\n",
         a.loops,a.loopUpdates,a.loopSilent,a.loopErrors);
     if (loops>0 && unsigned(loops)<sizeof line) xboxLogWrite(line,unsigned(loops));
+    for (unsigned i=0;i<match.map().vehicleCount();++i) {
+        const auto &v=match.map().vehicle(i);
+        const int size=std::snprintf(line,sizeof line,
+            "[TS:vehicle] slot=%u model=%u span=%u laps=%u positionCm=%d,%d,%d\n",
+            i,unsigned(v.route->model),v.index-unsigned(v.route->first),v.laps,
+            int(v.position.x*100),int(v.position.y*100),int(v.position.z*100));
+        if (size>0 && unsigned(size)<sizeof line) xboxLogWrite(line,unsigned(size));
+    }
     const int mixer=std::snprintf(line,sizeof line,
         "[TS:audio] services=%u avgServiceUs=%u peakServiceUs=%u statusChecks=%u retries=%u "
         "fullPoolChecks=%u musicReturns=%u peakReadUs=%u\n",
@@ -433,6 +445,7 @@ FrameTime Session::step()
     time.level += time.elapsed;
     if (!paused) {
         if (match.advanceDoors(time.elapsed)) effect(45);
+        match.advanceVehicles();
         auto &players = match.local();
         Sweep intent[4]{};
         unsigned moving=0;

@@ -267,6 +267,73 @@ def last_stand(image, number, setup, ids, path):
         out.write(sites+waves+steps)
 
 
+def vehicle_paths(image, number, story, setup):
+    # The two taxis are explicitly story-only even though the arcade
+    # setup contains their records. Compile relative paths into world
+    # coordinates and signed circular arcs, with one link for each lap.
+    routes, spans = bytearray(), bytearray()
+    if number == 27 and not story:
+        return routes, spans
+    for i in range(setup[19]):
+        mask, model, relative, base, count, *options = image.read("8I", setup[18]+32*i)
+        if model not in (311, 312) or relative != 1 or any(options) or not 3 <= count <= 64:
+            raise ValueError("Unsupported vehicle path")
+        first = len(spans)//76
+        reset = False
+        indices = {}
+        for j in range(count):
+            op, x, y, z, angle, radius, axis, speed, pitch, roll, offset = image.read(
+                "I10f", base+44*j)
+            if j == count-1:
+                if op not in (5, 7):
+                    raise ValueError("Unterminated vehicle route")
+                # The helicopter resumes the first arc at its current
+                # speed. Taxis also repeat the initial placement.
+                loop = indices[0 if op == 5 else int(offset)]
+                repeat_placement = op == 5
+                break
+            indices[j] = len(spans)//76
+            if op == 6:
+                origin = (x, y, z)
+                heading = angle
+                # Placement initializes the two tilt channels in the
+                # opposite order from subsequent steering targets.
+                initial = (speed, roll, pitch, offset)
+                reset = True
+                continue
+            if not j or op not in (0, 1, 2, 4):
+                raise ValueError("Invalid vehicle segment")
+            turn = signed_radius = 0.
+            delta = (x, y, z)
+            if op in (1, 2):
+                if axis != 90 or radius <= 0:
+                    raise ValueError("Invalid vehicle arc")
+                sign = 1 if op == 1 else -1
+                turn = math.radians(sign*((sign*(angle-heading)) % 360))
+                signed_radius = sign*radius
+                a = math.radians(heading)
+                delta = (signed_radius*(math.cos(a)-math.cos(a+turn)), 0.,
+                         signed_radius*(math.sin(a+turn)-math.sin(a)))
+                length = radius*abs(turn)
+            elif op == 4:
+                length = speed
+            else:
+                length = math.hypot(*delta)
+            if not length > 0:
+                raise ValueError("Empty vehicle segment")
+            spans.extend(struct.pack("<18fI", *origin, *delta, math.radians(heading), turn,
+                                     signed_radius, length, speed, pitch, roll, offset,
+                                     *initial, int(reset) | (2 if op == 4 else 0)))
+            reset = False
+            origin = tuple(a+b for a, b in zip(origin, delta))
+            if turn:
+                heading = angle
+        routes.extend(struct.pack("<6I48s", mask, model, first, len(spans)//76, loop,
+                                  repeat_placement,
+                                  image.model(model)[2]))
+    return routes, spans
+
+
 def level_file(image, number, story, setup, data, path, boxes):
     title, code, tune, sky, glow, color = image.read("IIIiII", 0x333920+24*(number-1))
     if code != number:
@@ -331,12 +398,13 @@ def level_file(image, number, story, setup, data, path, boxes):
             zone = x, z, radius, grace
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
-    header = struct.pack("<4s5I9I4f48s", b"XLVB", number, int(story), title, tune, clear,
+    routes, spans = vehicle_paths(image, number, story, setup)
+    header = struct.pack("<4s5I9I4f48sII", b"XLVC", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
-                         *zone, sky_asset)
+                         *zone, sky_asset, len(routes)//72, len(spans)//76)
     with path.open("xb") as out:
-        out.write(header+pads+arcs+starts+props+pickups+escort+pickup_catalog(image, number))
+        out.write(header+pads+arcs+starts+props+pickups+escort+routes+spans+pickup_catalog(image, number))
 
 
 def hud_fonts(image, path):

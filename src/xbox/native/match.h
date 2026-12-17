@@ -108,6 +108,7 @@ class Match {
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     bool advanceDoors(unsigned ticks);
+    void advanceVehicles() { level.advanceVehicles(); }
     bool mansionEncounter(unsigned active);
     bool interact(unsigned player);
     bool setDoor(unsigned id,bool open,bool locked);

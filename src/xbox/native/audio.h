@@ -36,7 +36,9 @@ public:
     using Handle = uint32_t;
     void beginFrame();
     bool event(unsigned cue,float gain,const LocalPlayers &players,const Point *source);
-    bool ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range);
+    // A tracked position must live until the scene's next preload.
+    bool ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range,
+                  const Point *tracked=nullptr);
     void listeners(const LocalPlayers &players);
     Handle play(unsigned cue, SoundLevel level, unsigned priority);
     bool update(Handle sound, SoundLevel level);

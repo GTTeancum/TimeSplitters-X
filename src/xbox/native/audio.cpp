@@ -206,6 +206,7 @@ struct Audio::Mixer {
         Point source;
         float gain,range;
         SoundLevel last;
+        const Point *tracked;
     } emitters[sourceLimit]{};
     unsigned emitterCount=0;
     uint32_t started[(CueCount+31)/32]{};
@@ -443,7 +444,8 @@ SoundLevel Audio::spatial(float gain,const LocalPlayers &players,const Point &po
     return level;
 }
 
-bool Audio::ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range)
+bool Audio::ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range,
+                     const Point *tracked)
 {
     if (!mixer || mixer->emitterCount>=sourceLimit || !(range>0)) return false;
     auto &m=*mixer;
@@ -453,7 +455,7 @@ bool Audio::ambience(unsigned cue,float gain,const LocalPlayers &players,const P
     // Some authored sources use a short blank sample with a normal end.
     // Let it expire. Only the bank's actual repeating regions stay resident.
     if (m.table[cue].loop!=NoLoop) {
-        m.emitters[m.emitterCount++]={voice,source,gain,range,level};
+        m.emitters[m.emitterCount++]={voice,source,gain,range,level,tracked};
         ++m.stats.loops;
     }
     return true;
@@ -465,7 +467,7 @@ void Audio::listeners(const LocalPlayers &players)
     auto &m=*mixer;
     for (unsigned i=0;i<m.emitterCount;++i) {
         auto &e=m.emitters[i];
-        const auto level=spatial(e.gain,players,e.source,e.range,true);
+        const auto level=spatial(e.gain,players,e.tracked ? *e.tracked : e.source,e.range,true);
         if (!level.reach) ++m.stats.loopSilent;
         // The APU keeps sample phase even while the listener is out of range.
         if (level.reach==e.last.reach && level.pan==e.last.pan) continue;

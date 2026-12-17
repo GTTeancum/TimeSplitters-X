@@ -1,9 +1,72 @@
 #include "level.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <new>
 
 namespace tsx {
+namespace {
+float signedAngle(float degrees)
+{
+    return degrees>=180 ? degrees-360 : degrees;
+}
+}
+
+void Vehicle::enter(unsigned next)
+{
+    index=next;
+    traveled=0;
+    const auto &s=spans[index];
+    if ((s.flags&1) && (!laps || next!=route->loop || route->repeatPlacement)) {
+        ticks=0;
+        attitude=s.initial;
+        position=s.origin;
+        yaw=s.heading+signedAngle(attitude.offset)*.01745329252f;
+    }
+}
+
+void Vehicle::advance()
+{
+    // Speed changes during a segment. Carry the unused distance through
+    // boundaries in this same 60 Hz tick, including the lap link.
+    ++ticks;
+    float distance=(attitude.speed ? attitude.speed : 1.f)*.9f/60.f;
+    while (distance>0) {
+        const auto &s=spans[index];
+        const float left=s.length-traveled;
+        const bool finish=distance>left;
+        const float fraction=finish ? 1.f : distance/left;
+        traveled+=finish ? left : distance;
+        distance=finish ? distance-left : 0;
+        const float t=finish ? 1.f : traveled/s.length;
+        const float heading=s.heading+t*s.turn;
+        if (!(s.flags&2)) {
+            attitude.speed+=fraction*(s.target.speed-attitude.speed);
+            auto angle=[fraction](float a,float b) {
+                a=signedAngle(a);
+                return a+fraction*(signedAngle(b)-a);
+            };
+            attitude.pitch=angle(attitude.pitch,s.target.pitch);
+            attitude.roll=angle(attitude.roll,s.target.roll);
+            attitude.offset=angle(attitude.offset,s.target.offset);
+        }
+        yaw=heading+signedAngle(attitude.offset)*.01745329252f;
+        if (s.turn && !finish) {
+            position={s.origin.x+s.radius*(std::cos(s.heading)-std::cos(heading)),
+                      s.origin.y,
+                      s.origin.z+s.radius*(std::sin(heading)-std::sin(s.heading))};
+        } else {
+            position={s.origin.x+t*s.delta.x,s.origin.y+t*s.delta.y,s.origin.z+t*s.delta.z};
+        }
+        if (finish) {
+            if (index+1==route->end) { ++laps; enter(route->loop); }
+            else enter(index+1);
+        }
+    }
+    if (route->model==311)
+        position.y+=std::sin(ticks*.05f)*(30-attitude.speed)/30*.08f;
+}
+
 uint32_t Random::next()
 {
     // The game rotates a 33-bit state, including carry from the seed.
@@ -26,7 +89,8 @@ uint32_t Rules::spawnMask() const
 
 bool Level::open(unsigned number, Rules settings, unsigned budget)
 {
-    static_assert(sizeof(Header)==124 && sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
+    static_assert(sizeof(Header)==132 && sizeof(VehicleRoute)==72 && sizeof(VehicleSpan)==76 &&
+                  sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
                   sizeof(Start)==12 && sizeof(PropLocation)==108 && sizeof(PickupLocation)==44);
     if (!number || number>28 || !settings.creationMask()) return false;
     const bool story = settings.mode==7 && number!=1;
@@ -45,13 +109,15 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(EquipmentRule)==64 && sizeof(ViewModel)==108 && sizeof(Catalog)==9612);
-    if (std::memcmp(h->magic,"XLVB",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    if (std::memcmp(h->magic,"XLVC",4) || h->level!=number || h->story!=story || h->sky[47] ||
+        h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
         h->nodes>65535 || h->starts>256 || h->set>=18 || h->pickups>32767 ||
         sizeof(Header)+sizeof(Catalog)+uint64_t(h->nodes)*sizeof(Waypoint)+uint64_t(h->arcs)*sizeof(Connection)+
         uint64_t(h->starts)*sizeof(Start)+uint64_t(h->props)*sizeof(PropLocation)+
-        uint64_t(h->pickups)*sizeof(PickupLocation)+4u*h->escortCount!=unsigned(size)) return false;
+        uint64_t(h->pickups)*sizeof(PickupLocation)+4u*h->escortCount+
+        h->routes*sizeof(VehicleRoute)+h->spans*sizeof(VehicleSpan)!=unsigned(size)) return false;
     auto *points = reinterpret_cast<Waypoint *>(h+1);
     auto *links = reinterpret_cast<Connection *>(points+h->nodes);
     auto *places = reinterpret_cast<Start *>(links+h->arcs);
@@ -59,7 +125,23 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     auto *items = reinterpret_cast<PickupLocation *>(objects+h->props);
     const auto *route = reinterpret_cast<const uint32_t *>(items+h->pickups);
     for (unsigned i=0; i<h->escortCount; ++i) if (route[i]>=h->nodes) return false;
-    const auto *table = reinterpret_cast<const Catalog *>(route+h->escortCount);
+    const auto *paths=reinterpret_cast<const VehicleRoute *>(route+h->escortCount);
+    const auto *spans=reinterpret_cast<const VehicleSpan *>(paths+h->routes);
+    const auto *table = reinterpret_cast<const Catalog *>(spans+h->spans);
+    unsigned first=0;
+    for (unsigned i=0;i<h->routes;++i) {
+        const auto &r=paths[i];
+        if (r.first!=first || r.loop<first || r.loop>=r.end || r.end>h->spans || r.repeatPlacement>1 ||
+            (r.model!=311 && r.model!=312) || !r.asset[0] || r.asset[47] ||
+            !(spans[first].flags&1)) return false;
+        for (;first<r.end;++first) {
+            const auto &s=spans[first];
+            if (!(s.length>=.001f && s.length<10000 && s.initial.speed>0 &&
+                  s.initial.speed<=100 && s.target.speed>0 && s.target.speed<=100) ||
+                s.flags>3) return false;
+        }
+    }
+    if (first!=h->spans) return false;
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
     for (unsigned i=0;i<33;++i) {
@@ -112,6 +194,14 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     pickups=items;
     escort=route;
     catalog=table;
+    moving=0;
+    for (unsigned i=0;i<h->routes;++i) if (paths[i].modes&settings.creationMask()) {
+        auto &v=vehicles[moving++];
+        v={};
+        v.route=paths+i;
+        v.spans=spans;
+        v.enter(paths[i].first);
+    }
     rules=settings;
     bytes=unsigned(size);
     return true;

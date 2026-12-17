@@ -32,6 +32,27 @@ struct Waypoint {
 struct Connection { uint16_t from, to, link, flags; };
 struct Start { uint32_t modes, waypoint, roles; };
 struct DefendZone { float x, z, radius, graceSeconds; };
+struct VehicleRoute {
+    uint32_t modes, model, first, end, loop, repeatPlacement;
+    char asset[48];
+};
+struct VehicleSpan {
+    Point origin, delta;
+    float heading, turn, radius, length;
+    struct Attitude { float speed, pitch, roll, offset; } target, initial;
+    uint32_t flags;
+};
+struct Vehicle {
+    const VehicleRoute *route;
+    const VehicleSpan *spans;
+    unsigned index, ticks, laps;
+    float traveled;
+    VehicleSpan::Attitude attitude;
+    Point position;
+    float yaw;
+    void enter(unsigned next);
+    void advance();
+};
 struct PropLocation {
     static constexpr uint32_t barrelPlacement=0x80000000u;
     uint32_t modes, model, kind, flags;
@@ -116,6 +137,7 @@ class Level {
         uint32_t escortCount;
         DefendZone zone;
         char sky[48];
+        uint32_t routes, spans;
     };
     std::unique_ptr<uint8_t[]> memory;
     const Header *header = nullptr;
@@ -126,6 +148,8 @@ class Level {
     const PickupLocation *pickups = nullptr;
     const uint32_t *escort = nullptr;
     const Catalog *catalog = nullptr;
+    Vehicle vehicles[2]{};
+    unsigned moving=0;
     Rules rules{};
     char geometry[48]{};
     bool located = false;
@@ -135,6 +159,9 @@ public:
     bool open(unsigned number, Rules settings, unsigned budget);
     bool locate(const World &world);
     unsigned residentBytes() const { return bytes; }
+    unsigned vehicleCount() const { return moving; }
+    const Vehicle &vehicle(unsigned i) const { return vehicles[i]; }
+    void advanceVehicles() { for (unsigned i=0;i<moving;++i) vehicles[i].advance(); }
     const char *background() const { return geometry; }
     const char *sky() const { return header && header->sky[0] ? header->sky : nullptr; }
     uint32_t clearColor() const { return header->color; }
