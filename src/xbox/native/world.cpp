@@ -394,7 +394,7 @@ bool World::prepareLists(unsigned memberships)
             const unsigned mask=views&member.views&item.views;
             if (!mask) continue;
             if (!item.source.mesh) {
-                if (!item.plan(objects[id])) return false;
+                if (!item.plan(objects[id],scene.stats)) return false;
                 if (objects[id].carried) for (unsigned pass:item.passes)
                     scene.stats.carriedPlans+=unsigned(bool(pass&2))+unsigned(bool(pass&4));
             }
@@ -602,6 +602,12 @@ bool World::draw(Commands &out, unsigned camera)
                     const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
                     ++scene.stats.roomVisits;
                     const unsigned mask=item.passes[layer];
+                    if (item.source.actor && item.source.actor->passes &&
+                        item.source.actor->passes[layer].words) {
+                        if (!scene.replayActor(out,{&item.source,clip,camera},object.carried,layer,mask))
+                            return false;
+                        continue;
+                    }
                     if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},item.fading ? 0 : layer,
                                                   item.fading)) return false;
                     for (unsigned hands=mask>>1;hands;hands&=hands-1) {

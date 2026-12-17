@@ -201,6 +201,7 @@ class Roster {
     MotionBank bank;
     Session &session;
     std::unique_ptr<Character[]> actors;
+    std::unique_ptr<ActorStream[]> actorPasses;
     std::unique_ptr<Placement[]> objects;
     std::unique_ptr<Collector[]> collectors;
     unsigned local = 0, count = 0, extraCapacity = 0;

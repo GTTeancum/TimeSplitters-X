@@ -35,6 +35,7 @@ struct SceneStats {
     unsigned dynamicLit, actorDraws, paletteLoads, residentWords, palettePackets, paletteReplays;
     unsigned visibleRooms, roomRuns, compiledDraws, characterRuns, characterDraws, carriedPasses;
     unsigned carriedPlans;
+    unsigned actorStreams, actorCopies, actorRelinks, actorOverflow;
     unsigned glassPackets, glassReplays, glassSkipped;
     unsigned memberships, passEntries, modelRuns, modelDraws, linkedWords;
     unsigned scheduledObjects, drawBlocks, propOwners, duplicatePropRooms;
@@ -98,7 +99,7 @@ struct Prepared {
     uint8_t views;
     bool considered, fading;
     uint8_t passes[2]; // Body, first hand, second hand in submission order.
-    bool plan(const Instance &object);
+    bool plan(const Instance &object,SceneStats &stats);
 };
 struct Visit {
     const DrawSource *object;
@@ -153,9 +154,13 @@ public:
     bool include(unsigned object, unsigned views, Animate animate=nullptr,
                  void *context=nullptr, unsigned slot=0);
     bool replay(Commands &commands,const Visit &visit,unsigned pass,bool fading=false);
+    bool replayActor(Commands &commands,const Visit &visit,const Carried *held,
+                     unsigned pass,unsigned mask);
     bool replayScenery(Commands &commands,const uint32_t *stream,const MaterialBank &bank,
                        Clip clip,unsigned camera,unsigned pass);
 private:
+    bool beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
+                     unsigned camera,unsigned pass,MaterialKey initial);
     bool submit(Commands &commands, MaterialKey binding, const MeshLayer &layer,
                 const Visit &visit, const Draw &draw,GlassGroup *glass=nullptr);
 };

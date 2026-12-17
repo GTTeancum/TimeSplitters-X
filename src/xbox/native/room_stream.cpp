@@ -125,7 +125,87 @@ bool DrawSource::select(unsigned part)
     return true;
 }
 
-bool Prepared::plan(const Instance &object)
+namespace {
+unsigned viewCount(unsigned mask)
+{
+    unsigned views=0;
+    for (;mask;mask&=mask-1) ++views;
+    return views;
+}
+
+// Both fixed scenery and animated characters use the same flat material
+// and mesh commands. The caller supplies one pose slot per source.
+bool emitRuns(uint32_t *&next,MaterialKey &binding,const DrawSource &source,
+              unsigned layer,unsigned views,SceneStats &stats)
+{
+    const auto &pass=source.layers[layer];
+    const auto &range=*source.ranges[layer];
+    stats.linkedPrograms+=views*range.programChanges;
+    stats.linkedAlphaChanges+=views*range.alphaChanges;
+    bool lit=source.mesh->lighting!=0;
+    for (unsigned i=0;i<range.count;++i) {
+        const auto &run=pass.runs[range.first+i];
+        const auto &draw=source.mesh->draws()[run.first];
+        auto *before=next;
+        ResidentState::transition(next,*pass.bank,binding,run.initial);
+        const unsigned calls=views*unsigned(next-before);
+        stats.materialCalls+=calls;
+        stats.liveStateWords+=calls;
+        *next++=Geometry::drawCall(*source.mesh,draw);
+        binding=run.last;
+        if (source.actor) {
+            stats.characterRuns+=views;
+            stats.characterDraws+=views*run.draws;
+            stats.actorDraws+=views*(1+run.draws);
+        } else {
+            lit|=draw.shader==Shader::Lit;
+            stats.modelRuns+=views;
+            stats.modelDraws+=views*run.draws;
+        }
+        stats.linkedWords+=views*run.linkedWords;
+        stats.draws+=views*(1+run.draws);
+        stats.triangles+=views*(draw.indexCount/3+run.triangles);
+        stats.residentWords+=views*(draw.packetWords()+run.packetWords);
+    }
+    return lit;
+}
+
+void planActor(const Prepared &item,const Carried *held,unsigned layer,SceneStats &stats)
+{
+    auto &stream=item.source.actor->passes[layer];
+    stream.words=0;
+    stream.ready=false;
+    const unsigned mask=item.passes[layer];
+    if (!mask || !(item.views&(item.views-1))) return;
+    auto part=[&](unsigned i)->const DrawSource & {
+        return i ? held->sources[i-1] : item.source;
+    };
+    // A run contributes a mesh call and up to two material changes.
+    // Unusually long ranges use the native mesh submitter directly.
+    unsigned bound=0;
+    for (unsigned m=mask;m;m&=m-1)
+        bound+=1+3*part(__builtin_ctz(m)).ranges[layer]->count;
+    if (bound>ActorStream::capacity) { ++stats.actorOverflow; return; }
+    const auto &head=part(__builtin_ctz(mask));
+    MaterialKey binding=head.layers[layer].runs[head.ranges[layer]->first].initial;
+    stream.initial=binding.value;
+    stream.lit=0;
+    const unsigned views=viewCount(item.views);
+    auto *next=stream.calls;
+    for (unsigned m=mask;m;m&=m-1) {
+        const unsigned i=__builtin_ctz(m);
+        stream.slot[i]=uint8_t(next-stream.calls);
+        *next++=0;
+        if (emitRuns(next,binding,part(i),layer,views,stats)) stream.lit|=1u<<i;
+        if (i) stats.carriedPasses+=views;
+    }
+    stream.last=binding.value;
+    stream.words=uint8_t(next-stream.calls);
+    ++stats.actorStreams;
+}
+}
+
+bool Prepared::plan(const Instance &object,SceneStats &stats)
 {
     source.mesh=object.mesh;
     source.colors=&object.lightColors;
@@ -142,8 +222,7 @@ bool Prepared::plan(const Instance &object)
         passes[1]=1;
     }
     auto *held=object.carried;
-    if (!held) return true;
-    for (unsigned hand=0;hand<held->count;++hand) {
+    for (unsigned hand=0;held && hand<held->count;++hand) {
         auto &pose=held->hands[hand];
         auto &child=held->sources[hand];
         child={held->mesh,&pose.root,source.colors,nullptr,&pose.packet,1,held->layers,{}};
@@ -151,6 +230,8 @@ bool Prepared::plan(const Instance &object)
         for (unsigned layer=0;layer<2;++layer)
             if (child.ranges[layer]->count) passes[layer]|=2u<<hand;
     }
+    if (source.actor && source.actor->passes)
+        for (unsigned layer=0;layer<2;++layer) planActor(*this,held,layer,stats);
     return true;
 }
 
@@ -174,35 +255,88 @@ bool SceneryWriter::append(const DrawSource &source,unsigned layer,unsigned mask
         key=group;
         ++stats.sceneryStreams;
     }
-    unsigned views=0;
-    for (;mask;mask&=mask-1) ++views;
+    const unsigned views=viewCount(mask);
     ++stats.sceneryEntries;
     stats.sceneryViews+=views;
     stats.roomVisits+=views;
     stats.sceneryCalls+=views;
-    stats.linkedPrograms+=views*range.programChanges;
-    stats.linkedAlphaChanges+=views*range.alphaChanges;
     *next++=source.sceneryCall;
     MaterialKey binding{stream[2]};
-    for (unsigned i=0;i<range.count;++i) {
-        const auto &run=runs[i];
-        const auto &draw=source.mesh->draws()[run.first];
-        auto *before=next;
-        ResidentState::transition(next,*pass.bank,binding,run.initial);
-        const unsigned calls=views*unsigned(next-before);
-        stats.materialCalls+=calls;
-        stats.liveStateWords+=calls;
-        *next++=Geometry::drawCall(*source.mesh,draw);
-        binding=run.last;
-        stats.modelRuns+=views;
-        stats.modelDraws+=views*run.draws;
-        stats.linkedWords+=views*run.linkedWords;
-        stats.draws+=views*(1+run.draws);
-        stats.triangles+=views*(draw.indexCount/3+run.triangles);
-        stats.residentWords+=views*(draw.packetWords()+run.packetWords);
-    }
+    emitRuns(next,binding,source,layer,views,stats);
     stream[0]=unsigned(next-stream)-header;
     stream[2]=binding.value;
+    return true;
+}
+
+bool Scene::beginStream(Commands &commands,const MaterialBank &bank,Clip clip,
+                        unsigned camera,unsigned pass,MaterialKey initial)
+{
+    if (camera>=cameraCount) return false;
+    if (currentCamera!=camera && !Geometry::setView(commands,cameras[camera].view)) return false;
+    currentCamera=camera;
+    unsigned calls=0;
+    auto *before=commands.cursor;
+    if (!materials.bind(commands,bank,initial,bank.raster[pass],clip,calls)) return false;
+    stats.liveStateWords+=unsigned(commands.cursor-before);
+    stats.materialCalls+=calls;
+    return true;
+}
+
+bool Scene::replayActor(Commands &commands,const Visit &visit,const Carried *held,
+                        unsigned pass,unsigned mask)
+{
+    const auto &body=*visit.object;
+    auto &stream=body.actor->passes[pass];
+    const unsigned words=30+ResidentState::maxWords+stream.words;
+    // A reserve can rewind PFIFO. Only use the short reservation when
+    // all pose calls are live and no new block is needed.
+    if (!stream.ready || stream.generation!=commands.generation || !commands.fits(words)) {
+        const unsigned poses=(mask&1 ? Geometry::actorWords+3 : 0)+
+            viewCount(mask>>1)*(Geometry::modelWords(true)+3);
+        if (!commands.reserve(words+poses)) return false;
+    }
+    if (!beginStream(commands,*body.layers[pass].bank,visit.clip,visit.camera,pass,
+                     {stream.initial})) return false;
+    if (stream.ready && stream.generation==commands.generation) {
+        std::memcpy(commands.cursor,stream.calls,stream.words*sizeof(uint32_t));
+        commands.cursor+=stream.words;
+        stats.paletteReplays+=mask&1;
+        stats.modelReplays+=viewCount(mask>>1);
+        ++stats.actorCopies;
+    } else {
+        if (stream.ready) ++stats.actorRelinks;
+        stream.ready=commands.owner!=nullptr;
+        stream.generation=commands.generation;
+        for (unsigned m=mask;m;) {
+            const unsigned i=__builtin_ctz(m);
+            m&=m-1;
+            const auto &source=i ? held->sources[i-1] : body;
+            auto *start=commands.cursor;
+            if (!i) {
+                if (!Geometry::setActor(commands,*body.actor,*body.colors)) return false;
+                if (commands.cursor-start==1) ++stats.paletteReplays;
+                else ++stats.palettePackets;
+            } else {
+                const bool lit=stream.lit&(1u<<i);
+                if (!Geometry::setModel(commands,*source.pose,lit ? source.colors : nullptr,
+                                        source.packet)) return false;
+                if (commands.cursor-start==1) ++stats.modelReplays;
+                else { ++stats.modelLoads; ++stats.modelPackets; }
+            }
+            // The upload just emitted the first CALL. Patch its CPU copy
+            // for later views and emit only the following resident calls.
+            const auto &packet=i ? *source.packet : body.actor->packet;
+            stream.calls[stream.slot[i]]=packet.call;
+            stream.ready&=packet.call && packet.generation==commands.generation;
+            const unsigned begin=stream.slot[i]+1;
+            const unsigned end=m ? stream.slot[__builtin_ctz(m)] : stream.words;
+            std::memcpy(commands.cursor,stream.calls+begin,(end-begin)*sizeof(uint32_t));
+            commands.cursor+=end-begin;
+        }
+    }
+    if (mask&1) { currentActor=body.actor; ++stats.paletteLoads; }
+    if (mask>>1) { currentJoint=nullptr; modelLit=false; }
+    materials.binding={stream.last};
     return true;
 }
 
@@ -210,14 +344,8 @@ bool Scene::replayScenery(Commands &commands,const uint32_t *stream,const Materi
                           Clip clip,unsigned camera,unsigned pass)
 {
     const unsigned words=stream[0];
-    if (camera>=cameraCount || !commands.reserve(30+ResidentState::maxWords+words)) return false;
-    if (currentCamera!=camera && !Geometry::setView(commands,cameras[camera].view)) return false;
-    currentCamera=camera;
-    unsigned calls=0;
-    auto *before=commands.cursor;
-    if (!materials.bind(commands,bank,{stream[1]},bank.raster[pass],clip,calls)) return false;
-    stats.liveStateWords+=unsigned(commands.cursor-before);
-    stats.materialCalls+=calls;
+    if (!commands.reserve(30+ResidentState::maxWords+words) ||
+        !beginStream(commands,bank,clip,camera,pass,{stream[1]})) return false;
     // Copy into the main stream. A PFIFO subroutine here would nest the
     // resident mesh and material calls and destroy the return address.
     std::memcpy(commands.cursor,stream+SceneryWriter::header,words*sizeof(uint32_t));

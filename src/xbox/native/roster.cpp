@@ -30,6 +30,7 @@ void Roster::end()
     if (!count) return;
     report();
     session.end();
+    actorPasses.reset();
     effects=Effects{};
     flying=0;
     flights.reset();
@@ -66,6 +67,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.dynamic.links>65535-setup.players*(capacity+flightPieces) ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
+    actorPasses.reset();
     objects.reset();
     collectors.reset();
     static_assert(sizeof(Definition)==56);
@@ -94,6 +96,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     plan.dynamic.joints += 32*capacity;
     std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+modelSlots]);
     actors.reset(new(std::nothrow) Character[capacity]{});
+    if (setup.players>1) {
+        actorPasses.reset(new(std::nothrow) ActorStream[2*capacity]);
+        if (!actorPasses) return false;
+    }
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
     collectors.reset(new(std::nothrow) Collector[capacity]{});
     flightPoses.reset(new(std::nothrow) FlightPose[flightPieces]);
@@ -724,6 +730,8 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             !a.pose.evaluate(*mesh,a.sampled,mesh->jointCount)) return false;
         const unsigned mask=!a.active && !a.deathClip ? 0 : i<local ? 15u^(1u<<i) : 15u;
         Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,uint8_t(mask),&a.pose};
+        // A respawn can replace the entire character between frames.
+        a.palette.passes=actorPasses ? actorPasses.get()+2*i : nullptr;
         instance.actor=&a.palette;
         instance.actorClips=a.actorClips;
         instance.sampled=a.sampled;
