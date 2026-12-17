@@ -123,7 +123,7 @@ struct Flight {
     bool settled=false;
     struct Attachment {
         unsigned host=~0u, generation=0, model=0, stage=0, sounds=0;
-        unsigned vertices[3]{};
+        unsigned vertices[3]{}; // Bits 0..15 select a point, bits 16..23 select its pose joint.
         Point weights{}, normal{0,1,0};
         float facing=1, floor=0;
         struct Piece { Point center{}, velocity{}, rotation{}; uint16_t room=0; } clip, core;
@@ -135,6 +135,7 @@ struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
+    unsigned contactBlocks, contactPoints;
     unsigned bursts, rebounds, pulses, affected, obstructed;
     unsigned flightPlacements, flightCrossings;
     unsigned throws, settled, faded, timedThrows, timedBursts;

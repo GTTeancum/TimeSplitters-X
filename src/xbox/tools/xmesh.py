@@ -249,11 +249,11 @@ def ambient_index(draws, vertices, indices):
     return struct.pack("<II", len(nodes)//24, len(faces)) + nodes + refs
 
 
-def actor_geometry(draws, vertices, indices):
+def actor_geometry(draws, vertices, indices, hierarchy, skeleton):
     """Share one joint-addressed vertex pool across the entire character."""
     pool, packed, contacts = {}, bytearray(), bytearray()
     groups = {}
-    # The part table continues to address these ranges in its original order.
+    # The original part table selects these spans before contact conversion.
     # Only the opaque GPU traversal is reordered. Each translucent draw gets
     # its own span so later changes cannot alter the blend order.
     refs = []
@@ -285,8 +285,44 @@ def actor_geometry(draws, vertices, indices):
         batches.extend(struct.pack("<4I2I2H2BH", *material, 0, align(elements, 4),
                                    len(pool), len(ids), 5, layer, 0))
         elements.extend(struct.pack(f"<{len(ids)}H", *ids))
-    for key, first, count in refs:
-        contacts.extend(struct.pack("<3H", slots[key], first, count))
+    # Build a separate, source-ordered CPU topology. Each block poses at
+    # most 64 points. UV seams with identical positions and joints can use
+    # the same contact point even when their GPU vertices differ.
+    outputs = [output for _, output, _ in struct.iter_unpack("<BBh", skeleton[4:])]
+    blocks, payload = [], bytearray()
+    for pos in range(0, len(hierarchy), 16):
+        first, count = struct.unpack_from("<HH", hierarchy, pos+12)
+        start = len(blocks)
+        for key, base, size in refs[first:first+count]:
+            ids = groups[key]
+            cursor = base
+            while cursor < base+size:
+                begin = cursor
+                points, rows, corners = {}, bytearray(), bytearray()
+                while cursor < base+size:
+                    triangle = []
+                    for index in ids[cursor:cursor+3]:
+                        address, = struct.unpack_from("<f", packed, 44*index+40)
+                        joint = outputs[(int(address)-35)//3]
+                        point = bytes(packed[44*index:44*index+12]), joint
+                        triangle.append((point, index))
+                    if len(points) > 61 and len(points.keys() | {p for p, _ in triangle}) > 64:
+                        break
+                    for point, index in triangle:
+                        if point not in points:
+                            points[point] = len(points)
+                            rows.extend(struct.pack("<HB", index, point[1]))
+                        corners.append(points[point])
+                    cursor += 3
+                blocks.append((slots[key], begin, cursor-begin, len(points), len(payload)))
+                payload.extend(rows)
+                payload.extend(corners)
+        if len(blocks) > 65535:
+            raise ValueError("Too many character contact blocks")
+        struct.pack_into("<HH", hierarchy, pos+12, start, len(blocks)-start)
+    for draw, first, count, points, offset in blocks:
+        contacts.extend(struct.pack("<4HI", draw, first, count, points, 12*len(blocks)+offset))
+    contacts.extend(payload)
     return batches, packed, elements, contacts
 
 
@@ -511,7 +547,7 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
                     struct.pack_into("<H", ordered, len(ordered)-2, 0)
         draws, hierarchy, boxes = room_sections(ordered, vertices, indices)
     if shapes:
-        draws, vertices, indices, spatial = actor_geometry(draws, vertices, indices)
+        draws, vertices, indices, spatial = actor_geometry(draws, vertices, indices, hierarchy, skeleton)
     else:
         spatial = ambient_index(draws, vertices, indices) if room else bytes(8)
     if world_space:
@@ -740,7 +776,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMSH", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS2", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

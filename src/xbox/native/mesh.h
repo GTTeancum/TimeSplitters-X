@@ -36,10 +36,21 @@ struct Draw {
 struct RigBone { uint8_t channel, output; int16_t parent; };
 struct LocalBounds { float minX, minY, minZ, maxX, maxY, maxZ; };
 struct PartShape { struct Sphere { float x,y,z,radius; } slots[3]; };
-// Skeletal Part::first/count select contact ranges. Each range refers to
-// the original part's triangles in the shared material index packet.
-struct ActorRange { uint16_t draw, first, count; };
-static_assert(sizeof(ActorRange)==6);
+// draw and first are used only to verify topology at load time. The CPU
+// consumes packed point references followed by byte-sized corner indices.
+struct ActorRange {
+    static constexpr unsigned capacity=64;
+    uint16_t draw, first, count, points;
+    uint32_t offset;
+    const uint8_t *data(const ActorRange *base) const {
+        return reinterpret_cast<const uint8_t *>(base)+offset;
+    }
+    static unsigned reference(const uint8_t *data,unsigned i) {
+        const auto *p=data+3*i;
+        return unsigned(p[0])|(unsigned(p[1])<<8)|(unsigned(p[2])<<16);
+    }
+};
+static_assert(sizeof(ActorRange)==12);
 struct AmbientNode {
     float left, top, right, bottom;
     uint32_t packed, first;
@@ -94,7 +105,7 @@ struct Mesh {
         return reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(this)
                                             + indexStart + d.indexOffset);
     }
-    // CPU contact and ambient queries read exactly the same triangles as NV2A.
+    // Used for geometry validation and static room queries.
     unsigned index(const Draw &d,unsigned i) const {
         const auto *p=packet(d);
         if ((d.indexCount&1) && i+1==d.indexCount) return p[d.packetWords()-4];

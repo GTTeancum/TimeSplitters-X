@@ -307,7 +307,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
                     "[TS:meshCalls] staticRuns=%u callWords=%u\n",
                     world.streamLinks().staticRuns,world.streamLinks().callWords);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
-    unsigned pools=0,vertices=0,materials=0,ranges=0;
+    unsigned pools=0,vertices=0,materials=0,ranges=0,contactBytes=0;
     for (unsigned i=0;const auto *mesh=world.model(i);++i) {
         if (!*mesh->shapeCount()) continue;
         ++pools;
@@ -315,10 +315,11 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
         materials+=mesh->drawCount;
         const auto &last=mesh->parts()[mesh->partCount-1];
         ranges+=last.first+last.count;
+        contactBytes+=mesh->vertices(mesh->draws()[0])-reinterpret_cast<const uint8_t *>(mesh->contacts());
     }
     n=std::snprintf(line,sizeof line,
-                    "[TS:actorMesh] pools=%u vertices=%u materialSpans=%u contactRanges=%u\n",
-                    pools,vertices,materials,ranges);
+                    "[TS:actorMesh] pools=%u vertices=%u materialSpans=%u contactRanges=%u contactBytesAligned=%u\n",
+                    pools,vertices,materials,ranges,contactBytes);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
@@ -374,7 +375,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice)
 int title()
 {
     xboxLogInit();
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-19\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-20\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;

@@ -11,7 +11,7 @@ bool MeshArchive::open()
     auto *f = std::fopen("D:\\geometry.xms", "rb");
     if (!f) return false;
     struct Header { char magic[4]; uint32_t count, directory, stride; } h;
-    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMSH",4) ||
+    if (std::fread(&h, 1, sizeof h, f) != sizeof h || std::memcmp(h.magic,"XMS2",4) ||
         h.stride != 64 || !h.count || h.directory < 16 || h.directory >= 0x80000000u ||
         h.count > (0x7fffffffu - h.directory) / 64 || std::fseek(f,0,SEEK_END) ||
         std::ftell(f) != long(h.directory + h.count * 64)) {
@@ -66,7 +66,11 @@ bool actorRanges(const Mesh &mesh,const unsigned *channels)
     if (!covered) return false;
     const auto *ranges=mesh.contacts();
     const auto offset=reinterpret_cast<const uint8_t *>(ranges)-reinterpret_cast<const uint8_t *>(&mesh);
-    const unsigned capacity=(mesh.vertexStart-offset)/sizeof(ActorRange);
+    const unsigned bytes=mesh.vertexStart-offset;
+    const auto &last=mesh.parts()[mesh.partCount-1];
+    const unsigned capacity=last.first+last.count;
+    if (capacity>bytes/sizeof(ActorRange)) return false;
+    unsigned cursor=capacity*sizeof(ActorRange);
     unsigned next=0;
     for (unsigned i=0;i<mesh.partCount;++i) {
         const auto &part=mesh.parts()[i];
@@ -81,18 +85,35 @@ bool actorRanges(const Mesh &mesh,const unsigned *channels)
         for (unsigned j=0;j<part.count;++j) {
             const auto &span=ranges[next++];
             if (span.draw>=mesh.drawCount || !span.count || span.count%3 ||
-                span.first!=covered[span.draw]) return false;
+                span.first!=covered[span.draw] || !span.points || span.points>ActorRange::capacity ||
+                span.offset!=cursor || span.points*3u+span.count>bytes-cursor) return false;
+            cursor+=span.points*3u+span.count;
             const auto &d=mesh.draws()[span.draw];
             const unsigned end=span.first+span.count;
             if (end>d.indexCount) return false;
             covered[span.draw]=uint16_t(end);
-            for (unsigned k=span.first;k<end;++k) {
-                const unsigned index=mesh.index(d,k);
-                if (index>=d.vertexCount) return false;
+            const auto *data=span.data(ranges);
+            const auto *corners=data+3*span.points;
+            const auto *pool=mesh.vertices(d);
+            for (unsigned k=0;k<span.points;++k) {
+                const unsigned ref=ActorRange::reference(data,k);
+                const unsigned index=ref&65535u,joint=ref>>16;
+                if (index>=d.vertexCount || joint>=mesh.jointCount) return false;
                 float address;
-                std::memcpy(&address,mesh.vertices(d)+44*index+40,4);
-                if (!(address>=35) ||
+                std::memcpy(&address,pool+44*index+40,4);
+                if (!(address>=35) || address!=channels[joint] ||
+                    mesh.rig()[(unsigned(address)-35)/3].output!=joint ||
                     (address!=palette[0] && address!=palette[1] && address!=palette[2])) return false;
+            }
+            for (unsigned k=0;k<span.count;++k) {
+                if (corners[k]>=span.points) return false;
+                const unsigned index=mesh.index(d,span.first+k);
+                const unsigned point=ActorRange::reference(data,corners[k])&65535u;
+                if (index>=d.vertexCount) return false;
+                if (index==point) continue;
+                // A texture seam may use different normals or UVs.
+                const auto *a=pool+44*index,*b=pool+44*point;
+                if (std::memcmp(a,b,12) || std::memcmp(a+40,b+40,4)) return false;
             }
         }
     }

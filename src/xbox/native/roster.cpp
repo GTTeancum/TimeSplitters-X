@@ -372,6 +372,10 @@ void Roster::report() const
         "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
     if (traces>0 && unsigned(traces)<sizeof line) xboxLogWrite(line,unsigned(traces));
+    const int topology=std::snprintf(line,sizeof line,
+        "[TS:contactGeometry] blocks=%u posedPoints=%u corners=%u\n",
+        actions.contactBlocks,actions.contactPoints,3u*actions.triangles);
+    if (topology>0 && unsigned(topology)<sizeof line) xboxLogWrite(line,unsigned(topology));
     const int ui = std::snprintf(line,sizeof line,
         "[TS:hud] views=%u quads=%u batches=%u glyphs=%u textWords=%u frames=%u "
         "radarSources=%u radarDots=%u preparedLabelDraws=%u labelReplays=%u\n",

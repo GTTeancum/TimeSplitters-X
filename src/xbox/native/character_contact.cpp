@@ -102,16 +102,13 @@ const Joint *Roster::contactPose(unsigned slot)
     return object.sampled;
 }
 
-static Point posedVertex(const Character &object,unsigned id)
+static Point posedVertex(const Character &object,unsigned reference)
 {
     const auto &mesh=*object.contactMesh;
-    const auto *v=mesh.vertices(mesh.draws()[0])+44*id;
+    const auto *v=reinterpret_cast<const uint8_t *>(&mesh)+mesh.vertexStart+44*(reference&65535u);
     Point p;
-    float address;
     std::memcpy(&p,v,sizeof p);
-    std::memcpy(&address,v+40,4);
-    const unsigned joint=mesh.rig()[(unsigned(address)-35)/3].output;
-    return transform(object.sampled[joint].world,p);
+    return transform(object.sampled[reference>>16].world,p);
 }
 
 bool Roster::followAttachment(Flight &f)
@@ -142,19 +139,10 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
     const auto &mesh = *object.contactMesh;
     ++actions.candidates;
     if (!contactPose(slot)) return 2;
-    // All materials share the character's vertex pool. A contact query
-    // follows the original part order independently of GPU material order.
-    Point cache[16];
-    uint16_t tags[16];
-    std::memset(tags,0xff,sizeof tags);
-    auto vertex = [&](unsigned id) {
-        const unsigned key=id&15;
-        if (tags[key]!=id) {
-            cache[key]=posedVertex(object,id);
-            tags[key]=uint16_t(id);
-        }
-        return cache[key];
-    };
+    // Only intersected parts need posed points. Keep one block on the
+    // stack regardless of model size or how many actors share this mesh.
+    Point posed[ActorRange::capacity];
+    const auto *ranges=mesh.contacts();
     float nearest = 2;
     for (unsigned i=0; i<mesh.partCount; ++i) {
         const auto &part = mesh.parts()[i];
@@ -162,12 +150,16 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
                                      std::min(1.f,nearest),previous)) continue;
         ++actions.parts;
         for (unsigned j=0; j<part.count; ++j) {
-            const auto &range=mesh.contacts()[part.first+j];
-            const auto &draw=mesh.draws()[range.draw];
+            const auto &range=ranges[part.first+j];
+            const auto *data=range.data(ranges);
+            const auto *corners=data+3*range.points;
+            for (unsigned k=0;k<range.points;++k)
+                posed[k]=posedVertex(object,ActorRange::reference(data,k));
+            ++actions.contactBlocks;
+            actions.contactPoints+=range.points;
             actions.triangles+=range.count/3;
-            for (unsigned k=range.first; k<range.first+range.count; k+=3) {
-                const Point a = vertex(mesh.index(draw,k)), b = vertex(mesh.index(draw,k+1));
-                const Point c=vertex(mesh.index(draw,k+2));
+            for (unsigned k=0;k<range.count;k+=3) {
+                const Point a=posed[corners[k]],b=posed[corners[k+1]],c=posed[corners[k+2]];
                 const float t = previous ? sweptContact(origin,delta,*previous,a,b,c)
                                          : triangle(origin,delta,a,b,c);
                 if (!(t<nearest)) continue;
@@ -186,7 +178,8 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
                         const float v=dot(cross(difference(b,a),local),n)/dot(n,n);
                         mount->weights={1-u-v,u,v};
                         mount->facing=scale<0 ? -1.f : 1.f;
-                        for (unsigned j=0;j<3;++j) mount->vertices[j]=mesh.index(draw,k+j);
+                        for (unsigned v=0;v<3;++v)
+                            mount->vertices[v]=ActorRange::reference(data,corners[k+v]);
                     }
                 }
             }
