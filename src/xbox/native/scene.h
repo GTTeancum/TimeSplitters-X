@@ -45,6 +45,7 @@ struct SceneStats {
     unsigned sceneryStreams, sceneryEntries, sceneryViews;
     unsigned meshSequences, interiorRuns, breakableRuns;
     unsigned residentProps, visibleProps, animatedProps;
+    unsigned propNodeTests, skippedLinks;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
 
@@ -126,8 +127,9 @@ struct Carried {
 };
 struct Prepared {
     DrawSource source;
+    uint32_t propFrame=0;
     uint8_t views;
-    bool considered, fading;
+    bool fading;
     uint8_t passes[2]; // Body, first hand, second hand in submission order.
     bool plan(const Instance &object,SceneStats &stats);
 };
@@ -153,7 +155,6 @@ struct ScenerySpan {
 class Scene {
     const Camera *cameras;
     struct PlaneGroup { float x[4],y[4],z[4],w[4]; } frustum[6];
-    unsigned visibleViews(const Bounds &box,unsigned mask);
     Instance *objects;
     MovingLight moving[32];
     unsigned movingCount = 0;
@@ -173,6 +174,7 @@ public:
         modelLit = false;
     }
     SceneStats stats{};
+    unsigned visibleViews(const Bounds &box,unsigned mask);
     const View &view(unsigned camera) const { return cameras[camera].view; }
     void clearLights() { movingCount=0; }
     void addLight(MovingLight light) { if (movingCount<32) moving[movingCount++]=light; }

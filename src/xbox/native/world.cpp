@@ -118,6 +118,10 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     scenery.reset();
     sceneryCalls.reset();
     sceneryCount=0;
+    propNodes.reset();
+    propGroups.reset();
+    authoredCount=authoredLinks=0;
+    propFrame=0;
     layers.reset();
     objects.reset();
     prepared.reset();
@@ -253,9 +257,136 @@ bool World::linkScenery(Instance &object)
     return true;
 }
 
+bool World::indexPlacements(const Placement *items,unsigned count)
+{
+    const unsigned n=rooms.size();
+    if (authoredCount || count>objectLimit-n) return false;
+    unsigned used=n;
+    for (unsigned i=count;i--;) {
+        const auto &p=items[i];
+        if (p.model>=modelCount || (p.roomCount && !p.rooms)) return false;
+        for (unsigned j=0;j<p.roomCount;++j) {
+            const unsigned room=p.rooms[j]-1u;
+            if (room>=n || used==linkLimit) return false;
+            auto &head=lists[room].head;
+            members[used]={n+i,head,0,uint16_t(j)};
+            head=used++;
+        }
+    }
+    authoredCount=count;
+    authoredLinks=used-n;
+    if (!authoredLinks) return true;
+
+    // Flatten room chains in the unused draw arena. The object and slot
+    // fields remain consecutive per prop for multi-room owner selection.
+    unsigned order=n,groups=0,nodes=0;
+    auto nodeCount=[](auto self,unsigned size)->unsigned {
+        return size<=4 ? 1 : 1+self(self,size/2)+self(self,size-size/2);
+    };
+    for (unsigned room=0;room<n;++room) {
+        auto &list=lists[room];
+        list.firstGroup=groups;
+        unsigned fixed=0,lanes=0;
+        for (unsigned k=list.head;k!=room;k=members[k].next) {
+            draws[order++]=k;
+            if (items[members[k].object-n].object.sceneryCall) ++fixed;
+            if (++lanes==32 || members[k].next==room) {
+                ++groups;
+                if (fixed>1) nodes+=nodeCount(nodeCount,fixed);
+                fixed=lanes=0;
+            }
+        }
+        list.groups=groups-list.firstGroup;
+        list.first=order; // Temporary exclusive end of this room's links.
+        list.head=room;
+    }
+    if (order!=used || nodes>65535) return false;
+    const unsigned bytes=groups*sizeof(PropGroup)+nodes*sizeof(PropNode);
+    if (bytes>linkBudget) return false;
+    propGroups.reset(new(std::nothrow) PropGroup[groups]);
+    if (nodes) propNodes.reset(new(std::nothrow) PropNode[nodes]);
+    if (!propGroups || (nodes && !propNodes)) return false;
+    linkBudget-=bytes;
+    geometryBytes+=bytes;
+
+    // Reuse the former next links as an ordered lookup, with no separate
+    // membership allocation. Dynamic links begin after this entire range.
+    for (unsigned i=n;i<used;++i) members[i].next=draws[i];
+    unsigned first=n,cursor=0;
+    for (unsigned room=0;room<n;++room) {
+        const auto &list=lists[room];
+        for (unsigned j=0;j<list.groups;++j) {
+            auto &group=propGroups[list.firstGroup+j];
+            group={first,cursor,cursor,0};
+            const unsigned length=std::min(32u,list.first-first);
+            unsigned lanes[32],fixed=0;
+            auto placement=[&](unsigned lane)->const Instance & {
+                return items[members[draws[first+lane]].object-n].object;
+            };
+            for (unsigned lane=0;lane<length;++lane) {
+                if (placement(lane).sceneryCall) lanes[fixed++]=lane;
+                else group.live|=1u<<lane; // Sliding doors have live bounds.
+            }
+            auto build=[&](auto &self,unsigned *begin,unsigned size)->void {
+                auto &node=propNodes[cursor++];
+                node.box=placement(*begin).bounds;
+                auto &lo=node.box.lower;
+                auto &hi=node.box.upper;
+                node.lanes=0;
+                for (unsigned i=0;i<size;++i) {
+                    node.lanes|=1u<<begin[i];
+                    const auto &b=placement(begin[i]).bounds;
+                    lo.x=std::min(lo.x,b.lower.x);
+                    lo.y=std::min(lo.y,b.lower.y);
+                    lo.z=std::min(lo.z,b.lower.z);
+                    hi.x=std::max(hi.x,b.upper.x);
+                    hi.y=std::max(hi.y,b.upper.y);
+                    hi.z=std::max(hi.z,b.upper.z);
+                }
+                if (size>4) {
+                    const float x=hi.x-lo.x,y=hi.y-lo.y,z=hi.z-lo.z;
+                    auto center=[&](unsigned lane) {
+                        const auto &b=placement(lane).bounds;
+                        if (x>=y && x>=z) return b.lower.x+b.upper.x;
+                        if (y>=z) return b.lower.y+b.upper.y;
+                        return b.lower.z+b.upper.z;
+                    };
+                    const unsigned half=size/2;
+                    std::nth_element(begin,begin+half,begin+size,
+                                     [&](unsigned a,unsigned b){ return center(a)<center(b); });
+                    self(self,begin,half);
+                    self(self,begin+half,size-half);
+                }
+                node.after=uint16_t(cursor);
+                node.count=uint16_t(size);
+            };
+            if (fixed>1) build(build,lanes,fixed);
+            else if (fixed) group.live|=1u<<lanes[0];
+            group.after=cursor;
+            first+=length;
+        }
+    }
+    return first==used && cursor==nodes;
+}
+
+unsigned World::visibleLanes(const PropGroup &group,unsigned views)
+{
+    unsigned selected=group.live;
+    for (unsigned i=group.root;i<group.after;) {
+        const auto &node=propNodes[i++];
+        ++scene.stats.propNodeTests;
+        if (!scene.visibleViews(node.box,views)) {
+            scene.stats.skippedLinks+=node.count;
+            i=node.after;
+        } else if (i==node.after) selected|=node.lanes;
+    }
+    return selected;
+}
+
 bool World::linkPlacements(const Placement *items,unsigned count)
 {
     if (!loaded || (count && !items) || count>ScenerySpan::firstMask+1 || scenery) return false;
+    if (!indexPlacements(items,count)) return false;
     // Only placements with a fixed transform and fixed mesh range belong
     // here. Doors and damage states select their own pose or part at runtime.
     uint64_t words=0;
@@ -316,10 +447,16 @@ Joint *World::sample(const MotionPose &pose, const Mesh &mesh)
 bool World::bindProps(const Placement *items,unsigned count,Scene::Animate animate,void *context)
 {
     const unsigned n=rooms.size();
-    if (!loaded || count>objectLimit-n || (count && (!items || !animate))) return false;
-    for (unsigned i=0;i<n;++i) lists[i]={i,end};
-    unsigned used=n;
-    for (unsigned i=count;i--;) {
+    if (!loaded || count<authoredCount || count>objectLimit-n || (count && (!items || !animate)))
+        return false;
+    for (unsigned i=0;i<n;++i) {
+        lists[i].head=i;
+        lists[i].tail=end;
+    }
+    // Relocating a collectible leaves the authored spatial index intact.
+    unsigned used=n+authoredLinks;
+    for (unsigned i=count;i>authoredCount;) {
+        --i;
         const auto &p=items[i];
         if (p.model>=modelCount || (p.roomCount && !p.rooms)) return false;
         for (unsigned j=0;j<p.roomCount;++j) {
@@ -351,6 +488,10 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         !rooms.update(cameras, origins, players)) return false;
     if (!scene.prepare(cameras, players, objects.get(), base+count, prepared.get(), poses.get(), poseLimit))
         return false;
+    if (!++propFrame) {
+        for (unsigned i=n;i<objectLimit;++i) prepared[i].propFrame=0;
+        ++propFrame;
+    }
     viewCount = players;
     for (unsigned i=0;i<players;++i) {
         eyes[i] = origins[i].eye;
@@ -369,6 +510,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         unsigned mask = 0;
         objects[base+i] = item.object;
         objects[base+i].mesh = assets[n+item.model].mesh;
+        prepared[base+i]={};
         prepared[base+i].source.layers=modelLayers(item.model);
         auto &object=objects[base+i];
         if (object.actor) {
@@ -427,7 +569,8 @@ bool World::prepareProp(unsigned member)
     const unsigned id=members[member].object;
     const unsigned n=rooms.size(), slot=id-n;
     auto &item=prepared[id];
-    item.considered=true;
+    item={};
+    item.propFrame=propFrame;
     const auto &p=residentProps[slot];
     if (!p.object.playerMask) return true;
     objects[id]=p.object;
@@ -488,16 +631,33 @@ bool World::prepareLists(unsigned memberships)
         auto &list=lists[i];
         list.first=cursor;
         list.firstBlock=used;
+        prepared[i]={};
         prepared[i].source.layers=layers.get()+2*i;
         if (!scene.include(i,views)) return false;
         // Keep authored props, dynamic actors and room geometry in their
         // original order. Both passes address this same sequence.
-        for (unsigned k=list.head;k!=end;k=members[k].next) {
+        unsigned group=0,lanes=0,groupFirst=0,live=list.head;
+        for (;;) {
+            while (!lanes && group<list.groups) {
+                const auto &batch=propGroups[list.firstGroup+group++];
+                groupFirst=batch.first;
+                lanes=visibleLanes(batch,views);
+            }
+            unsigned k;
+            if (lanes) {
+                k=members[groupFirst+__builtin_ctz(lanes)].next;
+                lanes&=lanes-1;
+            } else {
+                if (live==end) break;
+                k=live;
+                live=members[k].next;
+            }
             ++scene.stats.memberships;
             const auto &member=members[k];
             const unsigned id=member.object;
             auto &item=prepared[id];
-            if (id>=n && id<n+propCount && !item.considered && !prepareProp(k)) return false;
+            if (id>=n && id<n+propCount && item.propFrame!=propFrame && !prepareProp(k))
+                return false;
             const unsigned mask=views&member.views&item.views;
             if (!mask) continue;
             if (!item.source.mesh) {

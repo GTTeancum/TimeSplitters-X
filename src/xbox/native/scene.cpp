@@ -180,7 +180,8 @@ bool Scene::prepare(const Camera *views, unsigned count, Instance *instances, un
     ready = scratch;
     poses = storage;
     capacity = slots;
-    for (unsigned i = 0; i < size; ++i) ready[i] = {};
+    // World initializes only active rooms, dynamic placements and props
+    // surviving the shared spatial query. Inactive slots stay untouched.
     return true;
 }
 

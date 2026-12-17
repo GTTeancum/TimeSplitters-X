@@ -229,6 +229,9 @@ void Display::report()
         Decimal(submits.residentProps*perFrame).text,Decimal(submits.visibleProps*perFrame).text,
         Decimal(submits.animatedProps*perFrame).text));
     write(std::snprintf(line,sizeof line,
+        "[TS:propVisibility] nodeTestsPerFrame=%s membershipsSkippedPerFrame=%s\n",
+        Decimal(submits.propNodeTests*perFrame).text,Decimal(submits.skippedLinks*perFrame).text));
+    write(std::snprintf(line,sizeof line,
         "[TS:frustum] poseChecksPerFrame=%s posesSkippedPerFrame=%s multiViewTestsPerFrame=%s\n",
         Decimal(submits.poseChecks*perFrame).text,Decimal(submits.posesSkipped*perFrame).text,
         Decimal(submits.viewGroups*perFrame).text));
@@ -476,6 +479,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.materialCalls += stats.materialCalls;
     submits.residentProps += stats.residentProps;
     submits.visibleProps += stats.visibleProps;
+    submits.propNodeTests += stats.propNodeTests;
+    submits.skippedLinks += stats.skippedLinks;
     submits.animatedProps += stats.animatedProps;
     submits.posedBounds += stats.posedBounds;
     submits.poseChecks += stats.poseChecks;

@@ -44,7 +44,25 @@ class World {
     struct RoomList {
         unsigned head, tail;
         unsigned first, firstBlock, blocks;
+        unsigned firstGroup=0, groups=0;
     };
+    // Spatial order is independent of the authored alpha and prop order.
+    // Each node selects lanes in one ordered group of up to 32 placements.
+    struct PropNode {
+        Bounds box;
+        uint32_t lanes;
+        uint16_t after, count;
+    };
+    struct PropGroup {
+        unsigned first, root, after;
+        uint32_t live;
+    };
+    std::unique_ptr<PropNode[]> propNodes;
+    std::unique_ptr<PropGroup[]> propGroups;
+    unsigned authoredCount=0, authoredLinks=0;
+    uint32_t propFrame=0;
+    bool indexPlacements(const Placement *items,unsigned count);
+    unsigned visibleLanes(const PropGroup &group,unsigned views);
     // One ordered sequence per room. Each camera and pass addresses only
     // its own entries, without four copies of the object or command list.
     struct DrawBlock { uint32_t selected[2][4]; };
