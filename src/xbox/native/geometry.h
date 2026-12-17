@@ -76,14 +76,17 @@ struct Geometry {
         Float4 world[billboardCount*2];
         void put(unsigned i,float x,float y,float z,float cosine,float sine,uint32_t rgb);
         static constexpr unsigned rowWords(unsigned n) { return 4*n+3*((n+7)/8); }
-        static constexpr unsigned words(unsigned count) {
-            return rowWords(2*count)+3+rowWords(count)+6;
+        static constexpr unsigned packetWords(unsigned count) {
+            return rowWords(2*count)+rowWords(count)+6;
         }
-        bool submit(Commands &out,unsigned count,ConstantPacket &packet,const Float4 *screen) const;
+        bool submit(Commands &out,unsigned count,ConstantPacket &packet,const Float4 *shapes) const;
     };
     static void *createCorners();
     static void releaseCorners(void *data);
-    static bool beginBillboards(Commands &out,const View &view,bool smoke);
+    static bool beginBillboards(Commands &out,const View &view,ConstantPacket &code);
+    static bool endBillboards(Commands &out,ConstantPacket &packet);
+    static bool restoreModels(Commands &out,ConstantPacket &packet);
+    static bool particlePass(Commands &out,float zoom,bool smoke);
     struct SpriteVertex { float x,y,z; uint32_t color; float u,v,q; };
     static bool radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &packet,
                          float x,float y,float radius);
@@ -95,7 +98,7 @@ struct Geometry {
         ConstantPacket packet;
         bool submit(Commands &out,const Float4 *clip);
     };
-    static bool pulseProgram(Commands &out,ConstantPacket &packet,const View *view,float zoom);
+    static bool pulseProgram(Commands &out,ConstantPacket &packet,const View &view,float zoom);
     static bool pulseLayout(Commands &out,unsigned style,bool layout);
     static bool overlay(Commands &out);
     static bool sprites(Commands &out, const SpriteVertex *vertices, unsigned count);

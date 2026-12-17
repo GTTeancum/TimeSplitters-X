@@ -420,12 +420,12 @@ void Roster::report() const
         fx.impacts,fx.impactSprites,fx.impactViews);
     if (clouds>0 && unsigned(clouds)<sizeof line) xboxLogWrite(line,unsigned(clouds));
     const int sprites=std::snprintf(line,sizeof line,
-        "[TS:billboards] worldPackets=%u worldReplays=%u acceptedBeforeScreenClip=%u\n",
-        fx.worldPackets,fx.worldReplays,fx.depthAccepted);
+        "[TS:billboards] drawPackets=%u drawReplays=%u sparkViewsCulled=%u\n",
+        fx.worldPackets,fx.worldReplays,fx.sparkCulled);
     if (sprites>0 && unsigned(sprites)<sizeof line) xboxLogWrite(line,unsigned(sprites));
     const int projection=std::snprintf(line,sizeof line,
-        "[TS:fxViews] samples=%u candidateViews=%u sharedSpans=%u peakRowsPerView=%u storageBytes=%u\n",
-        fx.projected,fx.projectedViews,fx.sharedSpans,fx.peakRows,fx.storage);
+        "[TS:fxViews] uniqueSamples=%u submittedViews=%u sharedSpans=%u peakSpansPerView=%u storageBytes=%u\n",
+        fx.uniqueSprites,fx.submitted,fx.sharedSpans,fx.peakSpans,fx.storage);
     if (projection>0 && unsigned(projection)<sizeof line) xboxLogWrite(line,unsigned(projection));
     if (count) {
         const auto &light=session.game().environment().ambientReport();

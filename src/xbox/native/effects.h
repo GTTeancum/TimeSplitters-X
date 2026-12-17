@@ -43,15 +43,14 @@ private:
     std::unique_ptr<Trail[]> trails;
     std::unique_ptr<Puff[]> samples;
     unsigned period=1, trailCapacity=0;
-    // Each camera has a dense list in blend order. Its screen constants
-    // follow that order, while the world packet belongs to the span.
+    // Each camera selects shared draws in blend order.
     struct Span { uint16_t first; uint8_t trail, count; ConstantPacket packet; };
     static constexpr unsigned spanLimit=(capacity*69+spanLength-1)/spanLength+
                                         trailLimit*((sampleLimit+spanLength-1)/spanLength);
     static_assert(trailLimit<256 && sampleLimit<=255 && spanLimit<=65535);
     struct List {
-        Float4 *screen;
-        unsigned count, transparent, rows;
+        float zoom;
+        unsigned count, transparent;
         uint16_t indices[spanLimit];
     };
     struct Frame {
@@ -60,8 +59,7 @@ private:
         List lists[4];
     };
     std::unique_ptr<Frame> frame;
-    std::unique_ptr<Float4[]> screen;
-    unsigned rowsPerView=0, viewCount=0;
+    unsigned viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
     static constexpr unsigned ember=5, impact=6;
@@ -73,7 +71,7 @@ private:
     // Each pulse has one shared draw packet. Only the clip-space line
     // equation varies between cameras, regardless of the sample count.
     std::unique_ptr<Geometry::Pulse[]> pulses;
-    ConstantPacket pulseCode{},worldCode{};
+    ConstantPacket particleCode{},pulseCode{},worldCode{},roomCode{};
     struct StreakView {
         struct Run { unsigned style,count; } runs[flightLimit];
         struct Segment { Float4 clip[2]; unsigned index; } segments[flightLimit];
@@ -101,8 +99,8 @@ public:
     struct Stats {
         unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
-        unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, depthAccepted;
-        unsigned projected, projectedViews, sharedSpans, peakRows, storage;
+        unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, sparkCulled;
+        unsigned uniqueSprites, sharedSpans, peakSpans, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
         unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
         unsigned embers, impacts, impactSprites, impactViews;

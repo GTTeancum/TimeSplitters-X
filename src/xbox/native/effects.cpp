@@ -26,7 +26,7 @@ struct SmokeClip {
         for (unsigned i=0;i<4;++i)
             rows[i]=_mm_loadu_ps(&camera.view.projectionView.rows[i].x);
     }
-    bool intersects(Point low,Point high) const
+    bool intersects(Point low,Point high,bool depthOnly) const
     {
         const auto x0=_mm_mul_ps(rows[0],_mm_set1_ps(low.x));
         const auto x1=_mm_mul_ps(rows[0],_mm_set1_ps(high.x));
@@ -41,90 +41,17 @@ struct SmokeClip {
         const auto w=_mm_shuffle_ps(maximum,maximum,_MM_SHUFFLE(3,3,3,3));
         const auto outside=_mm_or_ps(_mm_cmpgt_ps(minimum,w),
                                      _mm_cmplt_ps(maximum,_mm_sub_ps(_mm_setzero_ps(),w)));
-        return !_mm_movemask_ps(outside);
+        // Explosion quads can overlap a side plane with the center off screen.
+        return !(_mm_movemask_ps(outside)&(depthOnly ? 12 : 15));
     }
 };
 
-// One lane per camera. Preserve the game's integer size and alpha decisions
-// on the CPU. The NV2A still places, rotates and clips all four corners.
-struct Projection {
-    __m128 depth[4], divisor[4], zoom;
-    Projection(const Camera *cameras,const PlayerView *views,unsigned players)
-    {
-        float z[4][4]{}, w[4][4]{}, scale[4]{};
-        for (unsigned v=0;v<players;++v) {
-            scale[v]=60/views[v].fov;
-            for (unsigned k=0;k<4;++k) {
-                const auto &row=cameras[v].view.projectionView.rows[k];
-                z[k][v]=row.z;
-                w[k][v]=row.w;
-            }
-        }
-        zoom=_mm_loadu_ps(scale);
-        for (unsigned k=0;k<4;++k) {
-            depth[k]=_mm_loadu_ps(z[k]);
-            divisor[k]=_mm_loadu_ps(w[k]);
-        }
-    }
-
-    template<bool Smoke,bool Impact=false>
-    unsigned sample(Point p,float radius,float opacity,float growth,unsigned mask,
-                    Float4 **rows,unsigned index) const
-    {
-        const auto x=_mm_set1_ps(p.x), y=_mm_set1_ps(p.y), z=_mm_set1_ps(p.z);
-        auto project=[&](const __m128 *m) {
-            auto v=_mm_add_ps(_mm_mul_ps(x,m[0]),_mm_mul_ps(y,m[1]));
-            return _mm_add_ps(_mm_add_ps(v,_mm_mul_ps(z,m[2])),m[3]);
-        };
-        const auto w=project(divisor), cz=project(depth);
-        const auto zero=_mm_setzero_ps(), one=_mm_set1_ps(1);
-        const auto positive=_mm_cmpgt_ps(w,zero);
-        const auto safe=_mm_or_ps(_mm_and_ps(positive,w),_mm_andnot_ps(positive,one));
-        const auto inv=_mm_div_ps(one,safe);
-        auto ndc=_mm_mul_ps(cz,inv);
-        const auto limit=Smoke ? w : one, coord=Smoke ? cz : ndc;
-        const auto inside=_mm_and_ps(_mm_cmpge_ps(coord,_mm_sub_ps(zero,limit)),
-                                     _mm_cmple_ps(coord,limit));
-        unsigned accepted=mask & unsigned(_mm_movemask_ps(_mm_and_ps(positive,inside)));
-        auto size=_mm_mul_ps(_mm_mul_ps(_mm_set1_ps(radius),zoom),inv);
-        auto alpha=_mm_set1_ps(opacity);
-        if constexpr (Smoke) {
-            if constexpr (Impact) {
-                // Free smoke uses clip Z for size and W for screen position.
-                const auto valid=_mm_cmpneq_ps(cz,zero);
-                accepted&=unsigned(_mm_movemask_ps(valid));
-                const auto divisorZ=_mm_or_ps(_mm_and_ps(valid,cz),_mm_andnot_ps(valid,one));
-                size=_mm_div_ps(_mm_mul_ps(_mm_set1_ps(radius),zoom),divisorZ);
-            }
-            size=_mm_mul_ps(size,_mm_set1_ps(growth));
-            ndc=_mm_max_ps(_mm_set1_ps(-1),_mm_sub_ps(ndc,_mm_set1_ps(100.f/32767)));
-            if constexpr (!Impact) {
-                const auto reversed=_mm_sub_ps(_mm_set1_ps(32768),_mm_mul_ps(_mm_set1_ps(32767),ndc));
-                alpha=_mm_min_ps(_mm_set1_ps(127),_mm_mul_ps(_mm_set1_ps(opacity*300),
-                                 _mm_mul_ps(reversed,_mm_set1_ps(1.f/32768))));
-            }
-        }
-        float sizes[4],alphas[4],depths[4];
-        _mm_storeu_ps(sizes,size);
-        _mm_storeu_ps(alphas,alpha);
-        _mm_storeu_ps(depths,ndc);
-        for (;mask;mask&=mask-1) {
-            const unsigned v=__builtin_ctz(mask);
-            auto &row=rows[v][index];
-            const float extent=Impact ? std::fabs(sizes[v]) : sizes[v];
-            if (!(accepted&(1u<<v)) || !(extent>= (Smoke ? 1.f : 2.f) && extent<2147483648.f) ||
-                (Smoke && alphas[v]<1)) {
-                row={};
-                accepted&=~(1u<<v);
-                continue;
-            }
-            const int width=int(sizes[v]);
-            const float height=Smoke ? -width*(240.f/224) : -(width/2)*(480.f/224);
-            row={float(width),height,unsigned(alphas[v])*(1.f/255),depths[v]};
-        }
-        return accepted;
-    }
-};
+// Age is relative to the current trail length, even when paused.
+float sampleAge(unsigned styleAge,unsigned index,unsigned count,bool star,bool cloud)
+{
+    if (star) return float(styleAge);
+    return cloud ? float(styleAge)-6.f*index : styleAge-30.f*index/count;
+}
 }
 
 bool Effects::open(const World &world,unsigned players)
@@ -155,18 +82,15 @@ bool Effects::open(const World &world,unsigned players)
     period=players==1 ? 1 : players==2 ? 2 : 4;
     trailCapacity=std::min(sampleLimit,1+(flightTicks-2)/period);
     const unsigned total=trailLimit*trailCapacity;
-    rowsPerView=total+capacity*(69/period);
     samples.reset();
-    screen.reset();
     samples.reset(new(std::nothrow) Puff[total]);
-    screen.reset(new(std::nothrow) Float4[players*rowsPerView]);
-    if (!groups || !trails || !frame || !samples || !screen) return false;
+    if (!groups || !trails || !frame || !samples) return false;
     for (unsigned i=0;i<trailLimit;++i) {
         trails[i]={samples.get()+i*trailCapacity,0,0,0,0};
         vacant[i]=uint8_t(i);
     }
     stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
-                  sizeof(Puff)*total+sizeof(Float4)*players*rowsPerView+sizeof(StreakView)*players;
+                  sizeof(Puff)*total+sizeof(StreakView)*players;
     stats.storage+=flightLimit*sizeof(Geometry::Pulse);
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
     return true;
@@ -281,62 +205,61 @@ void Effects::advanceSmoke(unsigned ticks)
 void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance)
 {
     if (players!=viewCount) { viewCount=0; return; }
-    Float4 *rows[4]{};
     for (unsigned v=0;v<players;++v) {
         auto &list=frame->lists[v];
-        list.count=list.transparent=list.rows=0;
-        rows[v]=list.screen=screen.get()+v*rowsPerView;
+        list.count=list.transparent=0;
+        list.zoom=60/views[v].fov;
     }
+    particleCode=worldCode=roomCode={};
     if (!active && !puffCount) return;
-    const Projection projection(cameras,views,players);
-    const unsigned all=(1u<<players)-1;
     unsigned spans=0;
-    // A rejected camera commits no storage. Other cameras retain the same
-    // world lanes, including zero-area rows, so they can share one GPU call.
-    auto append=[&](unsigned trail,unsigned first,unsigned count,unsigned candidates,auto sample) {
-        if (!candidates) return;
-        stats.projected+=count;
-        constexpr uint8_t lanes[]={0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4};
-        stats.projectedViews+=count*lanes[candidates];
-        unsigned visible=0;
-        for (unsigned j=0;j<count;++j) {
-            const unsigned accepted=sample(j);
-            visible|=accepted;
-            stats.depthAccepted+=lanes[accepted];
-        }
-        if (!visible) return;
-        const bool shared=lanes[visible]>1;
+    // Keep the same lane order for every camera. Each list references
+    // complete draws. The shader clips individual samples in each view.
+    auto append=[&](unsigned trail,unsigned first,unsigned count,unsigned mask) {
+        if (!mask) return;
+        const bool shared=(mask&(mask-1))!=0;
         if (shared) ++stats.sharedSpans;
+        stats.uniqueSprites+=count;
         frame->spans[spans]={uint16_t(first),uint8_t(trail),uint8_t(count),{0,0,0,shared}};
-        for (unsigned m=visible;m;m&=m-1) {
-            const unsigned v=__builtin_ctz(m);
-            auto &list=frame->lists[v];
+        for (;mask;mask&=mask-1) {
+            auto &list=frame->lists[__builtin_ctz(mask)];
             list.indices[list.count++]=uint16_t(spans);
-            rows[v]+=count;
-            list.rows+=count;
-            stats.peakRows=std::max(stats.peakRows,list.rows);
+            stats.peakSpans=std::max(stats.peakSpans,list.count);
         }
         ++spans;
     };
+    SmokeClip clip[4];
+    for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
+    auto select=[&](unsigned trail,unsigned first,unsigned count,auto center) {
+        Point low=center(first),high=low;
+        for (unsigned j=1;j<count;++j) {
+            const auto p=center(first+j);
+            low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
+            high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
+        }
+        unsigned mask=0;
+        for (unsigned v=0;v<players;++v) {
+            if (clip[v].intersects(low,high,trail==trailLimit)) mask|=1u<<v;
+            else if (trail==trailLimit) stats.sparkCulled+=count;
+            else stats.smokeCulled+=count;
+        }
+        append(trail,first,count,mask);
+    };
     // Resolve alpha spans before additive light, preserving creation order
     // within the smoke pool even when cameras reject different spans.
-    SmokeClip clip[4];
-    if (puffCount) for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         auto &t=trails[slot];
         // The age offset depends on the current trail length. Keep only
         // simulation state between frames, including across a pause.
-        float ages[sampleLimit];
         const bool star=t.style==ember;
         const bool cloud=t.style==impact;
         unsigned first=t.count,end=0;
         for (unsigned j=0;j<t.count;++j) {
-            const float age=star ? float(t.age) : cloud ? float(t.age)-6.f*j : t.age-30.f*j/t.count;
+            const float age=sampleAge(t.age,j,t.count,star,cloud);
             if (!star && (age<=0 || age>=(cloud ? 90.f : 300.f))) continue;
             first=std::min(first,j);
             end=j+1;
-            ages[j]=age;
             if (!advance) continue;
             auto &p=t.samples[j];
             const float angle=p.spin*(age/60.f);
@@ -355,30 +278,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         stats.smokeCandidates+=(end-first)*players;
         for (;first<end;first+=spanLength) {
             const unsigned limit=std::min(end,first+spanLength);
-            Point low=t.samples[first].center,high=low;
-            for (unsigned j=first+1;j<limit;++j) {
-                const auto p=t.samples[j].center;
-                low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
-                high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
-            }
-            unsigned mask=0;
-            for (unsigned v=0;v<players;++v) {
-                if (clip[v].intersects(low,high)) mask|=1u<<v;
-                else stats.smokeCulled+=limit-first;
-            }
-            append(slot,first,limit-first,mask,[&](unsigned j) {
-                const float age=ages[first+j];
-                if (cloud) {
-                    const float fade=age<30 ? age/30 : age>60 ? (90-age)/30 : 1;
-                    return projection.sample<true,true>(t.samples[first+j].center,150,40*fade,
-                                                       1+age/60,mask,rows,j);
-                }
-                if (star) return projection.sample<true>(t.samples[first+j].center,4,
-                                                         1-age/42,1+age/42,mask,rows,j);
-                const float opacity=std::min(1.f,std::min(age/30.f,(300-age)/180.f));
-                return projection.sample<true>(t.samples[first+j].center,100,opacity,
-                                               1+1.2f*(age/300.f),mask,rows,j);
-            });
+            select(slot,first,limit-first,[&](unsigned j) { return t.samples[j].center; });
         }
     }
     for (unsigned v=0;v<players;++v) frame->lists[v].transparent=frame->lists[v].count;
@@ -389,10 +289,8 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             if (g.sprites[j].radius) frame->live[liveCount++]=g.sprites+j;
     }
     for (unsigned first=0;first<liveCount;first+=spanLength) {
-        append(trailLimit,first,std::min(spanLength,liveCount-first),all,[&](unsigned j) {
-            const auto &s=*frame->live[first+j];
-            return projection.sample<false>(s.center,s.radius,float(s.color>>24),1,all,rows,j);
-        });
+        select(trailLimit,first,std::min(spanLength,liveCount-first),
+               [&](unsigned j) { return frame->live[j]->center; });
     }
 }
 
@@ -477,7 +375,7 @@ void Effects::light(World &world)
 void Effects::prepareStreaks(const Camera *cameras,const PlayerView *views,const Flight *flights,
                              unsigned count,unsigned tick)
 {
-    pulseCode=worldCode={};
+    pulseCode={};
     for (unsigned v=0;v<viewCount;++v) {
         auto &list=streaks[v];
         list.count=list.lineCount=list.pulseCount=0;
@@ -606,7 +504,7 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
     if (!list.count) return true;
     if (!Geometry::overlay(out)) return false;
     stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
-    if (list.pulseCount && !Geometry::pulseProgram(out,pulseCode,&camera.view,list.zoom)) return false;
+    if (list.pulseCount && !Geometry::pulseProgram(out,pulseCode,camera.view,list.zoom)) return false;
     ResidentState state{};
     unsigned pulse=0,line=0;
     bool packed=false;
@@ -636,7 +534,6 @@ bool Effects::drawStreaks(Commands &out,const Camera &camera,unsigned slot)
             ++stats.pulseRuns;
         }
     }
-    if (list.pulseCount && !Geometry::pulseProgram(out,worldCode,nullptr,0)) return false;
     return line==list.lineCount && pulse==list.pulseCount;
 }
 
@@ -644,17 +541,17 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
 {
     if (slot>=viewCount) return false;
     const auto &list=frame->lists[slot];
-    if (!list.count) return drawStreaks(out,camera,slot);
+    if (list.count && !Geometry::beginBillboards(out,camera.view,particleCode)) return false;
     ResidentState state{};
     Geometry::BillboardBatch batch;
-    const Float4 *rows=list.screen;
+    Float4 shapes[spanLength];
     for (unsigned i=0;i<list.count;++i) {
         const bool smoke=i<list.transparent;
         auto &span=frame->spans[list.indices[i]];
         const auto binding=smoke ? (trails[span.trail].style==ember ? starBinding : smokeBinding)
                                  : sparkBinding;
         const bool layout=!i || i==list.transparent;
-        if (layout && !Geometry::beginBillboards(out,camera.view,smoke)) return false;
+        if (layout && !Geometry::particlePass(out,list.zoom,smoke)) return false;
         if (layout || state.binding.value!=binding.value) {
             if (!out.reserve(ResidentState::maxWords) ||
                 !state.bind(out,*materials,binding,
@@ -663,10 +560,10 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
                 return false;
         }
         const unsigned count=span.count;
-        // A rewind can expire an earlier camera's world packet. Recreate
-        // only its world rows, never the camera projections.
-        if (!out.reserve(batch.words(count))) return false;
-        const bool replay=out.canReplay(span.packet,batch.rowWords(2*count));
+        // A reserve can rewind the push buffer. Check generation after it.
+        const unsigned words=batch.packetWords(count);
+        if (!out.reserve(words+3)) return false;
+        const bool replay=out.canReplay(span.packet,words);
         if (!replay && smoke) {
             const auto &trail=trails[span.trail];
             for (unsigned j=0;j<count;++j) {
@@ -675,20 +572,30 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
                 const auto p=s.center;
                 const float c=rotation[(k+512)&2047],sn=rotation[k];
                 // Free smoke uses four axial points around the center.
-                if (trail.style==impact)
+                const bool star=trail.style==ember,cloud=trail.style==impact;
+                const float age=sampleAge(trail.age,span.first+j,trail.count,star,cloud);
+                if (cloud) {
                     batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),smokeColors[impact]);
-                else batch.put(j,p.x,p.y,p.z,c,sn,smokeColors[trail.style]);
+                    const float fade=age<30 ? age/30 : age>60 ? (90-age)/30 : 1;
+                    shapes[j]={150,1+age/60,40*fade,1};
+                } else {
+                    batch.put(j,p.x,p.y,p.z,c,sn,smokeColors[trail.style]);
+                    const float opacity=star ? 1-age/42 :
+                        std::min(1.f,std::min(age/30.f,(300-age)/180.f));
+                    shapes[j]={star ? 4.f : 100.f,star ? 1+age/42 : 1+1.2f*(age/300.f),
+                               opacity*300,0};
+                }
             }
         } else if (!replay) {
             for (unsigned j=0;j<count;++j) {
                 const auto &s=*frame->live[span.first+j];
                 const auto p=s.center;
                 batch.put(j,p.x,p.y,p.z,1,0,s.color);
+                shapes[j]={s.radius,1,float(s.color>>24),0};
             }
         }
         auto *start=out.cursor;
-        if (!batch.submit(out,count,span.packet,rows)) return false;
-        rows+=count;
+        if (!batch.submit(out,count,span.packet,shapes)) return false;
         if (replay) ++stats.worldReplays;
         else if (span.packet.call) ++stats.worldPackets;
         ++stats.batches;
@@ -697,6 +604,11 @@ bool Effects::draw(Commands &out,const Camera &camera,unsigned slot)
         if (smoke) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }
-    return rows==list.screen+list.rows && drawStreaks(out,camera,slot);
+    if (list.count && !Geometry::endBillboards(out,roomCode)) return false;
+    if (!drawStreaks(out,camera,slot)) return false;
+    // Both effect programs borrow the same low slots. Restore only once
+    // before the foreground model or the next player's world uses them.
+    return (!list.count && !streaks[slot].pulseCount) ||
+           Geometry::restoreModels(out,worldCode);
 }
 }

@@ -1,0 +1,42 @@
+// The three rows per sprite are identical for every viewport. Only the
+// camera, zoom and blend-pass constants change between draws.
+struct Input {
+    float4 corner : POSITION;
+    float4 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[93] : C0)
+{
+    Output o;
+    float b=v.corner.z;
+    float4 world=k[b], tint=k[b+1], shape=k[v.corner.w];
+    float4 p=world.x*k[89]+world.y*k[90]+world.z*k[91]+k[92];
+    float4 mode=k[30];  // zoom, center clip multiplier, depth bias, smoke
+    float4 units=k[31]; // minimum divisor, alpha scale, depth ratio, alpha cap
+    float4 size=k[32];  // height scale, half-width factor, minimum width, width limit
+    float edge=max(abs(p.x),abs(p.y));
+    float visible=step(edge,p.w*mode.y)*step(abs(p.z),p.w)*step(units.x,p.w);
+    float3 ndc=p.xyz*(visible/max(p.w,units.x));
+    float depth=max(-k[34].y,ndc.z-mode.z);
+
+    // Impact smoke uses signed clip Z for its radius. All other sprites
+    // use W. Explosion height is based on integer half-width.
+    float divisor=lerp(p.w,p.z,shape.w);
+    float extent=shape.x*mode.x/max(abs(divisor),units.x)*shape.y;
+    visible*=step(size.z,extent)*(k[34].y-step(size.w,extent));
+    float width=floor(extent*visible);
+    float height=floor(width*size.y)*size.x;
+    float attenuation=k[34].y-depth*units.z;
+    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,mode.w-shape.w)));
+    float orientation=sign(divisor)*step(k[34].y,alpha);
+    float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
+    float3 base=float3(ndc.xy,depth)*k[28].xyz+k[29].xyz;
+    o.position=float4(base.xy+axis*float2(width,height)*orientation,base.z,k[34].y);
+    o.color=float4(tint.rgb,alpha*units.y);
+    o.tex=v.tex;
+    return o;
+}
