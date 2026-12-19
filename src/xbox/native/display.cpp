@@ -17,7 +17,7 @@ namespace {
 // The four-player run lasts 1800 ticks. Retain every scanout event until
 // the run has drained, keeping file and debugger traffic out of gameplay.
 TsScanSample samples[1800];
-unsigned sampleCount;
+unsigned sampleCount, deferredStart;
 bool tracing;
 // Two player-one crops, copied only after scanout has released each target.
 // Keep disk traffic outside gameplay and retain the exact submitted frame IDs.
@@ -136,6 +136,7 @@ void Display::beginTrace()
 {
     collect();
     sampleCount=flashCount=0;
+    deferredStart=g_tsPbkitDeferredSwaps;
     tracing=true;
 }
 
@@ -227,12 +228,12 @@ void Display::report()
     write(std::snprintf(line,sizeof line,
         "[TS:display] distinct=%u intervals=%u fps=%s averageMs=%s worstMs=%s "
         "worstFrame=%u worstBlanks=%u missed60=%u over33.333ms=%u over2blanks=%u "
-        "repeated=%u skipped=%u lost=%u untagged=%u heldRefreshes=%u\n",
+        "repeated=%u skipped=%u lost=%u untagged=%u heldRefreshes=%u deferredSwaps=%u\n",
         scans.distinct,scans.intervals,Decimal(scans.fps()).text,Decimal(scans.averageMs()).text,
         Decimal(scans.worstMs()).text,
         scans.worstFrame,scans.worstBlanks,scans.missedRefresh,scans.over33ms,
         scans.overTwoRefreshes,scans.repeated,scans.skipped,scans.lost,scans.untagged,
-        scans.heldRefreshes));
+        scans.heldRefreshes,g_tsPbkitDeferredSwaps-deferredStart));
     const double perFrame = submits.frames ? 1.0/submits.frames : 0;
     const double ms = 1000.0*perFrame/cpuHz;
     for (unsigned i=0;i<5;++i) {

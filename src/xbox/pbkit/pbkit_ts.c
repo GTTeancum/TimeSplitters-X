@@ -157,8 +157,8 @@ static  DWORD           pb_FifoBigInst;     //graphic contexts are stored there,
 static  DWORD           pb_FreeInst;        //next free space in PRAMIN area (addr=inst<<4+NV_PRAMIN)
 
 static  int         pb_BackBufferNxt=0;
-static  int         pb_BackBufferNxtVBL=0;
-static  int         pb_BackBufferbReady[3]={0,0,0};
+static volatile int pb_BackBufferNxtVBL=0;
+static volatile int pb_BackBufferbReady[3]={0,0,0};
 static  int         pb_BackBufferIndex[3];
 
 // TS: the CPU owns the back buffer until submission. The GPU completion
@@ -390,6 +390,7 @@ static void pb_subprog(DWORD subprogID, DWORD paramA, DWORD paramB)
             ts_flip_tag[next].submitted=ts_buffer_tag[paramA].submitted;
             ts_flip_tag[next].game=ts_buffer_tag[paramA].game;
             ts_flip_tag[next].read=ts_buffer_tag[paramA].read;
+            __asm__ volatile("" ::: "memory");
             pb_BackBufferbReady[next]=1;
             next=(next+1)%pb_FrameBuffersCount; //TS: was %3 (triple buffering)
             pb_BackBufferNxt=next;
@@ -2512,7 +2513,7 @@ int pb_init(void)
     pb_set_gamma_ramp(&gammaRamp);
 
     pb_BackBufferNxt=0;
-    for(i=0;i<5;i++) pb_BackBufferbReady[i]=0;
+    for (i=0;i<3;++i) pb_BackBufferbReady[i]=0;
 
     pb_Put=NULL;
 
@@ -3399,6 +3400,10 @@ int pb_init(void)
     p=pb_begin();
     n=pb_FrameBuffersCount; //(BackBufferCount+1)
     p=pb_push3(p,NV20_TCL_PRIMITIVE_3D_MAIN_TILES_INDICES,0,1,n);
+    // Tile 1 owns the entire tagged Z24S8 surface. Native frames begin
+    // with a full depth/stencil clear and never access depth from the CPU.
+    if (ts_native_targets && DepthBpp==32)
+        p=pb_push1(p,NV097_SET_COMPRESS_ZBUFFER_EN,1);
     pb_end(p);
 
     //set area where GPU is allowed to draw pixels
