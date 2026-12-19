@@ -1691,6 +1691,11 @@ DWORD *pb_extra_buffer(int buffer_index)
 }
 
 
+// Native rendering owns a single contiguous array of color targets.
+// Bind it once. No 2D blits or extra surfaces are used by this path.
+static int ts_native_targets;
+void pb_ts_native_targets(int enabled) { ts_native_targets=enabled; }
+
 static void set_draw_buffer(DWORD buffer_addr)
 {
     uint32_t        *p;
@@ -1712,9 +1717,10 @@ static void set_draw_buffer(DWORD buffer_addr)
     pitch=pb_FrameBuffersPitch;
     pitch_depth_stencil=pb_DepthStencilPitch;
 
+    const DWORD color_base=ts_native_targets ? pb_FrameBuffersAddr&0x03ffffff : buffer_addr;
     //DMA channel 9 is used by GPU in order to render pixels
-    dma_addr=buffer_addr;
-    dma_limit=height*pitch-1; //(last byte)
+    dma_addr=color_base;
+    dma_limit=ts_native_targets ? pb_FBGlobalSize-1 : height*pitch-1; //(last byte)
     dma_flags=DMA_CLASS_3D|0x0000B000;
     dma_addr|=3;
 
@@ -1732,8 +1738,8 @@ static void set_draw_buffer(DWORD buffer_addr)
     pb_end(p);
 
     //DMA channel 11 is used by GPU in order to bitblt images
-    dma_addr=buffer_addr;
-    dma_limit=height*pitch-1; //(last byte)
+    dma_addr=color_base;
+    dma_limit=ts_native_targets ? pb_FBGlobalSize-1 : height*pitch-1; //(last byte)
     dma_flags=DMA_CLASS_3D|0x0000B000;
     dma_addr|=3;
 
@@ -1792,7 +1798,7 @@ static void set_draw_buffer(DWORD buffer_addr)
     }
 
     p=pb_begin();
-    p=pb_push3(p,NV20_TCL_PRIMITIVE_3D_BUFFER_PITCH,(pitch_depth_stencil<<16)|(pitch&0xFFFF),0,0);
+    p=pb_push3(p,NV20_TCL_PRIMITIVE_3D_BUFFER_PITCH,(pitch_depth_stencil<<16)|(pitch&0xFFFF),buffer_addr-color_base,0);
     p=pb_push2(p,NV20_TCL_PRIMITIVE_3D_VIEWPORT_HORIZ,width<<16,height<<16);
     //Default (0x00100001)
     //We use W (0x00010000)
@@ -1936,6 +1942,38 @@ unsigned pb_ts_rewind(int observe_graphics)
     return flags;
 }
 
+
+// Native callers submit linear methods only. GET can be ahead of PUT
+// only while the reader is finishing the previous lap. Keep one word
+// clear between them so an outstanding lap can never look empty.
+unsigned pb_ts_window(unsigned minimum, uint32_t **end)
+{
+    const DWORD head=(DWORD)pb_Head&0x03ffffff;
+    const DWORD put=(DWORD)pb_Put&0x03ffffff;
+    const DWORD tail=(DWORD)pb_Tail&0x03ffffff;
+    unsigned flags=0;
+    assert(!pb_BeginEndPair);
+    for (;;) {
+        const DWORD get=pb_DmaUserAddr[0x44/4];
+        if (get>=head && get<tail) {
+            const DWORD stop=get>put ? get : tail;
+            if (stop-put>minimum*4) {
+                *end=pb_Put+(stop-put)/4-1;
+                return flags;
+            }
+            // Wait for space at the head, never for the entire tail.
+            // Snapshot the safe extent before publishing the jump.
+            if (get<=put && get-head>minimum*4) {
+                *end=pb_Head+(get-head)/4-1;
+                *pb_Put=head|1;
+                pb_Put=pb_Head;
+                pb_start();
+                return flags|TS_PUSH_WRAPPED;
+            }
+        }
+        flags|=TS_PUSH_QUEUED;
+    }
+}
 
 uint32_t *pb_begin(void)
 {
@@ -2190,8 +2228,12 @@ int pb_ts_finished(uint32_t game, uint32_t scriptRead)
 
     //insert in push buffer the commands to trigger selection of next back buffer
     //(because previous ones may not have finished yet, so need to use 0x0100 call)
-    pb_back_index=(pb_back_index+1)%pb_FrameBuffersCount; //TS: was %3 (triple buffering)
-    pb_target_back_buffer();
+    pb_back_index=(pb_back_index+1)%pb_FrameBuffersCount;
+    if (ts_native_targets) {
+        p=pb_begin();
+        p=pb_push1(p,NV097_SET_SURFACE_COLOR_OFFSET,pb_back_index*pb_FBSize);
+        pb_end(p);
+    } else pb_target_back_buffer();
 
     return 0;
 }
@@ -3198,7 +3240,10 @@ int pb_init(void)
         pb_release_tile(0,0);
     else
 #elif TS_PB_UNTILED_COLOUR
-    pb_release_tile(0,0); //TS: no tile over the colour buffers (nor one left from before)
+    // 720p RGB565 has an exact hardware tile pitch. 480p does not.
+    if (ts_native_targets && Pitch==0x0a00)
+        pb_assign_tile(0,pb_FrameBuffersAddr&0x03ffffff,FBSize,Pitch,0,0,0);
+    else pb_release_tile(0,0);
 #endif
 #if TS_DIAG || !TS_PB_UNTILED_COLOUR
     pb_assign_tile( 0,              //int   tile_index,

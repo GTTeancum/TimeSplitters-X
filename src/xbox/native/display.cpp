@@ -202,7 +202,7 @@ void Display::report()
             Decimal(double(b.worst)*1000/cpuHz).text,b.worstFrame,b.overBudget));
     }
     write(std::snprintf(line,sizeof line,
-        "[TS:submit] frames=%u errors=%u prepareMs=%s drawMs=%s rewindWithinDrawMs=%s "
+        "[TS:submit] frames=%u errors=%u prepareMs=%s drawMs=%s ringWaitMs=%s "
         "targetWaitMs=%s presentMs=%s blocks=%s words=%s rewinds=%u waits=%u "
         "draws=%s triangles=%s sharedPoses=%s joints=%s dynamicLit=%s "
         "actorDraws=%s paletteLoads=%s residentWords=%s\n",
@@ -316,6 +316,7 @@ bool Display::open()
     }
     pb_set_color_format(NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5,false);
     pb_ts_set_depth_format(NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
+    pb_ts_native_targets(1);
     pb_size(pushBytes);
     if (pb_init()!=0) return false;
     const auto mode=XVideoGetMode();
@@ -352,7 +353,7 @@ bool Display::open()
     xboxLogToScreen(false);
     pb_show_front_screen();
     pb_ts_rewind(0);
-    head = pb_ts_put();
+    ringEnd = pb_ts_put()+pushBytes/4-1;
     scanIndex = ts60_scan_next;
     active = true;
     return true;
@@ -365,8 +366,21 @@ bool Display::submitMethods()
 {
     const uint32_t *pc=start, *resume=nullptr;
     const auto *end=commands.cursor;
-    auto *limit=head+pushBytes/4-tailWords;
-    auto *dst=pb_begin();
+    // Submit partial batches as we copy so the GPU can start the first
+    // view while later views are still being encoded. Reserve enough for
+    // the largest unsplittable method, flip commands and a wrap word.
+    auto openBatch=[&]() {
+        if (ringEnd-pb_ts_put()<int(2048+tailWords)) {
+            const auto before=cycles();
+            unsigned state=pb_ts_window(2048+tailWords,&ringEnd);
+            submits.rewindCycles+=cycles()-before;
+            if (state&TS_PUSH_WRAPPED) ++submits.rewinds;
+            if (state&TS_PUSH_QUEUED) ++submits.readerWaits;
+        }
+        return pb_begin();
+    };
+    auto *dst=openBatch();
+    auto *batch=dst;
     unsigned remaining=4*1024*1024; // bound corrupt or cyclic packet links
     bool ok=true;
     while (resume || pc!=end) {
@@ -391,14 +405,9 @@ bool Display::submitMethods()
         const unsigned words=1+((op>>18)&2047);
         if ((op&0xa0030000u) || (!resume && unsigned(end-pc)<words) ||
             (resume && uintptr_t(pc)+4*words>0x83ffb000u)) { ok=false; break; }
-        if (limit-dst<int(words)) {
+        if (ringEnd-dst<int(words+tailWords) || dst-batch>=8192) {
             pb_end(dst);
-            const auto before=cycles();
-            const unsigned state=pb_ts_rewind(0);
-            submits.rewindCycles+=cycles()-before;
-            ++submits.rewinds;
-            if (state & TS_PUSH_QUEUED) ++submits.readerWaits;
-            dst=pb_begin();
+            dst=batch=openBatch();
         }
         std::memcpy(dst,pc,words*sizeof(uint32_t));
         dst+=words;
@@ -583,8 +592,13 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     // Player windows are disjoint. Keep world depth for every camera until
     // the shared effects pass finishes, then allow foreground depth clears.
     bool complete=true;
-    for (unsigned view=0; complete && view<players; ++view)
+    for (unsigned view=0; complete && view<players; ++view) {
         complete=world.draw(commands,view);
+        if (view==0 && players>1 && complete) {
+            flush();
+            complete=acquire(1024);
+        }
+    }
     if (complete && overlay.effects)
         complete=overlay.effects(commands,cameras,players,overlay.context);
     if (overlay.draw) for (unsigned view=0; complete && view<players; ++view)
@@ -596,6 +610,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
         ++submits.errors;
         return false;
     }
+    flush(); // Include final packet submission in the draw measurement.
     submits.drawCycles += cycles()-before-(submits.ownershipCycles-beforeWait);
     const auto &stats = world.stats();
     submits.draws += stats.draws;

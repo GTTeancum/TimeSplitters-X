@@ -6,13 +6,16 @@ namespace tsx {
 namespace {
 constexpr float radians=.017453292519943295f;
 
-// Effects finish with world depth. Keep their color and give the close
-// geometry its own depth range without touching another player's window.
+// After all world effects, the close models share a single fresh depth
+// surface. Their per-player clips remain disjoint throughout the pass.
 bool clearDepth(Commands &out,Clip clip)
 {
     clip=clip.raster();
-    if (!out.reserve(7)) return false;
+    if (!out.reserve(24)) return false;
     const unsigned channel=uint32_t(SUBCH_3D)<<13;
+    *out.cursor++=(16u<<18)|channel|NV097_SET_WINDOW_CLIP_HORIZONTAL;
+    for (unsigned i=0;i<8;++i) *out.cursor++=unsigned(clip.right-1)<<16;
+    for (unsigned i=0;i<8;++i) *out.cursor++=unsigned(clip.bottom-1)<<16;
     *out.cursor++=(2u<<18)|channel|NV097_SET_CLEAR_RECT_HORIZONTAL;
     *out.cursor++=unsigned(clip.left)|(unsigned(clip.right-1)<<16);
     *out.cursor++=unsigned(clip.top)|(unsigned(clip.bottom-1)<<16);
@@ -37,6 +40,7 @@ Float4 projectLights(Float4 axis,const Matrix &basis,const Matrix &directions)
 
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
+    if (slot==0 && !clearDepth(out,{0,0,640,480})) return false;
     const auto &a=actors[slot];
     const auto &inv=equipment(slot);
     if (!a.active || !inv.selected) return true;
@@ -54,8 +58,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
                                  {},{0,0,-1},{0,1,0})) return false;
     close.viewport=camera.viewport;
     Scene scene{};
-    if (!scene.prepare(&close,1,nullptr,0,nullptr,nullptr,0) ||
-        !clearDepth(out,close.viewport)) return false;
+    if (!scene.prepare(&close,1,nullptr,0,nullptr,nullptr,0)) return false;
 
     const float yaw=(view.yaw+view.yawOffset)*radians;
     const float pitch=(view.pitch+view.pitchOffset)*radians;

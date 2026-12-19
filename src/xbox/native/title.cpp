@@ -4,6 +4,7 @@
 #include "campaign.h"
 #include "../xbox_log.h"
 #include <cstdio>
+#include <hal/xbox.h>
 #include <cstring>
 
 #include "../pbkit/ts_scan.h"
@@ -350,7 +351,12 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             // Finish timing before any synchronous journal writes.
             setRunPhase("drain",video.nextFrame()-1);
             video.drain();
-            logStage("final frame drained; saving frame timings");
+            // End the stream at the gameplay boundary. Synchronous trace
+            // and image writes can occupy the disk for seconds.
+            setRunPhase("retiring music",video.nextFrame()-1);
+            audio.service();
+            audio.stopMusic();
+            logStage("final frame drained and music retired; saving frame timings");
             const bool traced=video.saveTrace();
             logStage(traced ? "scan saved; saving last.565" : "scan failed; saving last.565");
             const bool saved=video.captureLast("D:\\last.565");
@@ -402,7 +408,7 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-22\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-23\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
@@ -422,9 +428,9 @@ int title()
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
         // Keep the measured output available for inspection after logging.
         if (ok) {
-            logStage("holding final frame for 3600 refreshes");
+            logStage("holding final frame for 1200 refreshes");
             const unsigned start=pb_vbl_count();
-            while (pb_vbl_count()-start<3600) {
+            while (pb_vbl_count()-start<1200) {
                 pb_ts_wait_after(pb_vbl_count());
                 setRunPhase("final frame hold",video.nextFrame()-1);
             }
@@ -445,7 +451,13 @@ int title()
 int main()
 {
     const int result=tsx::guardTitle(tsx::title);
-    tsx::logStage(result ? "main returning failure" : "main returning success");
+    if (result==0) {
+        // XLaunchXBE(NULL) requests the dashboard explicitly and clears
+        // stale title launch data before the kernel's quick reboot.
+        tsx::logStage("requesting dashboard");
+        XLaunchXBE(nullptr);
+        tsx::logStage("dashboard request returned unexpectedly");
+    } else tsx::logStage("main returning failure");
     return result;
 }
 #endif

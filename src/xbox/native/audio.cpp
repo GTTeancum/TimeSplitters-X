@@ -83,6 +83,7 @@ struct Music {
     HANDLE shutdown=nullptr, returned[Depth]{};
     std::atomic<unsigned> packets{0}, starved{0}, errors{0};
     std::atomic<unsigned> completions{0}, worstReadUs{0};
+    std::atomic<unsigned> firstDryPacket{0},peakLeft{0},peakRight{0};
     unsigned length = 0, left = 0;
     volatile unsigned status[Depth]{};
     alignas(16) unsigned char pcm[Depth][Chunk];
@@ -154,13 +155,28 @@ struct Music {
                 ++music.errors;
                 break;
             }
+            // Observe only PCM blocks DirectSound successfully returned.
+            // Sample each channel before the slot is reused by the reader.
+            const auto *pcm=reinterpret_cast<const int16_t *>(music.pcm[slot]);
+            unsigned l=music.peakLeft.load(),r=music.peakRight.load();
+            for (unsigned i=0;i<Chunk/2;i+=2) {
+                const auto a=unsigned(pcm[i]<0 ? -int(pcm[i]) : pcm[i]);
+                const auto b=unsigned(pcm[i+1]<0 ? -int(pcm[i+1]) : pcm[i+1]);
+                if (a>l) l=a;
+                if (b>r) r=b;
+            }
+            music.peakLeft.store(l);
+            music.peakRight.store(r);
             ++music.completions;
             unsigned state = 0;
             if (music.stream->ops->status(music.stream,&state) < 0) {
                 ++music.errors;
                 break;
             }
-            if (!dry && (state & 0x40000)) ++music.starved;
+            if (!dry && (state & 0x40000)) {
+                if (!music.starved.load()) music.firstDryPacket.store(music.completions.load());
+                ++music.starved;
+            }
             dry = (state & 0x40000) != 0;
             if (!music.queue(slot)) {
                 ++music.errors;
@@ -601,6 +617,9 @@ void Audio::stopMusic()
     s.join();
     mixer->stats.packets += s.packets.load();
     mixer->stats.starved += s.starved.load();
+    mixer->stats.firstDryPacket=s.firstDryPacket.load();
+    mixer->stats.peakLeft=s.peakLeft.load();
+    mixer->stats.peakRight=s.peakRight.load();
     mixer->stats.streamErrors += s.errors.load();
     mixer->stats.completions += s.completions.load();
     if (s.worstReadUs.load()>mixer->stats.worstReadUs) mixer->stats.worstReadUs=s.worstReadUs.load();
@@ -623,6 +642,9 @@ AudioStats Audio::service()
     if (auto *s = mixer->song.get()) {
         snapshot.packets += s->packets.load();
         snapshot.starved += s->starved.load();
+        snapshot.firstDryPacket=s->firstDryPacket.load();
+        snapshot.peakLeft=s->peakLeft.load();
+        snapshot.peakRight=s->peakRight.load();
         snapshot.streamErrors += s->errors.load();
         snapshot.completions += s->completions.load();
         const unsigned us=s->worstReadUs.load();

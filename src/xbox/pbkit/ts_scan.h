@@ -22,7 +22,9 @@ int pb_ts_finished(uint32_t game, uint32_t scriptRead);
 // Only between closed command blocks. Returning the software PUT does
 // not open a block or access device registers.
 uint32_t *pb_ts_put(void);
-enum { TS_PUSH_QUEUED = 1, TS_PUSH_RENDERING = 2, TS_PUSH_LATE = 4 };
+void pb_ts_native_targets(int enabled);
+unsigned pb_ts_window(unsigned minimum, uint32_t **end);
+enum { TS_PUSH_QUEUED = 1, TS_PUSH_RENDERING = 2, TS_PUSH_LATE = 4, TS_PUSH_WRAPPED = 8 };
 unsigned pb_ts_rewind(int observe_graphics);
 
 #ifdef __cplusplus
