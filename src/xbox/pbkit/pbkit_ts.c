@@ -164,7 +164,7 @@ static  int         pb_BackBufferIndex[3];
 // TS: the CPU owns the back buffer until submission. The GPU completion
 // moves its tag to the queued flip. Only the checked retirement below
 // publishes it. No logging, division, floating point or waits in the DPC.
-typedef struct { uint32_t game, read; } TsDrawTag;
+typedef struct { uint32_t game, read, submitted, ready; } TsDrawTag;
 static volatile TsDrawTag ts_buffer_tag[3], ts_flip_tag[3];
 volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];
 volatile uint32_t ts60_scan_next;
@@ -179,6 +179,8 @@ static void ts_record_scan(int slot)
     s->vblank = pb_vbl_counter;
     s->cyclesLo = (uint32_t)now;
     s->cyclesHi = (uint32_t)(now >> 32);
+    s->submitToReady = ts_flip_tag[slot].ready - ts_flip_tag[slot].submitted;
+    s->readyToScan = (uint32_t)now - ts_flip_tag[slot].ready;
     __asm__ volatile("" ::: "memory");
     ts60_scan_next = seq + 1;
 }
@@ -384,6 +386,8 @@ static void pb_subprog(DWORD subprogID, DWORD paramA, DWORD paramB)
         case PB_FINISHED: //warns that all drawing has been finished for the frame
             next=pb_BackBufferNxt;
             pb_BackBufferIndex[next]=paramA;
+            ts_flip_tag[next].ready=(uint32_t)__builtin_ia32_rdtsc();
+            ts_flip_tag[next].submitted=ts_buffer_tag[paramA].submitted;
             ts_flip_tag[next].game=ts_buffer_tag[paramA].game;
             ts_flip_tag[next].read=ts_buffer_tag[paramA].read;
             pb_BackBufferbReady[next]=1;
@@ -2212,6 +2216,7 @@ int pb_ts_finished(uint32_t game, uint32_t scriptRead)
 
     if (pb_BackBufferbReady[pb_BackBufferNxt]) return 1; //table is full, retry later
 
+    ts_buffer_tag[pb_back_index].submitted=(uint32_t)__builtin_ia32_rdtsc();
     ts_buffer_tag[pb_back_index].game=game;
     ts_buffer_tag[pb_back_index].read=scriptRead;
     __asm__ volatile("" ::: "memory");

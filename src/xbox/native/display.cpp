@@ -19,6 +19,30 @@ namespace {
 TsScanSample samples[1800];
 unsigned sampleCount;
 bool tracing;
+// Two player-one crops, copied only after scanout has released each target.
+// Keep disk traffic outside gameplay and retain the exact submitted frame IDs.
+struct FlashSample {
+    const void *buffer;
+    unsigned frame;
+    uint16_t pixels[144][192];
+};
+FlashSample flash[2];
+unsigned flashCount;
+
+void retireFlash()
+{
+    for (unsigned i=0;i<flashCount;++i) {
+        auto &s=flash[i];
+        if (!s.buffer || s.buffer!=pb_back_buffer()) continue;
+        const auto *row=static_cast<const uint8_t *>(s.buffer)
+            +(outputMode.height*3/8-72)*pb_back_buffer_pitch()+2*(outputMode.width*5/16-96);
+        for (auto &line:s.pixels) {
+            std::memcpy(line,row,sizeof line);
+            row+=pb_back_buffer_pitch();
+        }
+        s.buffer=nullptr;
+    }
+}
 constexpr unsigned pushBytes = 512*1024;
 constexpr unsigned planBytes = 256*1024;
 constexpr unsigned tailWords = 512; // jump and pbkit's flip/target commands
@@ -73,7 +97,8 @@ void Display::collect()
             continue;
         }
         if (tracing && sampleCount<1800)
-            samples[sampleCount++]={frame,s.scriptRead,blank,uint32_t(now),uint32_t(now>>32)};
+            samples[sampleCount++]={frame,s.scriptRead,blank,uint32_t(now),uint32_t(now>>32),
+                                    s.submitToReady,s.readyToScan};
         ++scanIndex;
         if (!frame) {
             ++scans.untagged;
@@ -110,8 +135,16 @@ void Display::collect()
 void Display::beginTrace()
 {
     collect();
-    sampleCount=0;
+    sampleCount=flashCount=0;
     tracing=true;
+}
+
+void Display::observeFlash(unsigned views)
+{
+    if (!tracing || flashCount>=2 || bool(views&1)!=(flashCount==0)) return;
+    auto &s=flash[flashCount++];
+    s.buffer=submittedPixels;
+    s.frame=lastSubmitted;
 }
 
 bool Display::saveTrace()
@@ -122,15 +155,24 @@ bool Display::saveTrace()
     // the on-screen overlay and the debugger's short message ring.
     char block[4096];
     unsigned used=0;
+    if (flashCount==2 && !flash[0].buffer && !flash[1].buffer) {
+        if (auto *file=std::fopen("D:\\flash.565","wb")) {
+            const bool written=std::fwrite(flash[0].pixels,sizeof flash[0].pixels,1,file)==1 &&
+                               std::fwrite(flash[1].pixels,sizeof flash[1].pixels,1,file)==1;
+            if (!std::fclose(file) && written)
+                used=std::snprintf(block,sizeof block,"[TS:flash] shot=%u off=%u crops=192x144\n",
+                                   flash[0].frame,flash[1].frame);
+        }
+    }
     for (unsigned i=0;i<sampleCount;++i) {
         const auto &s=samples[i];
-        if (sizeof block-used<96) {
+        if (sizeof block-used<160) {
             if (!writeRunLog(block,used)) return false;
             used=0;
         }
         const int n=std::snprintf(block+used,sizeof block-used,
-            "[TS:scan] frame=%u tick=%u blank=%u cycles=%08x%08x\n",
-            s.game,s.scriptRead,s.vblank,s.cyclesHi,s.cyclesLo);
+            "[TS:scan] frame=%u tick=%u blank=%u cycles=%08x%08x tailCycles=%u readyCycles=%u\n",
+            s.game,s.scriptRead,s.vblank,s.cyclesHi,s.cyclesLo,s.submitToReady,s.readyToScan);
         if (n<=0 || unsigned(n)>=sizeof block-used) return false;
         used+=unsigned(n);
     }
@@ -482,6 +524,7 @@ bool Display::begin(uint32_t color)
         pb_ts_wait_after(observed);
     }
     submits.ownershipCycles += cycles()-before;
+    if (tracing && flashCount) retireFlash();
     if (!acquire(1024)) return false;
     if (!installed) {
         if (!Geometry::install(commands)) return false;
@@ -506,7 +549,9 @@ bool Display::begin(uint32_t color)
     const uint32_t rgb565 = ((color>>8)&0xf800) | ((color>>5)&0x07e0) | ((color>>3)&31);
     *p++ = rgb565 | (rgb565<<16);
     *p++ = 0xf3;
-    return true;
+    // Start the full-resolution clears while the CPU builds the first view.
+    flush();
+    return acquire(1024);
 }
 
 bool Display::finish(uint32_t gameFrame, uint32_t tick)
@@ -594,7 +639,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     bool complete=true;
     for (unsigned view=0; complete && view<players; ++view) {
         complete=world.draw(commands,view);
-        if (view==0 && players>1 && complete) {
+        if (view+1<players && complete) {
             flush();
             complete=acquire(1024);
         }

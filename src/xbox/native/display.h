@@ -66,6 +66,7 @@ public:
     bool open();
     // Call before replacing any asset memory referenced by submitted commands.
     void drain();
+    void observeFlash(unsigned views);
     bool captureLast(const char *path);
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);
     struct GameOverlay {

@@ -189,7 +189,8 @@ class Roster {
     Hud hudState{};
     Effects effects;
     struct Foreground {
-        unsigned carried=0, pairedActors=0;
+        unsigned carried=0, pairedActors=0, clearPixels=0;
+        unsigned flashes=0, hidden=0, flashedViews=0;
         float phase[4]{};
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;
@@ -309,6 +310,7 @@ public:
         return i<local ? session.game().equipment(i) : actors[i].inventory;
     }
     unsigned size() const { return count; }
+    unsigned flashedViews() const { return foreground.flashedViews; }
     unsigned playerCount() const { return local; }
     unsigned motionBytes() const { return bank.residentBytes(); }
 };

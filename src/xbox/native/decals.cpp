@@ -143,6 +143,24 @@ World::Decal &World::newDecal(unsigned room)
     return d;
 }
 
+void World::Decal::bound()
+{
+    Point center{};
+    for (unsigned i=0;i<count;++i) {
+        center.x+=vertices[i].x;
+        center.y+=vertices[i].y;
+        center.z+=vertices[i].z;
+    }
+    center=scale(center,1.f/count);
+    float radius2=0;
+    for (unsigned i=0;i<count;++i) {
+        const auto &v=vertices[i];
+        const auto delta=difference({v.x,v.y,v.z},center);
+        radius2=std::max(radius2,dot(delta,delta));
+    }
+    sphere={center.x,center.y,center.z,std::sqrt(radius2)+.001f};
+}
+
 void World::Decal::updateAlpha()
 {
     const unsigned value=127u*life*fade/(10*Pane::fadeTicks);
@@ -184,7 +202,7 @@ void World::markGlass(Pane &pane,Point center,Point normal,Random &random)
     *slot=uint16_t(&d-decals.get());
     d.count=uint8_t(count);
     d.material=decalMaterials[texture];
-    writeFan(d.vertices,polygon,count);
+    writeFan(d.vertices,polygon,count); d.bound();
     fadeGroup(pane.room/8);
     ++decalStats.glassAdded;
 }
@@ -255,7 +273,7 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
                 auto &d=newDecal(id);
                 d.count=uint8_t(count);
                 d.material=material;
-                writeFan(d.vertices,polygon,count);
+                writeFan(d.vertices,polygon,count); d.bound();
             }
         }
     }
@@ -270,12 +288,34 @@ bool World::drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip)
     auto view=scene.view(camera);
     view.scale.z*=1.01f;
     view.bias.z*=1.01f;
-    if (!out.reserve(30+Geometry::layoutWords) || !Geometry::setView(out,view)) return false;
-    Geometry::spriteLayout(out);
+    // A room can hold hundreds of persistent impact fans. Resolve its
+    // portal planes once, before emitting any material or vertex commands.
+    Float4 planes[4];
+    const float offsets[]={view.bias.x-clip.left+2,clip.right-view.bias.x+2,
+                           view.bias.y-clip.top+2,clip.bottom-view.bias.y+2};
+    for (unsigned i=0;i<4;++i) {
+        const auto *m=view.projectionView.rows;
+        const float k=(i<2 ? view.scale.x : view.scale.y)*(i&1 ? -1.f : 1.f);
+        auto edge=[&](Float4 r) { return (i<2 ? r.x : r.y)*k+offsets[i]*r.w; };
+        const float x=edge(m[0]),y=edge(m[1]),z=edge(m[2]);
+        const float inv=1.f/std::sqrt(x*x+y*y+z*z);
+        planes[i]={x*inv,y*inv,z*inv,edge(m[3])*inv};
+    }
+    bool started=false;
     ResidentState state{};
     for (unsigned index=decalHeads[room];index;index=decals[index].next) {
         auto &d=decals[index];
         if (!d.alpha) continue;
+        const auto &s=d.sphere;
+        bool outside=false;
+        for (const auto &p:planes)
+            if (s.x*p.x+s.y*p.y+s.z*p.z+p.w < -s.w) { outside=true; break; }
+        if (outside) { ++decalStats.culled; continue; }
+        if (!started) {
+            if (!out.reserve(30+Geometry::layoutWords) || !Geometry::setView(out,view)) return false;
+            Geometry::spriteLayout(out);
+            started=true;
+        }
         if (!out.reserve(ResidentState::maxWords) ||
             !state.bind(out,materialBank,d.material,materialBank.raster[MaterialBank::Transparent],
                         clip,scene.stats.materialCalls)) return false;
@@ -286,7 +326,7 @@ bool World::drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip)
         ++scene.stats.draws;
         scene.stats.triangles+=d.count-2;
     }
-    scene.invalidateState();
+    if (started) scene.invalidateState();
     return true;
 }
 }

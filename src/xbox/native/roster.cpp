@@ -296,8 +296,8 @@ void Roster::report() const
     const auto &scenery=session.game().environment();
     const auto &marks=scenery.decalReport();
     const int decals=std::snprintf(line,sizeof line,
-        "[TS:decals] contacts=%u missed=%u candidates=%u fragments=%u replaced=%u packets=%u replays=%u\n",
-        marks.contacts,marks.missed,marks.candidates,marks.fragments,marks.replaced,marks.packets,marks.replays);
+        "[TS:decals] contacts=%u missed=%u candidates=%u fragments=%u replaced=%u packets=%u replays=%u culled=%u\n",
+        marks.contacts,marks.missed,marks.candidates,marks.fragments,marks.replaced,marks.packets,marks.replays,marks.culled);
     if (decals>0 && unsigned(decals)<sizeof line) xboxLogWrite(line,unsigned(decals));
     if (scenery.glassCount()) {
         const int holes=std::snprintf(line,sizeof line,
@@ -392,9 +392,10 @@ void Roster::report() const
         hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
     if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
     const int fg=std::snprintf(line,sizeof line,
-        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u\n",
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,
-        foreground.carried,foreground.pairedActors);
+        foreground.carried,foreground.pairedActors,foreground.clearPixels,
+        foreground.flashes,foreground.hidden);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int programs=std::snprintf(line,sizeof line,
@@ -722,6 +723,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     // Complete all interactions in tick order. Only the last state needs
     // camera visibility, ambient queries, GPU submission and HUD painting.
+    foreground.flashedViews=0;
     unsigned advanced=0;
     if (time.elapsed) for (unsigned i=0;i<count;++i) actors[i].action.flashes=0;
     for (;;) {

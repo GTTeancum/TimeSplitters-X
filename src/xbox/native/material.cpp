@@ -41,19 +41,16 @@ constexpr uint32_t stages(unsigned n)
 
 bool MaterialState::beginFrame(Commands &out)
 {
-    if (!out.fits(14)) return false;
+    if (!out.fits(8)) return false;
     auto emit=[&](unsigned method,uint32_t value) {
         put(out.cursor,method,value);
         out.cursor+=2;
     };
-    // Textured surfaces clamp both products through the second stage.
-    // Vertex-only draws stop after stage zero. Both use the same final RGB
-    // and alpha routing, including HUD, foreground and particle passes.
+    // The final combiner reads primary D and G with unsigned identity.
+    // This clamps the signed modulation result directly, including scaled
+    // alpha. No second multiply-by-one stage is needed.
     emit(NV097_SET_SHADER_OTHER_STAGE_INPUT,0);
-    emit(NV097_SET_COMBINER_COLOR_ICW+4,product(primary,one));
-    emit(NV097_SET_COMBINER_COLOR_OCW+4,rgbOut);
-    emit(NV097_SET_COMBINER_ALPHA_ICW+4,product(primary,one,alpha));
-    emit(NV097_SET_COMBINER_ALPHA_OCW+4,alphaOut);
+    emit(NV097_SET_COMBINER_CONTROL,stages(1));
     emit(NV097_SET_COMBINER_SPECULAR_FOG_CW0,
          field(NV097_SET_COMBINER_SPECULAR_FOG_CW0_D_SOURCE,primary));
     emit(NV097_SET_COMBINER_SPECULAR_FOG_CW1,
@@ -106,7 +103,6 @@ void writeProgram(uint32_t *&p,unsigned before,unsigned after)
              rgbOut|field(NV097_SET_COMBINER_COLOR_OCW_OP,NV097_SET_COMBINER_COLOR_OCW_OP_SHIFTLEFTBY1) : 0);
         emit(NV097_SET_COMBINER_ALPHA_ICW,textured ?
              product(texture0|signedInput,primary|signedInput,alpha) : product(primary|signedInput,one,alpha));
-        emit(NV097_SET_COMBINER_CONTROL,stages(textured ? 2 : 1));
     }
     // The converter retains extended alpha in 8-bit surfaces. Switching
     // between the two encodings changes just the alpha product scale.

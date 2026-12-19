@@ -26,7 +26,7 @@ struct AmbientStats {
     unsigned queries, nodes, triangles, hits, portalHits, misses;
 };
 struct DecalStats {
-    unsigned contacts, missed, candidates, fragments, replaced, packets, replays;
+    unsigned contacts, missed, candidates, fragments, replaced, packets, replays, culled;
     unsigned glassAdded, glassFull, glassFaded, glassEvicted, glassMissed;
 };
 
@@ -88,6 +88,8 @@ class World {
     MaterialKey decalMaterials[decalTypes];
     struct Decal {
         Geometry::SpriteVertex vertices[8];
+        Float4 sphere;
+        void bound();
         ConstantPacket packet;
         MaterialKey material;
         uint16_t *paneSlot;

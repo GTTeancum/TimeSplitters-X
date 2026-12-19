@@ -10,7 +10,7 @@ extern "C" {
 enum { TS_SCAN_COUNT = 512 };
 typedef struct TsScanSample
 {
-    uint32_t game, scriptRead, vblank, cyclesLo, cyclesHi;
+    uint32_t game, scriptRead, vblank, cyclesLo, cyclesHi, submitToReady, readyToScan;
 } TsScanSample;
 
 extern volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];

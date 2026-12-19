@@ -347,6 +347,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
+        if (measure) video.observeFlash(roster.flashedViews());
         if (measure && time.level>=1800) {
             // Finish timing before any synchronous journal writes.
             setRunPhase("drain",video.nextFrame()-1);
@@ -408,7 +409,7 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-23\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-25\n";
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;

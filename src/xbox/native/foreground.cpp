@@ -1,21 +1,52 @@
 #include "roster.h"
 #include <pbkit/pbkit.h>
 #include <cmath>
+#include <algorithm>
 
 namespace tsx {
 namespace {
 constexpr float radians=.017453292519943295f;
 
-// After all world effects, the close models share a single fresh depth
-// surface. Their per-player clips remain disjoint throughout the pass.
+// Bound both hands before drawing either. The foreground lens looks down
+// -Z from the origin. With positive W, the projected box lies inside the
+// projected corner extrema. Keep the entire player window at the near plane.
+Clip handRegion(const Camera &camera,const LocalBounds &box,const Matrix &rotation,
+                const Float4 *origins,unsigned hands)
+{
+    const auto &v=camera.view;
+    const auto *r=rotation.rows;
+    const auto *m=v.projectionView.rows;
+    const Clip full=camera.viewport;
+    Clip region={full.right,full.bottom,full.left,full.top};
+    for (unsigned i=0;i<8;++i) {
+        const float x=i&1 ? box.maxX : box.minX;
+        const float y=i&2 ? box.maxY : box.minY;
+        const float z=i&4 ? box.maxZ : box.minZ;
+        for (unsigned h=0;h<hands;++h) {
+            const auto t=origins[h];
+            const float w=-(x*r[0].z+y*r[1].z+z*r[2].z+t.z);
+            if (!(w>.015f)) return full;
+            const float u=(x*r[0].x+y*r[1].x+z*r[2].x+t.x)*m[0].x/w;
+            const float a=(x*r[0].y+y*r[1].y+z*r[2].y+t.y)*m[1].y/w;
+            const int px=int(std::clamp(v.bias.x+v.scale.x*u,float(full.left),float(full.right)));
+            const int py=int(std::clamp(v.bias.y+v.scale.y*a,float(full.top),float(full.bottom)));
+            region.left=std::min(region.left,px-3);
+            region.right=std::max(region.right,px+4);
+            region.top=std::min(region.top,py-3);
+            region.bottom=std::max(region.bottom,py+4);
+        }
+    }
+    return {std::max(full.left,region.left),std::max(full.top,region.top),
+            std::min(full.right,region.right),std::min(full.bottom,region.bottom)};
+}
+
 bool clearDepth(Commands &out,Clip clip)
 {
-    clip=clip.raster();
     if (!out.reserve(24)) return false;
     const unsigned channel=uint32_t(SUBCH_3D)<<13;
     *out.cursor++=(16u<<18)|channel|NV097_SET_WINDOW_CLIP_HORIZONTAL;
-    for (unsigned i=0;i<8;++i) *out.cursor++=unsigned(clip.right-1)<<16;
-    for (unsigned i=0;i<8;++i) *out.cursor++=unsigned(clip.bottom-1)<<16;
+    for (unsigned i=0;i<8;++i) *out.cursor++=unsigned(outputMode.width-1)<<16;
+    for (unsigned i=0;i<8;++i) *out.cursor++=unsigned(outputMode.height-1)<<16;
     *out.cursor++=(2u<<18)|channel|NV097_SET_CLEAR_RECT_HORIZONTAL;
     *out.cursor++=unsigned(clip.left)|(unsigned(clip.right-1)<<16);
     *out.cursor++=unsigned(clip.top)|(unsigned(clip.bottom-1)<<16);
@@ -40,7 +71,6 @@ Float4 projectLights(Float4 axis,const Matrix &basis,const Matrix &directions)
 
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
-    if (slot==0 && !clearDepth(out,{0,0,640,480})) return false;
     const auto &a=actors[slot];
     const auto &inv=equipment(slot);
     if (!a.active || !inv.selected) return true;
@@ -81,12 +111,36 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     root.lightDirections.rows[3]={0,0,0,1};
     DrawSource model{mesh,&root,&objects[slot].object.lightColors,nullptr,nullptr,1,layers,{}};
     if (!model.select(0)) return false;
+    // Installed first-person guns put the flash alone on a transparent
+    // leaf. The body can span several opaque parts, including moving pieces.
+    // Leave ordinary translucent geometry alone if this layout changes.
+    const auto &alpha=layers[1].whole;
+    bool flashLayer=false;
+    if (alpha.count && !alpha.summary.draws) {
+        const auto &draw=mesh->draws()[alpha.summary.first];
+        const auto &part=mesh->parts()[draw.part];
+        flashLayer=part.parent==0 && part.child<0 && part.count==1;
+    }
     const Visit visit{&model,close.viewport,0};
+    if (hands>2) return false;
+    const Float4 origins[]={{offset.x+shiftX,offset.y+shiftY,offset.z,1},
+                            {-offset.x+shiftX,offset.y+shiftY,offset.z,1}};
+    const auto region=handRegion(close,mesh->bounds(),root.world,origins,hands).raster();
+    if (hands && !clearDepth(out,region)) return false;
+    if (hands) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
     for (unsigned hand=0;hand<hands;++hand) {
-        root.world.rows[3]={(hand ? -offset.x : offset.x)+shiftX,offset.y+shiftY,offset.z,1};
+        root.world.rows[3]=origins[hand];
         scene.invalidateState();
-        for (unsigned layer=0;layer<2;++layer)
-            if (!scene.replay(out,visit,layer)) return false;
+        if (!scene.replay(out,visit,0)) return false;
+        if (flashLayer) {
+            if (a.action.selected!=inv.selected || !(a.action.flashes&(1u<<hand))) {
+                ++foreground.hidden;
+                continue;
+            }
+            foreground.flashedViews|=1u<<slot;
+            ++foreground.flashes;
+        }
+        if (!scene.replay(out,visit,1)) return false;
     }
     ++foreground.views;
     foreground.paired+=hands==2;
