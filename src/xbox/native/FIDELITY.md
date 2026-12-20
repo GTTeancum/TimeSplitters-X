@@ -1252,3 +1252,32 @@ ownership, replacement during confirmation, custom A-to-fire, pause,
 retry, title demo cancellation and dashboard reset in the integrated pass.
 SDL player index fallback still assigns the first free slot when the
 driver does not provide a usable index.
+
+## Signed-in progression in build 88
+
+signon_pageTick calls statsCombine after sign-on. The solo case selects
+one player's stats. Multiplayer keeps the best nonzero time for each
+mission, difficulty and player count across the signed-in profiles.
+Challenge wins from those profiles contribute to availability. Earlier
+builds consulted the console-wide campaign even for unrelated sign-ons.
+
+Rebuild eligibility at sign-on and after results. Save both participants'
+co-op times, solo times, challenge records and statistics together in the
+player bank. Keep console options and the older shared campaign intact.
+Recheck maps, challenges, bots, weapons, characters, credits and cheats
+for the active seats. An unavailable saved bot preset uses the first set.
+Unavailable custom bot entries are hidden without erasing the stored IDs.
+
+TSNB extends TSNA with co-op times and a migration mask. The prior bank
+did not identify co-op participants. Returning pairs of older profiles can
+still use legacy shared co-op times. New profiles do not inherit them,
+and deleting a profile clears its eligibility. This compatibility choice
+can expose an old time to a different returning pair. Shared solo and
+challenge data with no attributable owner stays in the older campaign
+file and does not unlock rewards on a new sign-on.
+
+The manual XBE compiled and installer checks passed. Synthetic bank checks
+covered long names, offsets, legacy and mixed pairs, deletion and checksum
+changes. [TS:progress] logs active profiles and challenge flags. Actual
+save migration, power loss recovery, credit texture residency, sign-on
+changes and reward transitions still need verification in play.

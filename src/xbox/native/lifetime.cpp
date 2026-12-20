@@ -1,4 +1,5 @@
 #include "signon.h"
+#include "campaign.h"
 #include "roster.h"
 #include "../xbox_log.h"
 #include <algorithm>
@@ -67,6 +68,36 @@ bool SignOn::challengeWin(unsigned index,int score,unsigned comparison)
     return improved;
 }
 
+bool SignOn::combine(Campaign &campaign,unsigned players) const
+{
+    if (!players || players>4) return false;
+    Campaign::Progress group{};
+    unsigned members=0;
+    for (unsigned i=0;i<players;++i) {
+        const auto &s=seat[i];
+        if (s.page!=Ready || s.index>=16 || (members&(1u<<s.index))) return false;
+        members|=1u<<s.index;
+        for (unsigned m=0;m<9;++m) for (unsigned d=0;d<3;++d) {
+            group.include(0,m,d,bank.solo[s.index][m][d]);
+            group.include(1,m,d,bank.coop[s.index][m][d]);
+        }
+        for (unsigned j=0;j<27;++j)
+            if (bank.challenges[s.index][j].wins) group.passed|=1u<<j;
+    }
+    // Older saves have no co-op owners. Keep their shared times accessible
+    // to returning pairs without copying them to any profile or new seat.
+    const bool legacy=players==2 && !(members&~bank.legacyCoop);
+    if (legacy) for (unsigned m=0;m<9;++m) for (unsigned d=0;d<3;++d)
+        group.include(1,m,d,campaign.record.times[1][m][d]);
+    campaign.combined=group;
+    char line[128];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:progress] seats=%u profiles=%x challenges=%x legacyCoop=%u\n",
+        players,members,unsigned(group.passed),unsigned(legacy));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    return true;
+}
+
 unsigned SignOn::soloBest(unsigned mission,unsigned difficulty) const
 {
     const auto &s=seat[0];
@@ -81,11 +112,14 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
     if (result==ObjectiveState::Playing || !players || players>4) return false;
     for (unsigned i=0;i<players;++i)
         if (seat[i].page!=Ready || seat[i].index>=16) return false;
-    if (!roster.cheatsActive() && mode==7 && players==1 && result==ObjectiveState::MissionComplete) {
+    if (!roster.cheatsActive() && mode==7 && players<=2 && result==ObjectiveState::MissionComplete) {
         if (mission>=9 || difficulty>=3) return false;
-        auto &best=bank.solo[seat[0].index][mission][difficulty];
         const unsigned ticks=roster.completionTick();
-        if (ticks && (!best || ticks<best)) best=ticks;
+        for (unsigned i=0;i<players;++i) {
+            const auto id=seat[i].index;
+            auto &best=players==1 ? bank.solo[id][mission][difficulty] : bank.coop[id][mission][difficulty];
+            if (ticks && (!best || ticks<best)) best=ticks;
+        }
     }
     const unsigned category=mode==7 ? 0 : mode==8 ? 2 : 1;
     for (unsigned i=0;i<players;++i) {

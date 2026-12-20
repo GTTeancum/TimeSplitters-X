@@ -4,6 +4,7 @@
 namespace tsx {
 struct Menu;
 class Roster;
+struct Campaign;
 
 // Per-mode totals, never saved as percentages. Overall combines the three
 // records before dividing, keeping short and long sessions weighted correctly.
@@ -49,7 +50,7 @@ public:
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x414e5354, generation=0;
+        uint32_t format=0x424e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
@@ -58,6 +59,8 @@ private:
         // Preserve the TSN9 prefix for migration. Profiles retain the
         // first 15 bytes for old editors, but identity uses the whole name.
         char names[16][31]{};
+        uint32_t coop[16][9][3]{};
+        uint32_t legacyCoop=0;
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -79,6 +82,7 @@ public:
     unsigned character(unsigned player) const;
     ChallengeRecord challengeRecord(unsigned index) const;
     bool challengeWin(unsigned index,int score,unsigned comparison);
+    bool combine(Campaign &campaign,unsigned players) const;
     unsigned soloBest(unsigned mission,unsigned difficulty) const;
     bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty);
     Lifetime totals(unsigned player,unsigned category) const;

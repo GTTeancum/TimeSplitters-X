@@ -119,8 +119,12 @@ struct Arcade {
         return false;
     }
     unsigned botId(const BotSettings &b,unsigned index) const {
-        if (b.selected<8) return presets[b.selected].ids[index];
-        return b.custom[b.selected-8][index];
+        // checkUnavailableThings uses preset zero if the signed-in
+        // players have not earned the saved preset. Keep the save intact.
+        if (b.selected<8) return presets[setAvailable(b.selected) ? b.selected : 0].ids[index];
+        const auto id=b.custom[b.selected-8][index];
+        for (const auto &c:cast) if (c.id==id && botAvailable(c)) return id;
+        return 255;
     }
     unsigned teamMask(bool bot) const {
         if (mode==4) return bot ? 6 : 2;
@@ -138,10 +142,8 @@ struct Arcade {
     bool activeBot(const BotSettings &b,unsigned index) const {
         const auto &s=b.slots[index];
         if (!s.enabled || !(teamMask(true)&(1u<<s.team))) return false;
-        const auto id=botId(b,index);
-        if (b.selected<8) return setAvailable(b.selected);
-        for (const auto &c:cast) if (c.id==id) return botAvailable(c);
-        return false;
+        if (b.selected<8) return setAvailable(b.selected) || setAvailable(0);
+        return botId(b,index)!=255;
     }
     unsigned botCount(const BotSettings &b,unsigned filter=0) const {
         unsigned n=0;
@@ -998,8 +1000,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             if (menu.loading[i]==Textures::None || !art.select(menu.loading[i])) return false;
         }
     }
-    const bool creditsOpen=game.story.playable({0,5,0,0,0,{}});
-    if (creditsOpen) {
+    // Sign-on can unlock credits without reopening the front end.
+    {
         constexpr const char *tunnels[]={"textures/misc/tunnel.qpm","textures/misc/tunnel3.qpm",
                                          "textures/misc/tunnel2.qpm"};
         for (unsigned i=0;i<3;++i) {
@@ -1214,6 +1216,18 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         } else if (page==SignIn) {
             bool cancel=false;
             if (game.profiles.tick(keys,game.ports,game.players,cancel,menu)) {
+                if (!game.profiles.combine(game.story,game.players)) return false;
+                game.logAvailability();
+                game.pending={};
+                game.enabled=0;
+                if (!game.available(game.map) || !(game.maps[game.map].modes&(game.players>2 ? 31u : 63u))) {
+                    if (!game.cycleMap(1,game.count-1)) return false;
+                    arenaRow=0;
+                }
+                if (game.story.challengeUnlocked(0) && !game.story.challengeUnlocked(game.challenge)) {
+                    if (!game.scenario.read(0)) return false;
+                    game.challenge=0;
+                }
                 page=Type;
                 choice=game.players>2 ? 1 : 0;
                 error=nullptr;
@@ -1312,6 +1326,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             menu.maker=maker.get();
             menu.previous=menu.next=maker->mode==MapMaker::Browse;
         } else if (page==Type) {
+            const bool creditsOpen=game.story.playable({0,5,0,0,0,{}});
             const bool challengeOpen=game.story.challengeUnlocked(0);
             if (key&(Up|Down)) {
                 do choice=(choice+((key&Up)?6:1))%7;
@@ -1714,9 +1729,6 @@ struct Results {
     bool run(Display &video,Arcade &game,Session &session,Roster &roster)
     {
         logStage("round results");
-        session.pause(true);
-        roster.assignAwards();
-        profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty);
         if (game.mode<=5 && game.mode!=4) for (auto &s:seats) s.tab=Scores;
         bool armed=false;
         for (;;) {
@@ -2250,22 +2262,30 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     }
     Results results;
     notice="Start Game";
+    const auto before=game.availability();
+    const unsigned previous=story ? game.story.best(game.players) : 0;
+    if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
+        session.pause(true);
+        roster.assignAwards();
+        if (game.mode==8 && roster.objectives().outcome==ObjectiveState::ChallengePassed)
+            results.newBest=game.profiles.challengeWin(game.challenge,roster.challengeScore(),
+                                                       game.scenario.score().compare);
+        // Persist times, wins and round statistics in the same generation.
+        results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty);
+        if (!game.profiles.combine(game.story,game.players)) return false;
+    }
     if (game.mode==8) {
         const auto result=roster.objectives().outcome;
         if (result==ObjectiveState::ChallengePassed) {
-            results.newBest=game.profiles.challengeWin(game.challenge,roster.challengeScore(),
-                                                       game.scenario.score().compare);
-            const auto before=game.availability();
-            const bool saved=game.story.passChallenge(game.challenge,roster.challengeScore(),
-                                                      game.scenario.score().compare);
+            const bool saved=!results.profileFailed;
             game.logAvailability(&before);
             results.saveFailed=!saved;
             notice=saved ? "Challenge Complete" : "Complete - save failed";
         } else if (result==ObjectiveState::ChallengeFailed) notice="Challenge Failed";
         const auto personal=game.profiles.challengeRecord(game.challenge);
-        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d shared=%d\n",
+        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d passed=%u\n",
                         game.challenge,unsigned(result),roster.challengeScore(),elapsed,
-                        unsigned(personal.wins),int(personal.best),game.story.challengeBest(game.challenge));
+                        unsigned(personal.wins),int(personal.best),unsigned(game.story.challengePassed(game.challenge)));
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     if (story) {
@@ -2273,9 +2293,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             notice="Cheats on - no Story progress";
             logStage("Story completion excluded from records by cheats");
         } else if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
-            const unsigned previous=game.story.best(game.players);
-            const auto before=game.availability();
-            const bool saved=game.story.complete(game.players,elapsed);
+            const bool saved=!results.profileFailed;
             game.logAvailability(&before);
             results.saveFailed=!saved;
             results.newBest=saved && (!previous || elapsed<previous);
@@ -2308,9 +2326,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-87-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-88-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-87-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-88-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -2349,7 +2367,6 @@ int title()
 #endif
     bool first=true;
     const bool storage=game.story.readProgress();
-    game.logAvailability();
     const char *notice=storage ? "Start Game" : "Save unavailable";
     outputMode.screenX=game.story.av().screenX;
     logAV(game.story.av(),storage ? "ready" : "unavailable");

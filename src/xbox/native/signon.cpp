@@ -91,12 +91,18 @@ void SignOn::load(bool mounted)
                       sizeof(Profile)==44 && offsetof(Bank,history)==712 &&
                       sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 &&
                       offsetof(Bank,solo)==25880 && offsetof(Bank,challenges)==27608 &&
-                      offsetof(Bank,names)==31064 && sizeof(Bank)==31564);
+                      offsetof(Bank,names)==31064 && offsetof(Bank,coop)==31560 &&
+                      offsetof(Bank,legacyCoop)==33288 && sizeof(Bank)==33296);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (exact && size==offsetof(Bank,coop)+4 && b.format==0x414e5354) {
+            valid=b.coop[0][0][0]==checksumOf(&b,offsetof(Bank,coop));
+            b.coop[0][0][0]=0;
+            b.format=bank.format;
+        }
         if (exact && size==offsetof(Bank,names)+4 && b.format==0x394e5354) {
             uint32_t checksum;
             std::memcpy(&checksum,b.names,4);
@@ -164,13 +170,15 @@ void SignOn::load(bool mounted)
             }
             b.checksum=b.digest();
         }
+        if (b.legacyCoop&~0xffffu) valid=false;
         for (auto h:b.handicaps) if (h>6) valid=false;
         for (const auto &p:b.entries) if (!p.valid()) valid=false;
         if (!valid) continue;
         for (unsigned i=0;i<16;++i) {
             auto &name=b.names[i];
             const auto &prefix=b.entries[i].base.name;
-            if (size!=sizeof b) std::memcpy(name,prefix,sizeof prefix);
+            if (size<=offsetof(Bank,names)+4) std::memcpy(name,prefix,sizeof prefix);
+            if (size!=sizeof b && prefix[0]) b.legacyCoop|=1u<<i;
             if (name[30] || std::strncmp(name,prefix,15)) valid=false;
             for (char c:name) if (c && !validCharacter(c)) valid=false;
         }
@@ -234,6 +242,8 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             for (auto &stats:bank.history[s.index]) stats={};
             for (auto &entry:bank.challenges[s.index]) entry={};
             std::memset(bank.solo[s.index],0,sizeof bank.solo[s.index]);
+            std::memset(bank.coop[s.index],0,sizeof bank.coop[s.index]);
+            bank.legacyCoop&=~(1u<<s.index);
             save();
             s.page=List;
         }

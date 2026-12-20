@@ -119,21 +119,13 @@ bool Campaign::readProgress()
     return mounted;
 }
 
-bool Campaign::complete(unsigned players,unsigned ticks)
-{
-    if (!ticks || players<1 || players>2 || index>=9 || difficulty>=3) return false;
-    auto &best=record.times[players-1][index][difficulty];
-    if (!best || ticks<best) best=ticks;
-    return save();
-}
-
 bool Campaign::playable(const Playable &entry) const
 {
     // chrPlayable requests the solo records from unlockedEx.
     switch (entry.kind) {
     case 1: return true;
     case 2: {
-        const auto &times=record.times[0][entry.key];
+        const auto &times=combined.times[0][entry.key];
         if (entry.ticks) {
             const unsigned time=times[entry.difficulty];
             return time && time<=entry.ticks;
@@ -144,7 +136,7 @@ bool Campaign::playable(const Playable &entry) const
     case 3: case 4: case 5: {
         const unsigned start=(entry.kind-3)*3;
         for (unsigned i=start;i<start+3;++i) {
-            const auto &times=record.times[0][i];
+            const auto &times=combined.times[0][i];
             if (!times[0] && !times[1] && !times[2]) return false;
         }
         return true;
@@ -160,22 +152,12 @@ bool Campaign::challengeUnlocked(unsigned index) const
     // Challenge mode opens after a solo clear of the final story mission.
     bool cleared=false;
     for (unsigned i=0;i<9;++i) if (missions[i].number==27)
-        for (auto time:record.times[0][i]) cleared|=time!=0;
+        for (auto time:combined.times[0][i]) cleared|=time!=0;
     if (!cleared) return false;
     if (index%3) return challengePassed(index-1);
     unsigned groups=0;
     for (unsigned i=2;i<index;i+=3) groups+=challengePassed(i);
     return groups+2>=index/3;
-}
-
-bool Campaign::passChallenge(unsigned index,int score,unsigned comparison)
-{
-    if (index>=27 || comparison>4) return false;
-    auto &best=record.scores[index];
-    if (!challengePassed(index) || (comparison<2 && score<best) ||
-        (comparison>2 && score>best)) best=score;
-    record.passed|=1u<<index;
-    return save();
 }
 
 bool Campaign::save()
@@ -202,7 +184,7 @@ bool Campaign::unlocked(unsigned players,unsigned mission,unsigned setting) cons
     if (mission<3) return true;
     const unsigned start=mission<6 ? 0 : 3;
     for (unsigned i=start;i<start+3;++i) {
-        const auto &times=record.times[players-1][i];
+        const auto &times=combined.times[players-1][i];
         bool cleared=false;
         for (unsigned d=setting;d<3;++d) cleared |= times[d]!=0;
         if (!cleared) return false;

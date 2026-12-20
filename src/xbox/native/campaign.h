@@ -51,16 +51,25 @@ struct Campaign {
     bool saveWeapons(const WeaponSettings &settings);
     bool saveBots(const BotSettings &settings);
     bool readProgress();
-    bool complete(unsigned players,unsigned ticks);
     bool unlocked(unsigned players,unsigned mission,unsigned setting) const;
     bool playable(const Playable &entry) const;
     bool challengeUnlocked(unsigned index) const;
-    bool challengePassed(unsigned index) const { return index<27 && (record.passed&(1u<<index)); }
-    int challengeBest(unsigned index) const { return record.scores[index]; }
-    bool passChallenge(unsigned index,int score,unsigned comparison);
-    unsigned best(unsigned players,unsigned setting) const { return record.times[players-1][index][setting]; }
+    bool challengePassed(unsigned index) const { return index<27 && (combined.passed&(1u<<index)); }
+    unsigned best(unsigned players,unsigned setting) const { return combined.times[players-1][index][setting]; }
     unsigned best(unsigned players) const { return best(players,difficulty); }
 private:
+    friend class SignOn;
+    // statsCombine recomputes eligibility from the seats in this game.
+    // Never persist this union to any player's individual records.
+    struct Progress {
+        uint32_t times[2][9][3]{};
+        uint32_t passed=0;
+        constexpr void include(unsigned mode,unsigned level,unsigned difficulty,uint32_t ticks) {
+            auto &best=times[mode][level][difficulty];
+            if (ticks && (!best || ticks<best)) best=ticks;
+        }
+    } combined;
+    // Preserve old campaign records alongside the console settings.
     struct Record {
         uint32_t format=0x35535354, generation=0;
         uint32_t times[2][9][3]{};
