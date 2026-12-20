@@ -127,7 +127,10 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const MeshLayer *layers=game.viewLayers(inv.selected);
     if (!mesh || !layers) { ++foreground.missing; return false; }
     const auto &gear=game.map().equipment(inv.selected);
-    const auto offset=game.map().viewModel(inv.selected).offset;
+    const auto &weapon=game.map().viewModel(inv.selected);
+    const auto offset=weapon.offset;
+    if (weapon.slidePart>=0 && (unsigned(weapon.slidePart)>=mesh->partCount ||
+        !layers[0].parts || !layers[0].parts[weapon.slidePart].count)) return false;
     const auto &view=game.local().views[slot];
     const auto &motion=session.motion(slot);
     const unsigned hands=inv.leftAvailable ? gear.hands : 1;
@@ -169,10 +172,18 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const Visit visit{&model,close.viewport,0};
     if (hands>2) return false;
     Matrix poses[2];
+    float slides[2]{};
+    auto bounds=mesh->bounds();
     const float clock=time.level/20.f;
     for (unsigned hand=0;hand<hands;++hand) {
         const auto &r=a.action.selected==inv.selected ? a.action.recoil[hand] : HandRecoil{};
         const auto &reload=a.action.selected==inv.selected ? a.action.reload[hand] : ReloadMotion{};
+        if (weapon.slidePart>=0 && std::abs(r.slide)>.00001f) {
+            slides[hand]=r.slide;
+            // The original and translated envelopes share the same basis.
+            bounds.minZ=std::min(bounds.minZ,mesh->bounds().minZ+r.slide);
+            bounds.maxZ=std::max(bounds.maxZ,mesh->bounds().maxZ+r.slide);
+        }
         const float angle=tilt+(r.pitch+reload.pitch)*radians;
         const float u=std::cos(angle),v=std::sin(angle);
         const float shake=gear.actions[r.alternate].vibration*r.vibration;
@@ -189,7 +200,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             poses[hand].rows[1]={s*v*cr-c*sr,u*cr,c*v*cr+s*sr,0};
         }
     }
-    const auto region=handRegion(close,mesh->bounds(),poses,hands).raster();
+    const auto region=handRegion(close,bounds,poses,hands).raster();
     if (hands && !clearDepth(out,region)) return false;
     if (hands) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
     for (unsigned hand=0;hand<hands;++hand) {
@@ -197,7 +208,28 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         for (unsigned i=0;i<3;++i)
             root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
         scene.invalidateState();
-        if (!scene.replay(out,visit,0)) return false;
+        if (!slides[hand]) {
+            if (!scene.replay(out,visit,0)) return false;
+        } else {
+            // A separate joint address makes the model constant change
+            // visible to the scene state cache. Both share light directions.
+            Joint moving=root;
+            auto &t=moving.world.rows[3];
+            const auto axis=root.world.rows[2];
+            t.x+=axis.x*slides[hand];
+            t.y+=axis.y*slides[hand];
+            t.z+=axis.z*slides[hand];
+            for (unsigned i=0;i<mesh->partCount;++i) {
+                const auto &range=layers[0].parts[i];
+                if (!range.count) continue;
+                model.pose=i==unsigned(weapon.slidePart) ? &moving : &root;
+                model.ranges[0]=&range;
+                if (!scene.replay(out,visit,0)) return false;
+            }
+            model.pose=&root;
+            model.ranges[0]=&layers[0].whole;
+            ++foreground.slidingHands;
+        }
         if (flashLayer) {
             if (a.action.selected!=inv.selected || !(a.action.flashes&(1u<<hand))) {
                 ++foreground.hidden;

@@ -142,14 +142,21 @@ def pickup_catalog(image, number):
     for i in range(33):
         left, right = image.read("hh", 0x3690f8+8*i+2)
         if right < 0:
-            catalog.extend(bytes(108))
+            catalog.extend(bytes(120))
             continue
         if left >= 0 and left != right:
             raise ValueError("Mismatched paired view models")
         base = 0x366218+400*right
         model, carried = image.read("II", base)
-        catalog.extend(struct.pack("<48s3f48s", image.model(model)[2], *image.read("3f", base+32),
-                                   image.model(carried)[2]))
+        # gunUpdateParts translates this part along the weapon's local Z.
+        # Both triggers use identical travel on the supplied models.
+        part, = image.read("i", base+0x170)
+        travel, decay = image.read("ff", base+52+72) if part >= 0 else (0., 0.)
+        if part >= 0 and (not 0 < part < 16 or not -1 <= travel < 0 or
+                          not 0 <= decay <= 1 or (travel, decay) != image.read("ff", base+188+72)):
+            raise ValueError("Unsupported weapon part motion")
+        catalog.extend(struct.pack("<48s3f48siff", image.model(model)[2], *image.read("3f", base+32),
+                                   image.model(carried)[2], part, travel, decay))
     return catalog
 
 
@@ -414,7 +421,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVF", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVG", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)

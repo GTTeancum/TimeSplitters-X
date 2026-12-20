@@ -388,5 +388,23 @@ adjustment speed, option persistence, team starts, bag pickup and drop,
 damage outcomes and profile migration still need integrated verification.
 No performance gain is assumed for these behavior changes.
 
-Build 48 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## First-person moving weapon parts in build 49
+
+The native view model used a single rigid transform for all opaque parts.
+playerFireShots also sets local Z travel for a separate part. gunUpdateParts
+uses the part index at weapon offset 0x170, with the travel and decay at
+fire-mode offsets 0x48 and 0x4c. The converter checks both triggers and
+writes the values to XLVG. Fourteen choices use twelve moving models.
+The installer checks each moving part is a separate opaque leaf.
+
+Each hand now updates its part on simulation ticks, including the delayed
+pump strokes on weapon 20. Only hands with visible travel submit separate
+part ranges. The depth clear covers the translated bounds and the flash
+keeps the original hand transform. The foreground log counts slidingHands.
+Verify direction, travel, pump timing, lighting, paired shots and clipping
+on screen. Rotating components, the break-action hinge and ejected cases
+remain open. No speed or memory result is inferred from the cross-build.
+
+Build 49 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVG level files.
+XLVF lacks moving parts. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

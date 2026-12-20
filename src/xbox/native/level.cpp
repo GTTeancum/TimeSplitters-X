@@ -108,8 +108,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==108 && sizeof(Catalog)==12384);
-    if (std::memcmp(h->magic,"XLVF",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==120 && sizeof(Catalog)==12780);
+    if (std::memcmp(h->magic,"XLVG",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
@@ -153,6 +153,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
         if (!(e.minFov>0 && e.minFov<=e.zoom && e.zoom<=60)) return false;
         if (e.primary<0) continue;
         const auto &v=table->views[i];
+        if (v.slidePart!=-1 && (v.slidePart<1 || v.slidePart>=16 ||
+            !(v.travel>=-1 && v.travel<0 && v.decay>=0 && v.decay<=1))) return false;
         if (!v.carried[0] || v.carried[47]) return false;
         if (!v.asset[0] || v.asset[47] || !(v.offset.x>=0 && v.offset.x<2 &&
             v.offset.y>-2 && v.offset.y<2 && v.offset.z<0 && v.offset.z>-2)) return false;

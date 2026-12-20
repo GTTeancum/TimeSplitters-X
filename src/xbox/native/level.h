@@ -98,7 +98,11 @@ struct ActionRule {
     }
     bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };
-struct ViewModel { char asset[48]; Point offset; char carried[48]; };
+struct ViewModel {
+    char asset[48]; Point offset; char carried[48];
+    int slidePart;
+    float travel, decay;
+};
 struct EquipmentRule {
     uint16_t rank;
     int16_t primary;

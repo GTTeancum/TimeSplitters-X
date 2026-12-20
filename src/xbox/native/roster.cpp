@@ -414,10 +414,10 @@ void Roster::report() const
         hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
     if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
     const int fg=std::snprintf(line,sizeof line,
-        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u\n",
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,
         foreground.carried,foreground.pairedActors,foreground.clearPixels,
-        foreground.flashes,foreground.hidden);
+        foreground.flashes,foreground.hidden,foreground.slidingHands);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int programs=std::snprintf(line,sizeof line,

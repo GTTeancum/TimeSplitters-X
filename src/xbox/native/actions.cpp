@@ -320,9 +320,19 @@ void Roster::act(unsigned slot)
     a.pose.strike={};
     // gunUpdateParts decays each hand using the mode that fired it, even
     // if the player releases or changes triggers during recovery.
-    if (player) for (auto &hand:state.recoil) {
+    const auto &view=map.viewModel(inv.selected);
+    if (player) for (unsigned side=0;side<2;++side) {
+        auto &hand=state.recoil[side];
         const auto &mode=gear.actions[hand.alternate];
         for (unsigned tick=0;tick<time.elapsed;++tick) {
+            if (gear.primary==20) {
+                // The pump travels out and back on authored shot ages.
+                const unsigned age=state.age[side]+tick+1;
+                if (age>=25 && age<33) hand.slide+=view.travel;
+                if (age>37 && age<50) hand.slide-=view.travel;
+            } else {
+                hand.slide*=view.decay;
+            }
             hand.kick*=mode.recovery*.9f;
             hand.pitch*=mode.recovery*.9f;
             hand.vibration*=mode.vibrationDecay*.9f;
@@ -494,6 +504,7 @@ void Roster::act(unsigned slot)
         auto &r=state.recoil[hand];
         r.alternate=alternate;
         r.kick=rule.kick;
+        r.slide=view.travel;
         r.pitch=-200.f*rule.kick*rule.lift;
         r.vibration=1;
         r.motor=rule.motor;

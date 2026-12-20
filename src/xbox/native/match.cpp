@@ -281,7 +281,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     std::fill_n(carriedModels,33,~0u);
     std::fill_n(flightModels,flightCount,~0u);
     for (unsigned i=1;i<=32;++i) {
-        if (playerChoices&(1u<<(i-1))) viewModels[i]=modelIndex(level.viewModel(i).asset);
+        if (playerChoices&(1u<<(i-1))) {
+            const auto &view=level.viewModel(i);
+            viewModels[i]=modelIndex(view.asset);
+            if (view.slidePart>=0) list[viewModels[i]].separateParts=true;
+        }
         if ((playerChoices|setup.npcStarts)&(1u<<(i-1))) {
             carriedModels[i]=modelIndex(level.viewModel(i).carried);
             list[carriedModels[i]].separateParts=true;

@@ -211,15 +211,32 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVF")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVG")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
-                level_file.seek(-33*108, 2)
+                level_file.seek(-33*120, 2)
                 views = level_file.read()
-            for choice, (name, carried) in enumerate(struct.iter_unpack("<48s12x48s", views)):
+            for choice, (name, carried, part, travel, decay) in enumerate(struct.iter_unpack("<48s12x48siff", views)):
                 if not choice:
                     continue
+                if part != -1:
+                    key = (name.rstrip(b"\0"), 0)
+                    if key not in entries or not 0 < part < 16 or not -1 <= travel < 0 or not 0 <= decay <= 1:
+                        raise ValueError(f"Invalid weapon motion for choice {choice}")
+                    src.seek(entries[key])
+                    parts, _, _, total = struct.unpack("<4I", src.read(16))
+                    if part >= parts:
+                        raise ValueError(f"Missing moving part for choice {choice}")
+                    src.seek(entries[key]+32+16*part)
+                    joint, parent, child, first, draws = struct.unpack("<xbbb8xHH", src.read(16))
+                    if ((joint, parent, child) != (part, 0, -1) or not draws or first+draws > total):
+                        raise ValueError(f"Unexpected weapon hierarchy for choice {choice}")
+                    src.seek(entries[key]+32+16*parts+32*first)
+                    packet = src.read(32*draws)
+                    if len(packet) != 32*draws or any(layer or index != part for layer, index in
+                                                       struct.iter_unpack("<29xBH", packet)):
+                        raise ValueError(f"Invalid moving weapon geometry for choice {choice}")
                 for asset in (name, carried):
                     key = (asset.rstrip(b"\0"), 0)
                     if key not in entries:
@@ -326,7 +343,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-48-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-49-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
