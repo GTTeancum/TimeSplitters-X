@@ -92,7 +92,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     file.reset();
     heads={};
     MatchSetup plan = setup;
-    constexpr unsigned extraArt=27;
+    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+3+
+                                sizeof(Effects::streakAssets)/sizeof(*Effects::streakAssets);
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
     std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
     if (!art) return false;
@@ -455,9 +456,9 @@ void Roster::report() const
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int plans=std::snprintf(line,sizeof line,
-        "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u bagViews=%u gameplayBytes=%u\n",
+        "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u bagViews=%u painViews=%u gameplayBytes=%u\n",
         hudState.plannedElements,hudState.readoutLayouts,hudState.sharedReadouts,
-        hudState.retainedReadouts,hudState.bagViews,unsigned(sizeof(Hud::Gameplay)));
+        hudState.retainedReadouts,hudState.bagViews,hudState.painViews,unsigned(sizeof(Hud::Gameplay)));
     if (plans>0 && unsigned(plans)<sizeof line) xboxLogWrite(line,unsigned(plans));
     const int radar=std::snprintf(line,sizeof line,
         "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",
@@ -741,6 +742,8 @@ bool Roster::simulateTick()
     if (time.elapsed) {
         effects.advance(time.elapsed);
         for (unsigned i=0;i<local;++i) {
+            auto &pain=actors[i].painTicks;
+            pain-=std::min(pain,unsigned(time.elapsed));
             const auto &m=session.motion(i);
             const float speed=std::sqrt(m.momentum.x*m.momentum.x+m.momentum.z*m.momentum.z);
             auto &phase=foreground.phase[i];

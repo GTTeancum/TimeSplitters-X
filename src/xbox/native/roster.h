@@ -214,6 +214,7 @@ struct Character {
     ActorLighting lighting{};
     Inventory inventory{};
     float alignment[4]{};
+    unsigned painTicks=0;
     float impact=0, impactDecay=0;
     ActionState action{};
     Destination goal{};

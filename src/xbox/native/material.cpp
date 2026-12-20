@@ -304,8 +304,9 @@ bool MaterialBank::linkOverlays(const Textures &art,const char *const *names,uns
         firstNamed=art.firstNamed();
     }
     Draw draw{};
-    draw.material[0]=draw.material[1]=1;
     for (unsigned i=0;i<count;++i) {
+        // The damage ring scrolls across multiple repeats of one tile.
+        draw.material[0]=draw.material[1]=std::strcmp(names[i],"textures/misc/blood.qpm")!=0;
         draw.texture=art.find(names[i]);
         if (draw.texture-firstNamed>=named) return false;
         auto &key=overlays[draw.texture-firstNamed];

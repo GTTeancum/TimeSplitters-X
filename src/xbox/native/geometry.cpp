@@ -485,6 +485,17 @@ bool Geometry::overlay(Commands &out,bool gameplay)
     return true;
 }
 
+bool Geometry::spriteStrip(Commands &out,const SpriteVertex *vertices,unsigned count)
+{
+    if (count<3 || count>288 || !out.fits(5+7*count)) return false;
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_TRIANGLE_STRIP);
+    header(out,0x40000000u | 0x1818u,7*count);
+    std::memcpy(out.cursor,vertices,count*sizeof(SpriteVertex));
+    out.cursor+=7*count;
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    return true;
+}
+
 bool Geometry::sprites(Commands &out, const SpriteVertex *vertices, unsigned count)
 {
     static_assert(sizeof(SpriteVertex)==28);

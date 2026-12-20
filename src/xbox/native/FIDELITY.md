@@ -935,3 +935,20 @@ selection tables to the original disc. The installer validates all nine
 64 by 64 images in the texture pack. Native rendering uses fixed opacity
 and neutral tint for unassigned teams. Verify fading, color, positioning,
 split-screen clipping and memory use during actual play at both resolutions.
+
+## Build 74 - damage feedback
+
+propDamage adds 600 ticks per unit of post-armour damage, capped at 600.
+hudTick decays the counter and holds the death effect. hudGfx changes the
+health and armour bar opacity, tracks the peak and fades the previous health
+segment. hudPainGfx uses blood.qpm on a 38-vertex strip. The native HUD
+shares moving texture offsets between views, submits one strip per affected
+view before its other HUD elements and records painViews. Respawn clears
+the counter. Existing controller impact and weapon pulses remain separate.
+
+The manual XBE compiled. Offline checks covered the packed texture size,
+original constants and the ideal phase formula at 18 points over 600 ticks.
+The native phase uses the simulation clock, avoiding accumulated float drift.
+The dead state uses inactive local actors. Verify timing around transitions,
+texture wrap, ring size, blending, health trails, controller feel and frame
+cost with simultaneous hits at both output resolutions. No runtime check yet.

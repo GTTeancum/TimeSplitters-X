@@ -15,7 +15,7 @@ uint32_t playerColor(const Participant &p)
     return p.hudColor ? p.hudColor&0xffffff : palette[p.team<=4 ? p.team : 0];
 }
 }
-const char *const Hud::assets[20] = {
+const char *const Hud::assets[21] = {
     "textures/misc/font09.qpm", "textures/misc/font07.qpm",
     "textures/misc/newsfont.qpm", "textures/misc/squarefont.qpm",
     "textures/misc/radarspot.qpm", nullptr,
@@ -24,7 +24,8 @@ const char *const Hud::assets[20] = {
     "textures/misc/ammo_rocket.qpm", "textures/misc/ammo_granade.qpm",
     nullptr, nullptr, nullptr, "textures/misc/ammo_brick.qpm",
     "textures/misc/ammo_remote.qpm", "textures/misc/ammo_timed.qpm",
-    "textures/misc/ammo_prox.qpm", "textures/misc/ammo_tnt.qpm"
+    "textures/misc/ammo_prox.qpm", "textures/misc/ammo_tnt.qpm",
+    "textures/misc/blood.qpm"
 };
 
 bool Hud::open(const Textures &textures)
@@ -61,12 +62,18 @@ bool Hud::openGameplay(const Textures &textures,const char *bag)
     // The menu opens its font directory before loading any texture pages.
     // Only gameplay has all four atlas surfaces resident at this point.
     if (!open(textures)) return false;
-    bagViews=0;
+    painViews=bagViews=0;
+    blood=textures.find(assets[20]);
+    if (blood==Textures::None) return false;
     bagTexture=bag ? textures.find(bag) : Textures::None;
     if (bag && bagTexture==Textures::None) return false;
     gameplay.reset(new (std::nothrow) Gameplay);
     if (!gameplay) return false;
     auto &g=*gameplay;
+    for (unsigned i=0;i<18;++i) {
+        const float angle=((i*2048+9)/18)*(6.28318530718f/2048);
+        g.painRing[i]={std::cos(angle),std::sin(angle),0,0};
+    }
     g.fan[0]={0,0,1,0x7f006400,0,0,1};
     for (unsigned i=0;i<=16;++i) {
         const float angle=i*0.392699082f;
@@ -207,6 +214,26 @@ void Hud::prepare(Roster &r)
             std::snprintf(buf,sizeof buf,"%02u:%02u",seconds/60%60,seconds%60);
             if (!gameplay->timeTitle.layout(*this,art,2,"TIME LEFT") ||
                 !gameplay->deadline.layout(*this,art,3,buf)) return;
+        }
+    }
+    // hudTick advances a single phase for all local views. Build only
+    // the moving UV offsets once, and only while a damage ring is visible.
+    bool pain=false;
+    for (unsigned v=0;v<r.local;++v) {
+        const auto &a=r.actors[v];
+        const unsigned ticks=a.active ? a.painTicks : 600;
+        const unsigned alpha=160*std::min(300u,ticks)/300;
+        gameplay->painColor[v]=alpha ? (alpha<<24)|(ticks==600 ? 0x3f1414 : 0x7f140a) : 0;
+        pain|=alpha!=0;
+    }
+    if (pain) {
+        const unsigned phase=r.time.level%600;
+        for (unsigned i=0;i<18;++i) {
+            auto &p=gameplay->painRing[i];
+            const unsigned sample=((phase*3+100*i)*2048+900)/1800;
+            const float angle=(sample&2047)*(6.28318530718f/2048);
+            p.u=int(64*std::cos(angle)+16*p.y);
+            p.v=int(64*std::sin(angle)+16*p.x);
         }
     }
     for (unsigned v=0;v<r.local;++v)
@@ -825,15 +852,19 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     int sx=r.local>2, sy=r.local>1;
     int left=win.left+(32>>sx), w=160>>sx, h=8>>sy;
     auto &st=status[slot];
-    st.damageTicks-=std::min(st.damageTicks,unsigned(r.time.elapsed));
     st.scoreTicks-=std::min(st.scoreTicks,unsigned(r.time.elapsed));
     const float hp=std::clamp(inv.health,0.f,1.f), armour=std::clamp(inv.armour,0.f,1.f);
-    if (st.health>hp && !st.damageTicks) st.damageTicks=127;
-    if (!st.damageTicks || hp>=st.health || !a.active) { st.health=hp; st.damageTicks=0; }
+    if (!a.painTicks || !a.active) {
+        st.health=hp;
+        st.damageTicks=st.painPeak=0;
+    } else if (a.painTicks>st.painPeak) {
+        st.painPeak=a.painTicks;
+        st.damageTicks=127;
+    } else st.damageTicks-=std::min(st.damageTicks,unsigned(r.time.elapsed));
     if (a.active) {
         int top=win.top+h;
         b.rect(left,top,w,h,0x64282828,0x64282828);
-        uint32_t color=0x60000064|(unsigned(50+50*armour)<<8);
+        uint32_t color=(a.painTicks ? 0x9f000064u : 0x60000064u)|(unsigned(50+50*armour)<<8);
         b.rect(left,top,w*armour,h,color,color);
         top+=h+1;
         b.rect(left,top,w,h,0x64282828,0x64282828);
@@ -841,7 +872,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             color=0x007f7f7f|(st.damageTicks<<24);
             b.rect(left+w*hp,top,w*(st.health-hp),h,color,color);
         }
-        color=0x60000000|(unsigned(hp<.5f ? 127 : 127-127*hp)<<16)|
+        color=(st.painPeak ? 0x7f000000u : 0x60000000u)|(unsigned(hp<.5f ? 127 : 127-127*hp)<<16)|
               (unsigned(hp<.5f ? 127*hp : 127)<<8)|unsigned(30-30*hp);
         b.rect(left,top,w*hp,h,color,color);
         if (r.rules.flags&2) {
@@ -978,6 +1009,28 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
 {
     if (!ready || slot>=gameplay->players || !Geometry::overlay(out,true)) return false;
     Canvas b{out,world.art(),*this,camera.viewport,&world.materials()};
+    if (const auto color=gameplay->painColor[slot]) {
+        const auto win=GameWindow::player(slot,gameplay->players);
+        const int w=win.right-win.left,h=win.bottom-win.top;
+        const int cx=win.left+w/2,cy=win.top+h/2;
+        const float aspect=outputMode.x/outputMode.y;
+        auto *strip=gameplay->painStrip;
+        for (unsigned i=0;i<18;++i) {
+            const auto &p=gameplay->painRing[i];
+            const int x=cx+int(p.x*(h/2)),y=cy-int(p.y*(h/4));
+            const int ox=cx+int(p.x*w*.75f),oy=cy-int(p.y*h*.75f);
+            strip[2*i]={x*aspect,float(y),1,color&0xffffff,
+                        (x+p.u+1024)/256.f,(y+p.v+1024)/128.f,1};
+            strip[2*i+1]={ox*aspect,float(oy),1,color,
+                          (ox+(p.u>>1)+1024)/256.f,(oy+(p.v>>1)+1024)/128.f,1};
+        }
+        strip[36]=strip[0];
+        strip[37]=strip[1];
+        b.current=blood;
+        if (!b.bind(5+7*38) || !Geometry::spriteStrip(out,strip,38)) return false;
+        ++painViews;
+        ++batches;
+    }
     const auto &plan=gameplay->plans[slot];
     for (unsigned i=0;i<plan.count && b.ok;++i) {
         const auto &e=plan.elements[i];

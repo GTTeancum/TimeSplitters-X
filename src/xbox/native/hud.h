@@ -58,7 +58,7 @@ struct Hud {
     struct Font { Glyph glyphs[96]; int8_t pairs[121]; };
     struct Status {
         float health = 1;
-        unsigned scoreTicks = 0, damageTicks = 0;
+        unsigned scoreTicks = 0, damageTicks = 0, painPeak = 0;
         int score = 0;
     };
     Font fonts[5];
@@ -128,20 +128,23 @@ struct Hud {
         Readout readouts[24];
         unsigned valid=0,used=0,players=0;
         Radar radar[4];
-        Geometry::SpriteVertex fan[18];
+        Geometry::SpriteVertex fan[18],painStrip[38];
+        struct PainPoint { float x,y; int u,v; } painRing[18];
+        uint32_t painColor[4]{};
         ConstantPacket fanPacket{},sizePacket{};
     };
     std::unique_ptr<Gameplay> gameplay;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
     unsigned radarBatches=0, radarEdge=0, radarObjectives=0;
-    unsigned sightViews=0, bagViews=0;
+    unsigned sightViews=0, bagViews=0, painViews=0;
+    uint32_t blood=Textures::None;
     uint32_t bagTexture=Textures::None;
     unsigned readoutLayouts=0,sharedReadouts=0,retainedReadouts=0,plannedElements=0;
     bool ready=false;
     Status status[4]{};
     uint32_t atlas[5]{}, icons[15]{}, spot = Textures::None;
     unsigned views = 0, quads = 0, batches = 0, glyphs = 0, textWords = 0, materialCalls = 0;
-    static const char *const assets[20];
+    static const char *const assets[21];
     bool open(const Textures &textures);
     bool openGameplay(const Textures &textures,const char *bag);
     void prepare(Roster &roster);

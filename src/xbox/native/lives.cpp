@@ -71,6 +71,8 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     }
     if (hit.source<count && (rules.flags&4)) remaining = inv.health;
     if (victim==objective.escort) remaining *= 0.1f;
+    if (victim<local)
+        a.painTicks=std::min(600u,a.painTicks+unsigned(600*std::min(remaining,1.f)));
     inv.health = std::max(0.f,inv.health-remaining);
     if (!inv.health) fall(victim,hit);
     return true;
@@ -207,6 +209,7 @@ bool Roster::respawn(unsigned slot)
     a.falling = a.respawnPending = false;
     for (auto &dot:a.alignment) dot=0;
     if (player) for (unsigned j=0;j<count;++j) actors[j].alignment[slot]=0;
+    a.painTicks=0;
     a.impact=0;
     a.action = {};
     a.pose = {};
