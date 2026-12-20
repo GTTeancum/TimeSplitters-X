@@ -708,6 +708,9 @@ def build(source, target):
                                 teams[index] |= (roles >> 2) & 15
                             if roles & 1:
                                 teams[index] |= (roles & 60) << 2
+                # arcade_pageTick uses the setup header for the menu.
+                # Bank has KnockOut spawn points but does not offer the mode.
+                modes &= setup[0] & 63
                 if not setup[13]:
                     modes &= ~8
                 if number not in LAST_STAND:
@@ -723,7 +726,7 @@ def build(source, target):
                     arenas[number] = struct.pack("<II32s", number, modes, label)
     challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR7", len(arenas)))
+        out.write(struct.pack("<4sI", b"XAR8", len(arenas)))
         out.writelines(arcade_directory(image, arenas))
         order = []
         for index in range(9):

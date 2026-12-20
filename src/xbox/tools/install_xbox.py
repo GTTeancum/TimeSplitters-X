@@ -172,7 +172,7 @@ def check_install(stage):
                 if visible != ({0} if parts == 1 else set(range(1, parts))):
                     raise ValueError(f"Missing or unexpected moving part in {model}")
         catalog = levels / "arcade.xar"
-        arenas, = header(catalog, "<4sI", b"XAR7")
+        arenas, = header(catalog, "<4sI", b"XAR8")
         data = catalog.read_bytes()
         if arenas != 18 or len(data) != 8+44*arenas+116*9+64*32+101+814:
             raise ValueError("Invalid arena or campaign directory")
@@ -187,7 +187,7 @@ def check_install(stage):
         bots, data = data[-101:], data[:-101]
         maps = []
         for n, modes, kind, key, difficulty, pad in struct.iter_unpack("<II32x4B", data[8:8+44*arenas]):
-            if (not 1 <= n <= 28 or (n, False) in maps or pad or kind not in (1, 2, 3, 4)
+            if (not modes & 63 or not 1 <= n <= 28 or (n, False) in maps or pad or kind not in (1, 2, 3, 4)
                     or (kind == 2 and (key >= 9 or difficulty != 1))
                     or (kind != 2 and (key or difficulty))):
                 raise ValueError("Invalid Arcade unlock rule")
@@ -457,7 +457,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-59-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-60-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

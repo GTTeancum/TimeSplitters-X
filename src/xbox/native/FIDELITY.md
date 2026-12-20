@@ -657,3 +657,25 @@ glyph bounds, modeled row wrapping and checked save offsets, checksum
 coverage and two long names sharing a prefix with synthetic data. No
 runtime checks yet. Verify cursor feedback, error text, audio, multi-seat
 entry, persistence, deletion and returning from play on the ordinary path.
+
+## TSX-NATIVE-60 - Arcade arena, mode and options flow
+
+The original arcade_pageTick and arcadeoptions_pageTick place the arena
+before mode-specific options. Left and right cycle unlocked standard maps.
+Up and down select an offered mode in the original order. A opens options.
+Weapons and bots now return to their originating options row. LastStand
+has neither editor and is limited to one or two local players. Character
+selection checks the roster first. Cancelling returns to options. Launch
+still requires readiness and a separate confirmation by player one.
+
+Reconvert arcade.xar for XAR8. The installer intersects spawn capabilities
+with the authored mode mask. Bank no longer exposes KnockOut based on
+spawn points alone. The manual Xbox build compiled. Offline checks covered
+the converted masks, order and visible rows for all 18 standard maps and
+one through four players, plus the options scroll bounds. Only the catalog
+version and Bank mask changed in the converted level directory.
+
+The native selector still uses generic menu artwork and a scrolling list.
+MapMaker, custom map selection and cheats remain open. Check navigation,
+return focus, saves, audio, team restrictions, launch and actual gameplay
+on the ordinary path. No runtime or performance result yet.
