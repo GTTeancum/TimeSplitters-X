@@ -1899,10 +1899,12 @@ struct PauseMenu {
 };
 
 struct Events {
+    Roster *roster;
     unsigned lastActor=0,lastItem=0,deliveries=0;
     static void pickup(const ItemEvent &e,void *context)
     {
         auto &s=*static_cast<Events *>(context);
+        s.roster->bagNotice(e);
         s.lastActor=e.actor;
         s.lastItem=e.item;
         if (e.kind==ItemEvent::BagDelivered) ++s.deliveries;
@@ -2043,7 +2045,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     }
     Session session(video,audio);
     Roster roster(session);
-    Events events{};
+    Events events{&roster};
     Fence fence{video};
     const auto &av=demo ? demo->av : game.story.av();
     SessionSound sound{nullptr,0,4u<<20,av.effectsGain(),av.musicGain()};
@@ -2241,9 +2243,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-70-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-71-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-70-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-71-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

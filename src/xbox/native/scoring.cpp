@@ -1,4 +1,5 @@
 #include "roster.h"
+#include <cstdio>
 
 namespace tsx {
 namespace {
@@ -15,6 +16,44 @@ void order(Standing *rows, unsigned count)
         rows[j] = row;
     }
 }
+}
+
+const char *Roster::actorName(unsigned slot) const
+{
+    const char *name=slot<local ? playerNames[slot] : nullptr;
+    const unsigned id=actors[slot].settings.character;
+    if ((!name || !*name) && id<80) name=characterNames[id];
+    return name && *name ? name : slot<local ? "Player" : "Bot";
+}
+
+void Roster::notify(unsigned seat,const char *text,bool sliding,const char *second)
+{
+    for (unsigned i=0;i<local;++i) {
+        if (seat!=~0u && seat!=i) continue;
+        auto &m=messages[i][sliding];
+        std::snprintf(m.line[0],sizeof m.line[0],"%s",text);
+        std::snprintf(m.line[1],sizeof m.line[1],"%s",second);
+        m.started=time.level;
+        ++m.revision;
+        if (*text) ++notices[sliding];
+    }
+}
+
+void Roster::bagNotice(const ItemEvent &e)
+{
+    if (e.actor>=count || (rules.mode!=2 && rules.mode!=5)) return;
+    const bool took=e.kind==ItemEvent::BagTaken;
+    if (!took && e.kind!=ItemEvent::BagDelivered) return;
+    notify(e.actor,took ? "Got the bag!" : "Score!");
+    if (rules.mode!=2 || (took && !e.first)) return;
+    const unsigned bag=took ? e.item : e.variant;
+    if (bag>=session.game().itemCount()) return;
+    const unsigned owner=session.game().item(bag).group;
+    char message[48];
+    if (!took) std::snprintf(message,sizeof message,"%.26s scored with your bag",actorName(e.actor));
+    for (unsigned i=0;i<local;++i)
+        if (actors[i].settings.team==owner)
+            notify(i,took ? "Your bag has been stolen!" : message,false);
 }
 
 void Roster::recordLoss(unsigned victim, unsigned source)
@@ -40,7 +79,6 @@ void Roster::fall(unsigned victim, const Hit &hit)
         ++actors[source].kills;
         actors[source].stats.killed(time.level);
         if (scenario && !source && hit.part==2) ++headCount;
-        if (standings.firstPoint==~0u) standings.firstPoint = source;
     }
     a.active = false;
     a.pose.strike={};
@@ -133,15 +171,32 @@ void Roster::scoreRound()
         return;
     }
     if (rules.mode==1) {
+        const unsigned previous=s.carrier;
         s.carrier = ~0u;
         for (unsigned i=0; i<count; ++i) {
             if (!actors[i].active || equipment(i).bag>=session.game().itemCount()) continue;
             s.carrier = i;
+            if (previous!=i) {
+                char message[48];
+                std::snprintf(message,sizeof message,"%.32s got the bag!",actorName(i));
+                for (unsigned j=0;j<local;++j)
+                    if (j==i) notify(j,"Got the bag!");
+                    else notify(j,message,false);
+            }
             actors[i].possessionTicks += time.elapsed;
             break;
         }
     }
     rankRound();
+    if (rules.mode==3 && s.firstPoint==~0u) {
+        for (unsigned i=0;i<count;++i) if (actors[i].kills) {
+            s.firstPoint=i;
+            char name[48];
+            std::snprintf(name,sizeof name,"%.46s!",actorName(i));
+            notify(~0u,"First kill:",true,name);
+            break;
+        }
+    }
     if (objective.deadline) {
         s.remainingTicks = time.level<objective.deadline ? objective.deadline-time.level : 0;
         if (!s.remainingTicks) {
@@ -153,11 +208,15 @@ void Roster::scoreRound()
         if (seconds<=60 && seconds>10 && !(s.timeWarnings&1)) {
             s.timeWarnings |= 1;
             s.secondsNotice = 60;
+            notify(~0u,"1 minute left");
             session.countdownCue(199);
         }
         if (seconds<=10 && !(s.timeWarnings&(1u<<seconds))) {
             s.timeWarnings |= 1u<<seconds;
             s.secondsNotice = seconds;
+            char message[24];
+            std::snprintf(message,sizeof message,"%u...",seconds);
+            notify(~0u,seconds==10 ? "10 seconds left!" : message);
             session.countdownCue();
         }
     }
@@ -169,11 +228,21 @@ void Roster::scoreRound()
     }
     if (rules.mode!=3) return;
     const unsigned left = s.scoreLimit-unsigned(leader);
+    if (left>1) s.scoreWarnings &= ~(1u<<1);
+    if (left==1 && leader>0 && !(s.scoreWarnings&(1u<<1))) {
+        s.scoreWarnings |= 1u<<1;
+        const unsigned id=s.teams[0].id;
+        constexpr const char *colors[]={"","Red","Blue","Yellow","Green"};
+        char team[24];
+        std::snprintf(team,sizeof team,"%s Team",id<=4 ? colors[id] : "");
+        notify(~0u,(rules.flags&1) ? team : actorName(id),true,"is going for the last kill!");
+    }
     if (left>=4) s.scoreWarnings = 0;
     else if (left==3) s.scoreWarnings &= ~(1u<<2);
     if ((left==2 || left==3) && !(s.scoreWarnings&(1u<<left))) {
         s.scoreWarnings |= 1u<<left;
         s.pointsNotice = left;
+        notify(~0u,left==3 ? "3 more kills to go..." : "2 more kills to go!...");
         session.countdownCue(199);
     }
 }

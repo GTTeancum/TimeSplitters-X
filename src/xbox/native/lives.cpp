@@ -99,13 +99,13 @@ void Roster::beginDeathView(unsigned slot,unsigned source)
     view.pitch+=view.pitchOffset;
     view.yawOffset=view.pitchOffset=0;
     view.targetFov=60;
+    notify(slot,"",false);
+    notify(slot,"");
     if (source>=count || source==slot) return;
     d.target=source;
-    const unsigned id=actors[source].settings.character;
-    const char *name=source<local ? playerNames[source] : nullptr;
-    if ((!name || !*name) && id<80) name=characterNames[id];
-    if (!name || !*name) return;
-    std::snprintf(d.message,sizeof d.message,"Killed by %.30s",name);
+    char message[42];
+    std::snprintf(message,sizeof message,"Killed by %.30s",actorName(source));
+    notify(slot,message,false);
     ++deathNotices;
 }
 
@@ -114,7 +114,6 @@ void Roster::advanceDeathView(unsigned slot)
     auto &d=deathViews[slot];
     auto &view=session.game().local().views[slot];
     view.advanceZoom(1);
-    ++d.ticks;
     auto direction=[&](unsigned id,Point &unit,Point &target) {
         if (id>=count || !actors[id].active || id==slot) return false;
         target=actors[id].feet;
@@ -218,6 +217,7 @@ bool Roster::respawn(unsigned slot)
     ++a.respawns;
     if (player) {
         deathViews[slot]={};
+        notify(slot,"",false);
         foreground.phase[slot]=0;
         game.local().views[slot] = start.view;
         session.resetMovement(slot);

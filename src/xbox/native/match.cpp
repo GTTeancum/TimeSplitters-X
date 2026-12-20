@@ -99,7 +99,7 @@ bool Match::place(unsigned index, const Point *drop)
         auto &state = states[index-(propCount-pickupCount)];
         const float y = anchor.y;
         state = {y+box.minY-0.4f,y+box.maxY+0.4f,0,anchor,
-                 drop ? unsigned(level.nearest(anchor)) : pickup->location->waypoint,false};
+                 drop ? unsigned(level.nearest(anchor)) : pickup->location->waypoint,false,drop!=nullptr};
     }
     if (pickup && spins(*pickup,story)) {
         // Keep every orientation in the original room list throughout the cycle.

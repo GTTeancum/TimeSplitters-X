@@ -920,20 +920,34 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         b.rect(x+5,y,11,1,green,green);
         ++sightViews;
     }
-    const auto &death=r.deathViews[slot];
-    if (!a.active && death.message[0] && death.ticks<180 && r.time.elapsed) {
-        auto &line=gameplay->death[slot];
-        if (gameplay->deathNumber[slot]!=a.deaths) {
-            if (!line.layout(*this,art,1,death.message)) return false;
-            const int limit=win.right-win.left-24;
-            if (line.width>limit) {
-                const float scale=float(limit)/line.width;
-                for (unsigned i=0;i<4*line.count;++i) line.vertices[i].x*=scale;
-                line.width=limit;
-            }
-            gameplay->deathNumber[slot]=a.deaths;
+    for (unsigned channel=0;channel<2 && r.time.elapsed;++channel) {
+        const auto &m=r.messages[slot][channel];
+        const unsigned age=r.time.level-m.started;
+        if (!m.line[0][0] || age>=180) continue;
+        const int width=win.right-win.left;
+        int x=(win.left+win.right)/2;
+        int y=win.bottom-(sy ? 20 : 32);
+        if (channel) {
+            const float step=1.57079633f/30;
+            if (age<30) x+=int(width*(1-std::sin((age+1)*step)));
+            else if (age>=150) x-=int(width*(1-std::cos((age-149)*step)));
+            y-=sy ? 16 : 24;
+            if (m.line[1][0]) y-=12;
         }
-        b.label(line,(win.left+win.right)/2,win.bottom-(sy ? 20 : 32));
+        auto &revision=gameplay->revision[slot][channel];
+        for (unsigned row=0;row<=channel && m.line[row][0];++row) {
+            auto &line=gameplay->messages[slot][channel+row];
+            if (revision!=m.revision) {
+                if (!line.layout(*this,art,1,m.line[row])) return false;
+                if (line.width>width-24) {
+                    const float scale=float(width-24)/line.width;
+                    for (unsigned i=0;i<4*line.count;++i) line.vertices[i].x*=scale;
+                    line.width=width-24;
+                }
+            }
+            b.label(line,x,y+int(row)*12);
+        }
+        revision=m.revision;
     }
     if (!r.time.elapsed) {
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);

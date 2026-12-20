@@ -377,11 +377,17 @@ class Roster {
     void fall(unsigned victim, const Hit &hit);
     struct DeathView {
         Point direction{};
-        unsigned target=~0u, candidate=~0u, ticks=0, lane=0;
+        unsigned target=~0u, candidate=~0u, lane=0;
         float best=-2;
         bool searching=false;
-        char message[42]{};
     } deathViews[4]{};
+    struct Message {
+        char line[2][48]{};
+        unsigned started=0, revision=0;
+    } messages[4][2]{};
+    unsigned notices[2]{};
+    void notify(unsigned seat,const char *text,bool sliding=true,const char *second="");
+    const char *actorName(unsigned slot) const;
     const char *playerNames[4]{}, *characterNames[80]{};
     unsigned deathTracks=0, deathSearches=0, deathNotices=0, respawnRequests=0;
     void beginDeathView(unsigned slot,unsigned source);
@@ -408,6 +414,7 @@ public:
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify listener, void *context, const ControlProfile *profiles,
                const Participant *members, unsigned size, unsigned motionBudget);
+    void bagNotice(const ItemEvent &event);
     void namePlayer(unsigned i,const char *name) { if (i<4) playerNames[i]=name; }
     void nameCharacter(unsigned id,const char *name) { if (id<80) characterNames[id]=name; }
     FrameTime begin();

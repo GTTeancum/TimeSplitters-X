@@ -190,6 +190,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
                 inv.leftAvailable = false;
                 items[first+i].object.playerMask = 0;
                 event.kind = ItemEvent::BagTaken;
+                event.first = !state.dropped;
                 event.sound = story ? objectiveSound(number) : 232;
                 notify(event,context);
                 break;

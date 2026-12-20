@@ -882,3 +882,23 @@ field, preset offsets, localized label, timeout and direction coefficients.
 The camera keeps the last native eye position and uses the native collision
 query. Exact eye height, target filtering, message placement, unnamed actors,
 respawn timing and behavior with multiple dead players need runtime checks.
+
+## Build 71 - multiplayer HUD messages
+
+playerMessage and hudMessageDraw provide independent fixed and sliding
+messages. Each local player now has both channels, with a 180-tick lifetime
+and 30-tick slide transitions. Layout is cached per message and clipped
+to the player's view. Timesplitters.log counts both channels.
+
+gameLevelTick, gmDeathmatchTick and propDamage supply the clock, first kill
+and score warnings. Bag Tag names the carrier to other players. Capture the
+Bag distinguishes theft at base from picking up a dropped bag. Capture and
+Knockout report pickups and scores to the carrier. Last Stand warns players
+outside the zone and reports expiration. Death uses the fixed channel.
+
+The manual XBE compiled. Offline checks matched 16 original labels against
+source and 14 as literal XBE strings. No runtime verification. Last-kill
+warnings follow the leading score and can miss another player tying for the
+lead. Unknown names use Player or Bot. Bag recovery by a teammate remains
+unimplemented. Verify simultaneous messages, timing, layout, clipping,
+audio sync and memory headroom on all split layouts at both resolutions.

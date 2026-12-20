@@ -1,5 +1,6 @@
 #include "roster.h"
 #include <cfloat>
+#include <cstdio>
 
 namespace tsx {
 void Roster::updateObjectives()
@@ -29,26 +30,34 @@ void Roster::updateObjectives()
         const auto &zone = map.zone();
         for (unsigned i=0; i<local; ++i) {
             auto &a = actors[i];
+            bool timedOut=false;
             auto &until = o.outsideUntil[i];
             if (a.active && equipment(i).health>0 && zone.radius>0) {
                 const float x = a.feet.x-zone.x, z = a.feet.z-zone.z;
                 if (x*x+z*z<=zone.radius*zone.radius) {
+                    if (until) notify(i,"");
                     until = 0;
                 } else {
                     const bool leaving = !until;
                     if (leaving) until = time.level+unsigned(zone.graceSeconds*60);
                     if (time.level>=until) {
+                        timedOut=true;
                         equipment(i).health = 0;
                     } else {
                         const unsigned remaining = until-time.level;
                         // A long frame may straddle a countdown second.
-                        if (leaving || (remaining+59)/60!=(remaining+time.elapsed+59)/60)
+                        if (leaving || (remaining+59)/60!=(remaining+time.elapsed+59)/60) {
+                            char message[48];
+                            std::snprintf(message,sizeof message,"You have %u seconds to return!",(remaining+59)/60);
+                            notify(i,message);
                             session.countdownCue();
+                        }
                     }
                 }
             }
             if (a.active && equipment(i).health<=0) recordLoss(i,~0u);
             if (!a.active) {
+                if (timedOut) notify(i,"Too late!",false);
                 until = 0;
                 o.eliminated |= 1u<<i;
                 session.removeBody(i);

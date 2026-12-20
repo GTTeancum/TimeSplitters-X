@@ -73,7 +73,7 @@ class Match {
         uint32_t takenAt;
         Point anchor;
         unsigned waypoint;
-        bool carried;
+        bool carried, dropped;
     };
     World world;
     Level level;
