@@ -185,7 +185,7 @@ manual sight shots and the number of views prepared with the sight.
 
 Arcade setup now leads to individual selection panels. Each signed-in
 player selects a character and, for Capture the Bag and KnockOut, one
-of the two enabled teams. Escort and Last Stand keep players on team 1.
+of the enabled teams. Escort and Last Stand keep players on team 1.
 Back reverses the current selection step. When everyone is ready, a
 separate press of A by player one starts the match. The seat log records
 the port, character and team handed to the roster. Story uses the mission
@@ -198,10 +198,33 @@ chrPlayable and unlockedEx conditions. Six characters start available,
 clears accept harder settings. The 716-byte profile bank remembers the
 last confirmed character and accepts all four earlier layouts.
 
-The panels still need original animated previews and transitions. Bot
-characters and teams are still assigned automatically. Verify the unlock
+The panels still need original animated previews and transitions. Verify the unlock
 boundaries, controller ownership, cancellation and team exclusions, saved
 selection and actual spawned models through ordinary play.
 
-Build 40 requires the XFE2 version of front.xfe, an XAR4 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Bot setup in build 41
+
+Setup Bots opens a draft with ten slots. Eight preset sets use the original
+botsetInit roster and botsetAvail conditions. Three custom lineups use
+chrAvail, including the five bonus challenges that differ from human
+unlocks. Left and Right change values. X copies a field across slots.
+White clears a custom character. On a custom slot, A enters or leaves
+move mode. Y exits move mode or cancels the draft. Accept Changes saves the
+selected set, custom characters and shared team, skill and enabled fields.
+Fresh saves use six active slots with alternating teams and middle skill.
+These defaults are an Xbox adaptation pending comparison.
+
+The campaign record now occupies 404 bytes. The reader retains the two
+earlier layouts and their checksums. Verify migration, both alternating
+save slots and persistence after reboot. Setup still uses text panels.
+Animated presentation remains open.
+
+Capture the Bag and KnockOut use separate player and bot team starts for
+each arena. Escort requires an active defender and attacker. The first
+defending bot follows the route. Story, Last Stand, Challenge and the
+measurement harness retain their dedicated rosters. Check actual bot
+models, teams, skill response, spawns and objective behavior against
+the bot lines in Timesplitters.log during integrated play.
+
+Build 41 requires the XFE2 version of front.xfe, an XAR5 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

@@ -153,11 +153,16 @@ def check_install(stage):
                 if visible != ({0} if parts == 1 else set(range(1, parts))):
                     raise ValueError(f"Missing or unexpected moving part in {model}")
         catalog = levels / "arcade.xar"
-        arenas, = header(catalog, "<4sI", b"XAR4")
+        arenas, = header(catalog, "<4sI", b"XAR5")
         data = catalog.read_bytes()
-        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9+64*32:
+        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9+64*32+101:
             raise ValueError("Invalid arena or campaign directory")
-        maps = [(n, False) for n, in struct.iter_unpack("<I36x", data[8:8+40*arenas])]
+        bots, data = data[-101:], data[:-101]
+        maps = []
+        for n, modes in struct.iter_unpack("<II32x", data[8:8+40*arenas]):
+            if any(not ((modes >> shift) & 15) for shift in (8, 12, 16, 20)):
+                raise ValueError("Missing team starts")
+            maps.append((n, False))
         for n in (5, 8, 9, 12):
             waves = levels / f"a{n}.xld"
             level, sites, count, steps = header(waves, "<4s4B", b"XLD1")
@@ -179,6 +184,14 @@ def check_install(stage):
                     or (kind != 2 and (ticks or difficulty or (kind != 6 and key)))):
                 raise ValueError("Invalid playable character directory")
             seen.add(character)
+        for i, (kind, key, *members) in enumerate(struct.iter_unpack("<12B", bots[:96])):
+            if ((kind != 1 or key) if not i else
+                    (kind not in (2, 6) or key >= (9 if kind == 2 else 27))):
+                raise ValueError("Invalid bot set requirement")
+            if not set(members).issubset(seen):
+                raise ValueError("Unknown preset bot")
+        if max(bots[96:]) >= 27:
+            raise ValueError("Unknown bonus bot challenge")
         scenarios = (levels / "challenges.xch").read_bytes()
         if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH1", 27, 488):
             raise ValueError("Invalid challenge catalog")
@@ -305,7 +318,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-40-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-41-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

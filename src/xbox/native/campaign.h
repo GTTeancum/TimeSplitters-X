@@ -13,9 +13,22 @@ struct Playable {
     uint32_t ticks;
     char name[24];
 };
+struct BotSettings {
+    struct Slot { uint8_t team,skill,enabled; };
+    uint8_t custom[3][10]{};
+    Slot slots[10]{};
+    uint8_t selected=0, reserved[3]{};
+    BotSettings() {
+        for (auto &set:custom) for (auto &id:set) id=255;
+        for (unsigned i=0;i<10;++i) slots[i]={uint8_t(1+i%2),2,uint8_t(i<6)};
+    }
+    bool valid() const;
+};
 struct Campaign {
     Mission missions[9]{};
     unsigned index=0, difficulty=0, lead=0;
+    const BotSettings &bots() const { return record.bots; }
+    bool saveBots(const BotSettings &settings);
     bool readProgress();
     bool complete(unsigned players,unsigned ticks);
     bool unlocked(unsigned players,unsigned mission,unsigned setting) const;
@@ -27,10 +40,11 @@ struct Campaign {
     unsigned best(unsigned players) const { return record.times[players-1][index][difficulty]; }
 private:
     struct Record {
-        uint32_t format=0x32535354, generation=0;
+        uint32_t format=0x33535354, generation=0;
         uint32_t times[2][9][3]{};
         uint32_t passed=0;
         int32_t scores[27]{};
+        BotSettings bots{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } record;

@@ -529,10 +529,18 @@ def build(source, target):
                     missions.add(number)
                     continue
                 modes = 0
+                teams = [0, 0]
                 for j in range(setup[9]):
                     flags, _, roles = image.read("3I", setup[8]+16*j)
                     if roles & 2:
                         modes |= flags & 63
+                    # Per-mode team starts for humans and bots, in two bytes.
+                    for index, flag in enumerate((2, 16)):
+                        if flags & flag:
+                            if roles & 2:
+                                teams[index] |= (roles >> 2) & 15
+                            if roles & 1:
+                                teams[index] |= (roles & 60) << 2
                 if not setup[13]:
                     modes &= ~8
                 if number not in LAST_STAND:
@@ -544,10 +552,11 @@ def build(source, target):
                     label = image.data[pos:image.data.index(b"\0", pos)]
                     if not 0 < len(label) < 32 or not all(32 <= b < 127 for b in label):
                         raise ValueError("Invalid arcade arena name")
+                    modes |= teams[0] << 8 | teams[1] << 16
                     arenas.append(struct.pack("<II32s", number, modes, label))
     challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR4", len(arenas)))
+        out.write(struct.pack("<4sI", b"XAR5", len(arenas)))
         out.writelines(arenas)
         order = []
         for index in range(9):
@@ -592,6 +601,28 @@ def build(source, target):
             elif kind not in (1, 3, 4, 5) or key or comparison or ticks:
                 raise ValueError("Invalid character unlock")
             out.write(struct.pack("<4BI24s", character, kind, key, difficulty, ticks, name))
+        # botsetInit uses ten character IDs per preset. botsetAvail has
+        # separate solo clear and challenge requirements from chrPlayable.
+        for i in range(8):
+            members = image.read("10I", 0x333f24+44*i)
+            if not set(members).issubset(roster):
+                raise ValueError("Unknown preset bot")
+            kind, key = 1, 0
+            if i:
+                kind, key, comparison, ticks = image.read("4I", 0x3337d8+16*i)
+                if kind not in (2, 6) or comparison != 2 or ticks:
+                    raise ValueError("Unsupported bot set unlock")
+                if kind == 2:
+                    if key & 65535:
+                        raise ValueError("Unexpected bot set difficulty")
+                    key = order.index(key >> 16)
+            out.write(struct.pack("<12B", kind, key, *members))
+        # chrAvail dispatches the five bonus characters in this order.
+        for index in (0, 2, 3, 4, 1):
+            kind, key, comparison, ticks = image.read("4I", 0x3336d8+16*index)
+            if kind != 6 or key >= 27 or comparison != 2 or ticks:
+                raise ValueError("Invalid bonus bot condition")
+            out.write(bytes([key]))
 
 
 if __name__ == "__main__":

@@ -20,12 +20,57 @@ struct Arcade {
     unsigned challenge=0;
     Arena maps[28];
     Playable cast[64]{};
+    struct BotSet { uint8_t kind,key,ids[10]; } presets[8]{};
+    uint8_t bonus[5]{};
+    bool setAvailable(unsigned index) const {
+        if (index>=8) return index<11;
+        const auto &set=presets[index];
+        return story.playable({0,set.kind,set.key,0,0,{}});
+    }
+    bool botAvailable(const Playable &c) const {
+        if (c.id>=20 && c.id<=24) return story.challengePassed(bonus[c.id-20]);
+        if (story.playable(c)) return true;
+        for (unsigned i=0;i<8;++i) if (setAvailable(i))
+            for (auto id:presets[i].ids) if (id==c.id) return true;
+        return false;
+    }
+    unsigned botId(const BotSettings &b,unsigned index) const {
+        if (b.selected<8) return presets[b.selected].ids[index];
+        return b.custom[b.selected-8][index];
+    }
+    unsigned teamMask(bool bot) const {
+        if (mode==4) return bot ? 6 : 2;
+        if (mode!=2 && mode!=5) return 30;
+        const unsigned shift=(mode==2 ? 8 : 16)+(bot ? 4 : 0);
+        return ((maps[map].modes>>shift)&15)<<1;
+    }
+    unsigned moveTeam(unsigned team,bool left) const {
+        for (unsigned i=0;i<4;++i) {
+            team=1+((team+(left ? 2 : 0))%4);
+            if (teamMask(false)&(1u<<team)) return team;
+        }
+        return 1;
+    }
+    bool activeBot(const BotSettings &b,unsigned index) const {
+        const auto &s=b.slots[index];
+        if (!s.enabled || !(teamMask(true)&(1u<<s.team))) return false;
+        const auto id=botId(b,index);
+        if (b.selected<8) return setAvailable(b.selected);
+        for (const auto &c:cast) if (c.id==id) return botAvailable(c);
+        return false;
+    }
+    unsigned botCount(const BotSettings &b,unsigned filter=0) const {
+        unsigned n=0;
+        for (unsigned i=0;i<10;++i)
+            if ((!filter || filter==b.slots[i].team) && activeBot(b,i)) ++n;
+        return n;
+    }
     unsigned team[4]{1,2,1,2};
     const char *characterName(unsigned id) const {
         for (const auto &entry:cast) if (entry.id==id) return entry.name;
         return "";
     }
-    unsigned count=0, map=0, mode=3, players=1, bots=6, minutes=10, limit=10;
+    unsigned count=0, map=0, mode=3, players=1, minutes=10, limit=10;
     unsigned ports[4]{}, character[4]{0,1,2,3};
     bool radar=true, dashboard=false;
     bool read()
@@ -34,11 +79,12 @@ struct Arcade {
         auto f=std::fopen("D:\\levels\\arcade.xar","rb");
         if (!f) return false;
         char magic[4];
-        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR4",4) &&
+        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR5",4) &&
                 std::fread(&count,4,1,f)==1 && count && count<=28 &&
                 std::fread(maps,sizeof(Arena),count,f)==count &&
                 std::fread(story.missions,sizeof(Mission),9,f)==9 &&
                 std::fread(cast,sizeof(Playable),64,f)==64 &&
+                std::fread(presets,1,96,f)==96 && std::fread(bonus,1,5,f)==5 &&
                 std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         if (!ok) return false;
@@ -50,6 +96,14 @@ struct Arcade {
             for (unsigned char ch:c.name) if (ch && (ch<32 || ch>126)) return false;
             seen[c.id]=true;
         }
+        static_assert(sizeof presets==96);
+        for (unsigned i=0;i<8;++i) {
+            const auto &set=presets[i];
+            if (!i ? set.kind!=1 || set.key :
+                !((set.kind==2 && set.key<9) || (set.kind==6 && set.key<27))) return false;
+            for (auto id:set.ids) if (id>=80 || !seen[id]) return false;
+        }
+        for (auto key:bonus) if (key>=27) return false;
         for (const auto &m : story.missions) {
             if (!m.number || m.number>28 || m.name[31] || !m.name[0] ||
                 m.character[0]>=80 || m.character[1]>=80 ||
@@ -62,6 +116,10 @@ struct Arcade {
         }
         for (unsigned i=0;i<count;++i) {
             if (!maps[i].number || maps[i].number>28 || maps[i].name[31]) return false;
+            for (unsigned shift:{8u,16u}) {
+                const auto teams=(maps[i].modes>>shift)&255;
+                if (!(teams&15) || !(teams&240)) return false;
+            }
             for (unsigned char c : maps[i].name) if (c && (c<32 || c>126)) return false;
         }
         return scenario.read(challenge) && cycleMap(1,count-1);
@@ -114,10 +172,8 @@ struct Arcade {
                 move(mode,1,6);
                 if ((maps[map].modes&(1u<<(mode-1))) || cycleMap(step,map)) break;
             }
-            if (mode==4 && !bots) bots=1;
             break;
         case 1: cycleMap(step,map); break;
-        case 3: if (mode!=6) move(bots,mode==4 ? 1 : 0,10); break;
         case 4: move(minutes,0,60); break;
         case 5: move(limit,0,99); break;
         case 6: radar=!radar; break;
@@ -166,6 +222,106 @@ struct FrontSound {
     }
 };
 
+struct BotEditor {
+    BotSettings draft{};
+    unsigned row=0, slot=0;
+    bool moving=false;
+    void open(const Arcade &game) {
+        draft=game.story.bots();
+        if (!game.setAvailable(draft.selected)) draft.selected=0;
+        row=slot=0;
+        moving=false;
+    }
+    bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error) {
+        if (keys&(Y|B|BackButton)) {
+            if (!moving) return true;
+            moving=false;
+            keys=0;
+        }
+        auto &s=draft.slots[slot];
+        const bool custom=draft.selected>=8;
+        if (moving) {
+            if (keys&A) moving=false;
+            else if (keys&(Left|Right|Up|Down)) {
+                const unsigned next=(slot+(keys&(Left|Up) ? 9 : 1))%10;
+                auto &ids=draft.custom[draft.selected-8];
+                const auto id=ids[slot];
+                ids[slot]=ids[next];
+                ids[next]=id;
+                const auto settings=s;
+                s=draft.slots[next];
+                draft.slots[next]=settings;
+                slot=next;
+            }
+        } else if (row==1 && custom && (keys&A)) {
+            moving=true;
+        } else if (keys&(Up|Down)) {
+            do { row=(row+(keys&Up ? 6 : 1))%7; } while (!custom && row==2);
+        } else if (row==6 && (keys&A)) {
+            error=game.story.saveBots(draft) ? nullptr : "Bots changed - save unavailable";
+            logStage(error ? "bot settings unsaved" : "bot settings saved");
+            return true;
+        } else if (row==2 && custom && (keys&White)) {
+            draft.custom[draft.selected-8][slot]=255;
+        } else if ((keys&X) && row>=2 && row<=5) {
+            for (unsigned i=0;i<10;++i) {
+                auto &to=draft.slots[i];
+                if (row==2 && custom)
+                    draft.custom[draft.selected-8][i]=game.botId(draft,slot);
+                if (row==3) to.team=s.team;
+                if (row==4) to.skill=s.skill;
+                if (row==5) to.enabled=s.enabled;
+            }
+        } else if (keys&(Left|Right|A)) {
+            auto cycle=[&](unsigned value,unsigned n) {
+                return (value+((keys&Left) ? n-1 : 1))%n;
+            };
+            switch (row) {
+            case 0:
+                do { draft.selected=cycle(draft.selected,11); }
+                while (!game.setAvailable(draft.selected));
+                break;
+            case 1: slot=cycle(slot,10); break;
+            case 2: {
+                if (!custom) break;
+                auto &id=draft.custom[draft.selected-8][slot];
+                unsigned index=0;
+                while (index<64 && game.cast[index].id!=id) ++index;
+                do { index=cycle(index,65); }
+                while (index<64 && !game.botAvailable(game.cast[index]));
+                id=index<64 ? game.cast[index].id : 255;
+                break;
+            }
+            case 3: s.team=1+cycle(s.team-1,4); break;
+            case 4: s.skill=cycle(s.skill,5); break;
+            case 5: s.enabled^=1; break;
+            }
+        }
+        const auto current=game.botId(draft,slot);
+        const auto &bot=draft.slots[slot];
+        auto &l=menu.labels;
+        menu.row=row;
+        menu.rows=9;
+        std::snprintf(l[0],48,draft.selected<8 ? "Preset Bots   %u" : "Custom Bots   %u",
+                      draft.selected<8 ? draft.selected+1u : draft.selected-7u);
+        std::snprintf(l[1],48,"Bot   %u / 10",slot+1);
+        std::snprintf(l[2],48,"%s",current==255 ? "None" : game.characterName(current));
+        constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
+        std::snprintf(l[3],48,"Team   %s",colors[bot.team-1]);
+        std::snprintf(l[4],48,"Skill   %u / 5",bot.skill+1u);
+        std::snprintf(l[5],48,"Enabled   %s",bot.enabled ? "On" : "Off");
+        std::snprintf(l[6],48,"Accept Changes");
+        std::snprintf(l[7],48,"Active Bots   %u / 10",game.botCount(draft));
+        const char *help="Y Cancel";
+        if (row>=2 && row<=5) help=row==2 ? "X Copy all   White Clear" : "X Copy to all";
+        if (bot.enabled && current!=255 && !game.activeBot(draft,slot))
+            help="Team unavailable in this mode";
+        if (row==1 && draft.selected>=8) help=moving ? "Move Bot    A Done" : "A Move Bot    Y Cancel";
+        std::snprintf(l[8],48,"%s",help);
+        return false;
+    }
+};
+
 struct CharacterSelection {
     enum Stage { Character, Team, Ready };
     struct Seat { unsigned index=0,team=1; Stage stage=Character; } seat[4];
@@ -181,6 +337,7 @@ struct CharacterSelection {
             auto &s=seat[i];
             s.index=i%count;
             s.team=game.team[i];
+            if (teams && !(game.teamMask(false)&(1u<<s.team))) s.team=game.moveTeam(s.team,false);
             const auto id=game.profiles.character(i);
             for (unsigned j=0;j<count;++j)
                 if (game.cast[available[j]].id==id) s.index=j;
@@ -203,15 +360,16 @@ struct CharacterSelection {
                 if (k&(Left|Right)) s.index=(s.index+((k&Left) ? count-1 : 1))%count;
                 else if (k&A) s.stage=teams ? Team : Ready;
             } else if (s.stage==Team) {
-                if (k&(Left|Right)) s.team=3-s.team;
+                if (k&(Left|Right)) s.team=game.moveTeam(s.team,k&Left);
                 else if (k&A) s.stage=Ready;
             }
             confirmed&=s.stage==Ready;
             mask|=1u<<s.team;
         }
         // Include the bots assigned by play() in the opposing-team check.
-        for (unsigned j=0;j<game.bots;++j) mask|=1u<<(1+(game.players+j)%2);
-        const bool opponents=!teams || mask==6;
+        if (teams) for (unsigned j=1;j<=4;++j)
+            if (game.botCount(game.story.bots(),j)) mask|=1u<<j;
+        const bool opponents=!teams || (mask&(mask-1));
         confirmed&=opponents;
         if (canStart && confirmed && (keys[game.ports[0]]&A)) {
             for (unsigned i=0;i<game.players;++i) {
@@ -232,8 +390,9 @@ struct CharacterSelection {
             p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : -1;
             std::snprintf(p.lines[0],40,"P%u   %s",i+1,game.profiles.name(i));
             std::snprintf(p.lines[1],40,s.stage==Character ? "< %s >" : "%s",c.name);
-            if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< Team %u >" : "Team %u",s.team);
-            else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Team 1");
+            constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
+            if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< %s Team >" : "%s Team",colors[s.team-1]);
+            else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Red Team");
             if (s.stage==Character) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
             else if (s.stage==Ready) std::snprintf(p.lines[3],40,"%s",
                 !opponents ? "Need opposing teams" : confirmed ? "Ready" : "Waiting for players");
@@ -310,7 +469,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story","Challenge"};
     unsigned owner=game.ports[0];
     CharacterSelection selection{};
-    enum Page { Count, SignIn, Type, Setup, Characters };
+    BotEditor editor{};
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots };
     Page page=title ? Count : Setup;
     bool reconnecting=false;
     unsigned choice=0;
@@ -391,6 +551,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 menu.row=game.players-1;
             }
             game.profiles.draw(menu,game.players);
+        } else if (page==Bots) {
+            if (editor.tick(game,key,menu,error)) {
+                page=Setup;
+                menu.row=3;
+                continue;
+            }
         } else if (page==Characters) {
             const auto result=selection.tick(game,keys,menu);
             if (result==CharacterSelection::Cancel) {
@@ -454,11 +620,20 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 error=nullptr;
             } else if (key&(Up|Down)) {
                 do { menu.row=(menu.row+((key&Up)?7:1))%8; } while (!selectable(menu.row));
+            } else if (menu.row==3 && game.mode<=5 && (key&(A|Left|Right))) {
+                error=nullptr;
+                editor.open(game);
+                page=Bots;
+                continue;
             } else if (key&(Left|Right)) {
                 error=nullptr;
                 game.change(menu.row,key&Left ? -1 : 1);
             } else if ((key&A) && menu.row==7 && !(game.mode==8 && (pads.get(owner).held&Y))) {
-                if ((game.mode==2 || game.mode==5) && game.players+game.bots<2) {
+                const auto &bots=game.story.bots();
+                if (game.mode==4 && (!game.botCount(bots,1) || !game.botCount(bots,2))) {
+                    menu.row=3;
+                    error=!game.botCount(bots,1) ? "Add a red defender bot" : "Add a blue attacker bot";
+                } else if ((game.mode==2 || game.mode==5) && game.players+game.botCount(bots)<2) {
                     menu.row=3;
                     error="Add a bot or another player";
                 } else if (game.mode<=6) {
@@ -478,7 +653,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             std::snprintf(label[0],32,"%s",names[game.mode]);
             std::snprintf(label[1],32,"%s",game.maps[game.map].name);
             std::snprintf(label[2],32,"Players     %u",game.players);
-            std::snprintf(label[3],32,"Bots     %u",game.bots);
+            std::snprintf(label[3],32,"Setup Bots     %u",game.botCount(game.story.bots()));
             if (game.mode==6) std::snprintf(label[3],32,"Enemies     Waves");
             std::snprintf(label[4],32,"Minutes     %u",game.minutes);
             std::snprintf(label[5],32,"Score Limit     %u",game.limit);
@@ -695,7 +870,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     // Standard arcade starts use the first weapon in the active set.
     // Story, Last Stand and challenges supply their own equipment rules.
     if (game.mode>=1 && game.mode<=5) setup.rules.flags|=0x200u;
-    setup.selection.teamMask=teams ? 6 : 0;
+    setup.selection.teamMask=teams && game.mode!=2 && game.mode!=5 ? 6 : 0;
     setup.players=game.players;
     setup.timeLimitTicks=story ? 0 : game.minutes*3600;
     setup.scoreLimit=story ? 0 : game.limit;
@@ -703,13 +878,28 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     setup.dynamic.geometryAndTextures=36u<<20;
     ControlProfile controls[4]{};
     Participant actors[108]{};
-    unsigned size=game.players+(story || game.mode==6 ? 0 : game.bots);
+    const auto &bots=game.story.bots();
+    unsigned size=game.players+(game.mode<=5 ? (measure ? 6 : game.botCount(bots)) : 0);
+    unsigned nextBot=0;
     for (unsigned i=0;i<size;++i) {
         auto &p=actors[i];
         p.autonomous=i>=game.players;
-        p.character=p.autonomous ? i : game.character[i];
-        if (teams) p.team=p.autonomous ? 1+i%2 : game.team[i];
-        if (game.mode==4) p.team=i<=game.players ? 1 : 2;
+        if (p.autonomous) {
+            if (measure) {
+                p.character=i; // Preserve the hardware benchmark cast.
+            } else {
+                while (nextBot<10 && !game.activeBot(bots,nextBot)) ++nextBot;
+                if (nextBot==10) return false;
+                p.character=game.botId(bots,nextBot);
+                p.skill=bots.slots[nextBot].skill;
+                if (teams) p.team=bots.slots[nextBot].team;
+                ++nextBot;
+            }
+        } else {
+            p.character=game.character[i];
+            if (teams) p.team=game.mode==4 ? 1 : game.team[i];
+        }
+        if (game.mode==2 || game.mode==5) setup.selection.teamMask|=1u<<p.team;
         if (game.mode==6) p.team=p.autonomous ? 2 : 1;
         if (story) {
             p.character=mission.character[game.story.lead^i];
@@ -754,6 +944,11 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     for (unsigned i=0;i<game.players;++i) {
         n=std::snprintf(line,sizeof line,"[TS:seat] player=%u port=%u character=%u team=%u\n",
                         i+1,controls[i].port,actors[i].character,actors[i].team);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    }
+    if (game.mode<=5) for (unsigned i=game.players;i<size;++i) {
+        n=std::snprintf(line,sizeof line,"[TS:bot] set=%u actor=%u character=%u team=%u skill=%u\n",
+                        bots.selected,i,actors[i].character,actors[i].team,actors[i].skill);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     if (!roster.start(setup,sound,pb_vbl_count(),Events::pickup,&events,
@@ -886,9 +1081,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-40-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-41-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-40-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-41-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

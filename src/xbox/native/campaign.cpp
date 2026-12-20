@@ -1,6 +1,7 @@
 #include "campaign.h"
 #include <cstdio>
 #include <cstddef>
+#include <cstring>
 #include <nxdk/mount.h>
 #define NOMINMAX
 #include <windows.h>
@@ -13,11 +14,28 @@ constexpr const char *slots[]={
 };
 }
 
+bool BotSettings::valid() const
+{
+    if (selected>10) return false;
+    for (const auto &set:custom) for (auto id:set) if (id!=255 && id>=80) return false;
+    for (auto slot:slots)
+        if (!slot.team || slot.team>4 || slot.skill>4 || slot.enabled>1) return false;
+    return true;
+}
+
+bool Campaign::saveBots(const BotSettings &settings)
+{
+    if (!settings.valid()) return false;
+    record.bots=settings;
+    return save();
+}
+
 uint32_t Campaign::Record::digest() const
 {
     uint32_t h=2166136261u;
     auto bytes=reinterpret_cast<const unsigned char *>(this);
-    const auto length=format==0x31535354 ? offsetof(Record,passed) : offsetof(Record,checksum);
+    const auto length=format==0x31535354 ? offsetof(Record,passed) :
+                      format==0x32535354 ? offsetof(Record,bots) : offsetof(Record,checksum);
     for (unsigned i=0;i<length;++i) h=(h^bytes[i])*16777619u;
     return h;
 }
@@ -33,12 +51,21 @@ bool Campaign::readProgress()
         found=true;
         Record next{};
         const auto bytes=std::fread(&next,1,sizeof next,f);
-        bool valid=bytes==sizeof next && std::fgetc(f)==EOF &&
+        static_assert(sizeof(BotSettings)==64 && offsetof(Record,bots)==336);
+        const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
+        bool valid=exact && bytes==sizeof next && next.bots.valid() &&
                    next.format==record.format && next.checksum==next.digest();
         // The first save format ended with its checksum after the time table.
-        if (bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
+        if (exact && bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
             valid=next.passed==next.digest();
             next.passed=0;
+            next.format=record.format;
+        }
+        if (exact && bytes==offsetof(Record,bots)+4 && next.format==0x32535354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,&next.bots,sizeof checksum);
+            valid=checksum==next.digest();
+            next.bots=BotSettings{};
             next.format=record.format;
         }
         std::fclose(f);
