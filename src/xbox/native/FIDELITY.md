@@ -226,5 +226,24 @@ measurement harness retain their dedicated rosters. Check actual bot
 models, teams, skill response, spawns and objective behavior against
 the bot lines in Timesplitters.log during integrated play.
 
-Build 41 requires the XFE2 version of front.xfe, an XAR5 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Arcade weapon sets in build 42
+
+Setup Weapons selects one of the nine presets or a custom list. Left and
+Right browse the available weapons. A appends to the first empty slot and
+White removes the last entry. Repeats and empty slots are intentional.
+The Brick and its preset require challenge 4-C. New saves select preset 1
+and retain the port's armed start until the player changes it.
+
+The active set determines gun pickups, ammo boxes and the first weapon
+when Always start with gun is enabled. An empty first slot falls back to
+the pistol for an armed start. Story, Challenge, Last Stand and scripted
+measurement retain their own equipment paths. The campaign record is
+412 bytes and accepts all three earlier formats.
+
+Compare the weapons log with actual spawns, pickups and respawns. Check
+custom sets, unlocks, audio and save migration in the integrated run.
+Unarmed attacks are missing. Roster::act returns before gunUpdate's
+punch path, and drawForeground skips unarmed hands.
+
+Build 42 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

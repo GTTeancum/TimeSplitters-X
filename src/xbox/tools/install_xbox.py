@@ -153,10 +153,18 @@ def check_install(stage):
                 if visible != ({0} if parts == 1 else set(range(1, parts))):
                     raise ValueError(f"Missing or unexpected moving part in {model}")
         catalog = levels / "arcade.xar"
-        arenas, = header(catalog, "<4sI", b"XAR5")
+        arenas, = header(catalog, "<4sI", b"XAR6")
         data = catalog.read_bytes()
-        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9+64*32+101:
+        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9+64*32+101+814:
             raise ValueError("Invalid arena or campaign directory")
+        weapons, data = data[-814:], data[:-814]
+        for name, in struct.iter_unpack("<24s", weapons[:768]):
+            text, _, padding = name.partition(b"\0")
+            if not text or len(text) >= 24 or any(padding) or any(c < 32 or c > 126 for c in text):
+                raise ValueError("Invalid weapon name")
+        if (any(n not in range(1, 32) for n in weapons[768:808])
+                or weapons[808:813] != bytes([32])*5 or weapons[813] >= 27):
+            raise ValueError("Invalid weapon set directory")
         bots, data = data[-101:], data[:-101]
         maps = []
         for n, modes in struct.iter_unpack("<II32x", data[8:8+40*arenas]):
@@ -318,7 +326,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-41-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-42-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

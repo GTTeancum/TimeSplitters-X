@@ -22,6 +22,23 @@ struct Arcade {
     Playable cast[64]{};
     struct BotSet { uint8_t kind,key,ids[10]; } presets[8]{};
     uint8_t bonus[5]{};
+    char weaponNames[32][24]{};
+    uint8_t weaponSets[9][5]{}, brickChallenge=0;
+    WeaponSettings weaponSettings() const {
+        auto settings=story.weapons();
+        // checkUnavailableThings falls back to the third preset and
+        // compacts the custom list if the Brick reward is unavailable.
+        if (!story.challengePassed(brickChallenge)) {
+            if (settings.selected==9) settings.selected=3;
+            unsigned n=0;
+            for (auto id:settings.custom) if (id && id!=32) settings.custom[n++]=id;
+            while (n<5) settings.custom[n++]=0;
+        }
+        return settings;
+    }
+    const uint8_t *weapons(const WeaponSettings &s) const {
+        return s.selected ? weaponSets[s.selected-1] : s.custom;
+    }
     bool setAvailable(unsigned index) const {
         if (index>=8) return index<11;
         const auto &set=presets[index];
@@ -79,15 +96,24 @@ struct Arcade {
         auto f=std::fopen("D:\\levels\\arcade.xar","rb");
         if (!f) return false;
         char magic[4];
-        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR5",4) &&
+        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR6",4) &&
                 std::fread(&count,4,1,f)==1 && count && count<=28 &&
                 std::fread(maps,sizeof(Arena),count,f)==count &&
                 std::fread(story.missions,sizeof(Mission),9,f)==9 &&
                 std::fread(cast,sizeof(Playable),64,f)==64 &&
                 std::fread(presets,1,96,f)==96 && std::fread(bonus,1,5,f)==5 &&
+                std::fread(weaponNames,1,sizeof weaponNames,f)==sizeof weaponNames &&
+                std::fread(weaponSets,1,sizeof weaponSets,f)==sizeof weaponSets &&
+                std::fread(&brickChallenge,1,1,f)==1 && brickChallenge<27 &&
                 std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         if (!ok) return false;
+        for (const auto &name:weaponNames) {
+            if (!name[0] || name[23]) return false;
+            for (unsigned char c:name) if (c && (c<32 || c>126)) return false;
+        }
+        for (unsigned i=0;i<9;++i) for (auto id:weaponSets[i])
+            if (i==8 ? id!=32 : !id || id>31) return false;
         bool seen[80]{};
         for (const auto &c:cast) {
             if (c.id>=80 || seen[c.id] || !c.name[0] || c.name[23] ||
@@ -219,6 +245,54 @@ struct FrontSound {
             stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
         audio.preload(nullptr,0,0);
+    }
+};
+
+struct WeaponEditor {
+    WeaponSettings draft{};
+    unsigned row=0, candidate=1;
+    void open(const Arcade &game) {
+        draft=game.weaponSettings();
+        row=0;
+        candidate=1;
+    }
+    bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error) {
+        if (keys&(Y|B|BackButton)) return true;
+        const unsigned choices=game.story.challengePassed(game.brickChallenge) ? 32 : 31;
+        auto cycle=[&](unsigned value,unsigned count) {
+            return (value+((keys&(Up|Left)) ? count-1 : 1))%count;
+        };
+        unsigned used=0;
+        while (used<5 && draft.custom[used]) ++used;
+        if (keys&(Up|Down)) {
+            do { row=cycle(row,9); } while ((row>=2 && row<=6) || (row==1 && draft.selected));
+        } else if (row==0 && (keys&(Left|Right|A))) {
+            draft.selected=cycle(draft.selected,choices==32 ? 10 : 9);
+        } else if (row==1 && !draft.selected) {
+            // Original custom slots are ordered. Repeated choices are legal.
+            if (keys&(Left|Right)) candidate=1+cycle(candidate-1,choices);
+            else if ((keys&White) && used) draft.custom[--used]=0;
+            else if ((keys&A) && used<5) draft.custom[used++]=candidate;
+        } else if (row==7 && (keys&(Left|Right|A))) draft.armed^=1;
+        else if (row==8 && (keys&A)) {
+            error=game.story.saveWeapons(draft) ? nullptr : "Weapons changed - save unavailable";
+            logStage(error ? "weapon settings unsaved" : "weapon settings saved");
+            return true;
+        }
+        auto &l=menu.labels;
+        menu.row=row;
+        menu.rows=10;
+        if (draft.selected) std::snprintf(l[0],48,"Preset Weapons   %u",unsigned(draft.selected));
+        else std::snprintf(l[0],48,"Custom Weapons");
+        if (!draft.selected) std::snprintf(l[1],48,"< %s >",game.weaponNames[candidate-1]);
+        else std::snprintf(l[1],48,"Selected Weapons");
+        const auto *items=game.weapons(draft);
+        for (unsigned i=0;i<5;++i)
+            std::snprintf(l[2+i],48,"%u    %s",i+1,items[i] ? game.weaponNames[items[i]-1] : "-");
+        std::snprintf(l[7],48,"Always start with gun   %s",draft.armed ? "On" : "Off");
+        std::snprintf(l[8],48,"Accept Changes");
+        std::snprintf(l[9],48,"%s",row==1 ? "A Add   White Remove" : "Y Cancel");
+        return false;
     }
 };
 
@@ -470,7 +544,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     unsigned owner=game.ports[0];
     CharacterSelection selection{};
     BotEditor editor{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots };
+    WeaponEditor weapons{};
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons };
     Page page=title ? Count : Setup;
     bool reconnecting=false;
     unsigned choice=0;
@@ -551,6 +626,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 menu.row=game.players-1;
             }
             game.profiles.draw(menu,game.players);
+        } else if (page==Weapons) {
+            if (weapons.tick(game,key,menu,error)) {
+                page=Setup;
+                menu.row=2;
+                continue;
+            }
         } else if (page==Bots) {
             if (editor.tick(game,key,menu,error)) {
                 page=Setup;
@@ -611,7 +692,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 if (row==7 || row==1) return true;
                 if (game.mode==8) return false;
                 if (game.mode==7) return row==3 || row==4;
-                return row!=2 && !(game.mode==6 && row==3);
+                return game.mode!=6 || (row!=2 && row!=3);
             };
             if (!selectable(menu.row)) menu.row=1;
             if ((key&(BackButton|B)) || ((key&Y) && game.mode!=8)) {
@@ -620,6 +701,11 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 error=nullptr;
             } else if (key&(Up|Down)) {
                 do { menu.row=(menu.row+((key&Up)?7:1))%8; } while (!selectable(menu.row));
+            } else if (menu.row==2 && game.mode<=5 && (key&(A|Left|Right))) {
+                error=nullptr;
+                weapons.open(game);
+                page=Weapons;
+                continue;
             } else if (menu.row==3 && game.mode<=5 && (key&(A|Left|Right))) {
                 error=nullptr;
                 editor.open(game);
@@ -652,7 +738,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.rows=8;
             std::snprintf(label[0],32,"%s",names[game.mode]);
             std::snprintf(label[1],32,"%s",game.maps[game.map].name);
-            std::snprintf(label[2],32,"Players     %u",game.players);
+            if (game.mode<=5) std::snprintf(label[2],32,"Setup Weapons");
+            else std::snprintf(label[2],32,"Players     %u",game.players);
             std::snprintf(label[3],32,"Setup Bots     %u",game.botCount(game.story.bots()));
             if (game.mode==6) std::snprintf(label[3],32,"Enemies     Waves");
             std::snprintf(label[4],32,"Minutes     %u",game.minutes);
@@ -867,9 +954,13 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     setup.number=story ? mission.number : game.maps[game.map].number;
     setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
                  (teams ? 1u : 0u)|(!story && game.radar ? 2u : 0u)};
-    // Standard arcade starts use the first weapon in the active set.
-    // Story, Last Stand and challenges supply their own equipment rules.
-    if (game.mode>=1 && game.mode<=5) setup.rules.flags|=0x200u;
+    // The same five choices feed gun pickups, matching ammo boxes and
+    // playerSetStartGun. Keep the measurement route on the authored map set.
+    const auto weapons=game.weaponSettings();
+    if (game.mode>=1 && game.mode<=5) {
+        if (measure || weapons.armed) setup.rules.flags|=0x200u;
+        if (!measure) setup.selection.custom=game.weapons(weapons);
+    }
     setup.selection.teamMask=teams && game.mode!=2 && game.mode!=5 ? 6 : 0;
     setup.players=game.players;
     setup.timeLimitTicks=story ? 0 : game.minutes*3600;
@@ -944,6 +1035,13 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     for (unsigned i=0;i<game.players;++i) {
         n=std::snprintf(line,sizeof line,"[TS:seat] player=%u port=%u character=%u team=%u\n",
                         i+1,controls[i].port,actors[i].character,actors[i].team);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    }
+    if (game.mode<=5 && !measure) {
+        const auto *items=setup.selection.custom;
+        n=std::snprintf(line,sizeof line,
+            "[TS:weapons] set=%u armed=%u choices=%u,%u,%u,%u,%u\n",
+            weapons.selected,weapons.armed,items[0],items[1],items[2],items[3],items[4]);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     if (game.mode<=5) for (unsigned i=game.players;i<size;++i) {
@@ -1081,9 +1179,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-41-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-42-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-41-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-42-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -556,7 +556,7 @@ def build(source, target):
                     arenas.append(struct.pack("<II32s", number, modes, label))
     challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR5", len(arenas)))
+        out.write(struct.pack("<4sI", b"XAR6", len(arenas)))
         out.writelines(arenas)
         order = []
         for index in range(9):
@@ -623,6 +623,24 @@ def build(source, target):
             if kind != 6 or key >= 27 or comparison != 2 or ticks:
                 raise ValueError("Invalid bonus bot condition")
             out.write(bytes([key]))
+        # frontmpgGetGunComboNum indexes rows 9 through 17 for Arcade.
+        for choice in range(1, 33):
+            title, = image.read("H", 0x3690f8+8*choice+6)
+            pointer, = image.read("I", 0x313750+4*title)
+            pos = image.offset(pointer)
+            name = image.data[pos:image.data.index(b"\0", pos)].strip()
+            if not 0 < len(name) < 24 or any(c < 32 or c > 126 for c in name):
+                raise ValueError("Invalid weapon name")
+            out.write(struct.pack("<24s", name))
+        for preset in range(9, 18):
+            items = image.read("5I", 0x3340f8+20*preset)
+            if not all(1 <= n <= (32 if preset == 17 else 31) for n in items):
+                raise ValueError("Invalid arcade weapon set")
+            out.write(bytes(items))
+        kind, key, comparison, ticks = image.read("4I", 0x3a1b70)
+        if kind != 6 or key >= 27 or comparison != 2 or ticks:
+            raise ValueError("Invalid Brick challenge")
+        out.write(bytes([key]))
 
 
 if __name__ == "__main__":

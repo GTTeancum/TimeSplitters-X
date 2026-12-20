@@ -24,10 +24,16 @@ struct BotSettings {
     }
     bool valid() const;
 };
+struct WeaponSettings {
+    uint8_t selected=1, custom[5]{}, armed=1, reserved=0;
+    bool valid() const;
+};
 struct Campaign {
     Mission missions[9]{};
     unsigned index=0, difficulty=0, lead=0;
     const BotSettings &bots() const { return record.bots; }
+    const WeaponSettings &weapons() const { return record.weapons; }
+    bool saveWeapons(const WeaponSettings &settings);
     bool saveBots(const BotSettings &settings);
     bool readProgress();
     bool complete(unsigned players,unsigned ticks);
@@ -40,11 +46,12 @@ struct Campaign {
     unsigned best(unsigned players) const { return record.times[players-1][index][difficulty]; }
 private:
     struct Record {
-        uint32_t format=0x33535354, generation=0;
+        uint32_t format=0x34535354, generation=0;
         uint32_t times[2][9][3]{};
         uint32_t passed=0;
         int32_t scores[27]{};
         BotSettings bots{};
+        WeaponSettings weapons{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } record;

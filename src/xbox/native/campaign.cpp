@@ -14,6 +14,24 @@ constexpr const char *slots[]={
 };
 }
 
+bool WeaponSettings::valid() const
+{
+    if (selected>9 || armed>1) return false;
+    bool empty=false;
+    for (auto id:custom) {
+        if (id>32 || (empty && id)) return false;
+        if (!id) empty=true;
+    }
+    return true;
+}
+
+bool Campaign::saveWeapons(const WeaponSettings &settings)
+{
+    if (!settings.valid()) return false;
+    record.weapons=settings;
+    return save();
+}
+
 bool BotSettings::valid() const
 {
     if (selected>10) return false;
@@ -35,7 +53,8 @@ uint32_t Campaign::Record::digest() const
     uint32_t h=2166136261u;
     auto bytes=reinterpret_cast<const unsigned char *>(this);
     const auto length=format==0x31535354 ? offsetof(Record,passed) :
-                      format==0x32535354 ? offsetof(Record,bots) : offsetof(Record,checksum);
+                      format==0x32535354 ? offsetof(Record,bots) :
+                      format==0x33535354 ? offsetof(Record,weapons) : offsetof(Record,checksum);
     for (unsigned i=0;i<length;++i) h=(h^bytes[i])*16777619u;
     return h;
 }
@@ -52,8 +71,9 @@ bool Campaign::readProgress()
         Record next{};
         const auto bytes=std::fread(&next,1,sizeof next,f);
         static_assert(sizeof(BotSettings)==64 && offsetof(Record,bots)==336);
+        static_assert(offsetof(Record,weapons)==400 && sizeof(Record)==412);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
-        bool valid=exact && bytes==sizeof next && next.bots.valid() &&
+        bool valid=exact && bytes==sizeof next && next.bots.valid() && next.weapons.valid() &&
                    next.format==record.format && next.checksum==next.digest();
         // The first save format ended with its checksum after the time table.
         if (exact && bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
@@ -66,6 +86,13 @@ bool Campaign::readProgress()
             std::memcpy(&checksum,&next.bots,sizeof checksum);
             valid=checksum==next.digest();
             next.bots=BotSettings{};
+            next.format=record.format;
+        }
+        if (exact && bytes==offsetof(Record,weapons)+4 && next.format==0x33535354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,&next.weapons,sizeof checksum);
+            valid=checksum==next.digest() && next.bots.valid();
+            next.weapons=WeaponSettings{};
             next.format=record.format;
         }
         std::fclose(f);
