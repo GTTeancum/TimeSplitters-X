@@ -59,6 +59,13 @@ public:
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify notify, void *context, const ControlProfile *controls = nullptr);
     void pause(bool enabled);
+    void menuSound(unsigned cue) {
+        if (!audio.menuCue(cue,gain)) ++counters.missedCues;
+    }
+    void changeControls(unsigned i,ControlProfile settings) {
+        settings.port=profiles[i].port;
+        profiles[i]=settings;
+    }
     void end();
     FrameTime begin();
     void measureFourPlayers() { measurementRead=1; }

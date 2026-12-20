@@ -6,6 +6,7 @@ struct Mission {
     uint16_t number;
     uint8_t character[2];
     char name[32];
+    char objective[2][40];
 };
 struct Campaign {
     Mission missions[9]{};

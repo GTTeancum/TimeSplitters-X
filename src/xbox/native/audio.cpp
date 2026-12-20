@@ -222,7 +222,7 @@ struct Audio::Mixer {
     unsigned char *data[CueCount]{};
     std::unique_ptr<unsigned char[]> storage;
     std::unique_ptr<Music> song;
-    Voice voices[VoiceCount];
+    Voice voices[VoiceCount], menu;
     struct Emitter {
         Handle voice;
         Point source;
@@ -260,6 +260,7 @@ struct Audio::Mixer {
         hasBasis=false;
         // Destroy all external PCM bindings before returning the sample pool.
         firstDue=nullptr;
+        menu.release();
         for (auto &v : voices) v.release();
         std::memset(data,0,sizeof data);
         storage.reset();
@@ -576,6 +577,25 @@ void Audio::stop(Handle sound)
         }
         else ++mixer->stats.deviceErrors;
     }
+}
+
+// Menu sounds use their own one-shot buffer. They keep running while
+// the game voices, their retirement deadlines and the music are paused.
+bool Audio::menuCue(unsigned cue,float gain)
+{
+    if (!mixer || cue>=CueCount || !mixer->data[cue]) return false;
+    auto &v=mixer->menu;
+    auto &c=mixer->table[cue];
+    if ((!v.buffer && !v.reserve()) || (v.handle && !v.stop())) return false;
+    v.cue=&c;
+    if (IDirectSoundBuffer_SetBufferData(v.buffer,mixer->data[cue],c.samples*2)<0 ||
+        !v.apply({gain,gain,1}) || IDirectSoundBuffer_SetCurrentPosition(v.buffer,0)<0 ||
+        IDirectSoundBuffer_Play(v.buffer,0,0,0)<0) {
+        ++mixer->stats.deviceErrors;
+        return false;
+    }
+    v.handle=1;
+    return true;
 }
 
 void Audio::pause(bool paused)

@@ -14,7 +14,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Full rebinding and validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
 | Weapon motion | Build 28 imports seven coefficients per fire mode and applies per-hand motion from playerFireShots and gunUpdateParts. Build 31 separates the silent equip fill from reload motion and firing lockout. The original also transfers ammunition at reload start. Runtime verification remains open. | Compare shot onset, return, alternating hands, muzzle timing, reload parts and sounds, aiming and switching at the same simulation ticks. |
-| Pause and progression | Start currently toggles a pause state and Back can leave a match. The original pause menu and results flow require review. | Verify each mode, pause actions, score, unlocks, save and reload, mission transitions and return to menus. |
+| Pause and progression | Build 33 adds player-specific pause tabs, preference editing and explicit end-game confirmation. Full ranking, award, preference and results pages remain open. | Verify each mode, pause actions, score, unlocks, save and reload, mission transitions and return to menus. |
 | Rendering and sound | Earlier captures and DirectSound counters cover a short scripted match. External audio, ordinary controller use and full scene fidelity remain unverified. | Check actual pictures and sound through normal play. Measure displayed intervals at 480p and 720p in busy four-player Tomb with six bots. |
 
 ## Sign-on scope in build 30
@@ -60,5 +60,23 @@ includes leftShots and leftReloads. Check partial magazines, last rounds,
 weapon switches, bag pickup and delivery, pause and split-screen HUD
 placement during the integrated pass. These behaviors remain unverified.
 
-Build 32 requires regenerated XLVE level files. XLVC lacks recoil and XLVD
+## Pause and story text in build 33
+
+Start pauses simulation, effects and music. Each player can change tabs
+independently with Left and Right. The initiating player can resume with
+Start, and another seat can resume if the initiator disconnects. Back on
+the Pause tab resumes for the initiator. End Game needs A, selection of
+Confirm instead of the initial Cancel, and another A. The reset chord
+remains handled before the menu reads input. Setup edits the signed-in
+player's controls and saves them without changing their controller port.
+A separate audio buffer plays the pause and tab cues while gameplay stops.
+
+The converter includes the two objective lines for each Story mission.
+All nine were compared with the supplied StoryGetBriefing mapping and text.
+Scores currently show local participants only. Statistics cover kills and
+losses. Challenge shows the title and target. Full page contents, original
+visual layout, input timing, pause ownership, save behavior, sound and
+reconnects still need comparison during the integrated pass.
+
+Build 33 requires a regenerated XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

@@ -33,5 +33,7 @@ public:
     bool tick(const Controllers &pads,const unsigned *ports,unsigned count,bool &cancel);
     void draw(Menu &menu,unsigned count) const;
     ControlProfile controls(unsigned player) const;
+    unsigned preset(unsigned player) const;
+    bool preferences(unsigned player,unsigned layout,bool invert,bool aim,bool crouch);
 };
 }

@@ -102,7 +102,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         disconnected[i] = 0;
         resetMovement(i);
     }
-    constexpr uint16_t pickupCues[]{133,134,135,183,184,185,223,224,225,226,227,
+    constexpr uint16_t pickupCues[]{140,222,133,134,135,183,184,185,223,224,225,226,227,
                                     228,229,230,231,232,233};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
@@ -277,6 +277,7 @@ void Session::pause(bool enabled)
     paused = enabled;
     resume = !enabled;
     audio.pause(enabled);
+    menuSound(222);
 }
 
 void Session::closeSegment()

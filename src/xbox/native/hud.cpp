@@ -69,8 +69,7 @@ bool Hud::openGameplay(const Textures &textures)
         g.fan[i+1]={std::cos(angle),.5f*std::sin(angle),1,0x00006400,0,0,1};
     }
     return g.rank.layout(*this,textures,2,"RANK") &&
-        g.score.layout(*this,textures,2,"SCORE") && g.paused.layout(*this,textures,0,"PAUSED") &&
-        g.resume.layout(*this,textures,1,"START  RESUME    BACK  QUIT");
+        g.score.layout(*this,textures,2,"SCORE");
 }
 
 bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const char *s,
@@ -161,6 +160,7 @@ void Hud::prepare(Roster &r)
     const auto &art=game.environment().art();
     gameplay->used=0;
     gameplay->players=r.local;
+    gameplay->paused=!r.time.elapsed;
     static_assert(BodyPool::capacity+20<=Radar::capacity);
     if (r.rules.mode==6) {
         char buf[32];
@@ -540,8 +540,8 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     }
     if (!r.time.elapsed) {
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
-        b.label(gameplay->paused,(win.left+win.right)/2,(win.top+win.bottom)/2-10);
-        b.label(gameplay->resume,(win.left+win.right)/2,(win.top+win.bottom)/2+4);
+        gameplay->pauseX[slot]=(win.left+win.right)/2;
+        gameplay->pauseY[slot]=(win.top+win.bottom)/2;
     }
     plannedElements+=b.count;
     return b.ok;
@@ -565,6 +565,15 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
             b.radar(e.x,e.y,e.w,gameplay->radar[slot]);
             break;
         }
+    }
+    if (gameplay->paused) {
+        const auto &panel=gameplay->pause[slot];
+        const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;
+        b.rect(x-148,y-4,296,103,0x70102038,0x70000814);
+        if (panel.highlight>=0)
+            b.rect(x-144,y+panel.highlight*16-1,288,16,0x683080c0,0x680c3050);
+        for (int i=0;i<6;++i) if (panel.lines[i][0])
+            b.text(1,panel.lines[i],x,y+i*16,1);
     }
     b.flush();
     if (b.ok) ++views;

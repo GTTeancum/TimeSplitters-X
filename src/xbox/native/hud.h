@@ -63,7 +63,7 @@ struct Hud {
             float right,lower;
         };
         // Five health quads, radar, two four-element panels, notice,
-        // six inventory elements and three pause elements.
+        // six inventory elements and one pause backdrop.
         Element elements[24];
         unsigned count;
         bool ok;
@@ -84,8 +84,10 @@ struct Hud {
     struct Gameplay {
         Line<5> rank,score;
         Line<16> notice,deadline;
-        Line<32> challenge,resume;
-        Line<6> paused;
+        Line<32> challenge;
+        Menu::Panel pause[4]{};
+        int pauseX[4],pauseY[4];
+        bool paused=false;
         Plan plans[4];
         Readout readouts[20];
         unsigned valid=0,used=0,players=0;

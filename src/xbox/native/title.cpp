@@ -24,11 +24,11 @@ struct Arcade {
     bool radar=true, dashboard=false;
     bool read()
     {
-        static_assert(sizeof(Arena)==40 && sizeof(Mission)==36);
+        static_assert(sizeof(Arena)==40 && sizeof(Mission)==116);
         auto f=std::fopen("D:\\levels\\arcade.xar","rb");
         if (!f) return false;
         char magic[4];
-        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR2",4) &&
+        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR3",4) &&
                 std::fread(&count,4,1,f)==1 && count && count<=28 &&
                 std::fread(maps,sizeof(Arena),count,f)==count &&
                 std::fread(story.missions,sizeof(Mission),9,f)==9;
@@ -37,6 +37,10 @@ struct Arcade {
         for (const auto &m : story.missions) {
             if (!m.number || m.number>28 || m.name[31] || !m.name[0] ||
                 m.character[0]>=80 || m.character[1]>=80) return false;
+            for (const auto &line:m.objective) {
+                if (!line[0] || line[39]) return false;
+                for (unsigned char c:line) if (c && (c<32 || c>126)) return false;
+            }
             for (unsigned char c : m.name) if (c && (c<32 || c>126)) return false;
         }
         for (unsigned i=0;i<count;++i) {
@@ -302,6 +306,175 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
     }
 }
 
+struct PauseMenu {
+    enum Tab { Statistics, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
+    struct Seat {
+        Tab tab=Pause;
+        unsigned row=0, layout=0;
+        bool editing=false, confirming=false, unsaved=false;
+        ControlProfile draft{};
+    } seats[4];
+    unsigned owner=0;
+    bool active=false;
+
+    static bool visible(Tab tab,unsigned mode)
+    {
+        if (tab==Story) return mode==7;
+        if (tab==ChallengeInfo) return mode==8;
+        if (tab==Scores) return mode!=7 && mode!=8;
+        return true;
+    }
+
+    void draw(Arcade &game,Roster &roster,unsigned i)
+    {
+        auto &p=roster.pausePanel(i);
+        const auto &s=seats[i];
+        const auto &actor=roster.actor(i);
+        p={};
+        p.highlight=-1;
+        auto line=[&](unsigned row,const char *text) {
+            std::snprintf(p.lines[row],40,"%s",text);
+        };
+        constexpr const char *titles[]={"STATISTICS","SCORES","STORY","CHALLENGE","PAUSE","SETUP","END GAME"};
+        std::snprintf(p.lines[0],40,"<  %s  >",titles[s.tab]);
+        line(5,i==owner ? "Start Resume" : "Game Paused");
+        switch (s.tab) {
+        case Pause:
+            std::snprintf(p.lines[2],40,"Player %u   %u:%02u",i+1,roster.levelTicks()/3600,
+                          roster.levelTicks()/60%60);
+            line(3,"Game Paused");
+            break;
+        case Statistics:
+            std::snprintf(p.lines[2],40,"Kills   %u",actor.kills);
+            std::snprintf(p.lines[3],40,"Losses   %u",actor.deaths);
+            break;
+        case Scores:
+            for (unsigned j=0;j<game.players;++j) {
+                const auto &a=roster.actor(j);
+                const auto &table=roster.scores();
+                if (a.teamRank<table.teamCount)
+                    std::snprintf(p.lines[j+1],40,"P%u    Rank %u    Score %d",j+1,
+                                  a.teamRank+1,table.teams[a.teamRank].score);
+            }
+            break;
+        case Story:
+            line(1,game.story.missions[game.story.index].name);
+            line(3,game.story.missions[game.story.index].objective[0]);
+            line(4,game.story.missions[game.story.index].objective[1]);
+            break;
+        case ChallengeInfo:
+            line(2,game.scenario.title);
+            game.scenario.format(p.lines[3],40,game.scenario.score().target);
+            break;
+        case Setup:
+            if (!s.editing) {
+                line(2,"Setup Controls...");
+                p.highlight=2;
+                if (s.unsaved) line(4,"Changes unsaved");
+                break;
+            }
+            std::snprintf(p.lines[1],40,"Controls   %u",s.layout+1);
+            line(2,s.draft.invert ? "Invert On" : "Invert Off");
+            line(3,s.draft.toggleAim ? "Aim Toggle" : "Aim Hold");
+            line(4,s.draft.toggleCrouch ? "Crouch Toggle" : "Crouch Hold");
+            line(5,"Save");
+            p.highlight=1+s.row;
+            break;
+        case EndGame:
+            if (!s.confirming) line(2,"Press A to end game");
+            else {
+                line(2,"Cancel");
+                line(3,"Confirm");
+                p.highlight=2+s.row;
+                line(5,"A Select   Y Back");
+            }
+            break;
+        case Count: break;
+        }
+    }
+
+    // Consume each physical seat's own edges once per presented frame.
+    // Only an explicit Confirm on the end page terminates the match.
+    bool tick(Arcade &game,Session &session,Roster &roster,const unsigned *keys)
+    {
+        if (!active) {
+            for (unsigned i=0;i<game.players;++i) if (keys[i]&StartButton) {
+                owner=i;
+                active=true;
+                for (auto &seat:seats) seat=Seat{};
+                session.pause(true);
+                logStage("pause opened");
+                break;
+            }
+            if (!active) return false;
+        } else {
+            bool resume=false, move=false;
+            for (unsigned i=0;i<game.players;++i) {
+                const unsigned k=keys[i];
+                if (!k) continue;
+                auto &s=seats[i];
+                const bool back=k&(BackButton|Y|B);
+                if (s.confirming) {
+                    if (back || (k&StartButton)) { s.confirming=false; s.row=0; }
+                    else if (k&(Left|Right|Up|Down)) { s.row^=1; move=true; }
+                    else if (k&A) {
+                        if (s.row) { logStage("end game confirmed"); return true; }
+                        s.confirming=false;
+                        s.tab=Pause;
+                    }
+                } else if (s.editing) {
+                    if (back || (k&StartButton)) s.editing=false;
+                    else if (k&(Up|Down)) { s.row=(s.row+((k&Up)?4:1))%5; move=true; }
+                    else if (k&(Left|Right|A)) {
+                        move=true;
+                        switch (s.row) {
+                        case 0: s.layout=(s.layout+((k&Left)?2:1))%3; break;
+                        case 1: s.draft.invert^=1; break;
+                        case 2: s.draft.toggleAim^=1; break;
+                        case 3: s.draft.toggleCrouch^=1; break;
+                        case 4:
+                            if (k&A) {
+                                s.unsaved=!game.profiles.preferences(i,s.layout,s.draft.invert,
+                                              s.draft.toggleAim,s.draft.toggleCrouch);
+                                session.changeControls(i,game.profiles.controls(i));
+                                s.editing=false;
+                                logStage(s.unsaved ? "pause controls unsaved" : "pause controls saved");
+                            }
+                            break;
+                        }
+                    }
+                } else if ((k&StartButton) && (i==owner || !session.input(owner).attached)) {
+                    resume=true;
+                } else if (back) {
+                    if (s.tab==Pause && i==owner) resume=true;
+                    else s.tab=Pause;
+                } else if (k&(Left|Right)) {
+                    do { s.tab=Tab((s.tab+((k&Left)?Count-1:1))%Count); }
+                    while (!visible(s.tab,game.mode));
+                    move=true;
+                } else if (k&A) {
+                    if (s.tab==EndGame) { s.confirming=true; s.row=0; }
+                    if (s.tab==Setup) {
+                        s.editing=true;
+                        s.row=0;
+                        s.layout=game.profiles.preset(i);
+                        s.draft=session.profile(i);
+                    }
+                }
+            }
+            if (resume) {
+                active=false;
+                session.pause(false);
+                logStage("pause resumed");
+                return false;
+            }
+            if (move) session.menuSound(140);
+        }
+        for (unsigned i=0;i<game.players;++i) draw(game,roster,i);
+        return false;
+    }
+};
+
 struct Events {
     unsigned lastActor=0,lastItem=0,deliveries=0;
     static void pickup(const ItemEvent &e,void *context)
@@ -427,7 +600,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
 #ifdef TSX_HARNESS
     if (measure) video.beginTrace();
 #endif
-    bool paused=false;
+    PauseMenu pause;
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
         setRunPhase("simulation",video.nextFrame());
@@ -437,8 +610,8 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             return false;
         }
         if (!time.interfaceTicks) return false;
-        unsigned key=0;
-        for (unsigned i=0;i<game.players;++i) key|=session.input(i).pressed;
+        unsigned keys[4]{};
+        for (unsigned i=0;i<game.players;++i) keys[i]=session.input(i).pressed;
         setRunPhase("render",video.nextFrame());
         if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr)) {
             n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
@@ -470,8 +643,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             if (!elapsed) elapsed=roster.completionTick();
             continue;
         }
-        if (paused && (key&BackButton)) break;
-        if (key&StartButton) session.pause(paused=!paused);
+        if (pause.tick(game,session,roster,keys)) break;
     }
     notice="Start Game";
     if (game.mode==8) {
@@ -510,9 +682,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-32-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-33-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-32-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-33-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

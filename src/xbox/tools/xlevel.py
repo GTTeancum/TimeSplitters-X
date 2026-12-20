@@ -524,7 +524,7 @@ def build(source, target):
                     arenas.append(struct.pack("<II32s", number, modes, label))
     challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR2", len(arenas)))
+        out.write(struct.pack("<4sI", b"XAR3", len(arenas)))
         out.writelines(arenas)
         for index in range(9):
             title, number, first, second = image.read("4H", 0x32c338+8*index)
@@ -536,7 +536,14 @@ def build(source, target):
             label = image.data[pos:image.data.index(b"\0", pos)]
             if not 0 < len(label) < 32 or not all(32 <= b < 127 for b in label):
                 raise ValueError("Invalid campaign name")
-            out.write(struct.pack("<HBB32s", number, first, second, label))
+            # Mission order follows the nine StoryGetBriefing text entries.
+            pointer, = image.read("I", 0x313750+4*(1122+index))
+            pos = image.offset(pointer)
+            lines = image.data[pos:image.data.index(b"\0", pos)].splitlines()
+            if len(lines) != 2 or any(not 0 < len(s) < 40 or
+                                      not all(32 <= c < 127 for c in s) for s in lines):
+                raise ValueError("Invalid campaign objective")
+            out.write(struct.pack("<HBB32s40s40s", number, first, second, label, *lines))
 
 
 if __name__ == "__main__":

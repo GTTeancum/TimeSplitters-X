@@ -174,6 +174,22 @@ bool SignOn::tick(const Controllers &pads,const unsigned *ports,unsigned count,b
     return ready==count;
 }
 
+unsigned SignOn::preset(unsigned player) const
+{
+    return seat[player].page==Ready ? bank.entries[seat[player].index].preset : 0;
+}
+
+bool SignOn::preferences(unsigned player,unsigned layout,bool invert,bool aim,bool crouch)
+{
+    if (seat[player].page!=Ready || layout>2) return false;
+    auto &p=bank.entries[seat[player].index];
+    p.preset=layout;
+    p.invert=invert;
+    p.toggleAim=aim;
+    p.toggleCrouch=crouch;
+    return save();
+}
+
 ControlProfile SignOn::controls(unsigned player) const
 {
     ControlProfile c{};
