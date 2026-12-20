@@ -114,21 +114,77 @@ struct Fence {
     Display &screen;
     ~Fence() { screen.drain(); }
 };
-bool configure(Display &video,Arcade &game,bool title,const char *notice)
+struct FrontSound {
+    Audio &audio;
+    unsigned cues=0, failed=0;
+    bool start(unsigned tune)
+    {
+        constexpr uint16_t ids[]={140,141,142};
+        if (!audio.open() || !audio.preload(ids,3,512u<<10) || !audio.music(tune,.5f)) {
+            logStage("front audio failed");
+            return false;
+        }
+        return true;
+    }
+    void input(unsigned buttons)
+    {
+        const unsigned cue=buttons&(BackButton|B|Y) ? 142 :
+                           buttons&(StartButton|A|X|White) ? 141 :
+                           buttons&(Up|Down|Left|Right) ? 140 : 0;
+        if (!cue) return;
+        ++cues;
+        if (!audio.menuCue(cue,1.f)) ++failed;
+    }
+    ~FrontSound()
+    {
+        audio.stopMusic();
+        const auto stats=audio.service();
+        char line[192];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:front] cues=%u failed=%u packets=%u returned=%u dry=%u errors=%u peaks=%u,%u\n",
+            cues,failed,stats.packets,stats.completions,stats.starved,
+            stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+        audio.preload(nullptr,0,0);
+    }
+};
+
+bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *notice)
 {
     Textures art;
     Hud fonts{};
     Menu menu{&art,&fonts};
     Controllers pads;
     if (!pads.open() || !art.open() || !fonts.open(art)) return false;
+    static_assert(sizeof(Menu::Layer)==60);
+    auto f=std::fopen("D:\\levels\\front.xfe","rb");
+    if (!f) return false;
+    char magic[4];
+    unsigned tune=0;
+    const bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XFE1",4) &&
+        std::fread(&tune,4,1,f)==1 && tune>=1001 && tune<=1027 &&
+        std::fread(menu.layers,sizeof menu.layers,1,f)==1 && std::fgetc(f)==EOF;
+    std::fclose(f);
+    if (!valid) return false;
+    for (const auto &l:menu.layers) {
+        if ((l.texture!=1 && l.texture!=2) || !(l.start>=0 && l.start<l.end && l.end<=6)) return false;
+        for (float v:{l.fromX,l.fromY,l.toX,l.toY}) if (!(v>=0 && v<=4)) return false;
+        for (float v:l.from) if (!(v>=0 && v<=4)) return false;
+        for (float v:l.to) if (!(v>=0 && v<=4)) return false;
+    }
     art.beginSelection();
-    for (unsigned i=0;i<3;++i) {
+    constexpr const char *textures[]={"logoglow","logoback","logo10","logotop1","logotop2","clouds","back1"};
+    for (unsigned i=0;i<7;++i) {
         char name[48];
-        std::snprintf(name,sizeof name,"textures/misc/splitters_logo_%u.qpm",i+1);
-        menu.logo[i]=art.find(name);
-        if (!art.select(menu.logo[i])) return false;
+        std::snprintf(name,sizeof name,"textures/misc/%s.qpm",textures[i]);
+        auto &id=i<5 ? menu.logo[i] : menu.background[i-5];
+        id=art.find(name);
+        if (id==Textures::None || !art.select(id)) return false;
     }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
+    FrontSound sound{audio};
+    if (!sound.start(tune)) return false;
+    const unsigned opened=pb_vbl_count();
     Fence fence{video};
     const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story","Challenge"};
     unsigned owner=game.ports[0];
@@ -151,6 +207,14 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
         if (page>=SignIn) for (unsigned i=0;i<game.players;++i)
             connected&=pads.get(game.ports[i]).attached;
         unsigned key=pads.get(owner).pressed;
+        audio.service();
+        unsigned feedback=key;
+        if (page==SignIn) {
+            for (unsigned i=1;i<game.players;++i) feedback|=pads.get(game.ports[i]).pressed;
+        }
+        if (page!=Title && connected && !reconnecting) sound.input(feedback);
+        menu.ticks=pb_vbl_count()-opened;
+        menu.title=page==Title;
         const bool back=key&(BackButton|B|Y);
         menu.seats=menu.available=menu.rows=0;
         menu.brief=nullptr;
@@ -161,6 +225,7 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
                 page=Count;
                 reconnecting=false;
                 menu.row=0;
+                sound.input(StartButton);
                 logStage("title accepted controller");
                 break;
             }
@@ -682,9 +747,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-33-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-34-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-33-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-34-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -722,7 +787,7 @@ int title()
     const bool storage=game.story.readProgress();
     const char *notice=storage ? "Start Game" : "Save unavailable";
     game.profiles.load(storage);
-    while (configure(video,game,first,notice)) {
+    while (configure(video,mixer,game,first,notice)) {
         first=false;
         if (!play(video,mixer,game,notice)) notice="Match failed - retry";
         if (game.dashboard) return 0;

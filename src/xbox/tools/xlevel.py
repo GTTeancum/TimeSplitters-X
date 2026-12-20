@@ -480,6 +480,19 @@ def build(source, target):
     image = Image(source / "SLUS_200.90")
     target.mkdir()
     hud_fonts(image, target / "hud.xhf")
+    # The front-end scene has its own music entry and twenty overlapping
+    # logo tracks. Keep the user's animation data in the converted set.
+    scene, tune = image.read("II", 0x333920+24*32+4)
+    if scene != 102 or not 1 <= tune <= 27:
+        raise ValueError("Invalid front-end music")
+    with (target / "front.xfe").open("xb") as out:
+        out.write(struct.pack("<4sI", b"XFE1", 1000+tune))
+        for i in range(20):
+            row = image.read("I14f", 0x3525c8+60*i)
+            if (row[0] not in (1, 2) or not 0 <= row[1] < row[2] <= 6
+                    or any(not 0 <= x <= 4 for x in row[3:])):
+                raise ValueError("Invalid logo layer")
+            out.write(struct.pack("<I14f", *row))
     arenas = []
     missions = set()
     boxes = volumes(source / "PAK/BG.PAK")

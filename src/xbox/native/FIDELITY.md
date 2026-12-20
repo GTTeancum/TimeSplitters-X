@@ -9,7 +9,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
-| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. The static logo, name keyboard and setup lists are interim. Boot media, menu art, transitions, sound, statistics, credits, options and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
+| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Boot media, full transitions, statistics, credits, options and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Full rebinding and validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
@@ -78,5 +78,22 @@ losses. Challenge shows the title and target. Full page contents, original
 visual layout, input timing, pause ownership, save behavior, sound and
 reconnects still need comparison during the integrated pass.
 
-Build 33 requires a regenerated XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
+## Front-end presentation in build 34
+
+The converted front.xfe file carries the scene 102 tune and twenty logo
+tracks from the supplied game. The native front end uses two animated
+background grids, three logo layers and two foreground halves. Timing is
+based on display refreshes. The title opening uses a continuous approximation
+to the original tick-based expansion. Flares, the complete boot sequence,
+page transitions and menu layout still need work.
+
+The native mixer streams the original menu music at half gain and plays
+navigation, select and back cues. The front log records cue requests,
+failures, packet returns, starvation and peaks. Sound selection currently
+follows button edges, so invalid choices and special pages need review.
+The stream stops and the menu sample bank is released before gameplay.
+The original layer records, textures, music and cue files were checked
+offline. Visual appearance, timing, sound and transitions remain unverified.
+
+Build 34 requires front.xfe, an XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

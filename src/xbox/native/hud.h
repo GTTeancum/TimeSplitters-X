@@ -8,7 +8,15 @@ struct Hud;
 struct Menu {
     const Textures *art;
     Hud *fonts;
-    uint32_t logo[3];
+    struct Layer {
+        uint32_t texture;
+        float start,end,fromX,fromY,toX,toY;
+        float from[4],to[4];
+    };
+    uint32_t logo[5], background[2];
+    Layer layers[20];
+    unsigned ticks;
+    bool title;
     unsigned row, rows;
     char labels[10][48];
     const char *brief=nullptr;

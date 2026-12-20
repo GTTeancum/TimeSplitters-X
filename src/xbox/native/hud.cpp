@@ -262,6 +262,8 @@ struct Canvas {
     uint32_t current = plain;
     bool ok = true;
     bool textLayout = false;
+    bool repeat=false;
+    Blend blend=Blend::Alpha;
 
     bool bind(unsigned words)
     {
@@ -272,9 +274,9 @@ struct Canvas {
         // The title menu owns its textures independently of level residency.
         Draw d{};
         d.texture = current;
-        d.material[0] = d.material[1] = 1;
+        d.material[0] = d.material[1] = repeat ? 0 : 1;
         Pass pass{};
-        pass.blend = Blend::Alpha;
+        pass.blend = blend;
         pass.depthTest = pass.depthWrite = false;
         return out.reserve(128+words) && state.bind(out,art,d,pass,clip);
     }
@@ -355,6 +357,83 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 {
     Menu &m=*static_cast<Menu *>(context);
     Canvas b{out,*m.art,*m.fonts,camera.viewport};
+    // frontfxBgGfx uses the same 16 by 8 control points for both
+    // layers. The two wave fields separate into row and column terms.
+    b.repeat=true;
+    b.blend=Blend::Alpha;
+    const float seconds=m.ticks/60.f;
+    for (unsigned layer=0;layer<2;++layer) {
+        const float dx=layer ? 4.f : 7.f, dy=layer ? 2.f : 5.f;
+        const float scroll=m.ticks*(layer ? .00035f : .0008f);
+        const uint32_t color=layer ? 0x1f5f2f1f : 0x156f2515;
+        float x[16],y[8],xx[16],xy[16],yx[8],yy[8];
+        for (int i=0;i<16;++i) {
+            x[i]=(640+4*dx)*i/15-2*dx;
+            xx[i]=std::sin(x[i]*(layer ? .15f : .1f)+seconds);
+            xy[i]=std::sin(x[i]*(layer ? .07f : .15f)+seconds*.7f);
+        }
+        for (int j=0;j<8;++j) {
+            y[j]=(224+4*dy)*j/7-2*dy;
+            yx[j]=std::sin(y[j]*(layer ? .08f : .12f)+seconds*1.5f);
+            yy[j]=std::sin(y[j]*(layer ? .12f : .07f)+seconds*.9f);
+        }
+        auto point=[&](int i,int j) -> Vertex {
+            return {x[i]+dx*(xx[i]+yx[j]),y[j]+dy*(xy[i]+yy[j]),1,color,
+                    i/(layer ? 16.f : 9.f)+(layer ? 0.f : .2f),
+                    j/(layer ? 8.f : 4.f)+scroll-std::floor(scroll)};
+        };
+        for (int j=0;j<7;++j) for (int i=0;i<15;++i)
+            b.push(m.background[layer],point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1));
+    }
+    b.flush();
+    b.repeat=false;
+    const float cx=m.title ? 320.f : 500.f,cy=m.title ? 89.f : 19.f;
+    float sx=m.title ? 1.5f : .5f,sy=m.title ? .8f : .2f;
+    // The opening starts with a vertical streak. The title expands
+    // horizontally over the following second as its height settles.
+    if (m.title && m.ticks<78) {
+        const float t=std::max(0.f,seconds-.3f);
+        sx=3*t*(1-.5f*t);
+        sy=1.8f-t;
+    }
+    auto image=[&](unsigned index,float x,float halfW,float halfH,uint32_t color) {
+        if (halfW<=0 || halfH<=0) return;
+        Surface surface{};
+        if (!m.art->surface(m.logo[index],surface)) { b.ok=false; return; }
+        b.rect(x-halfW,cy-halfH,2*halfW,2*halfH,color,color,m.logo[index],0,0,
+               float(surface.width)/surface.pitchWidth,float(surface.height)/surface.pitchHeight);
+    };
+    const float clock=(m.ticks%180)/60.f;
+    for (const auto &l:m.layers) {
+        const float age=clock+(clock<l.end-3 ? 3.f : 0.f)-l.start;
+        if (age<0 || age>=l.end-l.start) continue;
+        const float t=age/(l.end-l.start);
+        auto mix=[&](float a,float z) { return a+(z-a)*t; };
+        auto channel=[&](unsigned i,float gain=1.f) {
+            return unsigned(127*std::clamp(gain*mix(l.from[i],l.to[i]),0.f,1.f));
+        };
+        const float opacity=m.title ? 1.f : l.texture==2 ? .3f : .6f;
+        const uint32_t color=(channel(3,opacity)<<24)|(channel(0)<<16)|(channel(1)<<8)|channel(2);
+        image(l.texture,cx,320*sx*mix(l.fromX,l.toX),56*sy*mix(l.fromY,l.toY),color);
+    }
+    b.flush();
+    b.blend=Blend::Add;
+    if (!m.title) {
+        const float phase=seconds*1.88495559f;
+        auto pulse=[&](float angle,float depth,uint32_t rgb) {
+            const unsigned alpha=unsigned(127*std::max(0.f,.4f+depth*std::sin(angle)));
+            image(0,cx,320*sx*1.01f,56*sy*1.01f,(alpha<<24)|rgb);
+        };
+        pulse(phase,.5f,0x001f5f3f);
+        pulse(phase+3.14159265f,.3f,0x00003f5f);
+    }
+    image(0,cx,320*sx,56*sy,m.title ? 0x453f3f3f : 0x455f5f5f);
+    b.flush();
+    b.blend=Blend::Alpha;
+    image(3,cx-128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
+    image(4,cx+128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
+    b.flush();
+    b.blend=Blend::Alpha;
     if (m.seats) {
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];
@@ -382,13 +461,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             b.text(0,m.labels[i],x[i],186,1);
         }
     } else if (!m.rows) {
-        for (unsigned i=0;i<3;++i) {
-            Surface s{};
-            if (!m.art->surface(m.logo[i],s)) return false;
-            b.rect(256*i,0,s.width,224,white,white,m.logo[i],0,0,
-                   float(s.width)/s.pitchWidth,float(s.height)/s.pitchHeight);
-        }
-        b.text(0,"PRESS START",320,188,1);
+        b.text(0,"PRESS START BUTTON",320,188,1);
     } else if (m.brief) {
         b.rect(12,12,616,200,0x70102038,0x70000814);
         b.text(0,m.labels[1],320,22,1);

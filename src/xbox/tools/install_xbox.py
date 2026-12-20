@@ -80,6 +80,10 @@ def check_install(stage):
     roster = stage / "roster.xrc"
     if header(roster, "<4sI", b"XRC1") != (80,) or roster.stat().st_size != 8+80*56:
         raise ValueError("Invalid character roster")
+    front = levels / "front.xfe"
+    tune, = header(front, "<4sI", b"XFE1")
+    if front.stat().st_size != 1208 or not (music / f"{tune}.xmu").is_file():
+        raise ValueError("Invalid front-end catalog")
     fonts = levels / "hud.xhf"
     header(fonts, "<4s", b"XHF1")
     if fonts.stat().st_size != 4+4*889:
@@ -265,7 +269,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"TSX-NATIVE-33-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-34-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
