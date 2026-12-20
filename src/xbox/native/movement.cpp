@@ -100,15 +100,36 @@ void Movement::start(const World &world, const PlayerView &view)
     falling = !floor.room;
 }
 
-Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks)
+Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
+                     unsigned choice,const EquipmentRule &weapon)
 {
     crouching = action(pad,controls.crouch,controls.toggleCrouch,crouching);
+    const bool wasAiming=aiming;
     aiming = action(pad,controls.aim,controls.toggleAim,aiming);
-    const float moveX = controls.swapSticks ? pad.rx : pad.lx;
-    const float lookX = controls.swapSticks ? pad.lx : pad.rx;
-    const bool swapY = controls.swapVertical!=controls.swapSticks;
-    const float moveY = swapY ? pad.ry : pad.ly;
-    const float lookY = (swapY ? pad.ly : pad.ry)*(controls.invert ? -1.f : 1.f);
+    const bool changed=zoomChoice!=choice;
+    if (changed) {
+        zoomChoice=choice;
+        savedZoom=weapon.zoom;
+    } else if (wasAiming && !aiming) savedZoom=view.targetFov;
+    if (!aiming) view.targetFov=60;
+    else {
+        if (!wasAiming || changed) view.targetFov=savedZoom;
+        const int step=int(bool(pad.held&controls.zoomOut))-int(bool(pad.held&controls.zoomIn));
+        view.targetFov=std::clamp(view.targetFov+step*ticks,weapon.minFov,60.f);
+    }
+    view.advanceZoom(ticks);
+    const auto &layout=aiming ? controls.sight : controls.normal;
+    auto read=[&](StickAxis id) {
+        switch (id) {
+            case StickAxis::LeftX: return pad.lx;
+            case StickAxis::LeftY: return pad.ly;
+            case StickAxis::RightX: return pad.rx;
+            case StickAxis::RightY: return pad.ry;
+        }
+        return 0.f;
+    };
+    const float moveX=read(layout.strafe),moveY=read(layout.forward);
+    const float lookX=read(layout.yaw),lookY=read(layout.pitch)*(controls.invert ? -1.f : 1.f);
     const float speed = crouching ? 0.75f : 1.f;
     const float target = axis(moveY)*speed;
     float yaw = -axis(lookX), pitch = axis(axis(lookY),0.5f);

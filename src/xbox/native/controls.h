@@ -13,12 +13,20 @@ struct Pad {
     uint32_t held, pressed, released;
     bool attached;
 };
+// The original preferences store movement and sight axes independently.
+enum class StickAxis : uint8_t { LeftX, LeftY, RightX, RightY };
+struct StickLayout {
+    StickAxis forward=StickAxis::LeftY, strafe=StickAxis::LeftX;
+    StickAxis pitch=StickAxis::RightY, yaw=StickAxis::RightX;
+};
 struct ControlProfile {
     unsigned port;
     uint32_t crouch = White, aim = LeftTrigger;
-    bool invert = false, toggleAim = false, toggleCrouch = false;
-    bool swapSticks = false, swapVertical = false, centre = false;
-    uint32_t primary = RightTrigger, secondary = Black, reload = X;
+    bool invert = false, toggleAim = false, toggleCrouch = true;
+    bool centre = true;
+    StickLayout normal{}, sight{};
+    uint32_t zoomIn=Up, zoomOut=Down;
+    uint32_t primary = RightTrigger, secondary = Black, reload = Y;
     uint32_t previous = Left, next = Right;
     uint32_t interact = A;
 };

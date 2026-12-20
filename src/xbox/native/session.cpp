@@ -496,8 +496,10 @@ FrameTime Session::step()
             if (!pad.attached) ++disconnected[i];
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);
-            players.views[i].advanceZoom(float(time.elapsed));
-            intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed));
+            const unsigned choice=match.equipment(i).selected;
+            if (choice>32) return {};
+            intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed),
+                                       choice,match.map().equipment(choice));
             moving|=1u<<i;
         }
         if (moving) Movement::resolvePlayers(match.environment(),players,movement,bodies,

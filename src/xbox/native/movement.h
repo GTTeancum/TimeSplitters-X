@@ -19,7 +19,10 @@ struct Movement {
     bool crouching = false, aiming = false, falling = false, centring = false;
     unsigned contacts = 0, landings = 0;
     void start(const World &world, const PlayerView &view);
-    Sweep plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks);
+    unsigned zoomChoice=~0u;
+    float savedZoom=60;
+    Sweep plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
+               unsigned choice,const EquipmentRule &weapon);
     void settle(const World &world,PlayerView &view,float ticks,Point next,const Ground &ground);
     static void resolvePlayers(const World &world,LocalPlayers &players,Movement (&moves)[4],
                                BodyPool &bodies,unsigned count,float ticks,

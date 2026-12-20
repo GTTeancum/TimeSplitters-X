@@ -108,8 +108,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(EquipmentRule)==120 && sizeof(ViewModel)==108 && sizeof(Catalog)==11460);
-    if (std::memcmp(h->magic,"XLVD",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    static_assert(sizeof(EquipmentRule)==128 && sizeof(ViewModel)==108 && sizeof(Catalog)==11856);
+    if (std::memcmp(h->magic,"XLVE",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
@@ -144,8 +144,13 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (first!=h->spans) return false;
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
+    bool seen[33]{};
     for (unsigned i=0;i<33;++i) {
+        const unsigned choice=table->weaponOrder[i];
+        if (choice>=33 || seen[choice]) return false;
+        seen[choice]=true;
         const auto &e=table->equipment[i];
+        if (!(e.minFov>0 && e.minFov<=e.zoom && e.zoom<=60)) return false;
         if (e.primary<0) continue;
         const auto &v=table->views[i];
         if (!v.carried[0] || v.carried[47]) return false;

@@ -104,10 +104,25 @@ void Roster::act(unsigned slot)
         const auto &pad = session.input(slot);
         const int step = (pad.pressed&buttons.next) ? 1 : (pad.pressed&buttons.previous) ? -1 : 0;
         if (step) {
-            unsigned candidate = inv.selected;
-            for (unsigned j=0; j<33; ++j) {
-                candidate = (candidate+33+step)%33;
-                if (inv.owned[candidate]) { inv.selected=candidate; break; }
+            unsigned pos=0;
+            while (pos<33 && map.weaponAt(pos)!=inv.selected) ++pos;
+            for (unsigned j=0;j<32 && pos<33;++j) {
+                pos=(pos+33+step)%33;
+                const unsigned candidate=map.weaponAt(pos);
+                if (!inv.owned[candidate]) continue;
+                const auto &item=map.equipment(candidate);
+                if (candidate && !inv.leftAvailable && item.primary==map.equipment(inv.selected).primary)
+                    continue;
+                if (candidate && !inv.loaded[item.group] && !inv.reserve[item.group]) {
+                    // A planted remote mine still needs its detonator.
+                    bool armed=false;
+                    if (candidate==19) for (unsigned i=0;i<flying;++i)
+                        if (flights[i].source==slot && flights[i].kind==14 &&
+                            flights[i].attachment.linked) { armed=true; break; }
+                    if (!armed) continue;
+                }
+                inv.selected=candidate;
+                break;
             }
         }
         alternate = (pad.held&buttons.secondary)!=0;

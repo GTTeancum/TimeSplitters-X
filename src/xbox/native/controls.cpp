@@ -74,7 +74,10 @@ void Controllers::poll()
         }
         auto stick = [device](SDL_GameControllerAxis id) {
             const int v = SDL_GameControllerGetAxis(device,id);
-            return float(v)/(v<0 ? 32768.f : 32767.f);
+            // Match the original input resolution and asymmetric centre.
+            const float raw=float(v)/(v<0 ? 32768.f : 32767.f);
+            const int sample=int((raw+1.f)*127.5f+.5f)-128;
+            return float(sample)/(sample<0 ? 128.f : 127.f);
         };
         p.lx = stick(SDL_CONTROLLER_AXIS_LEFTX);
         p.ly = -stick(SDL_CONTROLLER_AXIS_LEFTY);

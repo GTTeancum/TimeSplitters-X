@@ -108,16 +108,24 @@ def pickup_catalog(image, number):
         catalog.extend(struct.pack("<48s", image.model(i)[2]))
     for i in range(15):
         catalog.extend(struct.pack("<I", *image.read("I", 0x3661a0+8*i)))
+    order = image.read("33I", 0x369200)
+    if sorted(order) != list(range(33)):
+        raise ValueError("Invalid weapon cycle")
+    catalog.extend(struct.pack("<33I", *order))
     for i in range(33):
         rank, left, right = image.read("3h", 0x3690f8+8*i)
         catalog.extend(struct.pack("<Hh", rank, right))
         if right < 0:
-            catalog.extend(bytes(116))
+            catalog.extend(struct.pack("<4x2f112x", 60, 60))
             continue
         base = 0x366218+400*right
         pose_flags = image.read("I", base+28)[0] & 2
         group, capacity = image.read("Ii", base+16)
         catalog.extend(struct.pack("<BBh", group, 2 if left >= 0 else 1, capacity))
+        zoom, minimum = image.read("2f", base+44)
+        if not 0 < minimum <= zoom <= 60:
+            raise ValueError("Invalid weapon sight range")
+        catalog.extend(struct.pack("<2f", zoom, minimum))
         for offset in (52, 188):
             kind, _, press, repeat, delay, power, effect, speed, scatter, cost, _, cue = (
                 image.read("IiII5f2Ii", base+offset))
@@ -405,7 +413,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVD", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVE", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)

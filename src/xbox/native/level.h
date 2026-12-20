@@ -103,6 +103,7 @@ struct EquipmentRule {
     int16_t primary;
     uint8_t group, hands;
     int16_t capacity;
+    float zoom,minFov;
     ActionRule actions[2];
 };
 struct SpawnRequest {
@@ -128,6 +129,7 @@ class Level {
         Choice choices[33];
         char names[65][48];
         uint32_t capacity[15];
+        uint32_t weaponOrder[33];
         EquipmentRule equipment[33];
         ViewModel views[33];
     };
@@ -189,6 +191,7 @@ public:
     const PickupLocation *pickup(unsigned i) const;
     unsigned limit(unsigned group) const { return catalog->capacity[group]; }
     unsigned startingChoice() const { return startChoice; }
+    unsigned weaponAt(unsigned position) const { return catalog->weaponOrder[position]; }
     const EquipmentRule &equipment(unsigned id) const { return catalog->equipment[id]; }
     const ViewModel &viewModel(unsigned id) const { return catalog->views[id]; }
     bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
