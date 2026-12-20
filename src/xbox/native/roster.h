@@ -341,7 +341,7 @@ class Roster {
     bool assist(unsigned slot,Point origin,Point &direction);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
-    unsigned hitGlass(Point from,Point to,float power,unsigned source,bool crossing=false);
+    unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
     void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted);
     void scoreRound();

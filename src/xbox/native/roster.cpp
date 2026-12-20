@@ -313,6 +313,11 @@ void Roster::report() const
         "[TS:decals] contacts=%u missed=%u candidates=%u fragments=%u replaced=%u packets=%u replays=%u culled=%u\n",
         marks.contacts,marks.missed,marks.candidates,marks.fragments,marks.replaced,marks.packets,marks.replays,marks.culled);
     if (decals>0 && unsigned(decals)<sizeof line) xboxLogWrite(line,unsigned(decals));
+    if (rules.cheats&Rules::Paintball) {
+        const int paint=std::snprintf(line,sizeof line,"[TS:paint] surfaces=%u glass=%u\n",
+                                      marks.paintSurfaces,marks.paintGlass);
+        if (paint>0 && unsigned(paint)<sizeof line) xboxLogWrite(line,unsigned(paint));
+    }
     if (scenery.glassCount()) {
         const int holes=std::snprintf(line,sizeof line,
             "[TS:glassMarks] added=%u full=%u clippedAway=%u faded=%u evicted=%u\n",

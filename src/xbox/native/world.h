@@ -27,6 +27,7 @@ struct AmbientStats {
 };
 struct DecalStats {
     unsigned contacts, missed, candidates, fragments, replaced, packets, replays, culled;
+    unsigned paintSurfaces, paintGlass;
     unsigned glassAdded, glassFull, glassFaded, glassEvicted, glassMissed;
 };
 
@@ -83,8 +84,10 @@ class World {
         "textures/misc/Burnmark01.qpm","textures/misc/Burnmark02.qpm","textures/misc/Burnmark03.qpm",
         "textures/misc/bullethole_glass01a.qpm","textures/misc/bullethole_glass02a.qpm",
         "textures/misc/bullethole_glass03.qpm","textures/misc/bullethole_glass04.qpm",
-        "textures/misc/bullethole_glass05.qpm"};
-    static constexpr unsigned glassArt=5, decalTypes=sizeof(decalArt)/sizeof(decalArt[0]);
+        "textures/misc/bullethole_glass05.qpm",
+        "textures/misc/paintball_splat_white.qpm","textures/misc/paintball_splat_white2.qpm"};
+    static constexpr unsigned glassArt=5, paintArt=10, decalTypes=sizeof(decalArt)/sizeof(decalArt[0]);
+    bool paintball=false;
     MaterialKey decalMaterials[decalTypes];
     struct Decal {
         Geometry::SpriteVertex vertices[8];
@@ -123,7 +126,7 @@ class World {
         uint16_t room,marks[4]{};
         float damage=0;
     };
-    void markGlass(Pane &pane,Point center,Point normal,Random &random);
+    void markGlass(Pane &pane,Point center,Point normal,Random &random,unsigned kind);
     void fadeGlass(Pane &pane,unsigned remaining);
     std::unique_ptr<Pane[]> panes;
     struct PaneBlock { SpatialBlock index; uint32_t broken=0, fadingMarks=0; };
@@ -166,7 +169,7 @@ public:
     };
     bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                         const char *const *effects, unsigned effectCount, Limits limits,
-                        const char *skyName,unsigned players);
+                        const char *skyName,unsigned players,bool paint);
     void markSurface(Point center,Point normal,unsigned kind,Random &random);
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
@@ -194,7 +197,7 @@ public:
     void tickGlass(unsigned ticks,bool restore);
     struct GlassBreak { Point origin; unsigned cue; };
     unsigned hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],
-                      bool crossing);
+                      bool crossing,unsigned kind);
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }

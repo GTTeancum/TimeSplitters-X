@@ -727,3 +727,18 @@ to the original data, checked the five replacement identities, and checked
 all 64 alternate cues against the original weapons and installed audio bank
 in each of 27 levels. No launch. Effects, animation, lighting, clipping,
 audio, memory, achievement gates and frame times remain unverified in play.
+
+## TSX-NATIVE-63 - Paintball
+
+The native decal path now selects the two original white splat textures
+only when Paintball is active. Room surfaces and intact glass share the
+projectile color and scale rules. Fade updates preserve RGB. The ordinary
+path retains its five glass marks and five surface marks. The installer
+checks both texture keys. Timesplitters.log counts painted surface impacts
+and surviving glass marks separately.
+
+Cross-built the manual Xbox executable and compared the 17 projectile
+entries, scale groups and texture names against the original data. Both
+64 by 64 textures are in the converted pack. In-game projection, tint,
+fading, glass break timing and overlap remain unverified. All Heads
+Detachable still needs its separate prop and damage behavior.

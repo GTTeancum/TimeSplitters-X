@@ -96,7 +96,7 @@ bool Roster::advanceBurstFlight(Flight &f)
             }
         }
     }
-    if (game.environment().glassLeft()) hitGlass(f.origin,offset(f.origin,d,hit.fraction),f.power,f.source);
+    if (game.environment().glassLeft()) hitGlass(f.origin,offset(f.origin,d,hit.fraction),f.power,f.source,f.kind);
     if ((impact && !timed) || f.age>=Effects::flightTicks) {
         const Point center=offset(f.origin,d,impact ? hit.fraction : 0);
         const unsigned style=accelerating ? 0 : timed ? 4 : f.kind==11 ? 2 : 3;
@@ -201,7 +201,7 @@ bool Roster::advanceThrown(Flight &f)
         }
     }
     const auto end=offset(from,d,hit.fraction);
-    if (world.glassLeft()) hitGlass(from,end,f.power,f.source);
+    if (world.glassLeft()) hitGlass(from,end,f.power,f.source,f.kind);
     if (!impact) {
         f.origin=offset(before,d,1);
         f.velocity.y-=1.f/120;
@@ -284,7 +284,7 @@ bool Roster::advanceProximity(Flight &f)
         core.room=f.room;
     } else {
         const Point end=offset(core.center,core.velocity,1);
-        if (world.glassLeft()) hitGlass(core.center,end,f.power,f.source);
+        if (world.glassLeft()) hitGlass(core.center,end,f.power,f.source,f.kind);
         if (f.elapsedSeconds>.65f || world.collision().blocked(core.center,end,48)) {
             burstAt(f,core.center,0);
             ++actions.proximity;
@@ -378,7 +378,7 @@ bool Roster::advanceAttachment(Flight &f)
             contact=true;
         }
         f.origin=offset(before,f.velocity,hit.fraction);
-        if (world.glassLeft()) hitGlass(before,f.origin,f.power,f.source);
+        if (world.glassLeft()) hitGlass(before,f.origin,f.power,f.source,f.kind);
         if (contact) {
             m.normal=hit.normal;
             f.origin=offset(f.origin,m.normal,.015f);

@@ -91,8 +91,9 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
 
 bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                            const char *const *effects, unsigned effectCount, Limits limits,
-                           const char *skyName,unsigned players)
+                           const char *skyName,unsigned players,bool paint)
 {
+    paintball=paint;
     loaded = frameReady = false;
     sky = nullptr;
     ambientStats = {};
@@ -157,14 +158,16 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     }
     for (unsigned i = 0; i < effectCount; ++i)
         if (!textures.select(textures.find(effects[i]))) return false;
-    const unsigned marks=paneCount ? decalTypes : glassArt;
-    for (unsigned i=0;i<marks;++i)
+    // Bind only the active effect family within the shared level budget.
+    const unsigned firstMark=paintball ? paintArt : 0;
+    const unsigned marks=paintball ? decalTypes : paneCount ? paintArt : glassArt;
+    for (unsigned i=firstMark;i<marks;++i)
         if (!textures.select(textures.find(decalArt[i]))) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
     unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
     if (!materialBank.linkOverlays(textures,effects,effectCount,available)) return false;
-    if (!materialBank.linkOverlays(textures,decalArt,marks,available)) return false;
-    for (unsigned i=0;i<marks;++i)
+    if (!materialBank.linkOverlays(textures,decalArt+firstMark,marks-firstMark,available)) return false;
+    for (unsigned i=firstMark;i<marks;++i)
         decalMaterials[i]=materialBank.overlay(textures.find(decalArt[i]));
     // Each nonempty room starts one block. Each further block requires
     // another 32 memberships beyond that room's first entry.
@@ -852,7 +855,7 @@ void World::tickGlass(unsigned ticks,bool restore)
 }
 
 unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],
-                         bool crossing)
+                         bool crossing,unsigned kind)
 {
     if (!intact || !(power>0)) return 0;
     const Point low{std::min(from.x,to.x),std::min(from.y,to.y),std::min(from.z,to.z)};
@@ -899,7 +902,7 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
                     const Point center{from.x+delta.x*fraction,from.y+delta.y*fraction,
                                        from.z+delta.z*fraction};
                     const float inv=(dot(normal,delta)>0 ? -1.f : 1.f)/std::sqrt(dot(normal,normal));
-                    markGlass(p,center,{normal.x*inv,normal.y*inv,normal.z*inv},random);
+                    markGlass(p,center,{normal.x*inv,normal.y*inv,normal.z*inv},random,kind);
                     continue;
                 }
             }

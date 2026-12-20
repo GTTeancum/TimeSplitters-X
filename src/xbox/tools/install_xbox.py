@@ -105,6 +105,10 @@ def check_install(stage):
             height = 64 if asset == "loading3b" else 128
             if textures[key] != (512, height, 512, height):
                 raise ValueError(f"Unexpected loading texture size for {asset}")
+    for name in (b"paintball_splat_white", b"paintball_splat_white2"):
+        key = b"textures/misc/" + name + b".qpm"
+        if key not in textures or not all(textures[key]):
+            raise ValueError("Missing Paintball impact texture")
     cheats = (levels / "cheats.xct").read_bytes()
     if len(cheats) != 604 or cheats[:4] != b"XCT1":
         raise ValueError("Invalid cheat directory")
@@ -468,7 +472,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"TSX-NATIVE-62-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"TSX-NATIVE-63-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

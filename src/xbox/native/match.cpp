@@ -334,7 +334,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     constexpr char loadWorld[]="[TS:load] stage=world\n";
     xboxLogWrite(loadWorld,sizeof loadWorld-1);
     if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
-                              setup.effectCount,limits,level.sky(),setup.players)) return false;
+                              setup.effectCount,limits,level.sky(),setup.players,setup.rules.cheats&Rules::Paintball)) return false;
     list.reset();
     constexpr char loadObjects[]="[TS:load] stage=placements\n";
     xboxLogWrite(loadObjects,sizeof loadObjects-1);

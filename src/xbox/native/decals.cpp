@@ -75,11 +75,28 @@ unsigned clipFace(Corner (&polygon)[8],unsigned count)
     return std::fabs(area)>1.e-7f ? count : 0;
 }
 
-void writeFan(Geometry::SpriteVertex *vertices,const Corner *polygon,unsigned count)
+// decalGetBulletTexScaleCol, converted to the Xbox vertex RGB layout.
+// Large projectiles use twice the paint texture's 0.30 base radius.
+struct Paint {
+    uint32_t rgb;
+    float radius;
+};
+Paint paintFor(unsigned kind)
+{
+    constexpr uint32_t colors[]={
+        0xff3f00,0x003fff,0xffff00,0xff0000,0x00ff00,0x0000ff,
+        0x3f00ff,0x3f00ff,0xff00ff,0xff00ff,0xff00ff,0xff00ff,
+        0x00ff3f,0x00ff3f,0x00ff3f,0x00ffff,0x00ffff
+    };
+    return {kind>=2 && kind<=18 ? colors[kind-2] : colors[0],
+            kind>=8 && kind<=18 ? .6f : .3f};
+}
+
+void writeFan(Geometry::SpriteVertex *vertices,const Corner *polygon,unsigned count,uint32_t rgb)
 {
     for (unsigned k=0;k<count;++k) {
         const auto &c=polygon[k];
-        vertices[k]={c.p.x,c.p.y,c.p.z,0x7fffffffu,c.uv[0],c.uv[1],1};
+        vertices[k]={c.p.x,c.p.y,c.p.z,0x7f000000u|rgb,c.uv[0],c.uv[1],1};
     }
 }
 }
@@ -166,7 +183,7 @@ void World::Decal::updateAlpha()
     const unsigned value=127u*life*fade/(10*Pane::fadeTicks);
     if (value==alpha) return;
     alpha=uint8_t(value);
-    for (unsigned i=0;i<count;++i) vertices[i].color=0xffffffu|(value<<24);
+    for (unsigned i=0;i<count;++i) vertices[i].color=(vertices[i].color&0xffffffu)|(value<<24);
     packet.call=0;
 }
 
@@ -182,14 +199,16 @@ void World::fadeGroup(unsigned group)
     }
 }
 
-void World::markGlass(Pane &pane,Point center,Point normal,Random &random)
+void World::markGlass(Pane &pane,Point center,Point normal,Random &random,unsigned kind)
 {
     uint16_t *slot=nullptr;
     for (auto &index:pane.marks) if (!index) { slot=&index; break; }
     if (!slot) { ++decalStats.glassFull; return; }
-    const unsigned texture=glassArt+random.next()%(decalTypes-glassArt);
+    const auto mark=paintball ? paintFor(kind) : Paint{0xffffffu,.075f};
+    const unsigned texture=paintball ? paintArt+(random.next()&1) :
+                                      glassArt+random.next()%(paintArt-glassArt);
     const unsigned turn=random.next()&3;
-    const Projection projection(center,normal,.075f,turn,(random.next()&1)!=0);
+    const Projection projection(center,normal,mark.radius,turn,(random.next()&1)!=0);
     // Installed glass uses strip order. Walk the perimeter once so a
     // mark crossing the diagonal occupies exactly one decal slot.
     constexpr unsigned order[]={0,1,3,2};
@@ -202,9 +221,10 @@ void World::markGlass(Pane &pane,Point center,Point normal,Random &random)
     *slot=uint16_t(&d-decals.get());
     d.count=uint8_t(count);
     d.material=decalMaterials[texture];
-    writeFan(d.vertices,polygon,count); d.bound();
+    writeFan(d.vertices,polygon,count,mark.rgb); d.bound();
     fadeGroup(pane.room/8);
     ++decalStats.glassAdded;
+    if (paintball) ++decalStats.paintGlass;
 }
 
 void World::fadeGlass(Pane &pane,unsigned remaining)
@@ -229,9 +249,11 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
     const unsigned turn=random.next()&3;
     const bool mirror=(random.next()&1)!=0;
     const bool burn=kind>=5 && kind<=18;
-    const unsigned texture=burn ? 2+random.next()%3 : random.next()&1;
+    const unsigned texture=paintball ? paintArt+(random.next()&1) :
+                           burn ? 2+random.next()%3 : random.next()&1;
     const auto material=decalMaterials[texture];
-    const float radius=burn ? (kind<8 ? .15f : .5f) : .12f;
+    const auto mark=paintball ? paintFor(kind) : Paint{0xffffffu,burn ? (kind<8 ? .15f : .5f) : .12f};
+    const float radius=mark.radius;
     const Projection projection(center,normal,radius,turn,mirror);
 
     // Collision and render surfaces are separate meshes. Accept nearby
@@ -273,11 +295,12 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
                 auto &d=newDecal(id);
                 d.count=uint8_t(count);
                 d.material=material;
-                writeFan(d.vertices,polygon,count); d.bound();
+                writeFan(d.vertices,polygon,count,mark.rgb); d.bound();
             }
         }
     }
     if (decalStats.fragments==before) { ++decalStats.missed; return; }
+    if (paintball) ++decalStats.paintSurfaces;
     // Fade the next ten entries approaching eviction. Opacity changes
     // only on insertion, so every camera can use the same immutable fan.
     for (unsigned group=0;group<=rooms.size()/8;++group) fadeGroup(group);

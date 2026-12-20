@@ -581,11 +581,11 @@ void Roster::act(unsigned slot)
     emit(slot,p,dir,rule,alternate,assisted);
 }
 
-unsigned Roster::hitGlass(Point from,Point to,float power,unsigned source,bool crossing)
+unsigned Roster::hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing)
 {
     auto &game=session.game();
     World::GlassBreak events[5];
-    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events,crossing);
+    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events,crossing,kind);
     if (source<local) playerStats[source].glass+=broken;
     for (unsigned i=0;i<broken;++i) session.effectAt(events[i].cue,events[i].origin);
     return broken;
@@ -607,7 +607,7 @@ void Roster::crossGlass(unsigned slot,const SlidePath &path)
         const float speed=std::sqrt(square)/float(time.elapsed);
         unsigned broken;
         do {
-            broken=hitGlass(from,to,10*speed,slot,true);
+            broken=hitGlass(from,to,10*speed,slot,0,true);
             for (unsigned j=0;j<broken;++j) damage(slot,{~0u,.1f+speed,-1});
         } while (broken==5);
     }
@@ -661,7 +661,7 @@ bool Roster::advanceFlight(Flight &f)
     const bool smoke=f.kind<=4;
     const bool blocked=world.collision().blocked(f.origin,end,114,&wall);
     const Point contactPoint=add(f.origin,minus(end,f.origin),wall.fraction);
-    if (checkGlass) hitGlass(f.origin,contactPoint,f.power,f.source);
+    if (checkGlass) hitGlass(f.origin,contactPoint,f.power,f.source,f.kind);
     if (blocked && wall.fraction<1) {
         if (smoke) effects.impactSmoke(contactPoint,session.sequence());
         if (wall.roomSurface) world.markSurface(contactPoint,wall.normal,f.kind,session.sequence());
