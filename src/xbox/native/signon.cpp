@@ -80,12 +80,21 @@ void SignOn::load(bool mounted)
                       offsetof(Profile,autoAim)==42 && sizeof(SightBank)==700 &&
                       offsetof(Profile,character)==43 && sizeof(CharacterBank)==716 &&
                       sizeof(Profile)==44 && offsetof(Bank,history)==712 &&
-                      sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 && sizeof(Bank)==25884);
+                      sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 &&
+                      offsetof(Bank,solo)==25880 && sizeof(Bank)==27612);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        // TSN7 had only shared campaign times. No individual can be
+        // credited for those clears. Keep the existing shared records.
+        if (exact && size==offsetof(Bank,solo)+4 && b.format==0x374e5354) {
+            valid=b.solo[0][0][0]==checksumOf(&b,offsetof(Bank,solo));
+            b.solo[0][0][0]=0;
+            b.format=bank.format;
+            b.checksum=b.digest();
+        }
         // TSN6 ends with its checksum in the first four bytes of the new
         // handicap array. Validate that prefix in place before replacing it.
         if (exact && size==offsetof(Bank,handicaps)+4 && b.format==0x364e5354) {
@@ -186,6 +195,7 @@ void SignOn::input(Seat &s,unsigned k)
             bank.entries[s.index]=Profile{};
             bank.handicaps[s.index]=3;
             for (auto &stats:bank.history[s.index]) stats={};
+            std::memset(bank.solo[s.index],0,sizeof bank.solo[s.index]);
             save();
             s.page=List;
         }

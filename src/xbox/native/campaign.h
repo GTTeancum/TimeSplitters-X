@@ -43,7 +43,7 @@ struct AVSettings {
 
 struct Campaign {
     Mission missions[9]{};
-    unsigned index=0, difficulty=0, lead=0;
+    unsigned index=0, difficulty=0;
     const AVSettings &av() const { return record.av; }
     bool saveAV(const AVSettings &settings);
     const BotSettings &bots() const { return record.bots; }
@@ -58,7 +58,8 @@ struct Campaign {
     bool challengePassed(unsigned index) const { return index<27 && (record.passed&(1u<<index)); }
     int challengeBest(unsigned index) const { return record.scores[index]; }
     bool passChallenge(unsigned index,int score,unsigned comparison);
-    unsigned best(unsigned players) const { return record.times[players-1][index][difficulty]; }
+    unsigned best(unsigned players,unsigned setting) const { return record.times[players-1][index][setting]; }
+    unsigned best(unsigned players) const { return best(players,difficulty); }
 private:
     struct Record {
         uint32_t format=0x35535354, generation=0;

@@ -44,10 +44,11 @@ public:
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x374e5354, generation=0;
+        uint32_t format=0x384e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
+        uint32_t solo[16][9][3]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -66,7 +67,8 @@ private:
 public:
     const char *name(unsigned player) const;
     unsigned character(unsigned player) const;
-    bool record(Roster &roster,unsigned mode);
+    unsigned soloBest(unsigned mission,unsigned difficulty) const;
+    bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty);
     Lifetime totals(unsigned player,unsigned category) const;
     unsigned handicap(unsigned player) const;
     bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count);

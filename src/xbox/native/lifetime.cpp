@@ -45,13 +45,26 @@ Lifetime SignOn::totals(unsigned player,unsigned category) const
     return sum;
 }
 
-bool SignOn::record(Roster &roster,unsigned mode)
+unsigned SignOn::soloBest(unsigned mission,unsigned difficulty) const
+{
+    const auto &s=seat[0];
+    if (s.page!=Ready || s.index>=16 || mission>=9 || difficulty>=3) return 0;
+    return bank.solo[s.index][mission][difficulty];
+}
+
+bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty)
 {
     const auto result=roster.objectives().outcome;
     const unsigned players=roster.playerCount();
     if (result==ObjectiveState::Playing || !players || players>4) return false;
     for (unsigned i=0;i<players;++i)
         if (seat[i].page!=Ready || seat[i].index>=16) return false;
+    if (mode==7 && players==1 && result==ObjectiveState::MissionComplete) {
+        if (mission>=9 || difficulty>=3) return false;
+        auto &best=bank.solo[seat[0].index][mission][difficulty];
+        const unsigned ticks=roster.completionTick();
+        if (ticks && (!best || ticks<best)) best=ticks;
+    }
     const unsigned category=mode==7 ? 0 : mode==8 ? 2 : 1;
     for (unsigned i=0;i<players;++i) {
         const auto &a=roster.actor(i);
@@ -83,8 +96,9 @@ bool SignOn::record(Roster &roster,unsigned mode)
     const bool saved=save();
     char line[160];
     const int n=std::snprintf(line,sizeof line,
-        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u saved=%u\n",
-        category+1,players,roster.completionTick(),unsigned(bank.generation),unsigned(saved));
+        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u saved=%u soloBest=%u\n",
+        category+1,players,roster.completionTick(),unsigned(bank.generation),unsigned(saved),
+        mode==7 && players==1 ? soloBest(mission,difficulty) : 0u);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     return saved;
 }

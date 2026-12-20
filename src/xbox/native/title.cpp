@@ -156,7 +156,7 @@ struct Arcade {
         for (auto key:bonus) if (key>=27) return false;
         for (const auto &m : story.missions) {
             if (!m.number || m.number>28 || m.name[31] || !m.name[0] ||
-                m.character[0]>=80 || m.character[1]>=80 ||
+                m.character[0]>=80 || m.character[1]>=80 || m.character[0]==m.character[1] ||
                 !seen[m.character[0]] || !seen[m.character[1]]) return false;
             for (const auto &line:m.objective) {
                 if (!line[0] || line[39]) return false;
@@ -241,21 +241,6 @@ struct Arcade {
                     break;
                 }
             }
-            return;
-        }
-        if (mode==7 && row) {
-            switch (row) {
-            case 1:
-                do { move(story.index,0,8); } while (!story.unlocked(players,story.index,0));
-                break;
-            case 3:
-                do { move(story.difficulty,0,2); }
-                while (!story.unlocked(players,story.index,story.difficulty));
-                break;
-            case 4: story.lead^=1; break;
-            }
-            if (!story.unlocked(players,story.index,0)) story.index=0;
-            if (!story.unlocked(players,story.index,story.difficulty)) story.difficulty=0;
             return;
         }
         switch (row) {
@@ -522,17 +507,84 @@ struct BotEditor {
     }
 };
 
+// gameFormatTime displays tenths from the 60 Hz simulation clock.
+static void storyTime(char (&duration)[32],unsigned t)
+{
+    if (t>=216000) std::snprintf(duration,sizeof duration,"%uh %um %u.%us",
+        t/216000>99 ? 99 : t/216000,t/3600%60,t/60%60,t%60/6);
+    else if (t>=3600) std::snprintf(duration,sizeof duration,"%um %u.%us",t/3600,t/60%60,t%60/6);
+    else std::snprintf(duration,sizeof duration,"%u.%us",t/60,t%60/6);
+}
+
+// story_pageTick presents the mission and all three difficulty records.
+// The mission row moves focus to the highest available difficulty on A.
+static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice)
+{
+    auto &story=game.story;
+    auto open=[&](unsigned d) { return story.unlocked(game.players,story.index,d); };
+    auto canMove=[&](int step) {
+        return story.unlocked(game.players,(story.index+9+step)%9,0);
+    };
+    if (menu.row<1 || menu.row>4) menu.row=1;
+    if (key&(Left|Right)) {
+        const int step=(key&Left) ? -1 : 1;
+        if (canMove(step)) {
+            story.index=(story.index+9+step)%9;
+            if (!open(story.difficulty)) story.difficulty=0;
+        }
+    } else if (key&(Up|Down)) {
+        menu.row=1+(menu.row+((key&Up) ? 2 : 0))%4;
+    } else if (key&A) {
+        if (menu.row==1) {
+            menu.row=open(2) ? 4 : open(1) ? 3 : 2;
+        } else if (open(menu.row-2)) {
+            story.difficulty=menu.row-2;
+            return true;
+        }
+    }
+    const auto &m=story.missions[story.index];
+    auto &label=menu.labels;
+    menu.rows=6;
+    std::snprintf(label[0],48,"STORY     %s",game.players==1 ? "Solo" : "Co-operative");
+    std::snprintf(label[1],48,"%s%s%s",canMove(-1) ? "<  " : "",m.name,canMove(1) ? "  >" : "");
+    constexpr const char *names[]={"EASY","NORMAL","HARD"};
+    for (unsigned d=0;d<3;++d) {
+        // story_pageDraw reads statsGetPlayer for solo and statsGet for co-op.
+        unsigned t=game.players==1 ? game.profiles.soloBest(story.index,d) : story.best(2,d);
+        if (!open(d)) std::snprintf(label[2+d],48,"%s     Locked",names[d]);
+        else if (!t) std::snprintf(label[2+d],48,"%s     Best: --",names[d]);
+        else {
+            char duration[32];
+            storyTime(duration,t);
+            std::snprintf(label[2+d],48,"%s     Best: %s",names[d],duration);
+        }
+    }
+    std::snprintf(label[5],48,"%s",menu.row==1 ? "A Difficulty    Y Back" :
+                  open(menu.row-2) ? "A Select Characters    Y Back" : "Y Back");
+    if (std::strcmp(notice,"Start Game")) std::snprintf(label[menu.rows++],48,"%s",notice);
+    return false;
+}
+
 struct CharacterSelection {
     enum Stage { Character, Team, Handicap, Ready };
     struct Seat { unsigned index=0,team=1,handicap=3; Stage stage=Character; } seat[4];
     unsigned available[64]{}, count=0;
-    bool teams=false, confirmed=false;
+    bool teams=false, handicaps=false, confirmed=false;
     void open(const Arcade &game)
     {
         *this=CharacterSelection{};
         teams=game.selectTeams();
-        for (unsigned j=0;j<64;++j)
-            if (game.story.playable(game.cast[j])) available[count++]=j;
+        handicaps=game.mode!=7 && game.handicaps;
+        if (game.mode==7) {
+            // storychr_pageTick uses the mission pair in authored order,
+            // independently of Arcade character unlocks and other seats.
+            for (auto id:game.story.missions[game.story.index].character)
+                for (unsigned j=0;j<64;++j)
+                    if (game.cast[j].id==id) { available[count++]=j; break; }
+        } else {
+            for (unsigned j=0;j<64;++j)
+                if (game.story.playable(game.cast[j])) available[count++]=j;
+        }
         for (unsigned i=0;i<game.players && count;++i) {
             auto &s=seat[i];
             s.index=i%count;
@@ -555,15 +607,16 @@ struct CharacterSelection {
             auto &s=seat[i];
             const auto k=keys[game.ports[i]];
             if (k&(B|BackButton|Y)) {
-                if (s.stage==Character) return Cancel;
-                if (s.stage==Ready && game.handicaps) s.stage=Handicap;
+                if (s.stage==Character) {
+                    if (game.mode!=7 || i==0) return Cancel;
+                } else if (s.stage==Ready && handicaps) s.stage=Handicap;
                 else s.stage=s.stage!=Team && teams ? Team : Character;
             } else if (s.stage==Character) {
                 if (k&(Left|Right)) s.index=(s.index+((k&Left) ? count-1 : 1))%count;
-                else if (k&A) s.stage=teams ? Team : game.handicaps ? Handicap : Ready;
+                else if (k&A) s.stage=teams ? Team : handicaps ? Handicap : Ready;
             } else if (s.stage==Team) {
                 if (k&(Left|Right)) s.team=game.moveTeam(s.team,k&Left);
-                else if (k&A) s.stage=game.handicaps ? Handicap : Ready;
+                else if (k&A) s.stage=handicaps ? Handicap : Ready;
             } else if (s.stage==Handicap) {
                 if (k&(Left|Right)) s.handicap=(s.handicap+((k&Left) ? 6 : 1))%7;
                 else if (k&A) s.stage=Ready;
@@ -599,16 +652,19 @@ struct CharacterSelection {
             constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
             if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< %s Team >" : "%s Team",colors[s.team-1]);
             else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Red Team");
-            if (game.handicaps) {
+            if (handicaps) {
                 constexpr const char *labels[]={"Rookie (Health + 10)","Novice (Health + 5)",
                     "Novice (Health + 1)","Normal","Veteran (Health - 1)",
                     "Veteran (Health - 5)","Hero (Health - 10)"};
                 std::snprintf(p.lines[4],40,s.stage==Handicap ? "< %s >" : "%s",labels[s.handicap]);
             }
+            if (game.mode==7)
+                std::snprintf(p.lines[2],40,"%s",game.story.missions[game.story.index].name);
             if (s.stage==Character) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
             else if (s.stage==Ready) std::snprintf(p.lines[3],40,"%s",
                 !opponents ? "Need opposing teams" : confirmed ? "Ready" : "Waiting for players");
-            std::snprintf(p.lines[5],40,"%s",s.stage!=Ready ? "A Select    Y Back" :
+            std::snprintf(p.lines[5],40,"%s",game.mode==7 && i && s.stage==Character ? "A Select" :
+                s.stage!=Ready ? "A Select    Y Back" :
                 confirmed && !i ? "A Start Game    Y Back" : "Y Back");
         }
         return Choosing;
@@ -982,11 +1038,18 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             const auto result=selection.tick(game,keys,menu);
             if (result==CharacterSelection::Cancel) {
                 page=Setup;
-                menu.row=7;
+                menu.row=game.mode==7 ? game.story.difficulty+2 : 7;
                 continue;
             }
             if (result==CharacterSelection::Launch) {
-                logStage("arcade characters and start confirmed");
+                if (game.mode==7) {
+                    char report[128];
+                    const int n=std::snprintf(report,sizeof report,
+                        "[TS:story-start] level=%u difficulty=%u players=%u first=%u second=%u\n",
+                        unsigned(game.story.missions[game.story.index].number),game.story.difficulty,
+                        game.players,game.character[0],game.players==2 ? game.character[1] : 255u);
+                    if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
+                } else logStage("arcade characters and start confirmed");
                 constexpr char line[]="[TS:segment] frontend\n";
                 xboxLogWrite(line,sizeof line-1);
                 video.resetMeasurements();
@@ -1092,11 +1155,24 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 menu.row=game.mode>6 ? 1 : 0;
                 continue;
             }
+        } else if (game.mode==7) {
+            if (back) {
+                page=Type;
+                choice=0;
+                error=nullptr;
+                continue;
+            }
+            if (storySetup(game,menu,key,notice)) {
+                selection.open(game);
+                if (selection.count!=2) return false;
+                page=Characters;
+                logStage("story character selection");
+                continue;
+            }
         } else {
             const auto selectable=[&](unsigned row) {
                 if (row==7 || row==1) return true;
                 if (game.mode==8) return false;
-                if (game.mode==7) return row==3 || row==4;
                 return row<5 && (game.mode!=6 || (row!=2 && row!=3));
             };
             if (!selectable(menu.row)) menu.row=1;
@@ -1172,17 +1248,6 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 } else std::snprintf(label[5],32,"Not completed");
                 std::snprintf(label[6],32,"Hold Y for briefing");
                 menu.brief=(pads.get(owner).held&Y) ? c.brief : nullptr;
-            } else if (game.mode==7) {
-                const auto &s=game.story;
-                const auto &m=s.missions[s.index];
-                constexpr const char *difficulty[]={"Easy","Normal","Hard"};
-                std::snprintf(label[1],32,"%s",m.name);
-                std::snprintf(label[3],32,"Difficulty     %s",difficulty[s.difficulty]);
-                std::snprintf(label[4],48,"Player 1     %s",game.characterName(m.character[s.lead]));
-                std::snprintf(label[5],32,"%s",game.players==1 ? "Solo" : "Co-operative");
-                unsigned ticks=s.best(game.players);
-                if (ticks) std::snprintf(label[6],32,"Best     %u:%02u.%02u",ticks/3600,ticks/60%60,ticks%60*100/60);
-                else std::snprintf(label[6],32,"Not completed");
             }
             if (game.mode!=8) menu.brief=nullptr;
             std::snprintf(label[7],48,"%s",game.mode<=6 ? "Select Characters" : "Start Game");
@@ -1339,8 +1404,13 @@ struct Results {
             std::snprintf(lines[0],40,"< %s >",saveFailed ? "Complete - save failed" :
                 result==ObjectiveState::MissionComplete ? "Level Completed" : "Game Over");
             std::snprintf(lines[1],40,"%s",m.name);
-            clock(2,"Your Time:",ticks);
-            if (s.best(game.players)) clock(3,"Best Time:",s.best(game.players));
+            char duration[32];
+            storyTime(duration,ticks);
+            std::snprintf(lines[2],40,"Your Time:   %s",duration);
+            if (s.best(game.players)) {
+                storyTime(duration,s.best(game.players));
+                std::snprintf(lines[3],40,"Best Time:   %s",duration);
+            }
             if (newBest) std::snprintf(lines[4],40,"New Best Time!");
         } else {
             std::snprintf(lines[0],40,"< %s >",mode==4 ? "ESCORT" : "LAST STAND");
@@ -1363,7 +1433,7 @@ struct Results {
         logStage("round results");
         session.pause(true);
         roster.assignAwards();
-        profileFailed=!game.profiles.record(roster,game.mode);
+        profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty);
         if (game.mode<=5 && game.mode!=4) for (auto &s:seats) s.tab=Scores;
         bool armed=false;
         for (;;) {
@@ -1611,7 +1681,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         if (game.selectTeams()) setup.selection.teamMask|=1u<<p.team;
         if (game.mode==6) p.team=p.autonomous ? 2 : 1;
         if (story) {
-            p.character=mission.character[game.story.lead^i];
+            if (p.character!=mission.character[0] && p.character!=mission.character[1]) return false;
             p.team=1;
         }
         if (!p.autonomous) {
@@ -1821,9 +1891,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-54-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-55-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-54-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-55-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

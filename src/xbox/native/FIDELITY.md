@@ -9,7 +9,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
-| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Attract mode, full transitions, credits and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
+| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Build 54 adds View Credits. Build 55 separates Story difficulty and character selection. Attract mode, full transitions and animated previews remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Build 36 adds custom mappings, lookahead and pickup policy. Controller and save validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
@@ -515,3 +515,35 @@ with this build for XHF2 and XCR1. Offline checks matched all credit text
 against the supplied source data, checked resting line bounds and column
 separation, and confirmed unchanged earlier font data. The manual Xbox
 build and installer catalog checks passed. No runtime verification yet.
+
+## Story selection and personal records in build 55
+
+The generic setup screen used a single lead toggle and launched Story
+without each player's character confirmation. The dedicated Story menu
+now shows the mission and three difficulty records. Left and Right check
+the immediately adjacent mission, including wraparound. Confirming the
+mission highlights the highest available difficulty. Confirming an open
+difficulty moves to the character panels.
+
+Each profile can choose either member of the mission pair independently,
+including the same choice in co-op. A previous choice within the pair is
+restored. Otherwise the seats default to the first and second characters.
+Arcade team, handicap and unlock settings do not limit these choices.
+Each player confirms with A. Player one must press A again after everyone
+is ready. Back cancels readiness. Player one can back out to difficulty.
+The story-start log records level, difficulty and both choices.
+
+The original story_pageDraw reads statsGetPlayer for solo times and
+statsGet for co-op. Results and unlocks use shared campaign records.
+TSN8 adds 27 solo times per profile to the alternating player files.
+Older saves retain shared progress and begin with empty personal times
+because the old data cannot identify which player earned each record.
+Deleting a profile clears its times. The lifetime log reports the solo
+best and whether the profile write succeeded.
+
+The Xbox build and installer catalog checks passed. All nine mission names
+and character pairs match the supplied game data. The panels still use
+text in place of animated character stages. Verify the controller sequence,
+cancellation, simultaneous inputs, reconnects, co-op choices, profile
+migration, independent records, save failures and retries in the integrated
+playthrough. No runtime results are available for this build.
