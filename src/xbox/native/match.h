@@ -21,6 +21,7 @@ struct Inventory {
     }
     bool owned[33]{true};
     unsigned selected = 0, autoSwitch = 0;
+    unsigned drawn = 0; // Active gun for sight and zoom during a pending switch.
     unsigned bag = ~0u, captures = 0;
     bool leftAvailable = true, keepEmpty = false;
 };

@@ -820,3 +820,24 @@ and the loading notice. The opening diagnostic records menu submissions
 and timing gaps. Displayed light intensity, placement, timing relative to
 music and menu transitions remain unverified. Compare the opening through
 player count and return from sign-on at both resolutions.
+
+## TSX-NATIVE-68 - Weapon switching
+
+The previous action path immediately replaced both guns and could fire on
+the selection tick. gunUpdate states 2 and 6 each use 0.35 seconds, 0.4
+vertical travel and 60 degrees of pitch. State 3 returns magazine rounds
+before replacement. State 5 prepares the new gun. The native simulation
+now advances the two 21-tick motions per hand. Selection remains separate
+from the displayed choice until exchange. Picking up a matching second gun
+or stowing it for a bag preserves the right magazine and recoil. The HUD,
+foreground, other players' carried models and sight use the equipped weapon.
+Raise completion plays cue 137, cue 135 for weapon 25, or silence for 18.
+Timesplitters.log includes lower, raise and trigger counts in [TS:draw].
+
+The manual XBE compiled. Offline checks confirmed the source phase table,
+motion constants and the two installed samples. Verify onset and return,
+held fire, rapid cycling, changing during reload, first pickup, dual guns,
+bag handling, shared ammo, aim and unequip to fists at both resolutions.
+A full replacement waits for both reloads to finish together. Independent
+timing with staggered paired reloads still needs comparison. Player-driven
+weapon changes and their impact on demo routes remain unverified.

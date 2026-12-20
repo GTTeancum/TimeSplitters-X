@@ -117,7 +117,16 @@ struct ReloadMotion {
     float drop=0, pitch=0, roll=0;
     bool advance(int weapon);
 };
+// gunUpdate states 2/3 (lower and exchange) and 5/6 (draw and raise).
+// Advance on the simulation clock even when several ticks share a display.
+struct WeaponChange {
+    enum Phase { Ready, Lower, Exchange, Draw, Raise } phase=Ready;
+    unsigned tick=0;
+    float depth=0;
+    bool busy() const { return phase!=Ready; }
+};
 struct ActionState {
+    WeaponChange change[2]{};
     ReloadMotion reload[2]{};
     unsigned hands=0;
     bool needsCycle=false;
@@ -153,6 +162,7 @@ struct Flight {
 
 struct ActionStats {
     unsigned punches=0,punchHits=0;
+    unsigned lowered=0,raised=0,triggerDuringChange=0;
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
@@ -354,6 +364,7 @@ class Roster {
     bool aimPoint(unsigned slot,Point &point);
     void checkAimVisibility();
     bool assist(unsigned slot,Point origin,Point &direction);
+    void changeWeapon(unsigned slot);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);

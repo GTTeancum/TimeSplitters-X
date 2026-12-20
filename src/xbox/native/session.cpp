@@ -106,7 +106,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         resetMovement(i);
     }
     constexpr uint16_t pickupCues[]{140,222,133,134,135,183,184,185,223,224,225,226,227,
-                                    228,229,230,231,232,233,171,172,187};
+                                    228,229,230,231,232,233,171,172,187,137};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
@@ -545,7 +545,7 @@ FrameTime Session::step()
             const auto &pad = input(i);
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);
-            const unsigned choice=match.equipment(i).selected;
+            const unsigned choice=match.equipment(i).drawn;
             if (choice>32) return {};
             intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed),
                                        choice,match.map().equipment(choice));

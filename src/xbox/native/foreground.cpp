@@ -278,19 +278,20 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const auto &a=actors[slot];
     const auto &inv=equipment(slot);
     if (!a.active || !rules.gunAllowed(inv.bag)) return true;
-    if (!inv.selected) return !a.pose.strike.clip || drawPunch(out,camera,slot);
+    const unsigned visible=a.action.selected;
+    if (!visible) return !a.pose.strike.clip || drawPunch(out,camera,slot);
     auto &game=session.game();
-    const Mesh *mesh=game.viewMesh(inv.selected);
-    const MeshLayer *layers=game.viewLayers(inv.selected);
+    const Mesh *mesh=game.viewMesh(visible);
+    const MeshLayer *layers=game.viewLayers(visible);
     if (!mesh || !layers) { ++foreground.missing; return false; }
-    const auto &gear=game.map().equipment(inv.selected);
-    const auto &weapon=game.map().viewModel(inv.selected);
+    const auto &gear=game.map().equipment(visible);
+    const auto &weapon=game.map().viewModel(visible);
     const auto offset=weapon.offset;
     if (weapon.slidePart>=0 && (unsigned(weapon.slidePart)>=mesh->partCount ||
         !layers[0].parts || !layers[0].parts[weapon.slidePart].count)) return false;
     const auto &view=game.local().views[slot];
     const auto &motion=session.motion(slot);
-    const unsigned hands=inv.leftAvailable ? gear.hands : 1;
+    const unsigned hands=a.action.hands;
     Camera close{};
     if (!Lens{60,.015f,8}.project(close,GameWindow::player(slot,local),
                                  {},{0,0,-1},{0,1,0})) return false;
@@ -328,8 +329,11 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     Matrix shells[4];
     unsigned shellCount=0;
     for (unsigned hand=0;hand<hands;++hand) {
-        const auto &r=a.action.selected==inv.selected ? a.action.recoil[hand] : HandRecoil{};
-        const auto &reload=a.action.selected==inv.selected ? a.action.reload[hand] : ReloadMotion{};
+        const auto &r=a.action.recoil[hand];
+        auto reload=a.action.reload[hand];
+        const float depth=a.action.change[hand].depth;
+        reload.drop+=.4f*depth;
+        reload.pitch+=60*depth;
         if (weapon.slidePart>=0 && std::abs(r.slide)>.00001f) {
             slides[hand]=r.slide;
             // The original and translated envelopes share the same basis.
@@ -437,7 +441,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             foreground.openBarrels+=rotating && gear.primary==24;
         }
         if (flashLayer) {
-            if (a.action.selected!=inv.selected || !(a.action.flashes&(1u<<hand))) {
+            if (!(a.action.flashes&(1u<<hand))) {
                 ++foreground.hidden;
                 continue;
             }

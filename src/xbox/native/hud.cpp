@@ -878,8 +878,8 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     }
     if (r.scenario && r.scenario->counter!=Challenge::None)
         b.panel(left,panelY,112,0x505080,gameplay->challengeTitle,gameplay->challenge);
-    if (a.active && inv.selected) {
-        const auto &gear=game.map().equipment(inv.selected);
+    if (a.active && a.action.selected && r.rules.gunAllowed(inv.bag)) {
+        const auto &gear=game.map().equipment(a.action.selected);
         unsigned group=gear.group;
         if (group<15 && icons[group]!=plain) {
             Surface icon{};
@@ -888,7 +888,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             const int y=win.bottom-(sy ? 14 : 20);
             auto *reserve=readout(art,Quantity,sy,inv.reserve[group]);
             if (!reserve) return false;
-            const bool paired=gear.hands==2 && inv.leftAvailable;
+            const bool paired=a.action.hands==2;
             // hudGfx draws a separate ammo panel for each visible gun.
             // Both panels reference the same reserve label.
             for (unsigned hand=0;hand<(paired ? 2u : 1u);++hand) {
