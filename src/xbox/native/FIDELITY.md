@@ -14,7 +14,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Build 36 adds custom mappings, lookahead and pickup policy. Controller and save validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
 | Weapon motion | Build 28 imports seven coefficients per fire mode and applies per-hand motion from playerFireShots and gunUpdateParts. Build 31 separates the silent equip fill from reload motion and firing lockout. The original also transfers ammunition at reload start. Runtime verification remains open. | Compare shot onset, return, alternating hands, muzzle timing, reload parts and sounds, aiming and switching at the same simulation ticks. |
-| Pause and progression | Build 33 adds player-specific pause tabs, preference editing and explicit end-game confirmation. Full ranking, award, preference and results pages remain open. | Verify each mode, pause actions, score, unlocks, save and reload, mission transitions and return to menus. |
+| Pause and progression | Build 33 adds player-specific pause tabs, preference editing and explicit end-game confirmation. Build 44 shares the rankings between pause and final results. Award, preference and full statistics pages remain open. | Verify each mode, pause actions, score, unlocks, save and reload, mission transitions and return to menus. |
 | Rendering and sound | Earlier captures and DirectSound counters cover a short scripted match. External audio, ordinary controller use and full scene fidelity remain unverified. | Check actual pictures and sound through normal play. Measure displayed intervals at 480p and 720p in busy four-player Tomb with six bots. |
 
 ## Sign-on scope in build 30
@@ -261,5 +261,29 @@ lighting during play. Defense bases use the current reach segment only.
 General breakable prop contact and exact parity with propSwipeTest remain
 open. No runtime or performance result is available for this build.
 
-Build 43 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Results and standings in build 44
+
+The previous play loop returned straight to configuration after the last
+effects drained. The ordinary build now saves once, freezes the level clock
+and displays results over each player's view. The harness skips this flow.
+Pause and results share team and individual standings, including bots and
+BagTag possession time. Up and Down page through the list. Left and Right
+change tabs independently on each controller.
+
+The Restart and Quit actions follow story_pageTick, challenge_pageTick,
+scores_pageTick and tickRetryQuit. Player one can restart a failed Story,
+Challenge, Escort or Last Stand with A. Y quits to setup. Other results
+return to setup with A. A restart releases the old session before loading
+the same match settings. The controller must first release the action
+buttons. The results log records the completion tick, record change,
+save error and standings counts.
+
+Compare the native panels with drawStoryCompleted, drawStoryNotCompleted,
+challenge_pageGfx, drawEscortCompleted, drawLastStand and drawRankingsTable.
+The panels reuse pause styling. Full award and statistic calculations,
+end-of-match audio, transitions and exact layout remain open. Verify
+unplugging, simultaneous input, split-screen legibility, score ordering,
+save failures, repeat attempts and level teardown in the integrated pass.
+
+Build 44 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

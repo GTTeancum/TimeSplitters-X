@@ -89,7 +89,7 @@ struct Arcade {
     }
     unsigned count=0, map=0, mode=3, players=1, minutes=10, limit=10;
     unsigned ports[4]{}, character[4]{0,1,2,3};
-    bool radar=true, dashboard=false;
+    bool radar=true, dashboard=false, retry=false;
     bool read()
     {
         static_assert(sizeof(Arena)==40 && sizeof(Mission)==116 && sizeof(Playable)==32);
@@ -783,10 +783,174 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     }
 }
 
+
+// Both pause and the finished round use the simulation's ordered standings.
+// Four rows fit even the smallest split viewport.
+struct Rankings {
+    unsigned page=0;
+    void draw(Menu::Panel &panel,const Arcade &game,Roster &roster,unsigned seat,unsigned key)
+    {
+        const auto &table=roster.scores();
+        const bool teams=game.mode==2 || game.mode==4 || game.mode==5 || game.mode==6;
+        const unsigned teamPages=teams ? (table.teamCount+3)/4 : 0;
+        const unsigned pages=teamPages+(roster.size()+3)/4;
+        if (!pages) return;
+        if (key&(Up|Down)) page=(page+((key&Up) ? pages-1 : 1))%pages;
+        if (page>=pages) page=0;
+        const bool byTeam=page<teamPages;
+        const auto *entries=byTeam ? table.teams : table.individuals;
+        const unsigned count=byTeam ? table.teamCount : roster.size();
+        const unsigned first=4*(byTeam ? page : page-teamPages);
+        std::snprintf(panel.lines[0],40,"< %s %u/%u >",byTeam ? "TEAMS" : "SCORES",page+1,pages);
+        for (unsigned i=first;i<first+4 && i<count;++i) {
+            const auto &row=entries[i];
+            const char *name="";
+            char fallback[16];
+            if (byTeam) {
+                constexpr const char *colors[]={"","Red","Blue","Yellow","Green"};
+                if (row.id<5) name=colors[row.id];
+                if (row.id==roster.actor(seat).settings.team) panel.highlight=int(i-first+1);
+            } else {
+                name=row.id<game.players ? game.profiles.name(row.id) :
+                     game.characterName(roster.actor(row.id).settings.character);
+                if (row.id==seat) panel.highlight=int(i-first+1);
+            }
+            if (!*name) {
+                std::snprintf(fallback,sizeof fallback,"%s %u",byTeam ? "Team" : "Bot",
+                              byTeam ? row.id : row.id+1);
+                name=fallback;
+            }
+            char value[16];
+            if (game.mode==1) std::snprintf(value,sizeof value,"%d:%02d",row.score/3600,row.score/60%60);
+            else std::snprintf(value,sizeof value,"%d",row.score);
+            std::snprintf(panel.lines[i-first+1],40,"%u   %.15s   %s",i+1,name,value);
+        }
+    }
+};
+
+struct Results {
+    bool newBest=false, saveFailed=false;
+    enum Tab { Outcome, Scores, Stats };
+    struct Seat {
+        Tab tab=Outcome;
+        Rankings rankings{};
+        MenuInput input{};
+    } seats[4];
+
+    static bool retryAllowed(unsigned mode,ObjectiveState::Outcome result)
+    {
+        return mode==4 || mode==6 || mode==8 || (mode==7 && result==ObjectiveState::PlayersLost);
+    }
+
+    void draw(const Arcade &game,Roster &roster,unsigned i,unsigned key,
+              bool connected)
+    {
+        auto &seat=seats[i];
+        auto &panel=roster.pausePanel(i);
+        panel={};
+        panel.highlight=-1;
+        const unsigned mode=game.mode;
+        const auto result=roster.objectives().outcome;
+        const bool ranked=mode<=6;
+        const bool summary=mode>=6 || mode==4;
+        if (key&(Left|Right)) {
+            do {
+                seat.tab=Tab((seat.tab+((key&Left) ? 2 : 1))%3);
+            } while ((seat.tab==Scores && !ranked) || (seat.tab==Outcome && !summary));
+        }
+        auto &lines=panel.lines;
+        const auto &a=roster.actor(i);
+        const unsigned ticks=roster.completionTick();
+        auto clock=[&](unsigned row,const char *name,unsigned t) {
+            std::snprintf(lines[row],40,"%s   %u:%02u.%02u",name,t/3600,t/60%60,t%60*100/60);
+        };
+        if (seat.tab==Scores) {
+            seat.rankings.draw(panel,game,roster,i,key);
+        } else if (seat.tab==Stats) {
+            std::snprintf(lines[0],40,"< STATISTICS >");
+            std::snprintf(lines[1],40,"%s",game.profiles.name(i));
+            std::snprintf(lines[2],40,"Kills   %u",a.kills);
+            std::snprintf(lines[3],40,"Losses   %u",a.deaths);
+            clock(4,"Time",ticks);
+        } else if (mode==8) {
+            std::snprintf(lines[0],40,"< %s >",saveFailed ? "Complete - save failed" :
+                result==ObjectiveState::ChallengePassed ? "Completed" : "Failed");
+            std::snprintf(lines[1],40,"%.25s",game.scenario.title);
+            auto score=[&](unsigned row,const char *name,int value) {
+                char text[24];
+                game.scenario.format(text,sizeof text,value);
+                std::snprintf(lines[row],40,"%s   %s",name,text);
+            };
+            score(2,"Target",game.scenario.score().target);
+            score(3,"Your Score:",roster.challengeScore());
+            if (game.story.challengePassed(game.challenge))
+                score(4,newBest ? "New Best Score!" : "Best Score:",game.story.challengeBest(game.challenge));
+        } else if (mode==7) {
+            const auto &s=game.story;
+            const auto &m=s.missions[s.index];
+            std::snprintf(lines[0],40,"< %s >",saveFailed ? "Complete - save failed" :
+                result==ObjectiveState::MissionComplete ? "Level Completed" : "Game Over");
+            std::snprintf(lines[1],40,"%s",m.name);
+            clock(2,"Your Time:",ticks);
+            if (s.best(game.players)) clock(3,"Best Time:",s.best(game.players));
+            if (newBest) std::snprintf(lines[4],40,"New Best Time!");
+        } else {
+            std::snprintf(lines[0],40,"< %s >",mode==4 ? "ESCORT" : "LAST STAND");
+            const char *status=mode==4 ? (result==ObjectiveState::EscortArrived ? "DEFENDERS Win!" : "DEFENDERS Lose!") :
+                result==ObjectiveState::BasesLost ? "Bases Lost" :
+                result==ObjectiveState::TimeExpired ? "Time Expired" : "Game Over";
+            std::snprintf(lines[1],40,"%s",status);
+            clock(2,"Time",ticks);
+            if (result==ObjectiveState::EscortLost) std::snprintf(lines[3],40,"Escortee died");
+            else std::snprintf(lines[3],40,"Your Score:   %d",a.score);
+            std::snprintf(lines[4],40,"Kills   %u",a.kills);
+        }
+        std::snprintf(lines[5],40,"%s",!connected ? "Reconnect Player 1" :
+            i ? "Awaiting other players" : retryAllowed(mode,result) ? "A Restart    Y Quit" : "A Continue");
+    }
+
+    bool run(Display &video,Arcade &game,Session &session,Roster &roster)
+    {
+        logStage("round results");
+        session.pause(true);
+        if (game.mode<=5 && game.mode!=4) for (auto &s:seats) s.tab=Scores;
+        bool armed=false;
+        for (;;) {
+            setRunPhase("results",video.nextFrame());
+            const auto time=roster.begin();
+            if (session.dashboardRequested()) { game.dashboard=true; return false; }
+            if (!time.interfaceTicks) return false;
+            const auto &owner=session.input(0);
+            unsigned action=0;
+            const auto tick=pb_vbl_count();
+            for (unsigned i=0;i<game.players;++i) {
+                const unsigned key=seats[i].input.read(session.input(i),tick);
+                if (key&(Left|Right|Up|Down)) session.menuSound(140);
+                draw(game,roster,i,key,owner.attached);
+                if (!i) action=key;
+            }
+            if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr))
+                return false;
+            // A held gameplay button or controller reconnect must never restart a round.
+            constexpr unsigned exits=A|Y|B|BackButton;
+            if (!owner.attached) armed=false;
+            else if (!armed) armed=!(owner.held&exits);
+            else if (action&exits) {
+                game.retry=(action&A) && !(action&(Y|B|BackButton)) &&
+                    retryAllowed(game.mode,roster.objectives().outcome);
+                logStage(game.retry ? "results retry" : "results return to setup");
+                return true;
+            }
+        }
+    }
+};
+
 struct PauseMenu {
     enum Tab { Statistics, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
     struct Seat {
         Tab tab=Pause;
+        Rankings rankings{};
+        unsigned scroll=0;
         unsigned row=0;
         bool editing=false, confirming=false, unsaved=false;
         SignOn::Editor editor{};
@@ -805,7 +969,7 @@ struct PauseMenu {
     void draw(Arcade &game,Roster &roster,unsigned i)
     {
         auto &p=roster.pausePanel(i);
-        const auto &s=seats[i];
+        auto &s=seats[i];
         const auto &actor=roster.actor(i);
         p={};
         p.highlight=-1;
@@ -826,13 +990,9 @@ struct PauseMenu {
             std::snprintf(p.lines[3],40,"Losses   %u",actor.deaths);
             break;
         case Scores:
-            for (unsigned j=0;j<game.players;++j) {
-                const auto &a=roster.actor(j);
-                const auto &table=roster.scores();
-                if (a.teamRank<table.teamCount)
-                    std::snprintf(p.lines[j+1],40,"P%u    Rank %u    Score %d",j+1,
-                                  a.teamRank+1,table.teams[a.teamRank].score);
-            }
+            s.rankings.draw(p,game,roster,i,s.scroll);
+            s.scroll=0;
+            line(5,"Up / Down   Page");
             break;
         case Story:
             line(1,game.story.missions[game.story.index].name);
@@ -908,6 +1068,9 @@ struct PauseMenu {
                 } else if (back) {
                     if (s.tab==Pause && i==owner) resume=true;
                     else s.tab=Pause;
+                } else if (s.tab==Scores && (k&(Up|Down))) {
+                    s.scroll=k;
+                    move=true;
                 } else if (k&(Left|Right)) {
                     do { s.tab=Tab((s.tab+((k&Left)?Count-1:1))%Count); }
                     while (!visible(s.tab,game.mode));
@@ -1142,12 +1305,17 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         }
         if (pause.tick(game,session,roster,keys)) break;
     }
+    Results results;
     notice="Start Game";
     if (game.mode==8) {
         const auto result=roster.objectives().outcome;
         if (result==ObjectiveState::ChallengePassed) {
+            const bool passed=game.story.challengePassed(game.challenge);
+            const int previous=game.story.challengeBest(game.challenge);
             const bool saved=game.story.passChallenge(game.challenge,roster.challengeScore(),
                                                       game.scenario.score().compare);
+            results.saveFailed=!saved;
+            results.newBest=saved && (!passed || game.story.challengeBest(game.challenge)!=previous);
             notice=saved ? "Challenge Complete" : "Complete - save failed";
         } else if (result==ObjectiveState::ChallengeFailed) notice="Challenge Failed";
         n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u\n",
@@ -1156,7 +1324,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     }
     if (story) {
         if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
+            const unsigned previous=game.story.best(game.players);
             const bool saved=game.story.complete(game.players,elapsed);
+            results.saveFailed=!saved;
+            results.newBest=saved && (!previous || elapsed<previous);
             notice=saved ? "Mission Complete" : "Complete - save failed";
             n=std::snprintf(line,sizeof line,"[TS:story] level=%u difficulty=%u players=%u ticks=%u best=%u saved=%u\n",
                             setup.number,setup.rules.difficulty,game.players,elapsed,game.story.best(game.players),unsigned(saved));
@@ -1167,6 +1338,13 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
                         setup.number,setup.rules.mode,unsigned(roster.objectives().outcome),
                         events.lastActor,events.lastItem,events.deliveries);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
+        n=std::snprintf(line,sizeof line,"[TS:results] ticks=%u bestChanged=%u saveFailed=%u teams=%u actors=%u\n",
+                        roster.completionTick(),unsigned(results.newBest),unsigned(results.saveFailed),
+                        roster.scores().teamCount,roster.size());
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        return results.run(video,game,session,roster);
+    }
     return true;
 }
 }
@@ -1179,9 +1357,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-43-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-44-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-43-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-44-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -1221,8 +1399,14 @@ int title()
     game.profiles.load(storage);
     while (configure(video,mixer,game,first,notice)) {
         first=false;
-        if (!play(video,mixer,game,notice)) notice="Match failed - retry";
-        if (game.dashboard) return 0;
+        do {
+            game.retry=false;
+            if (!play(video,mixer,game,notice)) {
+                if (game.dashboard) return 0;
+                notice="Match failed - retry";
+                break;
+            }
+        } while (game.retry);
     }
     return game.dashboard ? 0 : 1;
 }
