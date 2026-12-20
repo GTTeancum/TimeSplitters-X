@@ -14,6 +14,15 @@ constexpr const char *slots[]={
 };
 }
 
+bool Campaign::saveAV(const AVSettings &settings)
+{
+    if (!settings.valid()) return false;
+    if (!avDirty && settings==record.av) return true;
+    record.av=settings;
+    avDirty=true;
+    return save();
+}
+
 bool WeaponSettings::valid() const
 {
     if (selected>9 || armed>1) return false;
@@ -54,7 +63,8 @@ uint32_t Campaign::Record::digest() const
     auto bytes=reinterpret_cast<const unsigned char *>(this);
     const auto length=format==0x31535354 ? offsetof(Record,passed) :
                       format==0x32535354 ? offsetof(Record,bots) :
-                      format==0x33535354 ? offsetof(Record,weapons) : offsetof(Record,checksum);
+                      format==0x33535354 ? offsetof(Record,weapons) :
+                      format==0x34535354 ? offsetof(Record,av) : offsetof(Record,checksum);
     for (unsigned i=0;i<length;++i) h=(h^bytes[i])*16777619u;
     return h;
 }
@@ -71,10 +81,17 @@ bool Campaign::readProgress()
         Record next{};
         const auto bytes=std::fread(&next,1,sizeof next,f);
         static_assert(sizeof(BotSettings)==64 && offsetof(Record,bots)==336);
-        static_assert(offsetof(Record,weapons)==400 && sizeof(Record)==412);
+        static_assert(offsetof(Record,weapons)==400 && offsetof(Record,av)==408 && sizeof(Record)==420);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         bool valid=exact && bytes==sizeof next && next.bots.valid() && next.weapons.valid() &&
-                   next.format==record.format && next.checksum==next.digest();
+                   next.format==record.format && next.av.valid() && next.checksum==next.digest();
+        if (exact && bytes==offsetof(Record,av)+4 && next.format==0x34535354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,&next.av,sizeof checksum);
+            valid=checksum==next.digest() && next.bots.valid() && next.weapons.valid();
+            next.av=AVSettings{};
+            next.format=record.format;
+        }
         // The first save format ended with its checksum after the time table.
         if (exact && bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
             valid=next.passed==next.digest();
@@ -175,6 +192,7 @@ bool Campaign::save()
     bool ok=std::fwrite(&next,sizeof next,1,f)==1;
     if (std::fclose(f) || !ok) return false;
     record=next;
+    avDirty=false;
     return true;
 }
 

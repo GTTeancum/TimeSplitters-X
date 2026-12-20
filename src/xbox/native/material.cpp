@@ -174,6 +174,12 @@ void writeRaster(uint32_t *&p,uint32_t &raster,const Pass &pass)
 void writeClip(uint32_t *&p,uint32_t &clipX,uint32_t &clipY,Clip clip)
 {
     clip=clip.raster();
+    // A narrow portal can slide entirely off the output. Park its window
+    // outside the surface instead of encoding a negative inclusive end.
+    if (clip.left>=clip.right) {
+        clip.left=int(outputMode.width);
+        clip.right=clip.left+1;
+    }
     const uint32_t x = uint32_t(clip.left) | (uint32_t(clip.right-1) << 16);
     const uint32_t y = uint32_t(clip.top) | (uint32_t(clip.bottom-1) << 16);
     if (x != clipX || y != clipY) {

@@ -157,7 +157,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
     for (unsigned i=0;i<scene.count;++i) cues[total++]=scene.sources[i].cue;
     stage("samples");
-    if (!audio.preload(cues.get(),total,sound.budget)) return false;
+    if (!audio.preload(cues.get(),sound.effects>0 ? total : 0,sound.budget)) return false;
     char selection[96];
     const int length=std::snprintf(selection,sizeof selection,
         "[TS:assets] foregroundMask=%08x npcOnlyMask=%08x\n",
@@ -165,10 +165,10 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (length>0 && unsigned(length)<sizeof selection) xboxLogWrite(selection,unsigned(length));
     const unsigned tune = match.map().tune();
     stage("music");
-    if (tune && !audio.music(tune,sound.music)) return false;
+    if (tune && sound.music>0 && !audio.music(tune,sound.music)) return false;
     stage("roster");
     gain = sound.effects;
-    for (unsigned i=0;i<scene.count;++i) {
+    if (gain>0) for (unsigned i=0;i<scene.count;++i) {
         const auto &s=scene.sources[i];
         if (!audio.ambience(s.cue,gain,match.local(),s.position,s.range,s.tracked)) ++counters.missedCues;
     }
@@ -544,12 +544,12 @@ FrameTime Session::step()
 
 void Session::effect(unsigned cue)
 {
-    if (!audio.event(cue,gain,match.local(),nullptr)) ++counters.missedCues;
+    if (gain>0 && !audio.event(cue,gain,match.local(),nullptr)) ++counters.missedCues;
 }
 
 void Session::effectAt(unsigned cue,Point position)
 {
-    if (!audio.event(cue,gain,match.local(),&position)) ++counters.missedCues;
+    if (gain>0 && !audio.event(cue,gain,match.local(),&position)) ++counters.missedCues;
 }
 
 void Session::countdownCue(unsigned cue)

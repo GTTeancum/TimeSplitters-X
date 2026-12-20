@@ -215,11 +215,12 @@ struct Fence {
 };
 struct FrontSound {
     Audio &audio;
+    AVSettings settings;
     unsigned cues=0, failed=0;
     bool start(unsigned tune)
     {
         constexpr uint16_t ids[]={140,141,142};
-        if (!audio.open() || !audio.preload(ids,3,512u<<10) || !audio.music(tune,.5f)) {
+        if (!audio.open() || !audio.preload(ids,3,512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
             logStage("front audio failed");
             return false;
         }
@@ -232,7 +233,7 @@ struct FrontSound {
                            buttons&(Up|Down|Left|Right) ? 140 : 0;
         if (!cue) return;
         ++cues;
-        if (!audio.menuCue(cue,1.f)) ++failed;
+        if (!audio.menuCue(cue,settings.effectsGain())) ++failed;
     }
     ~FrontSound()
     {
@@ -477,6 +478,63 @@ struct CharacterSelection {
     }
 };
 
+struct AVMenu {
+    unsigned row=0;
+
+    bool tick(FrontSound &sound,unsigned key,Menu &menu)
+    {
+        auto &v=sound.settings;
+        if (key&(B|BackButton|Y) || (row==5 && (key&A))) return true;
+        if (key&(Up|Down)) {
+            do { row=(row+((key&Up) ? 5 : 1))%6; }
+            while ((row==1 && !v.music) || (row==3 && !v.sound));
+        } else {
+            const int step=key&Left ? -1 : key&Right ? 1 : 0;
+            const bool change=step || (key&A);
+            const float before=v.musicGain();
+            if (row==0 && change) v.music^=1;
+            if (row==2 && change) v.sound^=1;
+            if (row==1 || row==3) {
+                auto &level=row==1 ? v.musicVolume : v.soundVolume;
+                if ((step<0 && level) || (step>0 && level<16)) level+=step;
+            }
+            if (row==4) {
+                if (key&X) v.screenX=0;
+                else if ((step<0 && v.screenX>-64) || (step>0 && v.screenX<64)) v.screenX+=step;
+                outputMode.screenX=v.screenX;
+            }
+            if (v.musicGain()!=before) sound.audio.musicLevel(.5f*v.musicGain());
+        }
+        menu.calibrating=row==4;
+        menu.rows=8;
+        menu.row=row+1;
+        auto &label=menu.labels;
+        std::snprintf(label[0],48,"Audio / Video Options");
+        std::snprintf(label[1],48,"Music     < %s >",v.music ? "On" : "Off");
+        auto volume=[](char *out,const char *name,bool enabled,unsigned value) {
+            if (enabled) std::snprintf(out,48,"%s volume    < %u / 16 >",name,value);
+            else std::snprintf(out,48,"%s volume    -",name);
+        };
+        volume(label[2],"Music",v.music,v.musicVolume);
+        std::snprintf(label[3],48,"Sound     < %s >",v.sound ? "On" : "Off");
+        volume(label[4],"Sound",v.sound,v.soundVolume);
+        std::snprintf(label[5],48,"Screen Adjust    < %d >",int(v.screenX));
+        std::snprintf(label[6],48,"Exit");
+        std::snprintf(label[7],48,"%s",row==4 ? "X Center    Y Back" : "Left / Right    Y Back");
+        return false;
+    }
+};
+
+void logAV(const AVSettings &v,const char *storage)
+{
+    char line[160];
+    const int length=std::snprintf(line,sizeof line,
+        "[TS:av] music=%u musicVolume=%u sound=%u soundVolume=%u screenX=%d pixels=%d storage=%s\n",
+        unsigned(v.music),unsigned(v.musicVolume),unsigned(v.sound),unsigned(v.soundVolume),
+        int(v.screenX),outputMode.shift(),storage);
+    if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+}
+
 struct LifetimeView {
     struct Page { unsigned category=0, sheet=0; } pages[4]{};
 
@@ -614,7 +672,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         }
         logStage("boot notice displayed");
     }
-    FrontSound sound{audio};
+    FrontSound sound{audio,game.story.av()};
+    AVMenu avMenu{};
     if (!sound.start(tune)) return false;
     const unsigned opened=pb_vbl_count();
     MenuInput navigation[4]{};
@@ -624,7 +683,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     BotEditor editor{};
     WeaponEditor weapons{};
     LifetimeView history{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Statistics };
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Statistics, AudioVideo };
     Page page=title ? Count : Setup;
     bool reconnecting=false;
     unsigned choice=0;
@@ -640,6 +699,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         audio.service();
         menu.ticks=pb_vbl_count()-opened;
         menu.title=page==Count;
+        menu.calibrating=false;
         menu.seats=menu.available=menu.rows=0;
         menu.brief=nullptr;
         auto &label=menu.labels;
@@ -652,7 +712,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         for (unsigned i=0;i<game.players;++i) connected&=pads.get(game.ports[i]).attached;
         unsigned key=keys[owner];
         const bool back=key&(BackButton|B|Y);
-        if (page!=Count && connected && !reconnecting) {
+        if (page!=Count && page!=AudioVideo && connected && !reconnecting) {
             unsigned feedback=key;
             if (page==SignIn || page==Characters || page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
@@ -689,10 +749,16 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.rows=1;
             menu.row=0;
             std::snprintf(label[0],48,"Reconnect Controller");
+            const bool adjusting=page==AudioVideo;
             if (!connected && back) page=Count;
             if (!pads.get(owner).attached)
                 for (unsigned i=0;i<4;++i)
                     if (keys[i]&StartButton) { page=Count; break; }
+            if (adjusting && page==Count) {
+                sound.settings=game.story.av();
+                outputMode.screenX=sound.settings.screenX;
+                audio.musicLevel(.5f*sound.settings.musicGain());
+            }
         } else if (page==SignIn) {
             bool cancel=false;
             if (game.profiles.tick(keys,game.ports,game.players,cancel)) {
@@ -731,15 +797,31 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 video.resetMeasurements();
                 return true;
             }
+        } else if (page==AudioVideo) {
+            const bool done=avMenu.tick(sound,key,menu);
+            sound.input(key);
+            if (done) {
+                const bool saved=game.story.saveAV(sound.settings);
+                logAV(sound.settings,saved ? "ready" : "unsaved");
+                error=saved ? nullptr : "Options unsaved";
+                page=Type;
+                continue;
+            }
         } else if (page==Statistics) {
             if (back) { page=Type; continue; }
             history.draw(menu,game,keys);
         } else if (page==Type) {
-            if (key&(Up|Down)) { choice=(choice+((key&Up)?3:1))%4; error=nullptr; }
+            if (key&(Up|Down)) { choice=(choice+((key&Up)?4:1))%5; error=nullptr; }
             if (back) {
                 game.profiles.reset();
                 page=SignIn;
             } else if (key&A) {
+                if (choice==4) {
+                    avMenu={};
+                    page=AudioVideo;
+                    error=nullptr;
+                    continue;
+                }
                 if (choice==3) {
                     history={};
                     page=Statistics;
@@ -767,12 +849,13 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 }
             }
             menu.row=choice;
-            menu.rows=error ? 5 : 4;
+            menu.rows=error ? 6 : 5;
             std::snprintf(label[0],48,"STORY");
             std::snprintf(label[1],48,"ARCADE");
             std::snprintf(label[2],48,"CHALLENGE");
             std::snprintf(label[3],48,"View Statistics");
-            if (error) std::snprintf(label[4],48,"%s",error);
+            std::snprintf(label[4],48,"Audio / Video Options");
+            if (error) std::snprintf(label[5],48,"%s",error);
             if (page==Setup) {
                 menu.row=game.mode>6 ? 1 : 0;
                 continue;
@@ -1319,7 +1402,8 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     Roster roster(session);
     Events events{};
     Fence fence{video};
-    SessionSound sound{nullptr,0,4u<<20,1,1};
+    const auto &av=game.story.av();
+    SessionSound sound{nullptr,0,4u<<20,av.effectsGain(),av.musicGain()};
     char line[224];
     int n=std::snprintf(line,sizeof line,"[TS:load] level=%u mode=%u players=%u bots=%u\n",
                         setup.number,setup.rules.mode,game.players,size-game.players);
@@ -1486,9 +1570,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-46-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-47-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-46-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-47-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -1525,6 +1609,8 @@ int title()
     bool first=true;
     const bool storage=game.story.readProgress();
     const char *notice=storage ? "Start Game" : "Save unavailable";
+    outputMode.screenX=game.story.av().screenX;
+    logAV(game.story.av(),storage ? "ready" : "unavailable");
     game.profiles.load(storage);
     while (configure(video,mixer,game,first,notice)) {
         first=false;

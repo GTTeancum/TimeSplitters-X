@@ -42,6 +42,7 @@ Clip handRegion(const Camera &camera,const LocalBounds &box,const Matrix *poses,
 
 bool clearDepth(Commands &out,Clip clip)
 {
+    if (clip.left>=clip.right || clip.top>=clip.bottom) return true;
     if (!out.reserve(24)) return false;
     const unsigned channel=uint32_t(SUBCH_3D)<<13;
     *out.cursor++=(16u<<18)|channel|NV097_SET_WINDOW_CLIP_HORIZONTAL;

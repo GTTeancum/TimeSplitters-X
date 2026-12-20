@@ -118,6 +118,7 @@ bool Geometry::setView(Commands &out, const View &view)
     if (!out.fits(30)) return false;
     Float4 viewport[] = {view.scale, view.bias};
     for (auto &v:viewport) { v.x*=outputMode.x; v.y*=outputMode.y; }
+    viewport[1].x+=outputMode.shift();
     constants(out, 28, viewport, 2);
     constants(out, 89, view.projectionView.rows, 4);
     return true;
@@ -320,7 +321,7 @@ bool Geometry::beginStreaks(Commands &out,const View &view,float zoom)
     const Float4 camera[]={
         {view.scale.x,view.scale.y,-32767,0},
         {view.bias.x,view.bias.y,32768,256},
-        {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{outputMode.x,outputMode.height/224.f,-.5f,-.5f},
+        {zoom,.00001f,32767,0},{1,224.f/480,1,.5f},{outputMode.x,outputMode.height/224.f,outputMode.shift()-.5f,-.5f},
         {},{1.1f,30,5,1.e-20f}
     };
     constants(out,16,camera,7);
@@ -397,7 +398,7 @@ bool Geometry::radarFan(Commands &out,const SpriteVertex *fan,ConstantPacket &pa
     constexpr unsigned payload=18*7;
     if (!out.reserve(11+payload+5+3)) return false;
     const Float4 viewport[]={{radius*outputMode.y,radius*(outputMode.height/224.f),1,1},
-                             {x*outputMode.y-.5f,y*(outputMode.height/224.f)-.5f,0,0}};
+                             {x*outputMode.y+outputMode.shift()-.5f,y*(outputMode.height/224.f)-.5f,0,0}};
     constants(out,28,viewport,2);
     packet.shared=true;
     return sharedCommands(out,&packet,payload+5,[&] {
@@ -477,7 +478,7 @@ bool Geometry::overlay(Commands &out,bool gameplay)
 {
     if (!out.reserve(52)) return false;
     const Float4 identity[] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
-    const Float4 screen[] = {{gameplay ? outputMode.y : outputMode.x,outputMode.height/224.f,1,1},{-0.5f,-0.5f,0,0}};
+    const Float4 screen[] = {{gameplay ? outputMode.y : outputMode.x,outputMode.height/224.f,1,1},{outputMode.shift()-.5f,-0.5f,0,0}};
     constants(out,89,identity,4);
     constants(out,28,screen,2);
     spriteLayout(out);

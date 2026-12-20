@@ -18,7 +18,7 @@ struct Menu {
     static bool boot(Commands &out,const Camera &camera,unsigned,void *context);
     Layer layers[20];
     unsigned ticks;
-    bool title;
+    bool title, calibrating=false;
     unsigned row, rows;
     char labels[10][48];
     const char *brief=nullptr;

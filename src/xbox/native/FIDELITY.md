@@ -9,7 +9,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
-| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Attract mode, full transitions, credits, options and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
+| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Attract mode, full transitions, credits and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Build 36 adds custom mappings, lookahead and pickup policy. Controller and save validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
@@ -338,5 +338,28 @@ Check the lifetime log, sign-on migration, display fit, deletion and reuse,
 failed writes, restart, profile order and reload after reboot during play.
 No live save files have been used to verify these changes.
 
-Build 46 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Audio / Video Options in build 47
+
+The six menu records at 0x353c18 select music, music volume, sound,
+sound volume, horizontal Screen Adjust and Exit. Volume runs from 0 to
+16 with a default of 16. Muting a source skips its slider and retains
+its setting. The front end keeps its track running for live preview at
+half the gameplay gain. Muted gameplay skips music streaming or sample
+loading independently. Muting sound also silences pause and menu cues.
+The unused four-channel string has no entry in this menu.
+
+Screen Adjust uses the original range of -64 to +64 logical pixels.
+X centers the picture. The native guide and center shortcut are adaptations.
+Viewport constants, clips, depth clears, streaks, HUD and radar shift at
+the output boundary. The logical cameras and physical video timings stay
+fixed. Exit or Back stores settings in the 420-byte TSS5 campaign record.
+The four prior formats default to centered output with audio enabled.
+The AV log includes levels, logical offset, output pixels and storage status.
+
+Verify audible preview, muting, four-player spatial sound, persistence,
+edge clipping and HUD alignment at both resolutions in the integrated
+pass. Exact calibration artwork and original analog output alignment
+have not been verified.
+
+Build 47 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

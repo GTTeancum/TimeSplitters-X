@@ -60,7 +60,7 @@ public:
                ItemNotify notify, void *context, const ControlProfile *controls = nullptr);
     void pause(bool enabled);
     void menuSound(unsigned cue) {
-        if (!audio.menuCue(cue,gain)) ++counters.missedCues;
+        if (gain>0 && !audio.menuCue(cue,gain)) ++counters.missedCues;
     }
     void changeControls(unsigned i,ControlProfile settings) {
         settings.port=profiles[i].port;

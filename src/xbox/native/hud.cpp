@@ -478,6 +478,14 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     image(4,cx+128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
     b.flush();
     b.blend=Blend::Alpha;
+    if (m.calibrating) {
+        // Keep the guide in the same logical space as the picture being adjusted.
+        constexpr unsigned white=0x7fffffff, gold=0x7fffc040;
+        for (int x:{2,634}) b.rect(x,2,4,220,white,white);
+        for (int y:{2,220}) b.rect(2,y,636,2,white,white);
+        for (int y:{4,202}) b.rect(318,y,4,18,gold,gold);
+        for (int x:{6,598}) b.rect(x,111,36,2,gold,gold);
+    }
     if (m.seats) {
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];

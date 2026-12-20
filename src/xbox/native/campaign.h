@@ -28,9 +28,24 @@ struct WeaponSettings {
     uint8_t selected=1, custom[5]{}, armed=1, reserved=0;
     bool valid() const;
 };
+struct AVSettings {
+    uint8_t music=1, musicVolume=16, sound=1, soundVolume=16;
+    int8_t screenX=0;
+    uint8_t reserved[3]{};
+    bool valid() const {
+        return music<=1 && sound<=1 && musicVolume<=16 && soundVolume<=16 &&
+               screenX>=-64 && screenX<=64;
+    }
+    float musicGain() const { return music ? musicVolume/16.f : 0.f; }
+    float effectsGain() const { return sound ? soundVolume/16.f : 0.f; }
+    bool operator==(const AVSettings &) const = default;
+};
+
 struct Campaign {
     Mission missions[9]{};
     unsigned index=0, difficulty=0, lead=0;
+    const AVSettings &av() const { return record.av; }
+    bool saveAV(const AVSettings &settings);
     const BotSettings &bots() const { return record.bots; }
     const WeaponSettings &weapons() const { return record.weapons; }
     bool saveWeapons(const WeaponSettings &settings);
@@ -46,16 +61,17 @@ struct Campaign {
     unsigned best(unsigned players) const { return record.times[players-1][index][difficulty]; }
 private:
     struct Record {
-        uint32_t format=0x34535354, generation=0;
+        uint32_t format=0x35535354, generation=0;
         uint32_t times[2][9][3]{};
         uint32_t passed=0;
         int32_t scores[27]{};
         BotSettings bots{};
         WeaponSettings weapons{};
+        AVSettings av{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } record;
-    bool mounted=false;
+    bool mounted=false, avDirty=false;
     bool save();
 };
 }

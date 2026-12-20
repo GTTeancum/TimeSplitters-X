@@ -7,7 +7,12 @@ namespace tsx {
 struct OutputMode {
     unsigned width=640, height=480;
     float x=1, y=1;
-    int column(int n) const { return n*int(width)/640; }
+    int screenX=0;
+    int shift() const { return screenX*int(width)/640; }
+    int column(int n) const {
+        const int x=(n+screenX)*int(width)/640;
+        return x<0 ? 0 : x>int(width) ? int(width) : x;
+    }
     int row(int n) const { return (n*int(height)+240)/480; }
 };
 inline OutputMode outputMode;

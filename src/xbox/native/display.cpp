@@ -550,6 +550,19 @@ bool Display::begin(uint32_t color)
     const uint32_t rgb565 = ((color>>8)&0xf800) | ((color>>5)&0x07e0) | ((color>>3)&31);
     *p++ = rgb565 | (rgb565<<16);
     *p++ = 0xf3;
+    // Screen Adjust exposes a strip beyond the logical picture. Clear
+    // only that strip to black on levels with a non-black sky color.
+    const int shift=outputMode.shift();
+    if (shift && rgb565) {
+        const unsigned edge=shift>0 ? 0 : outputMode.width+shift;
+        const unsigned end=shift>0 ? unsigned(shift) : outputMode.width;
+        set(p,NV097_SET_CLEAR_RECT_HORIZONTAL,edge|((end-1)<<16));
+        method(p,NV097_SET_ZSTENCIL_CLEAR_VALUE,3);
+        *p++=0;
+        *p++=0;
+        *p++=0xf0;
+        set(p,NV097_SET_CLEAR_RECT_HORIZONTAL,(outputMode.width-1)<<16);
+    }
     // Start the full-resolution clears while the CPU builds the first view.
     flush();
     return acquire(1024);

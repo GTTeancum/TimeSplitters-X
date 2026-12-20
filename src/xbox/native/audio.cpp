@@ -346,7 +346,9 @@ bool Audio::preload(const uint16_t *ids, unsigned count, unsigned budget)
     if (!mixer || (count && !ids)) return false;
     auto &m = *mixer;
     m.reset();
-    if (count) m.stats = {};
+    // A muted level starts a fresh report with an empty cue list.
+    // Only the null release call preserves the outgoing segment totals.
+    if (ids) m.stats = {};
     // Count each shared sample once before reserving memory.
     unsigned bytes = 0;
     for (unsigned i=0; i<count; ++i) {
