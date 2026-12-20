@@ -3,6 +3,16 @@
 
 namespace tsx {
 struct Menu;
+class Roster;
+
+// Per-mode totals, never saved as percentages. Overall combines the three
+// records before dividing, keeping short and long sessions weighted correctly.
+struct Lifetime {
+    uint32_t games=0, ticks=0, kills=0, losses=0, bestLife=0, bestThree=0, bestSpree=0;
+    uint32_t completed=0, fired=0, connected=0, head=0, body=0, arms=0, legs=0;
+    uint32_t glass=0, centimetres=0, held[33]{}, character[80]{}, earned[2]{};
+    void merge(const Lifetime &other);
+};
 
 class SignOn {
     struct LegacyProfile {
@@ -34,8 +44,9 @@ public:
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x354e5354, generation=0;
+        uint32_t format=0x364e5354, generation=0;
         Profile entries[16]{};
+        Lifetime history[16][3]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -54,6 +65,8 @@ private:
 public:
     const char *name(unsigned player) const;
     unsigned character(unsigned player) const;
+    bool record(Roster &roster,unsigned mode);
+    Lifetime totals(unsigned player,unsigned category) const;
     bool rememberCharacters(const unsigned *choices,unsigned count);
     void load(bool mounted);
     void reset();

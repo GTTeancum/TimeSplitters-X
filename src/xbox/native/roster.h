@@ -172,7 +172,8 @@ struct RoundStats {
 };
 
 struct PlayerStats {
-    unsigned held[33]{};
+    unsigned held[33]{}, earned[2]{}, glass=0;
+    float metres=0;
     const char *awards[3]{};
     unsigned favorite() const {
         unsigned best=0;
@@ -316,7 +317,7 @@ class Roster {
     bool assist(unsigned slot,Point origin,Point &direction);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
-    unsigned hitGlass(Point from,Point to,float power,bool crossing=false);
+    unsigned hitGlass(Point from,Point to,float power,unsigned source,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
     void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted);
     void scoreRound();

@@ -477,6 +477,84 @@ struct CharacterSelection {
     }
 };
 
+struct LifetimeView {
+    struct Page { unsigned category=0, sheet=0; } pages[4]{};
+
+    void draw(Menu &menu,const Arcade &game,const unsigned *keys)
+    {
+        constexpr const char *categories[]={"Overall","Story","Arcade","Challenge"};
+        menu.seats=game.players;
+        for (unsigned i=0;i<game.players;++i) {
+            const unsigned k=keys[game.ports[i]];
+            auto &page=pages[i];
+            if (k&(Left|Right)) page.category=(page.category+((k&Left) ? 3 : 1))%4;
+            if (k&(Up|Down)) page.sheet=(page.sheet+((k&Up) ? 4 : 1))%5;
+            auto &panel=menu.panels[i];
+            panel={};
+            panel.highlight=panel.key=-1;
+            auto &lines=panel.lines;
+            const auto t=game.profiles.totals(i,page.category);
+            auto number=[&](unsigned row,const char *label,unsigned value) {
+                std::snprintf(lines[row],40,"%s   %u",label,value);
+            };
+            auto percent=[&](unsigned row,const char *label,unsigned value,unsigned total) {
+                if (total) std::snprintf(lines[row],40,"%s   %u%%",label,
+                    unsigned(100.0*value/total));
+                else std::snprintf(lines[row],40,"%s   N/A",label);
+            };
+            std::snprintf(lines[0],40,"< %s >   %u/5",categories[page.category],page.sheet+1);
+            std::snprintf(lines[5],40,"%.12s   %s",game.profiles.name(i),i ? "Up/Down" : "Up/Down   Y Back");
+            switch (page.sheet) {
+            case 0: {
+                number(1,"Total games",t.games);
+                const unsigned seconds=t.ticks/60;
+                std::snprintf(lines[2],40,"Played   %u:%02u:%02u",seconds/3600,seconds/60%60,seconds%60);
+                number(3,"Total kills",t.kills);
+                number(4,"Total losses",t.losses);
+                break;
+            }
+            case 1:
+                number(1,"Kills without dying",t.bestLife);
+                number(2,"Kills in 3 seconds",t.bestThree);
+                number(3,"Longest spree",t.bestSpree);
+                if (page.category==1 || page.category==3)
+                    percent(4,"Success rate",t.completed,t.games);
+                else number(4,"Bullets on target",t.connected);
+                break;
+            case 2: {
+                unsigned character=0, gun=0, awards=0;
+                for (unsigned j=1;j<80;++j) if (t.character[j]>t.character[character]) character=j;
+                for (unsigned j=1;j<33;++j) if (t.held[j]>t.held[gun]) gun=j;
+                for (auto bits:t.earned) while (bits) { ++awards; bits&=bits-1; }
+                const char *name=game.characterName(character);
+                std::snprintf(lines[1],40,"Character   %.18s",t.character[character] && *name ? name : "None");
+                std::snprintf(lines[2],40,"Weapon   %.19s",!t.held[gun] ? "None" :
+                              gun ? game.weaponNames[gun-1] : "Unarmed");
+                number(3,"Awards earned",awards);
+                number(4,"Bullets fired",t.fired);
+                break;
+            }
+            case 3:
+                percent(1,"Accuracy",t.connected,t.fired);
+                percent(2,"Head shots",t.head,t.connected);
+                percent(3,"Body shots",t.body,t.connected);
+                percent(4,"Arm shots",t.arms,t.connected);
+                break;
+            case 4: {
+                percent(1,"Leg shots",t.legs,t.connected);
+                number(2,"Glass panes broken",t.glass);
+                const double miles=t.centimetres/160934.4;
+                const unsigned distance=unsigned(miles*100);
+                std::snprintf(lines[3],40,"Distance   %u.%02u miles",distance/100,distance%100);
+                const unsigned speed=t.ticks ? unsigned(miles*2160000/t.ticks) : 0;
+                std::snprintf(lines[4],40,"Average   %u.%u mph",speed/10,speed%10);
+                break;
+            }
+            }
+        }
+    }
+};
+
 bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *notice)
 {
     Textures art;
@@ -545,7 +623,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     CharacterSelection selection{};
     BotEditor editor{};
     WeaponEditor weapons{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons };
+    LifetimeView history{};
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Statistics };
     Page page=title ? Count : Setup;
     bool reconnecting=false;
     unsigned choice=0;
@@ -575,7 +654,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         const bool back=key&(BackButton|B|Y);
         if (page!=Count && connected && !reconnecting) {
             unsigned feedback=key;
-            if (page==SignIn || page==Characters)
+            if (page==SignIn || page==Characters || page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
             sound.input(feedback);
         }
@@ -652,12 +731,22 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 video.resetMeasurements();
                 return true;
             }
+        } else if (page==Statistics) {
+            if (back) { page=Type; continue; }
+            history.draw(menu,game,keys);
         } else if (page==Type) {
-            if (key&(Up|Down)) { choice=(choice+((key&Up)?2:1))%3; error=nullptr; }
+            if (key&(Up|Down)) { choice=(choice+((key&Up)?3:1))%4; error=nullptr; }
             if (back) {
                 game.profiles.reset();
                 page=SignIn;
             } else if (key&A) {
+                if (choice==3) {
+                    history={};
+                    page=Statistics;
+                    error=nullptr;
+                    logStage("view lifetime statistics");
+                    continue;
+                }
                 if (!choice && game.players>2) error="Story requires 1 or 2 players";
                 else if (choice==2 && game.players!=1) error="Challenge requires 1 player";
                 else if (choice==2 && !game.story.challengeUnlocked(game.challenge)) error="Challenge locked";
@@ -678,11 +767,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 }
             }
             menu.row=choice;
-            menu.rows=error ? 4 : 3;
+            menu.rows=error ? 5 : 4;
             std::snprintf(label[0],48,"STORY");
             std::snprintf(label[1],48,"ARCADE");
             std::snprintf(label[2],48,"CHALLENGE");
-            if (error) std::snprintf(label[3],48,"%s",error);
+            std::snprintf(label[3],48,"View Statistics");
+            if (error) std::snprintf(label[4],48,"%s",error);
             if (page==Setup) {
                 menu.row=game.mode>6 ? 1 : 0;
                 continue;
@@ -860,7 +950,7 @@ struct StatPages {
 };
 
 struct Results {
-    bool newBest=false, saveFailed=false;
+    bool newBest=false, saveFailed=false, profileFailed=false;
     enum Tab { Outcome, Scores, Stats, Awards };
     struct Seat {
         Tab tab=Outcome;
@@ -940,6 +1030,7 @@ struct Results {
             else std::snprintf(lines[3],40,"Your Score:   %d",a.score);
             std::snprintf(lines[4],40,"Kills   %u",a.kills);
         }
+        if (profileFailed) std::snprintf(lines[4],40,"Statistics unsaved");
         std::snprintf(lines[5],40,"%s",!connected ? "Reconnect Player 1" :
             i ? "Awaiting other players" : retryAllowed(mode,result) ? "A Restart    Y Quit" : "A Continue");
     }
@@ -947,8 +1038,9 @@ struct Results {
     bool run(Display &video,Arcade &game,Session &session,Roster &roster)
     {
         logStage("round results");
-        roster.assignAwards();
         session.pause(true);
+        roster.assignAwards();
+        profileFailed=!game.profiles.record(roster,game.mode);
         if (game.mode<=5 && game.mode!=4) for (auto &s:seats) s.tab=Scores;
         bool armed=false;
         for (;;) {
@@ -1394,9 +1486,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-45-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-46-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-45-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-46-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

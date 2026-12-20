@@ -1,0 +1,91 @@
+#include "signon.h"
+#include "roster.h"
+#include "../xbox_log.h"
+#include <algorithm>
+#include <cstdio>
+
+namespace tsx {
+namespace {
+void add(uint32_t &total,uint32_t value)
+{
+    total+=std::min(value,UINT32_MAX-total);
+}
+}
+
+void Lifetime::merge(const Lifetime &other)
+{
+    add(games,other.games);
+    add(ticks,other.ticks);
+    add(kills,other.kills);
+    add(losses,other.losses);
+    add(completed,other.completed);
+    bestLife=std::max(bestLife,other.bestLife);
+    bestThree=std::max(bestThree,other.bestThree);
+    bestSpree=std::max(bestSpree,other.bestSpree);
+    add(fired,other.fired);
+    add(connected,other.connected);
+    add(head,other.head);
+    add(body,other.body);
+    add(arms,other.arms);
+    add(legs,other.legs);
+    add(glass,other.glass);
+    add(centimetres,other.centimetres);
+    for (unsigned i=0;i<33;++i) add(held[i],other.held[i]);
+    for (unsigned i=0;i<80;++i) add(character[i],other.character[i]);
+    for (unsigned i=0;i<2;++i) earned[i]|=other.earned[i];
+}
+
+Lifetime SignOn::totals(unsigned player,unsigned category) const
+{
+    Lifetime sum{};
+    if (player>=4 || seat[player].page!=Ready || category>3) return sum;
+    const auto &history=bank.history[seat[player].index];
+    if (category) return history[category-1];
+    for (const auto &entry:history) sum.merge(entry);
+    return sum;
+}
+
+bool SignOn::record(Roster &roster,unsigned mode)
+{
+    const auto result=roster.objectives().outcome;
+    const unsigned players=roster.playerCount();
+    if (result==ObjectiveState::Playing || !players || players>4) return false;
+    for (unsigned i=0;i<players;++i)
+        if (seat[i].page!=Ready || seat[i].index>=16) return false;
+    const unsigned category=mode==7 ? 0 : mode==8 ? 2 : 1;
+    for (unsigned i=0;i<players;++i) {
+        const auto &a=roster.actor(i);
+        const auto &s=a.stats;
+        const auto &p=roster.playerStats[i];
+        Lifetime round{};
+        round.games=1;
+        round.ticks=roster.completionTick();
+        round.kills=a.kills;
+        round.losses=a.deaths;
+        round.completed=result==ObjectiveState::MissionComplete || result==ObjectiveState::ChallengePassed;
+        round.bestLife=s.bestLife;
+        round.bestThree=s.bestThree;
+        round.bestSpree=s.bestSpree;
+        round.fired=s.fired;
+        round.connected=s.connected;
+        round.head=s.head;
+        round.body=s.body;
+        round.arms=s.arms;
+        round.legs=s.legs;
+        round.glass=p.glass;
+        round.centimetres=uint32_t(std::clamp(p.metres*100.0+.5,0.0,double(UINT32_MAX)));
+        if (a.settings.character<80) round.character[a.settings.character]=1;
+        std::copy_n(p.held,33,round.held);
+        if (category==1 && mode!=6) std::copy_n(p.earned,2,round.earned);
+        bank.history[seat[i].index][category].merge(round);
+    }
+    // One generation covers the entire split-screen result.
+    const bool saved=save();
+    char line[160];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u saved=%u\n",
+        category+1,players,roster.completionTick(),unsigned(bank.generation),unsigned(saved));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    return saved;
+}
+}

@@ -26,7 +26,8 @@ void Roster::assignAwards()
     constexpr const char *names[]={
         "Most Lethal","Most Losses","Lemming Award","Most Professional",
         "Multi Kill","Longest Spree","Most Effective","Pathetic Shot",
-        nullptr,"Brain Surgeon","Fists of Fury","Glass Jaw"
+        nullptr,"Brain Surgeon","Fists of Fury","Glass Jaw",
+        nullptr,nullptr,nullptr,"Vandalism Award"
     };
     const unsigned entrants=rules.mode>=6 || (rules.flags&32) ? local : count;
     unsigned eligible[4]{};
@@ -50,6 +51,9 @@ void Roster::assignAwards()
         if (s.bestLife>=7) mark(j,3);
         if (s.bestThree>=4) mark(j,4);
         if (s.bestSpree>10) mark(j,5);
+        // The twenty-pane minimum already guarantees a positive match mean.
+        const unsigned panes=playerStats[j].glass;
+        if (panes>=20 && (!s.fired || float(panes)/s.fired>=.04f)) mark(j,15);
     }
     i=leader([](const Character &a){return a.stats.accuracy();},local);
     if (actors[i].stats.fired>20 && actors[i].stats.accuracy()>.7f) mark(i,6);
@@ -76,7 +80,10 @@ void Roster::assignAwards()
             auto &awards=playerStats[j].awards;
             if (roundEndTick<=3600 || (slot && !awards[slot-1])) continue;
             if (count==1) {
-                if (!slot && random.next()%10==0) awards[slot]="Cartographer?";
+                if (!slot && random.next()%10==0) {
+                    awards[slot]="Cartographer?";
+                    playerStats[j].earned[1]|=1u<<(43-32);
+                }
                 continue;
             }
             for (unsigned attempt=0;attempt<24;++attempt) {
@@ -85,7 +92,11 @@ void Roster::assignAwards()
                 if (id==33 && j==carrier && equipment(j).captures>=4) awards[slot]="Porter";
                 else if (id<sizeof(names)/sizeof(*names) && (eligible[j]&(1u<<id)))
                     awards[slot]=names[id];
-                if (awards[slot]) { taken[id]=true; break; }
+                if (awards[slot]) {
+                    playerStats[j].earned[id/32]|=1u<<(id%32);
+                    taken[id]=true;
+                    break;
+                }
             }
         }
     }

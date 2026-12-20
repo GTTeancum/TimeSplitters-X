@@ -559,6 +559,9 @@ void Roster::animateLocals()
         if (!a.active) continue;
         const auto &view = session.game().local().views[i];
         const auto &m = session.motion(i);
+        const float dx=view.feet.x-a.feet.x, dz=view.feet.z-a.feet.z;
+        const float dy=view.feet.y-a.feet.y;
+        playerStats[i].metres+=std::sqrt(dx*dx+dy*dy+dz*dz);
         a.feet = view.feet;
         a.yaw = view.yaw;
         a.room = uint16_t(view.room);

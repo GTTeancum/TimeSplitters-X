@@ -55,6 +55,11 @@ void SignOn::load(bool mounted)
             LegacyProfile entries[16];
             uint32_t checksum;
         };
+        struct CharacterBank {
+            uint32_t format,generation;
+            uint8_t entries[16][44];
+            uint32_t checksum;
+        };
         struct SightBank {
             uint32_t format,generation;
             uint8_t entries[16][43];
@@ -73,7 +78,9 @@ void SignOn::load(bool mounted)
         static_assert(offsetof(Profile,motors)==40 && sizeof(LegacyBank)==332 &&
                       sizeof(CustomBank)==652 && sizeof(FeedbackBank)==684 &&
                       offsetof(Profile,autoAim)==42 && sizeof(SightBank)==700 &&
-                      offsetof(Profile,character)==43 && sizeof(Bank)==716);
+                      offsetof(Profile,character)==43 && sizeof(CharacterBank)==716 &&
+                      sizeof(Profile)==44 && offsetof(Bank,history)==712 &&
+                      sizeof(Lifetime)==524 && sizeof(Bank)==25868);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
@@ -88,7 +95,10 @@ void SignOn::load(bool mounted)
                 std::memcpy(&b.entries[i],old.entries[i],sizeof old.entries[i]);
             b.checksum=b.digest();
         };
-        if (exact && size==sizeof(SightBank) && b.format==0x344e5354) {
+        if (exact && size==sizeof(CharacterBank) && b.format==0x354e5354) {
+            CharacterBank old{};
+            migrate(old);
+        } else if (exact && size==sizeof(SightBank) && b.format==0x344e5354) {
             SightBank old{};
             migrate(old);
         } else if (exact && size==sizeof(FeedbackBank) && b.format==0x334e5354) {
@@ -123,14 +133,17 @@ bool SignOn::save()
     if (!writable) return false;
     CreateDirectoryA("E:\\UDATA",nullptr);
     CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
-    Bank next=bank;
-    ++next.generation;
-    next.checksum=next.digest();
-    auto f=std::fopen(paths[next.generation&1],"wb");
+    // Reuse the in-memory bank instead of copying every player's history
+    // onto the game stack. Retry the same slot if a write fails.
+    auto f=std::fopen(paths[(bank.generation+1)&1],"wb");
     if (!f) return false;
-    bool ok=std::fwrite(&next,sizeof next,1,f)==1;
-    if (std::fclose(f) || !ok) return false;
-    bank=next;
+    ++bank.generation;
+    bank.checksum=bank.digest();
+    const bool written=std::fwrite(&bank,sizeof bank,1,f)==1;
+    if (std::fclose(f) || !written) {
+        --bank.generation;
+        return false;
+    }
     dirty=false;
     return true;
 }
@@ -160,6 +173,7 @@ void SignOn::input(Seat &s,unsigned k)
     if (s.page==Remove) {
         if (k&A) {
             bank.entries[s.index]=Profile{};
+            for (auto &stats:bank.history[s.index]) stats={};
             save();
             s.page=List;
         }
