@@ -36,6 +36,10 @@ struct Menu {
     unsigned row, rows;
     char labels[10][48];
     const char *brief=nullptr;
+    const char *heading=nullptr;
+    uint32_t arrows[2]{};
+    int selector=-1;
+    bool previous=false, next=false;
     unsigned seats=0, available=0;
     struct Panel {
         char lines[6][40];

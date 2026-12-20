@@ -679,3 +679,23 @@ The native selector still uses generic menu artwork and a scrolling list.
 MapMaker, custom map selection and cheats remain open. Check navigation,
 return focus, saves, audio, team restrictions, launch and actual gameplay
 on the ordinary path. No runtime or performance result yet.
+
+## TSX-NATIVE-61 - Front-end headings, selectors and highlights
+
+pagebackgroundGfx selects font 4 and draws the page name at (32,10)
+over a horizontal fade. The menu now loads that font independently of
+credit availability and uses nine original page headings. Sign-on and
+statistics omit the heading in three- and four-seat layouts to keep the
+top panels clear. Page changes are logged without recording player names.
+
+The Story, Arcade and Challenge selectors use guiDrawImage IDs 20 and 21.
+The installer validates the two 32 by 16 cursor textures. The native
+renderer draws them at half height, using Story availability to control
+direction. Horizontal selection gradients replace the generic opaque
+panels on single-list and briefing pages.
+
+The manual build compiled. Checked the converted sprites' alpha profiles,
+heading strings and glyph bounds, menu row bounds and installer catalog.
+Menu layout is still adapted. Verify colors, fades, highlight contrast,
+text spacing, transitions and split-screen placement in actual output.
+No game launch or performance measurement.

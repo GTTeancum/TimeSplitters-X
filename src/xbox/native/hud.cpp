@@ -604,6 +604,32 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     image(4,cx+128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
     b.flush();
     b.blend=Blend::Alpha;
+    // pagebackgroundGfx uses horizontal alpha ramps under the page name
+    // and on both sides of the current selection.
+    auto ramp=[&](float x,float y,float w,float h,uint32_t left,uint32_t right) {
+        b.push(plain,{x,y,1,left,0,0,1},{x+w,y,1,right,1,0,1},
+                     {x+w,y+h,1,right,1,1,1},{x,y+h,1,left,0,1,1});
+    };
+    auto highlight=[&](float x,float y,float half,float height) {
+        b.flush();
+        b.blend=Blend::Add;
+        ramp(x-half,y,half,height,0x00282850,0x7f282850);
+        ramp(x,y,half,height,0x7f282850,0x00282850);
+        b.flush();
+        b.blend=Blend::Alpha;
+    };
+    auto selectors=[&](float y) {
+        for (unsigned i=0;i<2;++i) {
+            if (!(i ? m.next : m.previous)) continue;
+            // Original 32 x 16 sprites use half height on the 224-line canvas.
+            b.rect(i ? 576 : 32,y+5,32,8,0x7f008000,0x7f008000,m.arrows[i],
+                   0,0,31.f/32,15.f/16);
+        }
+    };
+    if (m.heading && !m.calibrating && m.seats<=2) {
+        ramp(0,8,192,21,0x7f000a14,0x00000a14);
+        b.text(4,m.heading,32,10,0);
+    }
     if (m.calibrating) {
         // Keep the guide in the same logical space as the picture being adjusted.
         constexpr unsigned white=0x7fffffff, gold=0x7fffc040;
@@ -650,7 +676,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const int x=m.seats==1 ? 320 : (i%2 ? 480 : 160);
             const int y=m.seats<=2 ? 58 : (i<2 ? 2 : 114);
             b.rect(x-156,y,312,108,0x70102038,0x70000814);
-            if (p.highlight>=0) b.rect(x-152,y+2+17*p.highlight,304,17,0x683080c0,0x680c3050);
+            if (p.highlight>=0) highlight(x,y+2+17*p.highlight,152,16);
             for (int j=0;j<6;++j) {
                 if (p.key>=0 && j>=1 && j<=4) {
                     for (int k=0;k<11;++k) {
@@ -683,11 +709,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (!m.available) b.text(0,"Connect Controller",320,156,1);
         }
     } else if (m.brief) {
-        b.rect(56,32,528,182,0x70102038,0x70000814);
-        b.rect(60,36,520,22,0x683080c0,0x680c3050);
-        b.text(0,"<",78,40,1);
+        highlight(320,38,320,18);
+        selectors(38);
         b.text(0,m.labels[1],320,40,1);
-        b.text(0,">",562,40,1);
         const char *p=m.brief;
         for (int y=66;*p && y<146;y+=16) {
             char line[65]{};
@@ -701,10 +725,10 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (m.labels[3][0]) b.text(1,m.labels[3],320,173,1);
         b.text(1,"A Select     Y Back",320,194,1);
     } else {
-        int top=112-int(m.rows)*10;
-        b.rect(112,top-8,416,m.rows*20+16,0x70102038,0x70000814);
-        b.rect(116,top+20*m.row,408,19,0x683080c0,0x680c3050);
-        for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*20+4,1);
+        const int top=126-int(m.rows)*9;
+        if (m.row<m.rows) highlight(320,top+18*m.row,320,17);
+        if (m.selector>=0) selectors(top+18*m.selector);
+        for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*18+1,1);
     }
     b.flush();
     return b.ok;

@@ -573,7 +573,10 @@ static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice)
     auto &label=menu.labels;
     menu.rows=6;
     std::snprintf(label[0],48,"STORY     %s",game.players==1 ? "Solo" : "Co-operative");
-    std::snprintf(label[1],48,"%s%s%s",canMove(-1) ? "<  " : "",m.name,canMove(1) ? "  >" : "");
+    menu.selector=1;
+    menu.previous=canMove(-1);
+    menu.next=canMove(1);
+    std::snprintf(label[1],48,"%s",m.name);
     constexpr const char *names[]={"EASY","NORMAL","HARD"};
     for (unsigned d=0;d<3;++d) {
         // story_pageDraw reads statsGetPlayer for solo and statsGet for co-op.
@@ -759,21 +762,20 @@ struct AVMenu {
             if (v.musicGain()!=before) sound.audio.musicLevel(.5f*v.musicGain());
         }
         menu.calibrating=row==4;
-        menu.rows=8;
-        menu.row=row+1;
+        menu.rows=7;
+        menu.row=row;
         auto &label=menu.labels;
-        std::snprintf(label[0],48,"Audio / Video Options");
-        std::snprintf(label[1],48,"Music     < %s >",v.music ? "On" : "Off");
+        std::snprintf(label[0],48,"Music     < %s >",v.music ? "On" : "Off");
         auto volume=[](char *out,const char *name,bool enabled,unsigned value) {
             if (enabled) std::snprintf(out,48,"%s volume    < %u / 16 >",name,value);
             else std::snprintf(out,48,"%s volume    -",name);
         };
-        volume(label[2],"Music",v.music,v.musicVolume);
-        std::snprintf(label[3],48,"Sound     < %s >",v.sound ? "On" : "Off");
-        volume(label[4],"Sound",v.sound,v.soundVolume);
-        std::snprintf(label[5],48,"Screen Adjust    < %d >",int(v.screenX));
-        std::snprintf(label[6],48,"Exit");
-        std::snprintf(label[7],48,"%s",row==4 ? "X Center    Y Back" : "Left / Right    Y Back");
+        volume(label[1],"Music",v.music,v.musicVolume);
+        std::snprintf(label[2],48,"Sound     < %s >",v.sound ? "On" : "Off");
+        volume(label[3],"Sound",v.sound,v.soundVolume);
+        std::snprintf(label[4],48,"Screen Adjust    < %d >",int(v.screenX));
+        std::snprintf(label[5],48,"Exit");
+        std::snprintf(label[6],48,"%s",row==4 ? "X Center    Y Back" : "Left / Right    Y Back");
         return false;
     }
 };
@@ -904,7 +906,14 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         if (id==Textures::None || !art.select(id)) return false;
     }
     // Briefings and name entry are also reachable after a match.
-    if (!art.select(fonts.atlas[1])) return false;
+    if (!art.select(fonts.atlas[1]) || !art.select(fonts.atlas[4])) return false;
+    // guiPreload numbers the cursor files from 1. Image IDs 20 and 21
+    // are the two selectors used on level and challenge pages.
+    for (unsigned i=0;i<2;++i) {
+        auto &id=menu.arrows[i];
+        id=art.find(i ? "textures/misc/mm_cursor22.qpm" : "textures/misc/mm_cursor21.qpm");
+        if (id==Textures::None || !art.select(id)) return false;
+    }
     if (title) {
         for (unsigned i=0;i<3;++i) {
             char name[48];
@@ -921,7 +930,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.tunnels[i]=art.find(tunnels[i]);
             if (menu.tunnels[i]==Textures::None || !art.select(menu.tunnels[i])) return false;
         }
-        if (!art.select(fonts.atlas[2]) || !art.select(fonts.atlas[4])) return false;
+        if (!art.select(fonts.atlas[2])) return false;
     }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     std::unique_ptr<Previews> previews;
@@ -971,6 +980,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     unsigned creditsOpened=0;
     unsigned reward=game.pending.next(),since=0;
     Page page=title ? Count : reward<Arcade::RewardCount ? Goodies : Setup;
+    const char *lastHeading=nullptr;
     bool reconnecting=false;
     unsigned choice=0;
     if (!title && game.mode>6) menu.row=1;
@@ -995,6 +1005,20 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         menu.calibrating=false;
         menu.seats=menu.available=menu.rows=0;
         menu.brief=nullptr;
+        menu.selector=-1;
+        menu.previous=menu.next=false;
+        menu.heading=nullptr;
+        switch (page) {
+        case SignIn: menu.heading="Sign On"; break;
+        case Type: menu.heading="Select Game Type"; break;
+        case Setup: menu.heading=game.mode==8 ? "Select Challenge" : "Select Level"; break;
+        case Options: menu.heading="Options"; break;
+        case Weapons: menu.heading="Setup Weapons"; break;
+        case Bots: menu.heading="Setup Bots"; break;
+        case Statistics: menu.heading="Statistics"; break;
+        case AudioVideo: menu.heading="Audio / Video Options"; break;
+        default: break;
+        }
         menu.credits=nullptr;
         menu.previews=nullptr;
         auto &label=menu.labels;
@@ -1272,6 +1296,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             }
             const auto &c=game.scenario;
             menu.brief=c.brief;
+            menu.previous=menu.next=true;
             std::snprintf(label[1],48,"%s",c.title);
             const auto personal=game.profiles.challengeRecord(game.challenge);
             if (personal.wins) c.format(label[2],48,personal.best);
@@ -1321,10 +1346,16 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             }
             menu.row=arenaRow+1;
             menu.rows=size+2;
-            std::snprintf(label[0],48,"<  %s  >",game.maps[game.map].name);
+            menu.selector=0;
+            menu.previous=menu.next=true;
+            std::snprintf(label[0],48,"%s",game.maps[game.map].name);
             for (unsigned i=0;i<size;++i) std::snprintf(label[i+1],48,"%s",game.modeName(modes[i]));
             std::snprintf(label[size+1],48,"%s",error ? error :
                 std::strcmp(notice,"Start Game") ? notice : "A Select    Y Back");
+        }
+        if (menu.heading!=lastHeading) {
+            lastHeading=menu.heading;
+            if (lastHeading) logStage(lastHeading);
         }
         setRunPhase("menu",video.nextFrame());
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
@@ -1962,9 +1993,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-60-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-61-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-60-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-61-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

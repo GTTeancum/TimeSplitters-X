@@ -94,11 +94,13 @@ def check_install(stage):
     textures = {key.rstrip(b"\0"): struct.unpack_from("<4H", entries, i*20+8)
                 for i, (key,) in enumerate(struct.iter_unpack("<48s", names))}
     for asset in ("font07", "font09", "logoglow", "logoback", "logo10", "logotop1",
-                  "itckabelfont", "newsfont", "tunnel", "tunnel2", "tunnel3",
+                  "itckabelfont", "newsfont", "mm_cursor21", "mm_cursor22", "tunnel", "tunnel2", "tunnel3",
                   "logotop2", "clouds", "back1", "loading1b", "loading2b", "loading3b"):
         key = f"textures/misc/{asset}.qpm".encode()
         if key not in textures or not all(textures[key]):
             raise ValueError(f"Missing front-end texture {asset}")
+        if asset.startswith("mm_cursor") and textures[key] != (32, 16, 32, 16):
+            raise ValueError(f"Unexpected selector texture size for {asset}")
         if asset.startswith("loading"):
             height = 64 if asset == "loading3b" else 128
             if textures[key] != (512, height, 512, height):
@@ -457,7 +459,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-60-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-61-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
