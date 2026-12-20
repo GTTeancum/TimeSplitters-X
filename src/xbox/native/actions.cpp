@@ -244,6 +244,11 @@ void Roster::act(unsigned slot)
     auto &game = session.game();
     const auto &map = game.map();
     const bool player = slot<local;
+    if (!rules.gunAllowed(inv.bag)) {
+        state.flashes=0;
+        for (auto &hand:state.recoil) hand={};
+        return;
+    }
     bool assisted=false;
     bool pressed = false, held = false, alternate = false, reload = false;
     Point p{}, dir{};
@@ -621,7 +626,7 @@ bool Roster::updateActions()
     for (unsigned i=0;i<local;++i) {
         auto &a=actors[i];
         auto &strike=a.pose.strike;
-        if (!a.active || equipment(i).selected) { strike={}; continue; }
+        if (!a.active || equipment(i).selected || !rules.gunAllowed(equipment(i).bag)) { strike={}; continue; }
         if (strike.clip) {
             strike.advance(time.elapsed/60.f,1.1f,false);
             if (strike.seconds>=strike.clip->duration()) strike={};
@@ -639,7 +644,7 @@ bool Roster::updateActions()
     }
     for (unsigned i=0;i<local;++i) {
         const unsigned choice=equipment(i).selected;
-        if (actors[i].active && choice<=32 && (choice || actors[i].pose.strike.clip))
+        if (actors[i].active && rules.gunAllowed(equipment(i).bag) && choice<=32 && (choice || actors[i].pose.strike.clip))
             playerStats[i].held[choice]+=time.elapsed;
     }
     checkAimVisibility();

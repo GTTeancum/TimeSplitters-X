@@ -89,6 +89,7 @@ struct Participant {
     unsigned startingChoice = 0;
     uint32_t hudColor = 0; // RGB, zero selects the match palette
     StoryPost post{};
+    unsigned handicap=3;
 };
 
 bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsigned &count);

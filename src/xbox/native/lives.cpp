@@ -34,6 +34,12 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     }
     a.lastSource = hit.source;
     float amount=hit.amount;
+    // propDamage excludes head contacts and bulletTypeExplosive (8..18).
+    if ((rules.flags&0x10000) && victim<local && hit.part!=2 &&
+        (hit.animationClass<8 || hit.animationClass>18)) {
+        constexpr float scale[]={.161505535f,.401877493f,.833333313f,1.f,1.2f,2.48832035f,6.19173861f};
+        if (a.settings.handicap<7) amount*=scale[a.settings.handicap];
+    }
     if (scenario) {
         if (victim<scenario->count) amount*=scenario->cast[victim].incoming;
         if (hit.source<scenario->count) amount*=scenario->cast[hit.source].outgoing;

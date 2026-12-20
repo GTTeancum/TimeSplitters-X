@@ -80,12 +80,22 @@ void SignOn::load(bool mounted)
                       offsetof(Profile,autoAim)==42 && sizeof(SightBank)==700 &&
                       offsetof(Profile,character)==43 && sizeof(CharacterBank)==716 &&
                       sizeof(Profile)==44 && offsetof(Bank,history)==712 &&
-                      sizeof(Lifetime)==524 && sizeof(Bank)==25868);
+                      sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 && sizeof(Bank)==25884);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        // TSN6 ends with its checksum in the first four bytes of the new
+        // handicap array. Validate that prefix in place before replacing it.
+        if (exact && size==offsetof(Bank,handicaps)+4 && b.format==0x364e5354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,b.handicaps,4);
+            valid=checksum==checksumOf(&b,offsetof(Bank,handicaps));
+            std::memset(b.handicaps,3,sizeof b.handicaps);
+            b.format=bank.format;
+            b.checksum=b.digest();
+        }
         auto migrate=[&](auto &old) {
             std::memcpy(&old,&b,sizeof old);
             valid=old.checksum==checksumOf(&old,sizeof old-sizeof old.checksum);
@@ -120,6 +130,7 @@ void SignOn::load(bool mounted)
             }
             b.checksum=b.digest();
         }
+        for (auto h:b.handicaps) if (h>6) valid=false;
         for (const auto &p:b.entries) if (!p.valid()) valid=false;
         if (valid && b.generation>bank.generation) bank=b;
     }
@@ -173,6 +184,7 @@ void SignOn::input(Seat &s,unsigned k)
     if (s.page==Remove) {
         if (k&A) {
             bank.entries[s.index]=Profile{};
+            bank.handicaps[s.index]=3;
             for (auto &stats:bank.history[s.index]) stats={};
             save();
             s.page=List;
@@ -261,11 +273,19 @@ unsigned SignOn::character(unsigned player) const
     return s.page==Ready ? bank.entries[s.index].character : 255;
 }
 
-bool SignOn::rememberCharacters(const unsigned *choices,unsigned count)
+unsigned SignOn::handicap(unsigned player) const
+{
+    const auto &s=seat[player];
+    return s.page==Ready ? bank.handicaps[s.index] : 3;
+}
+
+bool SignOn::rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count)
 {
     for (unsigned i=0;i<count;++i) {
         const auto &s=seat[i];
-        if (s.page!=Ready || choices[i]>=80) return false;
+        if (s.page!=Ready || choices[i]>=80 || handicaps[i]>6) return false;
+        auto &h=bank.handicaps[s.index];
+        if (h!=handicaps[i]) { h=uint8_t(handicaps[i]); dirty=true; }
         auto &id=bank.entries[s.index].character;
         if (id!=choices[i]) { id=uint8_t(choices[i]); dirty=true; }
     }

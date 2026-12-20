@@ -802,7 +802,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             world.shadeActor(body,a.lighting,a.room);
             objects[i].lighting=nullptr;
         }
-        if (!a.active || !inv.selected || !(body.playerMask&((1u<<local)-1))) continue;
+        if (!a.active || !inv.selected || !rules.gunAllowed(inv.bag) || !(body.playerMask&((1u<<local)-1))) continue;
         const unsigned id=session.game().carriedModel(inv.selected);
         auto &item=a.carried;
         item.mesh=world.model(id);

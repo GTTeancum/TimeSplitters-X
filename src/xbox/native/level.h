@@ -17,6 +17,7 @@ struct Rules {
     uint32_t flags;
     uint32_t creationMask() const;
     uint32_t spawnMask() const;
+    bool gunAllowed(unsigned bag) const { return !(flags&0x800) || bag==~0u; }
     bool barrelBlast() const { return (flags&32) && challenge==15; }
     bool glassChallenge() const { return (flags&32) && challenge>=9 && challenge<=11; }
 };

@@ -13,7 +13,30 @@
 namespace tsx {
 namespace {
 struct Arena { uint32_t number, modes; char name[32]; };
+struct ModeOptions {
+    unsigned minutes=0, score=0;
+    bool teams=false, friendly=true, radar=true, killsOnly=false, oneShot=false;
+};
 struct Arcade {
+    // gameoptionsMake keeps independent mode settings and shared switches.
+    ModeOptions options[9]{{},{5},{0,10,true},{0,20},{0,0,true},{0,10,true},{0,0,true}};
+    bool teamStarts=false, carrierCanShoot=false, handicaps=false;
+    unsigned handicap[4]{3,3,3,3};
+    bool selectTeams() const { return mode<=5 && mode!=4 && options[mode].teams; }
+    unsigned flags() const {
+        const auto &o=options[mode];
+        unsigned bits=o.radar ? 2 : 0;
+        if (o.teams) {
+            bits|=1;
+            if (o.friendly) bits|=8;
+            if ((mode==1 || mode==3) && !teamStarts) bits|=0x20000;
+        }
+        if (handicaps) bits|=0x10000;
+        if (mode==1 && !carrierCanShoot) bits|=0x800;
+        if (mode==3 && !o.killsOnly) bits|=16;
+        if (mode==3 && o.oneShot) bits|=4;
+        return bits;
+    }
     Campaign story;
     SignOn profiles;
     Challenge scenario{};
@@ -87,9 +110,9 @@ struct Arcade {
         for (const auto &entry:cast) if (entry.id==id) return entry.name;
         return "";
     }
-    unsigned count=0, map=0, mode=3, players=1, minutes=10, limit=10;
+    unsigned count=0, map=0, mode=3, players=1;
     unsigned ports[4]{}, character[4]{0,1,2,3};
-    bool radar=true, dashboard=false, retry=false;
+    bool dashboard=false, retry=false;
     bool read()
     {
         static_assert(sizeof(Arena)==40 && sizeof(Mission)==116 && sizeof(Playable)==32);
@@ -200,9 +223,6 @@ struct Arcade {
             }
             break;
         case 1: cycleMap(step,map); break;
-        case 4: move(minutes,0,60); break;
-        case 5: move(limit,0,99); break;
-        case 6: radar=!radar; break;
         }
     }
 };
@@ -246,6 +266,68 @@ struct FrontSound {
             stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
         audio.preload(nullptr,0,0);
+    }
+};
+
+struct RuleEditor {
+    enum Field { End, Time, Score, Method, Carrier, Teams, Starts, Friendly, Armed, Radar, OneShot, Handicap };
+    static constexpr Field fields[7][11]={
+        {}, {Time,Carrier,Teams,Starts,Friendly,Armed,Radar,Handicap},
+        {Score,Time,Friendly,Armed,Radar,Handicap},
+        {Score,Method,Time,Teams,Starts,Friendly,Armed,Radar,OneShot,Handicap},
+        {Friendly,Armed,Radar,Handicap}, {Score,Time,Friendly,Armed,Radar,Handicap}, {Friendly,Radar,Handicap}
+    };
+    unsigned row=0;
+    bool armed=false;
+    bool tick(Arcade &game,unsigned key,Menu &menu,const char *&error) {
+        if (key&(BackButton|B|Y)) {
+            auto settings=game.story.weapons();
+            if (settings.armed!=armed) {
+                settings.armed=armed;
+                if (!game.story.saveWeapons(settings)) error="Options unsaved";
+            }
+            return true;
+        }
+        auto &o=game.options[game.mode];
+        const auto *list=fields[game.mode];
+        auto enabled=[&](Field f) { return o.teams || (f!=Starts && f!=Friendly); };
+        unsigned count=0;
+        while (list[count]!=End) ++count;
+        if (key&(Up|Down)) {
+            do { row=(row+((key&Up) ? count-1 : 1))%count; } while (!enabled(list[row]));
+        }
+        bool *values[]={nullptr,nullptr,nullptr,&o.killsOnly,&game.carrierCanShoot,&o.teams,
+                        &game.teamStarts,&o.friendly,&armed,&o.radar,&o.oneShot,&game.handicaps};
+        constexpr const char *names[]={"","Time limit","Score limit","Score method",
+            "Bag carrier can shoot","Teamplay","Use team starts","Friendly fire damage",
+            "Always start with gun","Display Radar","One shot kill","Handicaps"};
+        if (!(key&(Up|Down)) && (key&(Left|Right|A))) {
+            const Field f=list[row];
+            if (values[f]) *values[f]=!*values[f];
+            else {
+                auto &limit=f==Time ? o.minutes : o.score;
+                const unsigned maxValue=f==Time ? 120 : 1000000;
+                if (key&Left) { if (limit) --limit; }
+                else if (limit<maxValue) ++limit;
+            }
+        }
+        menu.row=row;
+        menu.rows=count<10 ? count+1 : count;
+        for (unsigned i=0;i<count;++i) {
+            const auto f=list[i];
+            auto &line=menu.labels[i];
+            if (!values[f]) {
+                const auto limit=f==Time ? o.minutes : o.score;
+                if (limit) std::snprintf(line,48,"%s   %u%s",names[f],limit,f==Time ? " min" : "");
+                else std::snprintf(line,48,"%s   None",names[f]);
+            } else {
+                const char *value=f==Method ? (o.killsOnly ? "Kills" : "Kills - Losses") :
+                                  !enabled(f) ? "-" : *values[f] ? "Yes" : "No";
+                std::snprintf(line,48,"%s   %s",names[f],value);
+            }
+        }
+        if (count<10) std::snprintf(menu.labels[count],48,"B   Return to Setup");
+        return false;
     }
 };
 
@@ -398,20 +480,21 @@ struct BotEditor {
 };
 
 struct CharacterSelection {
-    enum Stage { Character, Team, Ready };
-    struct Seat { unsigned index=0,team=1; Stage stage=Character; } seat[4];
+    enum Stage { Character, Team, Handicap, Ready };
+    struct Seat { unsigned index=0,team=1,handicap=3; Stage stage=Character; } seat[4];
     unsigned available[64]{}, count=0;
     bool teams=false, confirmed=false;
     void open(const Arcade &game)
     {
         *this=CharacterSelection{};
-        teams=game.mode==2 || game.mode==5;
+        teams=game.selectTeams();
         for (unsigned j=0;j<64;++j)
             if (game.story.playable(game.cast[j])) available[count++]=j;
         for (unsigned i=0;i<game.players && count;++i) {
             auto &s=seat[i];
             s.index=i%count;
             s.team=game.team[i];
+            s.handicap=game.profiles.handicap(i);
             if (teams && !(game.teamMask(false)&(1u<<s.team))) s.team=game.moveTeam(s.team,false);
             const auto id=game.profiles.character(i);
             for (unsigned j=0;j<count;++j)
@@ -430,12 +513,16 @@ struct CharacterSelection {
             const auto k=keys[game.ports[i]];
             if (k&(B|BackButton|Y)) {
                 if (s.stage==Character) return Cancel;
-                s.stage=s.stage==Ready && teams ? Team : Character;
+                if (s.stage==Ready && game.handicaps) s.stage=Handicap;
+                else s.stage=s.stage!=Team && teams ? Team : Character;
             } else if (s.stage==Character) {
                 if (k&(Left|Right)) s.index=(s.index+((k&Left) ? count-1 : 1))%count;
-                else if (k&A) s.stage=teams ? Team : Ready;
+                else if (k&A) s.stage=teams ? Team : game.handicaps ? Handicap : Ready;
             } else if (s.stage==Team) {
                 if (k&(Left|Right)) s.team=game.moveTeam(s.team,k&Left);
+                else if (k&A) s.stage=game.handicaps ? Handicap : Ready;
+            } else if (s.stage==Handicap) {
+                if (k&(Left|Right)) s.handicap=(s.handicap+((k&Left) ? 6 : 1))%7;
                 else if (k&A) s.stage=Ready;
             }
             confirmed&=s.stage==Ready;
@@ -450,8 +537,9 @@ struct CharacterSelection {
             for (unsigned i=0;i<game.players;++i) {
                 game.character[i]=game.cast[available[seat[i].index]].id;
                 if (teams) game.team[i]=seat[i].team;
+                game.handicap[i]=seat[i].handicap;
             }
-            if (!game.profiles.rememberCharacters(game.character,game.players))
+            if (!game.profiles.rememberCharacters(game.character,game.handicap,game.players))
                 logStage("character preferences unsaved");
             return Launch;
         }
@@ -462,12 +550,18 @@ struct CharacterSelection {
             const auto &c=game.cast[available[s.index]];
             p={};
             p.key=-1;
-            p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : -1;
+            p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : s.stage==Handicap ? 4 : -1;
             std::snprintf(p.lines[0],40,"P%u   %s",i+1,game.profiles.name(i));
             std::snprintf(p.lines[1],40,s.stage==Character ? "< %s >" : "%s",c.name);
             constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
             if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< %s Team >" : "%s Team",colors[s.team-1]);
             else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Red Team");
+            if (game.handicaps) {
+                constexpr const char *labels[]={"Rookie (Health + 10)","Novice (Health + 5)",
+                    "Novice (Health + 1)","Normal","Veteran (Health - 1)",
+                    "Veteran (Health - 5)","Hero (Health - 10)"};
+                std::snprintf(p.lines[4],40,s.stage==Handicap ? "< %s >" : "%s",labels[s.handicap]);
+            }
             if (s.stage==Character) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
             else if (s.stage==Ready) std::snprintf(p.lines[3],40,"%s",
                 !opponents ? "Need opposing teams" : confirmed ? "Ready" : "Waiting for players");
@@ -682,8 +776,9 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     CharacterSelection selection{};
     BotEditor editor{};
     WeaponEditor weapons{};
+    RuleEditor rules{};
     LifetimeView history{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Statistics, AudioVideo };
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo };
     Page page=title ? Count : Setup;
     bool reconnecting=false;
     unsigned choice=0;
@@ -771,6 +866,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 menu.row=game.players-1;
             }
             game.profiles.draw(menu,game.players);
+        } else if (page==Options) {
+            if (rules.tick(game,key,menu,error)) {
+                page=Setup;
+                menu.row=4;
+                continue;
+            }
         } else if (page==Weapons) {
             if (weapons.tick(game,key,menu,error)) {
                 page=Setup;
@@ -865,7 +966,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 if (row==7 || row==1) return true;
                 if (game.mode==8) return false;
                 if (game.mode==7) return row==3 || row==4;
-                return game.mode!=6 || (row!=2 && row!=3);
+                return row<5 && (game.mode!=6 || (row!=2 && row!=3));
             };
             if (!selectable(menu.row)) menu.row=1;
             if ((key&(BackButton|B)) || ((key&Y) && game.mode!=8)) {
@@ -874,6 +975,11 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 error=nullptr;
             } else if (key&(Up|Down)) {
                 do { menu.row=(menu.row+((key&Up)?7:1))%8; } while (!selectable(menu.row));
+            } else if (menu.row==4 && game.mode<=6 && (key&(A|Left|Right))) {
+                error=nullptr;
+                rules={0,bool(game.story.weapons().armed)};
+                page=Options;
+                continue;
             } else if (menu.row==2 && game.mode<=5 && (key&(A|Left|Right))) {
                 error=nullptr;
                 weapons.open(game);
@@ -892,7 +998,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 if (game.mode==4 && (!game.botCount(bots,1) || !game.botCount(bots,2))) {
                     menu.row=3;
                     error=!game.botCount(bots,1) ? "Add a red defender bot" : "Add a blue attacker bot";
-                } else if ((game.mode==2 || game.mode==5) && game.players+game.botCount(bots)<2) {
+                } else if (game.selectTeams() && game.players+game.botCount(bots)<2) {
                     menu.row=3;
                     error="Add a bot or another player";
                 } else if (game.mode<=6) {
@@ -915,9 +1021,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             else std::snprintf(label[2],32,"Players     %u",game.players);
             std::snprintf(label[3],32,"Setup Bots     %u",game.botCount(game.story.bots()));
             if (game.mode==6) std::snprintf(label[3],32,"Enemies     Waves");
-            std::snprintf(label[4],32,"Minutes     %u",game.minutes);
-            std::snprintf(label[5],32,"Score Limit     %u",game.limit);
-            std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
+            const auto &o=game.options[game.mode];
+            std::snprintf(label[4],32,"Options");
+            std::snprintf(label[5],32,"%s",o.teams ? "Teamplay" : "Free for all");
+            if (o.score) std::snprintf(label[6],32,"Score limit   %u",o.score);
+            else if (o.minutes) std::snprintf(label[6],32,"Time limit   %u min",o.minutes);
+            else std::snprintf(label[6],32,"Display Radar   %s",o.radar ? "Yes" : "No");
             if (game.mode==8) {
                 const auto &c=game.scenario;
                 std::snprintf(label[1],sizeof label[1],"%s",c.title);
@@ -964,7 +1073,7 @@ struct Rankings {
     void draw(Menu::Panel &panel,const Arcade &game,Roster &roster,unsigned seat,unsigned key)
     {
         const auto &table=roster.scores();
-        const bool teams=game.mode==2 || game.mode==4 || game.mode==5 || game.mode==6;
+        const bool teams=game.options[game.mode].teams;
         const unsigned teamPages=teams ? (table.teamCount+3)/4 : 0;
         const unsigned pages=teamPages+(roster.size()+3)/4;
         if (!pages) return;
@@ -1325,10 +1434,11 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     MatchSetup setup{};
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
-    const bool teams=game.mode==2 || game.mode==4 || game.mode==5 || game.mode==6 || story;
+    const auto &options=game.options[game.mode];
+    const bool teams=options.teams || story;
     setup.number=story ? mission.number : game.maps[game.map].number;
     setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
-                 (teams ? 1u : 0u)|(!story && game.radar ? 2u : 0u)};
+                 story ? 1u : measure ? 2u : game.flags()};
     // The same five choices feed gun pickups, matching ammo boxes and
     // playerSetStartGun. Keep the measurement route on the authored map set.
     const auto weapons=game.weaponSettings();
@@ -1336,10 +1446,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         if (measure || weapons.armed) setup.rules.flags|=0x200u;
         if (!measure) setup.selection.custom=game.weapons(weapons);
     }
-    setup.selection.teamMask=teams && game.mode!=2 && game.mode!=5 ? 6 : 0;
+    setup.selection.teamMask=teams && !game.selectTeams() ? 6 : 0;
     setup.players=game.players;
-    setup.timeLimitTicks=story ? 0 : game.minutes*3600;
-    setup.scoreLimit=story ? 0 : game.limit;
+    setup.timeLimitTicks=measure ? 36000 : options.minutes*3600;
+    setup.scoreLimit=measure ? 0 : options.score;
     setup.levelBudget=2u<<20;
     setup.dynamic.geometryAndTextures=36u<<20;
     ControlProfile controls[4]{};
@@ -1363,9 +1473,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             }
         } else {
             p.character=game.character[i];
+            if (setup.rules.flags&0x10000) p.handicap=game.handicap[i];
             if (teams) p.team=game.mode==4 ? 1 : game.team[i];
         }
-        if (game.mode==2 || game.mode==5) setup.selection.teamMask|=1u<<p.team;
+        if (game.selectTeams()) setup.selection.teamMask|=1u<<p.team;
         if (game.mode==6) p.team=p.autonomous ? 2 : 1;
         if (story) {
             p.character=mission.character[game.story.lead^i];
@@ -1405,12 +1516,16 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     const auto &av=game.story.av();
     SessionSound sound{nullptr,0,4u<<20,av.effectsGain(),av.musicGain()};
     char line[224];
+    const int ruleLength=std::snprintf(line,sizeof line,
+        "[TS:rules] mode=%u flags=%x teams=%x deadlineTicks=%u scoreLimit=%u\n",
+        setup.rules.mode,setup.rules.flags,setup.selection.teamMask,setup.timeLimitTicks,setup.scoreLimit);
+    if (ruleLength>0 && unsigned(ruleLength)<sizeof line) xboxLogWrite(line,ruleLength);
     int n=std::snprintf(line,sizeof line,"[TS:load] level=%u mode=%u players=%u bots=%u\n",
                         setup.number,setup.rules.mode,game.players,size-game.players);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     for (unsigned i=0;i<game.players;++i) {
-        n=std::snprintf(line,sizeof line,"[TS:seat] player=%u port=%u character=%u team=%u\n",
-                        i+1,controls[i].port,actors[i].character,actors[i].team);
+        n=std::snprintf(line,sizeof line,"[TS:seat] player=%u port=%u character=%u team=%u handicap=%u\n",
+                        i+1,controls[i].port,actors[i].character,actors[i].team,actors[i].handicap);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     if (game.mode<=5 && !measure) {
@@ -1570,9 +1685,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-47-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-48-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-47-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-48-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -1583,7 +1698,6 @@ int title()
 #ifdef TSX_HARNESS
     if (measure) {
         game.players=4;
-        game.limit=0;
         for (unsigned i=0;i<4;++i) game.ports[i]=i;
         for (game.map=0;game.map<game.count;++game.map)
             if (!std::strcmp(game.maps[game.map].name,"Tomb")) break;

@@ -44,9 +44,10 @@ public:
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x364e5354, generation=0;
+        uint32_t format=0x374e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
+        uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -67,7 +68,8 @@ public:
     unsigned character(unsigned player) const;
     bool record(Roster &roster,unsigned mode);
     Lifetime totals(unsigned player,unsigned category) const;
-    bool rememberCharacters(const unsigned *choices,unsigned count);
+    unsigned handicap(unsigned player) const;
+    bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count);
     void load(bool mounted);
     void reset();
     bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel);

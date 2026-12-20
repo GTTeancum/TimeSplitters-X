@@ -120,7 +120,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &a=actors[slot];
     const auto &inv=equipment(slot);
-    if (!a.active) return true;
+    if (!a.active || !rules.gunAllowed(inv.bag)) return true;
     if (!inv.selected) return !a.pose.strike.clip || drawPunch(out,camera,slot);
     auto &game=session.game();
     const Mesh *mesh=game.viewMesh(inv.selected);

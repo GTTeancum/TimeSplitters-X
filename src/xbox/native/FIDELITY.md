@@ -361,5 +361,32 @@ edge clipping and HUD alignment at both resolutions in the integrated
 pass. Exact calibration artwork and original analog output alignment
 have not been verified.
 
-Build 47 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Arcade options in build 48
+
+The previous setup assigned every Arcade mode ten minutes and ten
+points. The new Options page follows gameoptionsMake, getGameModeOptions,
+storeGameModeOptions, arcadeoptions_pageTick and frontmpgStartGame.
+BagTag starts at five minutes. Capture the Bag and KnockOut start at
+ten points. Deathmatch starts at twenty points with kills minus losses.
+Escort and Last Stand have no generic timer or score target. Zero disables
+a limit. Optional team play now affects character selection, validation,
+starts, bot assignments, scoring and standings. Team damage defaults on.
+The manual setup and the measurement route have separate limits.
+
+BagTag uses gunRightHandAble's carrier restriction for both players and
+bots. Character selection offers seven handicap levels when enabled.
+The incoming damage factors follow propDamage's table at 0x35df10 and
+exclude head contacts and explosive types 8 through 18. TSN7 appends
+per-profile handicap choices to the sign-on bank. TSN6 records retain
+their statistics and default to Normal after checksum validation.
+The rules and seat log records include flags, team mask, limits and
+handicap indices.
+
+Mode settings last for the current session. The starting weapon switch
+also uses the existing weapon save. The native text layout, numeric
+adjustment speed, option persistence, team starts, bag pickup and drop,
+damage outcomes and profile migration still need integrated verification.
+No performance gain is assumed for these behavior changes.
+
+Build 48 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.
