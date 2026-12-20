@@ -686,6 +686,43 @@ def mapmaker(image, archive, files, target):
         pos = image.offset(address)
         return image.data[pos:image.data.index(b"\0", pos)]
 
+    def label(index):
+        text = string(image.read("I", 0x313750+4*index)[0])
+        if not 0 < len(text) < 24 or not all(32 <= c <= 126 for c in text):
+            raise ValueError("Invalid MapMaker label")
+        return text
+
+    with (target / "mapitems.xmi").open("wb") as out:
+        out.write(struct.pack("<4s10I", b"XMI1", *image.read("10I", 0x3582f8)))
+        for i in range(20):
+            text, group, color, model = image.read("3Ii", 0x358320+16*i)
+            out.write(struct.pack("<24sIIi", label(text), group, color, model))
+        for i in range(5):
+            out.write(struct.pack("<24s", label(image.read("I", 0x3566cc+8*i)[0])))
+        for i, tune in enumerate(image.read("24B", 0x3566f8)):
+            out.write(struct.pack("<I24s", tune, label(image.read("I", 0x356714+8*i)[0])))
+        for theme in range(5):
+            for tile in range(21):
+                key = f"pad/data/tile{theme+1}_{tile+1}.raw"
+                if key not in files:
+                    key = f"pad/data/tile1_{tile+1}.raw"
+                pos, length, flags = files[key]
+                archive.seek(pos)
+                raw = archive.read(length)
+                version, count, _ = struct.unpack_from("<3I", raw)
+                # tile1_17 declares one more navigation link than it stores.
+                # Only the complete waypoint array is needed for the editor.
+                if flags or version != 1 or len(raw) < 12+28*count:
+                    raise ValueError(f"Invalid tile waypoint data {key}")
+                # mm_makepadinfo exposes only flag 16 points for item placement.
+                points = [(ref, x, y, z, yaw) for ref, bits, _, x, y, z, yaw in
+                          struct.iter_unpack("<3I4f", raw[12:12+28*count]) if bits & 16]
+                if not 0 < len(points) <= 64 or len(set(p[0] for p in points)) != len(points):
+                    raise ValueError(f"Invalid item points {key}")
+                out.write(struct.pack("<I", len(points)))
+                for p in points:
+                    out.write(struct.pack("<I4f", *p))
+
     with (target / "maps.xmm").open("wb") as out:
         out.write(struct.pack("<4sII", b"XMM2", 21, 10))
         out.write(struct.pack("<21H", *(image.read("I", 0x357940+116*i+24)[0]

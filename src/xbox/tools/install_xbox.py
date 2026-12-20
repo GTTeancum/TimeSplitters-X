@@ -66,6 +66,44 @@ def check_install(stage):
     """Check the cross-file references the title needs before publishing."""
     levels = stage / "levels"
     music = stage / "music"
+    points = {}
+    with (levels / "mapitems.xmi").open("rb") as catalog:
+        if catalog.read(4) != b"XMI1":
+            raise ValueError("Missing MapMaker placement catalog")
+        limits = struct.unpack("<10I", catalog.read(40))
+        groups = []
+        for _ in range(20):
+            name, group, _, _ = struct.unpack("<24sIIi", catalog.read(36))
+            if not name[0] or name[-1] or group >= 10:
+                raise ValueError("Invalid MapMaker item type")
+            groups.append(group)
+        for _ in range(5):
+            name = catalog.read(24)
+            if len(name) != 24 or not name[0] or name[-1]:
+                raise ValueError("Invalid tile set name")
+        tunes = set()
+        for _ in range(24):
+            tune, name = struct.unpack("<I24s", catalog.read(28))
+            if not name[0] or name[-1] or tune in tunes:
+                raise ValueError("Invalid MapMaker music")
+            tunes.add(tune)
+        total = 0
+        for theme in range(5):
+            for tile in range(21):
+                n, = struct.unpack("<I", catalog.read(4))
+                total += n
+                if not 1 <= n <= 64 or total > 2048:
+                    raise ValueError("Invalid placement count")
+                refs = set()
+                for _ in range(n):
+                    ref, x, y, z, yaw = struct.unpack("<I4f", catalog.read(20))
+                    if ref in refs or ref > 65535 or not (0 <= x <= 45 and 0 <= z <= 45
+                                                           and -1 <= y < 11.5 and -360 <= yaw <= 360):
+                        raise ValueError("Invalid item placement point")
+                    refs.add(ref)
+                points[theme, tile] = refs
+        if catalog.read(1):
+            raise ValueError("Unexpected placement data")
     with (levels / "maps.xmm").open("rb") as maps:
         if maps.read(12) != struct.pack("<4sII", b"XMM2", 21, 10):
             raise ValueError("Missing MapMaker catalog")
@@ -76,19 +114,33 @@ def check_install(stage):
             if not (1 <= w <= 9 and 1 <= d <= 9 and 1 <= h <= 3) or any(cells[w*d*h:]):
                 raise ValueError("Invalid rotated tile")
         for _ in range(10):
-            name, _, modes, _, _, count, items = struct.unpack("<32s128sI4H", maps.read(172))
+            name, _, modes, theme, tune, count, items = struct.unpack("<32s128sI4H", maps.read(172))
             if not name[0] or name[-1] or not 0 < count <= 220 or items > 2048:
                 raise ValueError("Invalid built-in map")
+            if theme >= 5 or tune not in tunes:
+                raise ValueError("Invalid map settings")
             total = 0
+            spans = []
             for _ in range(count):
                 x, y, z, tile, rot, _, _, _, start, n, _ = struct.unpack("<3b5BHHI", maps.read(16))
                 if tile >= 21 or rot >= 4 or start != total:
                     raise ValueError("Invalid MapMaker placement")
+                spans.append((tile, start, n))
                 total += n
             data = maps.read(4*items)
             if total != items or len(data) != 4*items:
                 raise ValueError("Incomplete MapMaker item list")
-            kinds = [kind for kind, _ in struct.iter_unpack("<hH", data)]
+            placements = list(struct.iter_unpack("<hH", data))
+            kinds = [kind for kind, _ in placements]
+            if any(not 0 <= k < 20 for k in kinds):
+                raise ValueError("Invalid item type")
+            for tile, start, n in spans:
+                refs = {ref for _, ref in placements[start:start+n]}
+                if len(refs) != n or not refs <= points[theme, tile]:
+                    raise ValueError("Missing or duplicate item point")
+            used = [groups[k] for k in kinds]
+            if any(used.count(i) > limit for i, limit in enumerate(limits)):
+                raise ValueError("MapMaker item limit exceeded")
             teams = sum(i in kinds and i+4 in kinds for i in range(1, 5))
             expected = 4 | (kinds.count(14) == 1) | (2 if teams >= 2 else 0)
             if teams >= 2 and 15 in kinds:
@@ -542,10 +594,10 @@ def main():
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm",
+                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-76-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-77-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

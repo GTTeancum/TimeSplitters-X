@@ -15,8 +15,156 @@ constexpr char path[]="D:\\levels\\maps.xmm";
 using File=std::unique_ptr<std::FILE,decltype(&std::fclose)>;
 }
 
+bool MapMaker::readItems()
+{
+    File file(std::fopen("D:\\levels\\mapitems.xmi","rb"),std::fclose);
+    char magic[4];
+    static_assert(sizeof(ItemType)==36 && sizeof(Tune)==28 && sizeof(Marker)==20);
+    if (!file || std::fread(magic,4,1,file.get())!=1 || std::memcmp(magic,"XMI1",4) ||
+        std::fread(limits,sizeof limits,1,file.get())!=1 ||
+        std::fread(kinds,sizeof kinds,1,file.get())!=1 ||
+        std::fread(themes,sizeof themes,1,file.get())!=1 ||
+        std::fread(tunes,sizeof tunes,1,file.get())!=1) return false;
+    for (const auto &k:kinds) if (k.group>=10 || k.name[23]) return false;
+    for (const auto &t:themes) if (t[23]) return false;
+    for (const auto &t:tunes) if (t.id>27 || t.name[23]) return false;
+    unsigned total=0;
+    for (auto &set:points) for (auto &list:set) {
+        unsigned n;
+        if (std::fread(&n,4,1,file.get())!=1 || !n || n>64 || total+n>2048 ||
+            std::fread(markers+total,sizeof(Marker),n,file.get())!=n) return false;
+        list={markers+total,n};
+        for (unsigned i=0;i<n;++i) {
+            const auto &p=list.data[i];
+            if (p.ref>65535 || !(p.x>=0 && p.x<=45 && p.z>=0 && p.z<=45 &&
+                                p.y>=-1.f && p.y<11.5f && p.yaw>=-360 && p.yaw<=360)) return false;
+        }
+        total+=n;
+    }
+    return std::fgetc(file.get())==EOF && !std::ferror(file.get());
+}
+
+int MapMaker::itemAt(const Tile &tile,unsigned ref) const
+{
+    for (unsigned i=tile.start;i<tile.start+tile.count;++i)
+        if (active.items[i].location==ref) return int(i);
+    return -1;
+}
+
+bool MapMaker::supports(const Layout &m,unsigned theme) const
+{
+    if (theme>=5) return false;
+    unsigned totals[10]{};
+    for (unsigned i=0;i<m.info.count;++i) {
+        const auto &tile=m.tiles[i];
+        const auto &list=points[theme][tile.type];
+        uint64_t used=0;
+        for (unsigned j=tile.start;j<tile.start+tile.count;++j) {
+            const auto &item=m.items[j];
+            if (unsigned(item.kind)>=20) return false;
+            const auto group=kinds[item.kind].group;
+            if (++totals[group]>limits[group]) return false;
+            unsigned n=0;
+            while (n<list.count && list.data[n].ref!=item.location) ++n;
+            if (n==list.count || (used&(1ull<<n))) return false;
+            used|=1ull<<n;
+        }
+    }
+    return true;
+}
+
+bool MapMaker::groupSpace(unsigned group,int exclude,const Tile *copy) const
+{
+    unsigned total=0;
+    for (unsigned i=0;i<active.info.items;++i)
+        if (int(i)!=exclude && kinds[active.items[i].kind].group==group) ++total;
+    if (!copy) return total<limits[group];
+    for (unsigned i=copy->start;i<copy->start+copy->count;++i)
+        if (kinds[active.items[i].kind].group==group) ++total;
+    return total<=limits[group];
+}
+
+void MapMaker::editItem(unsigned keys)
+{
+    auto &tile=active.tiles[source];
+    const auto &list=points[active.info.theme][tile.type];
+    if (keys&(Left|Right)) marker=(marker+(keys&Left ? list.count-1 : 1))%list.count;
+    const auto &point=list.data[marker];
+    floor=tile.y+int((point.y+.5f)/4);
+    const int old=itemAt(tile,point.ref);
+    if (keys&(Left|Right)) kind=old<0 ? 0 : active.items[old].kind;
+    if (keys&(Up|Down)) kind=(kind+(keys&Up ? 19 : 1))%20;
+    if (!(keys&(A|White))) return;
+    auto &m=active.info;
+    const bool clear=keys&White;
+    if ((clear && old<0) || (!clear && old>=0 && active.items[old].kind==int(kind))) return;
+    if (!clear && !groupSpace(kinds[kind].group,old,nullptr)) {
+        notice="Item group full";
+        return;
+    }
+    if (old<0 && (cost(active)>=5000 || 204+36*m.count+4*(m.items+1)>8188)) {
+        notice="Map full";
+        return;
+    }
+    backup();
+    if (clear) {
+        std::memmove(active.items+old,active.items+old+1,(m.items-old-1)*sizeof(Item));
+        --tile.count;
+        --m.items;
+        for (unsigned i=source+1;i<m.count;++i) --active.tiles[i].start;
+    } else if (old>=0) active.items[old].kind=kind;
+    else {
+        const unsigned pos=tile.start+tile.count;
+        std::memmove(active.items+pos+1,active.items+pos,(m.items-pos)*sizeof(Item));
+        active.items[pos]={int16_t(kind),uint16_t(point.ref)};
+        ++tile.count;
+        ++m.items;
+        for (unsigned i=source+1;i<m.count;++i) ++active.tiles[i].start;
+    }
+    m.modes=modes(active);
+    notice=clear ? "Item removed" : "Item placed";
+}
+
+void MapMaker::settings(unsigned keys)
+{
+    if (keys&(Up|Down)) field=(field+1)%2;
+    if (keys&(Left|Right)) {
+        if (!field) theme=(theme+(keys&Left ? 4 : 1))%5;
+        else tune=(tune+(keys&Left ? 23 : 1))%24;
+    }
+    if (!(keys&A)) return;
+    if (!supports(active,theme)) {
+        notice="Tile set lacks an occupied item point";
+        return;
+    }
+    if (active.info.theme!=theme || active.info.tune!=tunes[tune].id) {
+        backup();
+        active.info.theme=theme;
+        active.info.tune=tunes[tune].id;
+    }
+    mode=Edit;
+}
+
+void MapMaker::light(unsigned keys)
+{
+    if (keys&(Up|Down)) field=(field+(keys&Up ? 2 : 1))%3;
+    if (keys&(Left|Right)) {
+        const unsigned shift=24-field*8;
+        const int component=(color>>shift)&127;
+        const int value=std::clamp(component+(keys&Left ? -8 : 8),0,127);
+        color=(color&~(255u<<shift))|(unsigned(value)<<shift);
+    }
+    if (!(keys&A)) return;
+    if (active.tiles[source].light!=color) {
+        backup();
+        active.tiles[source].light=color;
+    }
+    mode=Edit;
+}
+
 bool MapMaker::open()
 {
+    if (!readItems()) return false;
     static_assert(sizeof(Shape)==246 && sizeof(Header)==172 && sizeof(Tile)==16 && sizeof(Item)==4);
     File file(std::fopen(path,"rb"),std::fclose);
     uint32_t prefix[3];
@@ -168,7 +316,10 @@ bool MapMaker::validate(const Layout &m) const
         if (t.type>=21 || t.rotation>=4 || t.start!=seen) return false;
         seen+=t.count;
     }
-    if (seen!=info.items || cost(m)>5000 || info.modes!=modes(m)) return false;
+    if (seen!=info.items || cost(m)>5000 || info.modes!=modes(m) || !supports(m,info.theme)) return false;
+    bool music=false;
+    for (const auto &entry:tunes) music|=entry.id==info.tune;
+    if (!music) return false;
     for (unsigned i=0;i<info.count;++i)
         if (!fits(m,m.tiles[i],int(i))) return false;
     return true;
@@ -291,6 +442,8 @@ void MapMaker::preview()
     valid=fits(active,ghost,moving ? source : -1) && (moving ||
         (m.count<220 && cost(active)+costs[type]+ghost.count<=5000 &&
          204+36*(m.count+1)+4*(m.items+ghost.count)<=8188));
+    if (valid && !moving && ghost.count)
+        for (unsigned g=0;g<10;++g) if (!groupSpace(g,-1,&ghost)) valid=false;
 }
 
 void MapMaker::place()
@@ -328,6 +481,24 @@ bool MapMaker::update(unsigned keys)
         else if ((keys&Down) && floor>lowest) --floor;
         return true;
     }
+    if (mode==Items || mode==Settings || mode==Light) {
+        if (back || (keys&B)) {
+            if (mode==Items) {
+                char line[112];
+                const auto &t=active.tiles[source];
+                const int n=std::snprintf(line,sizeof line,
+                    "[TS:mapmaker] tile=%u rotation=%u tileItems=%u total=%u modes=%u\n",
+                    t.type,t.rotation,t.count,active.info.items,active.info.modes);
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+            }
+            mode=Edit;
+            return true;
+        }
+        if (mode==Items) editItem(keys);
+        else if (mode==Settings) settings(keys);
+        else light(keys);
+        return true;
+    }
     if (mode==Options || mode==Confirm) {
         if (back || (keys&B)) {
             mode=mode==Options ? Edit : Options;
@@ -345,7 +516,13 @@ bool MapMaker::update(unsigned keys)
             return true;
         }
         mode=Edit;
-        if (option==Undo && canUndo) {
+        if (option==Configure) {
+            theme=active.info.theme;
+            field=0;
+            tune=0;
+            while (tune<23 && tunes[tune].id!=active.info.tune) ++tune;
+            mode=Settings;
+        } else if (option==Undo && canUndo) {
             active=undo;
             dirty=true;
             canUndo=false;
@@ -383,7 +560,23 @@ bool MapMaker::update(unsigned keys)
         return true;
     }
     const int index=hit(cursorX,floor,cursorZ);
-    if ((keys&B) && index>=0) remove(index);
+    if (keys&(White|LeftClick|RightClick)) {
+        if (index<0) { notice="Select a tile first"; return true; }
+        source=index;
+        const auto &t=active.tiles[source];
+        if (keys&RightClick) {
+            color=t.light;
+            field=0;
+            mode=Light;
+        } else {
+            mode=Items;
+            marker=0;
+            const auto &list=points[active.info.theme][t.type];
+            const int old=itemAt(t,list.data[marker].ref);
+            kind=old<0 ? 0 : active.items[old].kind;
+            editItem(0);
+        }
+    } else if ((keys&B) && index>=0) remove(index);
     else if ((keys&A) || ((keys&(X|Black)) && index>=0)) {
         source=index;
         moving=index>=0 && !(keys&Black);

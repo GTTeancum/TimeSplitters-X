@@ -999,3 +999,30 @@ bounds. No interactive or save tests yet. Verify floor limits, rotation
 anchors, clipping, controls, undo, interrupted writes and persistence.
 Item and light editing, themes, music, multi-selection, zoom and pan,
 3D preview, map assembly, navigation and custom match launch remain open.
+
+## Build 77 - MapMaker items, color and map settings
+
+mapitems.xmi carries the 20 item definitions, group limits, five tile set
+names, 24 music choices and flag 16 placement points from the supplied
+disc. The converter uses the first tile set's point file when another set
+has no file for that tile. This fallback and the mapping of editor theme
+indices to numbered pad files need comparison during playable assembly.
+tile1_17.raw declares 144 links but has room for 143 records after its
+76 points. The editor reads only the complete point array. Resolve that
+discrepancy before using its links for navigation.
+
+White opens item editing on the selected tile. Left and right change point,
+up and down choose an item, A places or replaces it and White clears it.
+The view rotates with the tile and follows the selected point's floor.
+Copy and insertion check the original group limits. Deleting an item
+compacts subsequent tile ranges. Mode flags follow the current items.
+The right stick button opens RGB editing. Start > Map Settings changes
+tile set and music. A change that loses an occupied point is rejected.
+Changes participate in undo and custom saves. The log records item counts
+and mode flags on editor exit.
+
+The manual XBE compiled. Offline comparison checked all 1564 item points,
+definitions, labels and tune IDs. Installer checks resolved all 362 placed
+items. The editor uses a native overhead diagram and button navigation.
+Lighting animations, item models, live music preview, theme geometry,
+map descriptions, navigation, playable assembly and runtime checks remain.

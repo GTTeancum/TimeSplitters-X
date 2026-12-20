@@ -758,8 +758,66 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const float u=ox+map.cursorX*size,v=oy+map.cursorZ*size*.5f;
             b.rect(u-1,v-.5f,size+2,size*.5f+1,0x607f6810,0x607f6810);
         }
-        if (map.mode==MapMaker::Options || map.mode==MapMaker::Confirm) {
-            b.rect(130,78,380,100,0x80040c18,0x80040c18);
+        if (map.mode==MapMaker::Items) {
+            const auto &tile=map.active.tiles[map.source];
+            const auto &list=map.points[info.theme][tile.type];
+            const auto &shape=map.shapes[tile.type][tile.rotation];
+            const float scale=std::min(294.f/shape.width,204.f/shape.depth);
+            const float baseX=198-shape.width*scale*.5f,baseY=128-shape.depth*scale*.25f;
+            b.rect(48,68,544,120,0x80041020,0x80041020);
+            const int layer=map.floor-tile.y;
+            if (layer>=0 && layer<shape.height)
+                for (unsigned z=0;z<shape.depth;++z) for (unsigned x=0;x<shape.width;++x)
+                    if (shape.cells[(layer*shape.depth+z)*shape.width+x])
+                        b.rect(baseX+x*scale,baseY+z*scale*.5f,scale-1,scale*.5f-.5f,
+                               0x80183858,0x800c2440);
+            for (unsigned j=0;j<list.count;++j) {
+                const auto &p=list.data[j];
+                if (int((p.y+.5f)/4)!=layer) continue;
+                float x=p.x/5,z=p.z/5;
+                switch (tile.rotation) {
+                case 1: { const float a=x; x=shape.width-z; z=a; break; }
+                case 2: x=shape.width-x; z=shape.depth-z; break;
+                case 3: { const float a=x; x=z; z=shape.depth-a; break; }
+                }
+                x=baseX+x*scale;
+                z=baseY+z*scale*.5f;
+                const int old=map.itemAt(tile,p.ref);
+                const uint32_t color=old<0 ? 0x80404040 :
+                    0x80000000|(map.kinds[map.active.items[old].kind].color>>8);
+                if (j==map.marker) b.rect(x-7,z-3.5f,14,7,0x807f7f7f,0x807f7f7f);
+                b.rect(x-4,z-2,8,4,color,color);
+            }
+            const int old=map.itemAt(tile,list.data[map.marker].ref);
+            std::snprintf(line,sizeof line,"Point %u / %u",map.marker+1,list.count);
+            b.text(1,line,468,82,1);
+            b.text(1,old<0 ? "Empty" : map.kinds[map.active.items[old].kind].name,468,101,1);
+            highlight(468,124,110,18);
+            b.text(1,map.kinds[map.kind].name,468,126,1);
+            b.text(1,map.notice ? map.notice : "A Place    White Clear",468,158,1);
+            b.text(1,"Left/Right Point   Up/Down Item   Y Back",320,194,1);
+        } else if (map.mode==MapMaker::Light || map.mode==MapMaker::Settings) {
+            const bool light=map.mode==MapMaker::Light;
+            b.rect(106,72,428,110,0x80041020,0x80041020);
+            highlight(320,80+map.field*21,185,18);
+            if (light) {
+                constexpr const char *channels[]={"Red","Green","Blue"};
+                for (unsigned j=0;j<3;++j) {
+                    std::snprintf(line,sizeof line,"%s   < %u >",channels[j],(map.color>>(24-8*j))&127);
+                    b.text(1,line,320,82+j*21,1);
+                }
+                const unsigned tint=0x80000000|(map.color>>8);
+                b.rect(250,150,140,18,tint,tint);
+            } else {
+                std::snprintf(line,sizeof line,"Tile Set   < %s >",map.themes[map.theme]);
+                b.text(1,line,320,82,1);
+                std::snprintf(line,sizeof line,"Music   < %s >",map.tunes[map.tune].name);
+                b.text(1,line,320,103,1);
+                if (map.notice) b.text(1,map.notice,320,145,1);
+            }
+            b.text(1,"Left/Right Change    A Apply    Y Cancel",320,194,1);
+        } else if (map.mode==MapMaker::Options || map.mode==MapMaker::Confirm) {
+            b.rect(130,78,380,116,0x80040c18,0x80040c18);
             if (map.mode==MapMaker::Confirm) {
                 b.text(1,map.option==MapMaker::Save ? "Overwrite saved map?" :
                     map.option==MapMaker::Clear ? "Clear the map?" : "Discard unsaved changes?",320,108,1);
@@ -768,15 +826,15 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 std::snprintf(line,sizeof line,"< Save Map %u   %s >",map.slot+1,
                               map.occupied[map.slot] ? "Used" : "Empty");
                 const char *rows[]={"Resume",map.canUndo ? "Undo last change" : "No change to undo",
-                                    "Clear Map",line,"Back to maps"};
+                                    "Clear Map",line,"Map Settings...","Back to maps"};
                 highlight(320,82+map.option*18,178,18);
                 for (int j=0;j<MapMaker::Commands;++j) b.text(1,rows[j],320,84+j*18,1);
             }
         } else {
             b.text(1,map.notice ? map.notice : !editing ? "Left/Right Map    Up/Down Floor    A Edit    Y Back" :
                 placing ? "X Rotate    White/Black Tile    B Cancel" :
-                "A Insert/Move    Black Copy    B Delete",320,190,1);
-            if (editing) b.text(1,"Triggers Floor    Start Options",320,205,1);
+                "A Insert/Move   Black Copy   B Delete   LT/RT Floor",320,190,1);
+            if (editing) b.text(1,placing ? "Triggers Floor    A Place" : "White Items   Right Stick Light   Start Options",320,205,1);
             else {
                 std::snprintf(line,sizeof line,"Deathmatch%s%s%s",
                     info.modes&1 ? "   BagTag" : "",info.modes&2 ? "   Capture the Bag" : "",
