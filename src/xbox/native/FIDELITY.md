@@ -547,3 +547,33 @@ text in place of animated character stages. Verify the controller sequence,
 cancellation, simultaneous inputs, reconnects, co-op choices, profile
 migration, independent records, save failures and retries in the integrated
 playthrough. No runtime results are available for this build.
+
+## Native selection previews in build 56
+
+Character panels now draw each seat's chosen model through the gameplay
+Actor shader in an independent clipped view. The installer exports
+selectChar and animTick's three motion references per character into
+levels/preview.xpv. Reconvert levels for this build. The menu uses the
+existing roster, mesh, motion and texture archives. Selection starts in
+the standing clip, plays the action when ready and then loops the ending
+clip. Missing endings use the standing clip. Cancelling readiness returns
+to standing. Each seat owns its own timeline even for duplicate choices.
+
+Only the current Story pair or selectable Arcade cast is loaded. Resource
+ownership ends after the GPU drains on cancellation or menu exit. A load
+failure is logged and keeps the character names and controls available.
+The preview log records resident mesh, texture and motion bytes.
+
+The converted data has 64 selectable models and 92 distinct motion payloads.
+Offline checks covered draw shaders, rig hierarchies, clips and the three
+allocation calculations. The full cast needs 12,687,152 bytes of payload
+and alignment, the six starting characters 1,796,704 and the Tomb pair
+532,032. These figures exclude directories, temporary memory, the rest of
+the menu and system overhead. They do not establish console headroom.
+
+The stage, accessories, acting sounds, flash, character-specific animation
+branches and exact transitions still need work. Camera placement, lighting,
+turn-in motion and panel layout are approximations. Check facing, feet,
+framing, transparency, poses, sound, selection latency and repeated menu
+entry for one through four players at both resolutions. Xbox cross-build
+and installer checks passed. No runtime evidence yet.

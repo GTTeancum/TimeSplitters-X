@@ -215,6 +215,37 @@ def check_install(stage):
                     or (kind != 2 and (ticks or difficulty or (kind != 6 and key)))):
                 raise ValueError("Invalid playable character directory")
             seen.add(character)
+        previews = (levels / "preview.xpv").read_bytes()
+        if len(previews) != 516 or previews[:4] != b"XPV1":
+            raise ValueError("Invalid preview directory")
+        with (stage / "motion.xan").open("rb") as motions:
+            motions.seek(16)
+            offsets = {key: pos for key, pos in struct.iter_unpack("<II56x", motions.read(64*clips))}
+            definitions = roster.read_bytes()
+            remaining = seen.copy()
+            for character, *sequence in struct.iter_unpack("<4H", previews[4:]):
+                if character not in remaining:
+                    raise ValueError("Unknown or duplicate preview character")
+                remaining.remove(character)
+                model, female, scale = struct.unpack_from("<48sIf", definitions, 8+56*character)
+                model_key = (model.rstrip(b"\0"), 0)
+                if model_key not in entries:
+                    raise ValueError("Missing preview model")
+                src.seek(entries[model_key])
+                parts, joints, _, draws = struct.unpack("<4I", src.read(16))
+                if not 18 <= joints <= 32 or not draws or female > 1 or not 0 < scale <= 3:
+                    raise ValueError("Invalid preview model")
+                src.seek(16+16*parts, 1)
+                for shader, layer in struct.iter_unpack("<28xBB2x", src.read(32*draws)):
+                    if shader != 5 or layer > 1:
+                        raise ValueError("Invalid preview draw")
+                for key in sequence:
+                    if key not in offsets:
+                        raise ValueError("Missing preview motion")
+                    motions.seek(offsets[key])
+                    bones, keys = struct.unpack("<II", motions.read(8))
+                    if not 18 <= bones <= 24 or keys < 2:
+                        raise ValueError("Invalid preview motion")
         for i, (kind, key, *members) in enumerate(struct.iter_unpack("<12B", bots[:96])):
             if ((kind != 1 or key) if not i else
                     (kind not in (2, 6) or key >= (9 if kind == 2 else 27))):
@@ -400,8 +431,8 @@ def main():
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
-                                                b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-55-MANUAL")):
+                                                b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-56-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

@@ -1,4 +1,5 @@
 #include "roster.h"
+#include "preview.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -590,7 +591,30 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (int y:{4,202}) b.rect(318,y,4,18,gold,gold);
         for (int x:{6,598}) b.rect(x,111,36,2,gold,gold);
     }
-    if (m.seats) {
+    if (m.previews) {
+        if (!b.ok || !m.previews->draw(out,m)) return false;
+        // Preview materials use a different directory and a per-seat clip.
+        b.state={};
+        for (unsigned i=0;i<m.seats;++i) {
+            const auto &p=m.panels[i];
+            const int x=m.seats==1 ? 460 : 226+int(i%2)*320;
+            const int y=m.seats<=2 ? 70 : (i<2 ? 2 : 114);
+            const int half=m.seats==1 ? 156 : 90;
+            b.rect(x-half,y,2*half,108,0x70102038,0x70000814);
+            if (p.highlight>=0) b.rect(x-half+2,y+2+17*p.highlight,2*half-4,17,0x683080c0,0x680c3050);
+            for (int j=0;j<6;++j) if (p.lines[j][0]) {
+                Hud::Line<40> line;
+                if (!line.layout(*m.fonts,*m.art,0,p.lines[j])) return false;
+                int limit=2*half-8;
+                if (line.width>limit) {
+                    float scale=float(limit)/line.width;
+                    for (unsigned k=0;k<4*line.count;++k) line.vertices[k].x*=scale;
+                    line.width=limit;
+                }
+                b.label(line,x,y+4+17*j,1,false);
+            }
+        }
+    } else if (m.seats) {
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];
             const int x=m.seats==1 ? 320 : (i%2 ? 480 : 160);

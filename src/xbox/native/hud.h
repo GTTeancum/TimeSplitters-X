@@ -4,6 +4,7 @@
 
 namespace tsx {
 class Roster;
+class Previews;
 struct Hud;
 struct Credits {
     uint32_t tune;
@@ -14,6 +15,9 @@ struct Credits {
 struct Menu {
     const Textures *art;
     Hud *fonts;
+    Previews *previews=nullptr;
+    unsigned character[4]{};
+    bool ready[4]{};
     const Credits *credits=nullptr;
     unsigned creditTicks=0;
     uint32_t tunnels[3]{};

@@ -3,6 +3,7 @@
 #include "roster.h"
 #include "campaign.h"
 #include "signon.h"
+#include "preview.h"
 #include "../xbox_log.h"
 #include <cstdio>
 #include <hal/xbox.h>
@@ -644,6 +645,8 @@ struct CharacterSelection {
             auto &p=menu.panels[i];
             const auto &s=seat[i];
             const auto &c=game.cast[available[s.index]];
+            menu.character[i]=c.id;
+            menu.ready[i]=s.stage==Ready;
             p={};
             p.key=-1;
             p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : s.stage==Handicap ? 4 : -1;
@@ -863,6 +866,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         if (!art.select(fonts.atlas[2]) || !art.select(fonts.atlas[4])) return false;
     }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
+    std::unique_ptr<Previews> previews;
     Fence fence{video};
     if (title) {
         setRunPhase("boot notice",video.nextFrame());
@@ -883,6 +887,18 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story","Challenge"};
     unsigned owner=game.ports[0];
     CharacterSelection selection{};
+    auto openCharacters=[&]() {
+        selection.open(game);
+        if (!selection.count || (game.mode==7 && selection.count!=2)) return false;
+        unsigned ids[64];
+        for (unsigned i=0;i<selection.count;++i) ids[i]=game.cast[selection.available[i]].id;
+        previews.reset(new(std::nothrow) Previews);
+        if (!previews || !previews->load(ids,selection.count)) {
+            logStage("character preview load failed");
+            previews.reset();
+        }
+        return true;
+    };
     BotEditor editor{};
     WeaponEditor weapons{};
     RuleEditor rules{};
@@ -904,12 +920,19 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             return false;
         }
         audio.service();
+        // Selection can also end via controller loss. Retire the last
+        // GPU read before freeing its mesh packets or texture pages.
+        if (previews && page!=Characters) {
+            video.drain();
+            previews.reset();
+        }
         menu.ticks=pb_vbl_count()-opened;
         menu.title=page==Count;
         menu.calibrating=false;
         menu.seats=menu.available=menu.rows=0;
         menu.brief=nullptr;
         menu.credits=nullptr;
+        menu.previews=nullptr;
         auto &label=menu.labels;
         unsigned attached=0,keys[4]{};
         for (unsigned i=0;i<4;++i) {
@@ -1035,6 +1058,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 continue;
             }
         } else if (page==Characters) {
+            menu.previews=previews.get();
             const auto result=selection.tick(game,keys,menu);
             if (result==CharacterSelection::Cancel) {
                 page=Setup;
@@ -1163,8 +1187,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 continue;
             }
             if (storySetup(game,menu,key,notice)) {
-                selection.open(game);
-                if (selection.count!=2) return false;
+                if (!openCharacters()) return false;
                 page=Characters;
                 logStage("story character selection");
                 continue;
@@ -1209,8 +1232,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                     menu.row=3;
                     error="Add a bot or another player";
                 } else if (game.mode<=6) {
-                    selection.open(game);
-                    if (!selection.count) return false;
+                    if (!openCharacters()) return false;
                     page=Characters;
                     logStage("arcade character selection");
                     continue;
@@ -1891,9 +1913,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-55-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-56-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-55-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-56-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

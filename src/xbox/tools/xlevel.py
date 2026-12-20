@@ -742,6 +742,16 @@ def build(source, target):
         roster = image.read("64B", 0x3536b0)
         if len(set(roster)) != 64 or max(roster) >= 80:
             raise ValueError("Invalid character order")
+        # selectChar and animTick index this table by character, not menu position.
+        with (target / "preview.xpv").open("xb") as preview:
+            preview.write(b"XPV1")
+            for character in roster:
+                idle, action, end = image.read("3I", 0x352fe0+20*character)
+                if end == 0xffffffff:
+                    end = idle
+                if not min(idle, action, end) or max(idle, action, end) > 65535:
+                    raise ValueError("Invalid character selection animation")
+                preview.write(struct.pack("<4H", character, idle, action, end))
         for character in roster:
             title, = image.read("H", 0x3650e0+44*character)
             pointer, = image.read("I", 0x313750+4*title)
