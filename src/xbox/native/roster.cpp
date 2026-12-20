@@ -425,6 +425,10 @@ void Roster::report() const
         unsigned(foreground.peakKick[0]*1000+.5f),unsigned(foreground.peakKick[1]*1000+.5f),
         unsigned(foreground.peakLift[0]*1000+.5f),unsigned(foreground.peakLift[1]*1000+.5f));
     if (recoilLength>0 && unsigned(recoilLength)<sizeof line) xboxLogWrite(line,unsigned(recoilLength));
+    const int originLength=std::snprintf(line,sizeof line,
+        "[TS:origin] right=%u left=%u obstructed=%u\n",
+        foreground.launches[0],foreground.launches[1],foreground.obstructed);
+    if (originLength>0 && unsigned(originLength)<sizeof line) xboxLogWrite(line,unsigned(originLength));
     const int muzzleLength=std::snprintf(line,sizeof line,
         "[TS:muzzle] opaque=%u rotated=%u hiddenChambers=%u\n",
         foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden);

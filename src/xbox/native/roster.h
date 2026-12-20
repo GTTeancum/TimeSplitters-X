@@ -178,6 +178,9 @@ struct Flight {
     float power;
     unsigned rebounds=0, trailHandle=0;
     uint16_t room=0;
+    // One-based local hand. Consumed by the first advanceFlight in the
+    // same tick, before the next round of weapon updates can reuse its hit.
+    uint8_t blockedHand=0;
     Point axis{};
     float angle=0, spin=0;
     Point rotation{}, angularVelocity{};
@@ -289,11 +292,14 @@ class Roster {
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
         RecoilPose recoil[4][2]{};
+        SegmentHit muzzleHit[4][2]{};
+        unsigned launches[2]{}, obstructed=0;
         float peakKick[2]{}, peakLift[2]{};
         Matrix release[4][2]{};
         unsigned ejected=0, inserted=0, shellDraws=0, dryClicks=0;
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;
+    Point shotOrigin(unsigned slot,unsigned hand) const;
     void sparkGun(unsigned slot,unsigned hand);
     void releaseShells(unsigned slot,unsigned hand);
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
@@ -376,10 +382,10 @@ class Roster {
     static constexpr unsigned burstHistory=67;
     std::unique_ptr<BurstTick[]> bursts;
     unsigned burstCursor=0;
-    bool advanceBurstFlight(Flight &f);
+    bool advanceBurstFlight(Flight &f,const SegmentHit *obstruction);
     void burstAt(const Flight &f,Point center,unsigned style);
-    bool advanceThrown(Flight &f);
-    bool advanceAttachment(Flight &f);
+    bool advanceThrown(Flight &f,const SegmentHit *obstruction);
+    bool advanceAttachment(Flight &f,const SegmentHit *obstruction);
     bool advanceProximity(Flight &f);
     void followFlight(Flight &f,Point before);
     void advanceBursts();
@@ -405,14 +411,14 @@ class Roster {
     unsigned aimPair=0;
     bool aimPoint(unsigned slot,Point &point);
     void checkAimVisibility();
-    bool assist(unsigned slot,Point origin,Point &direction);
+    bool assist(unsigned slot,Point direction,Point &target);
     bool changeWeapon(unsigned slot,unsigned side,unsigned target);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
-    void discharge(unsigned slot,unsigned hand,Point origin,Point direction,bool assisted);
-    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted);
+    void discharge(unsigned slot,unsigned hand,Point direction,const Point *target);
+    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand=0);
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);

@@ -205,7 +205,7 @@ def pickup_catalog(image, number):
     for i in range(33):
         left, right = image.read("hh", 0x3690f8+8*i+2)
         if right < 0:
-            catalog.extend(bytes(224))
+            catalog.extend(bytes(236))
             continue
         if left >= 0 and left != right:
             raise ValueError("Mismatched paired view models")
@@ -251,7 +251,15 @@ def pickup_catalog(image, number):
         # The fixed flash on gun5 has no random rotation marker.
         pivot = points[marker] if marker >= 0 else (0., 0., 0.)
         piece = 2 if right == 4 else max(0, flash)
-        catalog.extend(struct.pack("<4B3f", piece, wait, stages, guard, *pivot))
+        # playerFireShots uses a separate origin from the rotating flash.
+        # A negative marker means the hand's local origin.
+        port, = image.read("i", base+0x154)
+        if not -1 <= port < len(points):
+            raise ValueError("Invalid shot origin marker")
+        origin = points[port] if port >= 0 else (0., 0., 0.)
+        if not all(-2 <= value <= 2 for value in origin):
+            raise ValueError("Invalid local shot origin")
+        catalog.extend(struct.pack("<4B6f", piece, wait, stages, guard, *pivot, *origin))
     return catalog
 
 
@@ -516,7 +524,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVL", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVM", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)
@@ -946,7 +954,7 @@ def build(source, target):
         # lvCreateTileSetSetup and lvGetPropNum use the custom level ID
         # and choose bag and armour models by tile theme.
         with (target / "mapplay.xmp").open("wb") as out:
-            out.write(struct.pack("<4s2f", b"XMP2", *image.read("2f", 0x3ae770)))
+            out.write(struct.pack("<4s2f", b"XMP3", *image.read("2f", 0x3ae770)))
             for table in (0x3a1470, 0x3a1490, 0x3a14b0):
                 for pc in image.read("5I", table):
                     inst, = image.read("I", pc+4)

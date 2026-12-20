@@ -130,7 +130,7 @@ struct ViewModel {
     struct Spin { float speed, decay; } spin[2];
     struct Lever { float speed, limit, decay; } lever[2];
     uint8_t flashPart, windup, stages, reloadGuard;
-    Point muzzle;
+    Point muzzle, shotOrigin;
     bool articulated() const { return pivots[0].part || pivots[1].part || pivots[2].part; }
 };
 struct EquipmentRule {

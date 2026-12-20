@@ -55,7 +55,7 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 }
 }
 
-void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted)
+void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand)
 {
     // playerFireShots counts projectiles, including the three-rocket salvo.
     const unsigned n = rule.kind==4 ? 6 : rule.kind==9 ? 3 : 1;
@@ -83,6 +83,7 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         v = add(v,up,spread*(2*unit(rng)-1));
         auto &flight=flights[flying++];
         flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
+        flight.blockedHand=uint8_t(blockedHand);
         if (ActionRule::movingModel(rule.kind)) {
             const auto &a=actors[slot];
             flight.room=uint16_t(session.game().environment().graph().follow(a.room,a.feet,minus(origin,a.feet)));
@@ -207,7 +208,7 @@ void Roster::checkAimVisibility()
     }
 }
 
-bool Roster::assist(unsigned slot,Point origin,Point &direction)
+bool Roster::assist(unsigned slot,Point direction,Point &target)
 {
     const auto &view=session.game().local().views[slot];
     float best=.98f;
@@ -237,9 +238,8 @@ bool Roster::assist(unsigned slot,Point origin,Point &direction)
     // Project the target onto the sight plane for gun motion. The actual
     // shot uses the unsmoothed ray and still goes through spread and collision.
     const auto sight=minus(selected,head);
-    const auto shot=minus(selected,origin);
-    const float distance2=length2(shot);
-    if (!(distance2>0)) return false;
+    // Each hand will resolve its own ray from the current muzzle at release.
+    target=selected;
     const float yaw=(view.yaw+view.yawOffset)*radians;
     const float tilt=(view.pitch+view.pitchOffset)*radians;
     const float sy=std::sin(yaw),cy=std::cos(yaw);
@@ -248,7 +248,6 @@ bool Roster::assist(unsigned slot,Point origin,Point &direction)
     const auto plane=view.sightPlane(GameWindow::player(slot,local));
     const float depth=std::sqrt(length2(sight))*best;
     session.assistSight(slot,right/(depth*plane.x),-up/(depth*plane.y));
-    direction=add({},shot,1/std::sqrt(distance2));
     ++actions.aimTicks;
     return true;
 }
@@ -368,7 +367,7 @@ void Roster::act(unsigned slot)
     }
     bool assisted=false;
     bool pressed = false, held = false, alternate = false, reload = false;
-    Point p{}, dir{};
+    Point p{}, dir{}, targetPoint{};
     if (player) {
         const auto &buttons = session.profile(slot);
         const auto &pad = session.input(slot);
@@ -404,12 +403,11 @@ void Roster::act(unsigned slot)
         const auto &view = game.local().views[slot];
         const auto &m = session.motion(slot);
         state.aiming = m.aiming;
-        p = view.eye;
         dir = view.direction();
         const unsigned sightChoice=state.recoil[0].pending ? state.selected :
                                    state.recoil[1].pending ? state.leftChoice : inv.selected;
         if (!state.aiming && buttons.autoAim && sightChoice!=6 && sightChoice!=17 && sightChoice)
-            assisted=assist(slot,p,dir);
+            assisted=assist(slot,dir,targetPoint);
     }
     if (inv.selected>32) return;
     const auto &gear=map.equipment(inv.selected);
@@ -436,7 +434,7 @@ void Roster::act(unsigned slot)
             r.pending=false;
             ++actions.windupShots[side];
             if (age>wait) ++actions.lateShots;
-            discharge(slot,side,p,dir,assisted);
+            discharge(slot,side,dir,assisted ? &targetPoint : nullptr);
             pose.translation(r,mode);
         }
         inv.drawn=state.selected;
@@ -681,10 +679,10 @@ void Roster::act(unsigned slot)
         ++actions.windups;
         return;
     }
-    discharge(slot,hand,p,dir,assisted);
+    discharge(slot,hand,dir,assisted ? &targetPoint : nullptr);
 }
 
-void Roster::discharge(unsigned slot,unsigned hand,Point p,Point dir,bool assisted)
+void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target)
 {
     auto &state=actors[slot].action;
     auto &r=state.recoil[hand];
@@ -692,7 +690,28 @@ void Roster::discharge(unsigned slot,unsigned hand,Point p,Point dir,bool assist
     const auto &map=session.game().map();
     const auto &gear=map.equipment(choice);
     const auto &rule=gear.actions[r.alternate];
-    if (assisted) ++actions.assistedShots;
+    Point p=shotOrigin(slot,hand);
+    ++foreground.launches[hand];
+    if (target) {
+        const auto delta=minus(*target,p);
+        const float d2=length2(delta);
+        if (d2>0) {
+            dir=add({},delta,1/std::sqrt(d2));
+            ++actions.assistedShots;
+        } else target=nullptr;
+    }
+    // Both original line tests check the path to the barrel first. All
+    // pellets from this hand share that contact for this simulation tick.
+    auto &game=session.game();
+    const auto eye=game.local().views[slot].eye;
+    auto &hit=foreground.muzzleHit[slot][hand];
+    const bool blocked=game.environment().collision().blocked(eye,p,rule.kind<=7 ? 48 : 112,&hit);
+    if (blocked) {
+        ++foreground.obstructed;
+        p=add(eye,minus(p,eye),hit.fraction);
+        hit.fraction=0;
+    }
+    if (game.environment().glassLeft()) hitGlass(eye,p,rule.power,slot,rule.kind);
     if (hand) ++actions.leftShots;
     if (gear.capacity==-1) state.needsCycle=true;
     if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
@@ -725,7 +744,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point p,Point dir,bool assist
         r.drift=1;
     }
     if (gear.primary==22) sparkGun(slot,hand);
-    emit(slot,p,dir,rule,r.alternate,assisted);
+    emit(slot,p,dir,rule,r.alternate,target!=nullptr,blocked ? hand+1 : 0);
     if (gear.primary==20) r.pumpPending=true;
     else if (map.cartridge(choice).model[r.alternate]) ejectCase(slot,hand);
 }
@@ -773,9 +792,18 @@ BodyPool::Candidates Roster::contactCandidates(Point from,Point to,float radius)
 
 bool Roster::advanceFlight(Flight &f)
 {
-    if (ActionRule::attached(f.kind)) return advanceAttachment(f);
-    if (ActionRule::thrown(f.kind)) return advanceThrown(f);
-    if (f.kind>=8) return advanceBurstFlight(f);
+    const auto *block=f.blockedHand ? &foreground.muzzleHit[f.source][f.blockedHand-1] : nullptr;
+    f.blockedHand=0;
+    if (ActionRule::attached(f.kind)) return advanceAttachment(f,block);
+    if (ActionRule::thrown(f.kind)) return advanceThrown(f,block);
+    if (f.kind>=8) return advanceBurstFlight(f,block);
+    if (block) {
+        if (f.kind<=4) effects.impactSmoke(f.origin,session.sequence());
+        if (block->roomSurface)
+            session.game().environment().markSurface(f.origin,block->normal,f.kind,session.sequence());
+        ++actions.stopped;
+        return false;
+    }
     const unsigned ticks = std::min(time.elapsed,120u-f.age);
     const Point d = add({},f.velocity,float(ticks));
     float nearest = 2;

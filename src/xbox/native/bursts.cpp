@@ -58,7 +58,7 @@ void Roster::burstAt(const Flight &f,Point center,unsigned style)
     ++actions.bursts;
 }
 
-bool Roster::advanceBurstFlight(Flight &f)
+bool Roster::advanceBurstFlight(Flight &f,const SegmentHit *obstruction)
 {
     auto &game=session.game();
     const auto &collision=game.environment().collision();
@@ -67,9 +67,9 @@ bool Roster::advanceBurstFlight(Flight &f)
     const bool accelerating=f.kind<=9;
     ++f.age;
     if (accelerating && f.age>=Effects::flightTicks) { ++actions.expired; return false; }
-    SegmentHit hit{};
-    bool impact=collision.blocked(f.origin,offset(f.origin,d,1),114,&hit);
-    if (!timed) {
+    SegmentHit hit=obstruction ? *obstruction : SegmentHit{};
+    bool impact=obstruction || collision.blocked(f.origin,offset(f.origin,d,1),114,&hit);
+    if (!timed && !obstruction) {
         const float reach=3+std::sqrt(dot(d,d));
         auto nearby=contactCandidates(f.origin,f.origin,reach);
         for (unsigned i=nearby.next();i<count;i=nearby.next()) {
@@ -150,7 +150,7 @@ void Roster::followFlight(Flight &f,Point before)
     f.room=uint16_t(room);
 }
 
-bool Roster::advanceThrown(Flight &f)
+bool Roster::advanceThrown(Flight &f,const SegmentHit *obstruction)
 {
     ++f.age;
     const bool timed=ActionRule::timedThrow(f.kind);
@@ -179,13 +179,13 @@ bool Roster::advanceThrown(Flight &f)
     auto &world=session.game().environment();
     const auto before=f.origin,d=f.velocity;
     Point from=before;
-    const float inset=timed ? 0.f : .07f;
+    const float inset=timed || obstruction ? 0.f : .07f;
     from.y-=inset;
     const auto to=offset(from,d,1);
-    SegmentHit hit{};
-    bool impact=world.collision().blocked(from,to,112,&hit);
+    SegmentHit hit=obstruction ? *obstruction : SegmentHit{};
+    bool impact=obstruction || world.collision().blocked(from,to,112,&hit);
     unsigned target=count,region=0;
-    if (!timed) {
+    if (!timed && !obstruction) {
         auto nearby=contactCandidates(from,to,contactRadius);
         for (unsigned i=nearby.next();i<count;i=nearby.next()) {
             ++actions.bodyCandidates;
@@ -334,7 +334,7 @@ bool Roster::advanceProximity(Flight &f)
     return true;
 }
 
-bool Roster::advanceAttachment(Flight &f)
+bool Roster::advanceAttachment(Flight &f,const SegmentHit *obstruction)
 {
     auto &m=f.attachment;
     auto &world=session.game().environment();
@@ -358,10 +358,10 @@ bool Roster::advanceAttachment(Flight &f)
     }
     if (!f.settled) {
         const auto before=f.origin,end=offset(before,f.velocity,1);
-        SegmentHit hit{};
-        bool contact=world.collision().blocked(before,end,112,&hit);
+        SegmentHit hit=obstruction ? *obstruction : SegmentHit{};
+        bool contact=obstruction || world.collision().blocked(before,end,112,&hit);
         auto nearby=contactCandidates(before,end,contactRadius);
-        for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+        for (unsigned i=obstruction ? count : nearby.next();i<count;i=nearby.next()) {
             if (!actors[i].active || i==f.source) continue;
             unsigned region=0;
             Point normal{};

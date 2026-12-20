@@ -1365,3 +1365,27 @@ converted level against the supplied data. Ten of the 64 modes have windup.
 The manual build and installer checks passed. Confirm actual barrel motion,
 flash alignment, delayed shots, paired fire, sound and controller response
 at both resolutions. Pose counters alone cannot verify visible recoil.
+
+## Build 93 shot origins and near walls
+
+playerFireShots selects the first-person marker at weapon offset 0x154.
+A negative index selects the local origin. The flash pivot at 0x16c differs
+on five choices. XLVM and XMP3 add this vector to each view record. Rebuild
+all levels and mapplay.xmp together with the installer for this XBE.
+
+Local hands transform the marker through the sampled gun and camera pose.
+Auto aim stores the target until discharge and resolves the direction from
+each barrel. Manual aim retains the original sight direction and spread,
+so a nearby impact can be offset from the crosshair. NPC origins are unchanged.
+The initial eye-to-muzzle check uses mask 48 for straight shots and 112
+for other projectiles. One test covers all pellets per hand. A blocked
+launch feeds that surface into the first impact, bounce or attachment.
+[TS:origin] records right, left and obstructed discharges.
+
+Manual Xbox build and installer checks passed. All 992 origins across
+30 level files and MapMaker matched the supplied markers. Removing the
+added vectors and restoring format tags reproduced the prior catalogs
+byte for byte. The installer compares the expanded equipment region.
+Check close walls, glass, angled cover, crouching, paired fire, rocket
+bursts and mine attachment in play. Camera and hand pose agreement,
+actual impact positions and the cost of the extra query remain unverified.
