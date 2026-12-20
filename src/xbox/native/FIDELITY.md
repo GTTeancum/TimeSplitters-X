@@ -699,3 +699,31 @@ heading strings and glyph bounds, menu row bounds and installer catalog.
 Menu layout is still adapted. Verify colors, fades, highlight contrast,
 text spacing, transitions and split-screen placement in actual output.
 No game launch or performance measurement.
+
+## TSX-NATIVE-62 - Unlockable Story and Arcade cheats
+
+The installer reads all 15 original names, mode masks and time or Challenge
+requirements into cheats.xct. Reconvert all XLVK levels for the alternate
+firing cues. X opens the cheats menu from Story or Arcade setup after a
+supported unlock. A toggles the selected effect. Y returns. The menu keeps
+choices for this session and excludes conflicting head sizes, enemy weapons
+and enemy casts. Challenge and measurement setups do not inherit them.
+
+Thirteen choices are wired. Infinite Ammo preserves the stock check and
+skips the player's shot debit. Gun Sounds changes both preload and playback.
+Story substitutions apply to armed enemy choices and to fixed and wave
+characters before model selection. The renderer scales the head and hands
+once in the shared palette, adjusts bounding spheres and skips the ordinary
+coarse pose rejection for altered actors. This keeps gameplay collision
+and carried weapon sockets unchanged. Check that behavior against play.
+
+Active cheats suppress Story unlocks and shared and individual best times.
+Lifetime statistics still accumulate. Verify original statistics policy,
+menu shortcut mapping, new unlock notices, retry and save behavior. Paintball
+and All Heads Detachable are absent from the selector pending implementation.
+
+The manual Xbox build compiled. Compared all 15 converted gates and titles
+to the original data, checked the five replacement identities, and checked
+all 64 alternate cues against the original weapons and installed audio bank
+in each of 27 levels. No launch. Effects, animation, lighting, clipping,
+audio, memory, achievement gates and frame times remain unverified in play.

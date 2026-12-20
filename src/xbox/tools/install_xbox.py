@@ -105,6 +105,14 @@ def check_install(stage):
             height = 64 if asset == "loading3b" else 128
             if textures[key] != (512, height, 512, height):
                 raise ValueError(f"Unexpected loading texture size for {asset}")
+    cheats = (levels / "cheats.xct").read_bytes()
+    if len(cheats) != 604 or cheats[:4] != b"XCT1":
+        raise ValueError("Invalid cheat directory")
+    for modes, kind, key, diff, ticks, name in struct.iter_unpack("<4BI32s", cheats[4:]):
+        if (modes not in (1, 3) or not name[0] or name[-1] or
+                not (kind == 2 and key < 9 and diff < 3 and ticks or
+                     kind == 6 and key < 27 and not diff and not ticks)):
+            raise ValueError("Invalid cheat gate")
     front = levels / "front.xfe"
     tune, = header(front, "<4sI", b"XFE2")
     if front.stat().st_size != 1848 or not (music / f"{tune}.xmu").is_file():
@@ -292,7 +300,7 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVJ")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVK")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
@@ -459,7 +467,8 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-61-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
+                                                b"D:\\levels\\cheats.xct", b"TSX-NATIVE-62-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

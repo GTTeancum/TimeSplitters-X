@@ -81,7 +81,7 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
     if (result==ObjectiveState::Playing || !players || players>4) return false;
     for (unsigned i=0;i<players;++i)
         if (seat[i].page!=Ready || seat[i].index>=16) return false;
-    if (mode==7 && players==1 && result==ObjectiveState::MissionComplete) {
+    if (!roster.cheatsActive() && mode==7 && players==1 && result==ObjectiveState::MissionComplete) {
         if (mission>=9 || difficulty>=3) return false;
         auto &best=bank.solo[seat[0].index][mission][difficulty];
         const unsigned ticks=roster.completionTick();

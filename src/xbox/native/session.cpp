@@ -145,7 +145,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {
             if (!a.supported()) continue;
-            cues[total++]=a.cue;
+            cues[total++]=a.sound(setup.rules);
             thrown|=a.kind==19;
             attached|=ActionRule::attached(a.kind);
             burst|=(a.kind>=8 && a.kind<=12) || ActionRule::timedThrow(a.kind);

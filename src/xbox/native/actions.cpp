@@ -94,8 +94,8 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         ++actions.emitted;
     }
     actions.peak = std::max(actions.peak,flying);
-    if (slot<local) session.effect(rule.cue);
-    else session.effectAt(rule.cue,origin);
+    if (slot<local) session.effect(rule.sound(rules));
+    else session.effectAt(rule.sound(rules),origin);
 }
 
 bool ReloadMotion::advance(int weapon)
@@ -548,7 +548,9 @@ void Roster::act(unsigned slot)
     if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
     state.age[hand] = 0;
     if (!rule.supported()) { ++actions.specialRequests; return; }
-    stock -= rule.cost;
+    // gunPlayerFire skips only the debit. An empty gun still needs ammunition.
+    if (!player || (!(rules.cheats&Rules::InfiniteAmmo) && !(rules.flags&0x80)))
+        stock -= rule.cost;
     if (assisted) ++actions.assistedShots;
     if (player && hand) ++actions.leftShots;
     if (player && gear.capacity==-1) state.needsCycle=true;

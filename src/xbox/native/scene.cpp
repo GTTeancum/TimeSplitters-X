@@ -26,6 +26,26 @@ void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
 }
 
 namespace {
+// calMatrices applies scale after evaluating the skeleton. Modify only
+// the palette basis, keeping the joint origin, weapon sockets and motion.
+float headScale(unsigned bits)
+{
+    const float size=bits&1 ? 2.f : bits&2 ? .5f : 1.f;
+    return bits&0x2000 ? .01f*size : size;
+}
+void applyAppearance(ActorPalette &palette,unsigned bits)
+{
+    auto scale=[&](unsigned index,float size) {
+        for (unsigned i=0;i<3;++i) {
+            auto &v=palette.columns[3*index+i];
+            v.x*=size;
+            v.y*=size;
+            v.z*=size;
+        }
+    };
+    if (bits&0x2003) scale(11,headScale(bits));
+    if (bits&4) { scale(6,2); scale(10,2); }
+}
 // The authored hand socket rotates local X onto Z, reverses Y and
 // rotates Z onto X. Both hands use the same axes with opposite Z offsets.
 void placeCarried(Instance &body,Bounds &bounds)
@@ -311,7 +331,7 @@ bool Scene::boundDynamic(unsigned id,unsigned &views)
         object.jointCount!=mesh.jointCount) return false;
     if (!object.sampled) {
         Bounds coarse;
-        if (envelope(*object.motion,mesh,coarse)) {
+        if (!object.appearance && envelope(*object.motion,mesh,coarse)) {
             if (object.carried) {
                 const auto &b=object.carried->mesh->bounds();
                 const float reach=.13f+std::max(std::abs(b.minX),std::abs(b.maxX))+
@@ -339,11 +359,20 @@ bool Scene::boundDynamic(unsigned id,unsigned &views)
         for (unsigned j=0;j<3;++j) {
             const auto &s=mesh.shapes()[i].slots[j];
             if (!(s.radius>=0)) continue;
-            const auto *r=object.sampled[part.palette[j]].world.rows;
+            const auto joint=part.palette[j];
+            const auto *r=object.sampled[joint].world.rows;
+            float x=s.x,y=s.y,z=s.z,radius=s.radius;
+            if (object.appearance) {
+                float scale=1;
+                if (joint==mesh.rig()[11].output) scale=headScale(object.appearance);
+                else if ((object.appearance&4) &&
+                         (joint==mesh.rig()[6].output || joint==mesh.rig()[10].output)) scale=2;
+                x*=scale; y*=scale; z*=scale; radius*=scale;
+            }
             auto extend=[&](float a,float b,float c,float t,float &lo,float &hi) {
-                const float v=a*s.x+b*s.y+c*s.z+t;
-                lo=std::min(lo,v-s.radius);
-                hi=std::max(hi,v+s.radius);
+                const float v=a*x+b*y+c*z+t;
+                lo=std::min(lo,v-radius);
+                hi=std::max(hi,v+radius);
             };
             extend(r[0].x,r[1].x,r[2].x,r[3].x,box.lower.x,box.upper.x);
             extend(r[0].y,r[1].y,r[2].y,r[3].y,box.lower.y,box.upper.y);
@@ -396,6 +425,7 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
                 stats.poseJoints+=object.jointCount;
             }
             packActor(*object.actor,*object.mesh,dst,*object.lightDirections,direction,dynamic);
+            if (object.appearance) applyAppearance(*object.actor,object.appearance);
             if (auto *item=object.carried) {
                 const auto &l=object.actor->directions.rows;
                 for (unsigned i=0;i<item->count;++i) {

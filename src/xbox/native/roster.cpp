@@ -130,6 +130,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     }
     for (unsigned i=0;i<waveCount;++i) {
         auto &w=waves[i];
+        w.data.character=setup.rules.enemyCharacter(w.data.character);
+        w.data.choice=setup.rules.enemyChoice(w.data.choice);
         if (!registerModel(w.data.character,w)) return false;
         if (w.data.choice) plan.npcStarts|=1u<<(w.data.choice-1);
     }
@@ -800,6 +802,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             !a.pose.evaluate(*mesh,a.sampled,mesh->jointCount)) return false;
         const unsigned mask=!a.active && !a.deathClip ? 0 : i<local ? 15u^(1u<<i) : 15u;
         Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,uint8_t(mask),&a.pose};
+        instance.appearance=uint16_t(rules.cheats&0x2007);
         instance.actor=&a.palette;
         instance.actorClips=a.actorClips;
         instance.sampled=a.sampled;

@@ -31,6 +31,7 @@ struct Instance {
     unsigned part=0; // Zero selects the entire mesh. Damage states select one child.
     Carried *carried=nullptr;
     uint32_t sceneryCall=0;
+    uint16_t appearance=0;
 };
 
 struct SceneStats {
@@ -133,6 +134,7 @@ struct DrawSource {
     const MeshLayer *layers;
     const MeshLayer::Range *ranges[2];
     uint32_t sceneryCall=0;
+    uint16_t appearance=0;
     bool movingLight=false;
     bool select(unsigned part);
 };

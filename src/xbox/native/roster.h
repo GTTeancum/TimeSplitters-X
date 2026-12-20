@@ -393,6 +393,7 @@ public:
     unsigned size() const { return count; }
     unsigned flashedViews() const { return foreground.flashedViews; }
     unsigned playerCount() const { return local; }
+    bool cheatsActive() const { return rules.cheats!=0; }
     unsigned motionBytes() const { return bank.residentBytes(); }
 };
 }

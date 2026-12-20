@@ -156,8 +156,11 @@ def pickup_catalog(image, number):
         for offset in (52, 188):
             kind, _, press, repeat, delay, power, effect, speed, scatter, cost, _, cue = (
                 image.read("IiII5f2Ii", base+offset))
-            catalog.extend(struct.pack("<4H4f2H", kind, press, repeat, cost,
-                                       power, speed, scatter, delay, cue, pose_flags))
+            alternate_cue, = image.read("I", base+offset+48)
+            if not 0 < alternate_cue <= 255:
+                raise ValueError("Invalid Gun Sounds cue")
+            catalog.extend(struct.pack("<4H4fHBB", kind, press, repeat, cost,
+                                       power, speed, scatter, delay, cue, pose_flags, alternate_cue))
             # Each fire mode owns a distinct camera-space impulse and decay.
             recoil = image.read("ff4xf", base+offset+56) + image.read("4f", base+offset+88)
             recoil += image.read("2f", base+offset+128)  # right motor impulse and decay
@@ -503,7 +506,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVJ", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVK", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)
@@ -669,6 +672,26 @@ def build(source, target):
             raise ValueError("Invalid loading notice")
         for line in notice:
             out.write(struct.pack("<128s", line))
+    # cheatsUpdate resolves a single solo time or Challenge win per entry.
+    missions = [image.read("H", 0x32c33a+8*i)[0] for i in range(9)]
+    with (target / "cheats.xct").open("xb") as out:
+        out.write(b"XCT1")
+        for i in range(15):
+            title, modes, rules = image.read("3I", 0x333868+12*i)
+            count, kind, target_id, compare, ticks = image.read("5I", rules)
+            if count != 1 or modes not in (1, 3):
+                raise ValueError("Unexpected cheat availability")
+            if kind == 2 and compare == 0 and ticks and target_id & 65535 < 3:
+                key, difficulty = missions.index(target_id >> 16), target_id & 65535
+            elif kind == 6 and compare == 2 and target_id < 27 and not ticks:
+                key, difficulty = target_id, 0
+            else:
+                raise ValueError("Unknown cheat gate")
+            pos = image.offset(image.read("I", 0x313750+4*title)[0])
+            name = image.data[pos:image.data.index(b"\0", pos)]
+            if not 0 < len(name) < 32 or any(c < 32 or c > 126 for c in name):
+                raise ValueError("Invalid cheat name")
+            out.write(struct.pack("<4BI32s", modes, kind, key, difficulty, ticks, name))
     credits(image, target)
     arenas = {}
     missions = set()

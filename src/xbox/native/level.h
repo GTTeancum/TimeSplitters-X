@@ -15,6 +15,17 @@ public:
 struct Rules {
     unsigned mode, difficulty, challenge;
     uint32_t flags;
+    uint32_t cheats=0;
+    enum { InfiniteAmmo=8, GunSounds=32, EnemyRockets=64, EnemyBricks=128 };
+    unsigned enemyChoice(unsigned choice) const {
+        if (!choice) return 0;
+        return cheats&EnemyRockets ? 11 : cheats&EnemyBricks ? 32 : choice;
+    }
+    unsigned enemyCharacter(unsigned id) const {
+        constexpr unsigned replacements[]={21,23,22,20,24};
+        for (unsigned i=0;i<5;++i) if (cheats&(256u<<i)) return replacements[i];
+        return id;
+    }
     uint32_t creationMask() const;
     uint32_t spawnMask() const;
     bool gunAllowed(unsigned bag) const { return !(flags&0x800) || bag==~0u; }
@@ -87,7 +98,11 @@ struct Pickup {
 struct ActionRule {
     uint16_t kind, pressTicks, repeatTicks, cost;
     float power, speed, scatter, delay;
-    uint16_t cue, poseFlags;
+    uint16_t cue;
+    uint8_t poseFlags, alternateCue;
+    unsigned sound(const Rules &rules) const {
+        return rules.cheats&Rules::GunSounds ? alternateCue : cue;
+    }
     float kick, lift, recovery, vibration, vibrationDecay, drift, driftDecay, motor, motorDecay;
     static constexpr bool attached(unsigned type) { return type>=14 && type<=16; }
     static constexpr unsigned pieces(unsigned type) { return type==16 ? 3 : type==15 ? 2 : 1; }
