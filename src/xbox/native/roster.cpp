@@ -92,7 +92,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     file.reset();
     heads={};
     MatchSetup plan = setup;
-    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+3+
+    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+4+
                                 sizeof(Effects::streakAssets)/sizeof(*Effects::streakAssets);
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
     std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
@@ -102,6 +102,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     art[plan.effectCount++]=Effects::asset;
     art[plan.effectCount++]=Effects::smokeAsset;
     art[plan.effectCount++]=Effects::starAsset;
+    art[plan.effectCount++]=Effects::gunAsset;
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
@@ -487,6 +488,10 @@ void Roster::report() const
         foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    const int sparks=std::snprintf(line,sizeof line,
+        "[TS:gunSparks] groups=%u draws=%u quads=%u views=%x\n",
+        fx.gunGroups,fx.gunDraws,fx.gunQuads,fx.gunMask);
+    if (sparks>0 && unsigned(sparks)<sizeof line) xboxLogWrite(line,unsigned(sparks));
     const int programs=std::snprintf(line,sizeof line,
         "[TS:effectPrograms] activeViews=%u particleLoads=%u streakLoads=%u worldRestores=%u\n",
         fx.activeViews,fx.particleLoads,fx.streakLoads,fx.worldRestores);

@@ -110,6 +110,7 @@ struct Geometry {
         ConstantPacket packet;
         bool submit(Commands &out,bool line,unsigned &wordsWritten);
     };
+    static bool gunSparks(Commands &out,const Float4 *rows,unsigned count,bool load);
     static bool beginStreaks(Commands &out,const View &view,float zoom);
     static bool streakStyle(Commands &out,unsigned style,ConstantPacket *program);
     static bool overlay(Commands &out,bool gameplay=false);

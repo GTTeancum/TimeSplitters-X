@@ -1211,3 +1211,21 @@ passed. Confirm muzzle visibility and rotation, drum timing, split-screen
 views, effect blending and frame cost in play. The separate spark particle
 effect is still missing. This does not establish the cause of every flash
 seen in the earlier four-player capture.
+
+## Gun sparks in build 86
+
+playerFireShots attaches particleNewGunSparks to marker zero on choice
+27, also the second lever pivot. The effect is restricted to the shooter.
+Both trigger modes have 60 tick intervals, so one 18 tick group per player
+covers the lifetime. The original ellipse2 texture is already in the pack.
+The installer checks its dimensions. The NV2A program projects both ends
+of each arc with a 60 ms separation, gravity, width proportional to screen
+length and fading additive color. Cosmetic randomness is independent of
+the simulation. [TS:gunSparks] reports groups, draws, quads and view mask.
+
+Manual cross-build and installer checks passed. The program uses 72 slots
+within the restorable model range. Offline arithmetic checks covered 18
+ages and 10/5/2/2 quads per layout. Verify the lock position during recoil,
+movement inheritance, depth, brightness, clipping, split-screen isolation,
+shader switching and frame times in play. Exact particle samples and
+subpixel rounding may differ.

@@ -265,6 +265,7 @@ class Roster {
         unsigned ejected=0, inserted=0, shellDraws=0, dryClicks=0;
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;
+    void sparkGun(unsigned slot,unsigned hand);
     void releaseShells(unsigned slot,unsigned hand);
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
     bool drawGuns(Commands &out,const Camera &camera,unsigned slot,unsigned first,unsigned hands,bool mixed);

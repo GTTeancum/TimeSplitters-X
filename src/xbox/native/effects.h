@@ -67,7 +67,14 @@ private:
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
-    MaterialKey streakBindings[4];
+    MaterialKey streakBindings[4], gunBinding;
+    // The single-shot weapon cannot fire again for 60 ticks. Its
+    // 18-tick spark group therefore fits in one slot per local player.
+    struct GunGroup {
+        Float4 rows[12]{}; // origin/alpha, endpoint times/gravity, velocities
+        unsigned age=0,count=0;
+    } guns[4];
+    Random variation{};
     // All views reference the same ordered set of world-space segments.
     std::unique_ptr<Geometry::Streak[]> segments;
     ConstantPacket particleCode{},pulseCode{},worldCode{},lineCode{};
@@ -86,6 +93,7 @@ public:
     static constexpr unsigned flightTicks=180;
     static constexpr const char *asset="textures/misc/explo_03c.qpm";
     static constexpr const char *smokeAsset="textures/misc/smoke01b.qpm";
+    static constexpr const char *gunAsset="textures/misc/ellipse2_col_128x64c.qpm";
     static constexpr const char *starAsset="textures/misc/star.qpm";
     static constexpr const char *streakAssets[]={
         "textures/misc/beam_soft_col1_128x64c.qpm","textures/misc/glow_redc.qpm",
@@ -99,10 +107,12 @@ public:
         unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
         unsigned linePackets, lineCopies, lineCulled, streakWords;
         unsigned embers, impacts, impactSprites, impactViews;
+        unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
     bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
+    void gunSparks(unsigned slot,Point center,Point movement);
     void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);

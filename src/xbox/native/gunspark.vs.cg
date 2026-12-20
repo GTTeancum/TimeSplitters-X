@@ -1,0 +1,34 @@
+// Each quad follows a ballistic arc from the lock of the firing gun.
+struct Input {
+    float3 corner : POSITION;
+    float2 tex : TEXCOORD0;
+};
+struct Output {
+    float4 position : POSITION;
+    float4 color : COLOR0;
+    float4 tex : TEXCOORD0;
+};
+Output main(Input v, uniform float4 k[93] : C0)
+{
+    Output o;
+    float4 velocity=k[v.corner.z];
+    float4 origin=k[35], times=k[36];
+    float4 a=origin.x*k[89]+origin.y*k[90]+origin.z*k[91]+k[92];
+    float4 delta=velocity.x*k[89]+velocity.y*k[90]+velocity.z*k[91];
+    float4 head=a+times.x*delta+times.z*k[90];
+    float4 tail=a+times.y*delta+times.w*k[90];
+    float2 inv=k[34].yy/max(float2(head.w,tail.w),k[18].yy);
+    float2 p=(head.xy*inv.x*k[16].xy+k[17].xy)*k[19].xy;
+    float2 q=(tail.xy*inv.y*k[16].xy+k[17].xy)*k[19].xy;
+    float2 d=q-p;
+    float side=v.corner.x-v.corner.y;
+    float2 offset=float2(-d.y,d.x)*(side*velocity.w);
+    float2 pixel=p+v.tex.x*d+offset;
+    float visible=step(max(abs(head.z),k[18].y),head.w)*step(max(abs(tail.z),k[18].y),tail.w);
+    pixel=sign(pixel)*floor(min(abs(pixel),k[18].z))*visible;
+    float z=dot(float2(head.z,tail.z)*inv,float2(k[34].y-v.tex.x,v.tex.x));
+    o.position=float4(pixel*k[20].xy+k[20].zw,floor(z*k[16].z+k[17].z)*k[17].w,k[34].y);
+    o.color=float4(k[34].yyy,origin.w);
+    o.tex=float4(v.tex,k[34].xy);
+    return o;
+}

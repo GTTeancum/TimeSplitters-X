@@ -32,6 +32,9 @@ constexpr uint32_t glyph[] = {
 constexpr uint32_t pulse[] = {
 #include "pulse.inl"
 };
+constexpr uint32_t gunspark[] = {
+#include "gunspark.inl"
+};
 constexpr uint32_t streak[] = {
 #include "streak.inl"
 };
@@ -94,7 +97,7 @@ constexpr unsigned restoreSlots=overlayBytes<=roomStart*16 ? roomStart :
     overlayBytes<=glyphStart*16 ? glyphStart : words/4;
 // Temporary effects only overwrite the model prefix. A restore must
 // leave the selected room variant intact for the rest of the match.
-static_assert(overlayBytes<=roomStart*16);
+static_assert(overlayBytes<=roomStart*16 && sizeof gunspark<=roomStart*16);
 template<unsigned slots> void uploadWorld(Commands &out,bool variableLight=false)
 {
     set(out, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
@@ -348,6 +351,24 @@ bool Geometry::beginStreaks(Commands &out,const View &view,float zoom)
         {},{1.1f,30,5,1.e-20f}
     };
     constants(out,16,camera,7);
+    return true;
+}
+
+bool Geometry::gunSparks(Commands &out,const Float4 *rows,unsigned count,bool load)
+{
+    // Reuse the axial corners and projection installed by beginStreaks.
+    if (!count || count>10 || !out.reserve((load ? 2+5*sizeof gunspark/16 : 0)+2+38+22+6)) return false;
+    if (load) {
+        set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
+        upload(out,gunspark);
+    }
+    set(out,NV097_SET_TRANSFORM_PROGRAM_START,0);
+    const unsigned n=count+2;
+    constants(out,35,rows,n<8 ? n : 8);
+    if (n>8) constants(out,43,rows+8,n-8);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
+    set(out,0x40000000u|NV097_DRAW_ARRAYS,(count*4-1)<<24);
+    set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
     return true;
 }
 

@@ -202,6 +202,24 @@ bool Roster::drawPunch(Commands &out,const Camera &camera,unsigned slot)
     return true;
 }
 
+void Roster::sparkGun(unsigned slot,unsigned hand)
+{
+    const auto &state=actors[slot].action;
+    auto &game=session.game();
+    const auto choice=state.weapon(hand);
+    const auto &gear=game.map().equipment(choice);
+    const auto &weapon=game.map().viewModel(choice);
+    const auto &view=game.local().views[slot];
+    const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],time.level);
+    const auto gun=frame.pose(hand,weapon.offset,gear,state.recoil[hand],state.reload[hand]);
+    // The second lever pivot doubles as the spark attachment point.
+    const auto lock=seatShell(gun,weapon.pivots[2].origin).rows[3];
+    auto basis=viewBasis(view);
+    basis.rows[3]={view.eye.x,view.eye.y,view.eye.z,1};
+    const auto p=seatShell(basis,{lock.x,lock.y,lock.z}).rows[3];
+    effects.gunSparks(slot,{p.x,p.y,p.z},cases.movement[slot]);
+}
+
 void Roster::ejectCase(unsigned slot,unsigned hand,bool unloading)
 {
     auto &game=session.game();

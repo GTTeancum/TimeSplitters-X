@@ -700,6 +700,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point p,Point dir,bool assist
                     unit(random)*.7f*rule.drift};
         r.drift=1;
     }
+    if (gear.primary==22) sparkGun(slot,hand);
     emit(slot,p,dir,rule,r.alternate,assisted);
     if (gear.primary==20) r.pumpPending=true;
     else if (map.cartridge(choice).model[r.alternate]) ejectCase(slot,hand);

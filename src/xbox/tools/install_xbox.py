@@ -298,6 +298,8 @@ def check_install(stage):
         raise ValueError("Truncated texture directory")
     textures = {key.rstrip(b"\0"): struct.unpack_from("<4H", entries, i*20+8)
                 for i, (key,) in enumerate(struct.iter_unpack("<48s", names))}
+    if textures.get(b"textures/misc/ellipse2_col_128x64c.qpm") != (128, 64, 128, 64):
+        raise ValueError("Missing gun spark texture")
     if textures.get(b"textures/misc/blood.qpm") != (64, 64, 64, 64):
         raise ValueError("Missing or malformed damage overlay")
     for icon in ("icon", "artifact", "cashbag", "bones", "eyeofra", "lobster",
@@ -737,7 +739,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-85-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-86-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

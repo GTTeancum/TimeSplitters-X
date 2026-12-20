@@ -60,6 +60,8 @@ bool Effects::open(const World &world,unsigned players)
     viewCount=players;
     active=trailCount=serial=puffCount=0;
     stats={};
+    variation={};
+    for (auto &g:guns) g={};
     materials=&world.materials();
     auto resolve=[&](const char *name,MaterialKey &key) {
         const auto id=world.art().find(name);
@@ -67,7 +69,7 @@ bool Effects::open(const World &world,unsigned players)
         return id!=Textures::None && key.program()!=3;
     };
     if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding) ||
-        !resolve(starAsset,starBinding)) return false;
+        !resolve(starAsset,starBinding) || !resolve(gunAsset,gunBinding)) return false;
     for (unsigned i=0;i<4;++i)
         if (!resolve(streakAssets[i],streakBindings[i])) return false;
     streaks.reset();
@@ -343,10 +345,29 @@ void Effects::update(Group &g)
     g.energy*=4.f/g.count;
 }
 
+void Effects::gunSparks(unsigned slot,Point center,Point movement)
+{
+    if (slot>=viewCount) return;
+    auto &g=guns[slot];
+    g.age=0;
+    g.count=10/period;
+    g.rows[0]={center.x,center.y,center.z,127.f/255};
+    auto speed=[&]() { return float(variation.next())*0x1p-32f*1.5f; };
+    for (unsigned i=0;i<g.count;++i) {
+        g.rows[i+2]={movement.x+speed()-.75f,movement.y+speed(),
+                     movement.z+speed()-.75f,.075f*.5f};
+    }
+    ++stats.gunGroups;
+}
+
 void Effects::advance(unsigned ticks)
 {
     if (!ticks) return;
     advanceSmoke(ticks);
+    for (auto &g:guns) if (g.count) {
+        g.age+=ticks;
+        if (g.age>=18) g.count=0;
+    }
     for (unsigned i=0;i<active;) {
         auto &g=groups[i];
         g.ticks+=ticks;
@@ -459,7 +480,7 @@ bool Effects::drawViews(Commands &out,const Camera *cameras,unsigned players)
             pulse=list.entries[0].style!=0;
         }
         stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
-        if (frame->lists[v].count || list.count) ++stats.activeViews;
+        if (frame->lists[v].count || list.count || guns[v].count) ++stats.activeViews;
         if (!frame->lists[v].count) continue;
         if (!Geometry::beginBillboards(out,cameras[v].view,particles ? nullptr : &particleCode))
             return false;
@@ -467,7 +488,25 @@ bool Effects::drawViews(Commands &out,const Camera *cameras,unsigned players)
         particles=true;
         if (!drawParticles(out,cameras[v],v)) return false;
     }
-    if (!particles && !longest) return true;
+    bool loaded=false;
+    for (unsigned v=0;v<players;++v) {
+        auto &g=guns[v];
+        if (!g.count) continue;
+        const float t=g.age/60.f,tail=t-.06f;
+        g.rows[0].w=(.3f-t)*127.f/(.3f*255);
+        g.rows[1]={t,tail,-1.5f*t*t,-1.5f*tail*tail};
+        ResidentState state{};
+        if (!Geometry::beginStreaks(out,cameras[v].view,frame->lists[v].zoom) ||
+            !out.reserve(ResidentState::maxWords) ||
+            !state.bind(out,*materials,gunBinding,materials->raster[MaterialBank::Additive],
+                        cameras[v].viewport,stats.materialCalls) ||
+            !Geometry::gunSparks(out,g.rows,g.count,!loaded)) return false;
+        loaded=true;
+        ++stats.gunDraws;
+        stats.gunQuads+=g.count;
+        stats.gunMask|=1u<<v;
+    }
+    if (!particles && !longest && !loaded) return true;
 
     // Each camera alternates between line and pulse programs. Starting with
     // the longest sequence fits every shorter sequence even if it skips
