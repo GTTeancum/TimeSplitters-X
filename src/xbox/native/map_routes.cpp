@@ -1,4 +1,5 @@
 #include "map_routes.h"
+#include "collision.h"
 #include "../xbox_log.h"
 #include <algorithm>
 #include <cmath>
@@ -231,7 +232,9 @@ bool MapRoutes::inspect(MapMaker &map) const
     if (!queue || !seen || !count) return false;
     MeshArchive archive;
     Rooms rooms;
-    if (!archive.open() || !rooms.assemble(archive,map,*this)) return false;
+    std::unique_ptr<Collision> surfaces(new(std::nothrow) Collision);
+    if (!surfaces || !archive.open() || !rooms.assemble(archive,map,*this) ||
+        !surfaces->assemble(archive,map,*this,rooms,4*1024*1024)) return false;
     unsigned start=0;
     for (unsigned i=0;i<m.info.items;++i)
         if (m.items[i].kind<=4) { start=itemNode[i]; break; }

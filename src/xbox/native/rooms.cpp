@@ -63,6 +63,8 @@ bool Rooms::install(std::unique_ptr<uint8_t[]> &block,unsigned bytes)
     order.swap(sorted);
     state.swap(seen);
     openings.swap(windows);
+    tileStarts.reset();
+    tiles=0;
     storage.swap(block);
     room = r;
     links = edge;

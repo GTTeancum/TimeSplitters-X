@@ -1075,3 +1075,24 @@ The editor discards this graph after validation. Custom gameplay still needs
 to retain it, assemble collision and wall caps, place room meshes, apply
 edited lighting and connect match setup, spawns and items. No new timing
 or visual result is available.
+
+### Build 80 - MapMaker collision assembly
+
+The editor's Check Routes command also assembles the native floor and wall
+trees. Each tile uses the room offsets from visibility assembly. Floor
+polygons, sloped plane equations, wall endpoints and bounds share the
+navigation transform. Door masks select authored wall segments during
+assembly. The selected surfaces use the same query path as fixed levels.
+Tile 7 in themes 2 and 4 has eight doorways and no wall with mask 128.
+Every unpaired exterior opening therefore gets an inward-facing boundary
+behind the authored walls. This is an added safeguard. Collision at those
+edges needs gameplay verification. Visible closure geometry is separate.
+
+Offline comparison matched 105 installed collision entries to the converter
+output from the supplied disc (2483 floors and 6798 walls). Reconstructing
+ten maps in all five themes checked plane heights for 9375 flat and 2710
+sloped placements and wall orientation for 39068 retained segments. Seal
+masks excluded 9734 segments. Installer validation and the Xbox cross-build
+passed. Timesplitters.log has a mapcollision entry for counts and bytes.
+The editor currently frees the trees after inspection. Custom match loading,
+rendering, player movement and shot contacts remain unverified.

@@ -61,7 +61,8 @@ bool Rooms::assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &r
     const auto &m=map.active;
     if (!m.info.count || m.info.count>220 || m.info.theme>=5) return false;
     std::unique_ptr<Rooms[]> bank(new(std::nothrow) Rooms[21]);
-    if (!bank) return false;
+    std::unique_ptr<uint16_t[]> starts(new(std::nothrow) uint16_t[m.info.count+1]);
+    if (!bank || !starts) return false;
     Header h{{'X','R','G','3'}};
     unsigned exterior=0,closed=0;
     int last[3]{};
@@ -75,6 +76,7 @@ bool Rooms::assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &r
             std::snprintf(name,sizeof name,"ob/tile%u_%u/tile%u_%u.raw",a,b,a,b);
             if (!src.load(archive,name) || src.count>32 || src.portals>128) return false;
         }
+        starts[i]=h.rooms;
         h.rooms+=src.count;
         for (unsigned j=0;j<src.count;++j) h.links+=src.room[j].links;
         for (unsigned j=0;j<src.portals;++j) {
@@ -176,6 +178,9 @@ bool Rooms::assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &r
     }
     if (nf!=h.portals || np!=h.points || ne!=h.links || nl!=h.lights ||
         !install(block,bytes)) return false;
+    starts[m.info.count]=h.rooms;
+    tileStarts.swap(starts);
+    tiles=m.info.count;
     char line[180];
     int n=std::snprintf(line,sizeof line,
         "[TS:maprooms] rooms=%u portals=%u joins=%u sealed=%u lights=%u bytes=%u\n",

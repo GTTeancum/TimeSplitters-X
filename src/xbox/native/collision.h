@@ -97,6 +97,8 @@ struct PlayerSweepStats {
     uint64_t floorCycles, peakFloorCycles;
 };
 class Collision {
+    struct Header { char magic[4]; uint32_t rooms, floors, walls, points, groundNodes, wallNodes; };
+    bool install(std::unique_ptr<uint8_t[]> &block,unsigned size,unsigned rooms);
     struct Node {
         Point low, high;
         uint32_t escape, first;
@@ -149,6 +151,8 @@ class Collision {
     unsigned bytes = 0;
 public:
     bool load(MeshArchive &archive, const char *level, unsigned rooms, unsigned budget);
+    bool assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &routes,
+                  const Rooms &rooms,unsigned budget);
     static unsigned sceneryBytes(unsigned count) {
         return count ? count*sizeof(Solid)+(2*count-1)*sizeof(Node) : 0;
     }

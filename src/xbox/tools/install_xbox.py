@@ -100,6 +100,21 @@ def check_tile_graphs(src, entries, sizes, routes):
                 pending.remove(match)
             if pending:
                 raise ValueError(f"Missing doorway for {name}")
+            src.seek(entries[name, 0xffffffff])
+            data = src.read(sizes[name, 0xffffffff])
+            tag, n, floors, walls, points, ground, barriers = struct.unpack_from("<4s6I", data)
+            start = 28+36*(ground+barriers)
+            split = start+28*floors
+            end = split+28*walls
+            if (tag != b"XCL2" or n != rooms or not ground or not floors
+                    or end+8*points != len(data) or len(data) > 1024*1024):
+                raise ValueError(f"Invalid tile collision for {name}")
+            for first, vertices, mask, ny in struct.iter_unpack("<IHH8xf8x", data[start:split]):
+                if mask or vertices < 3 or first+vertices > points or not ny:
+                    raise ValueError(f"Invalid tile floor for {name}")
+            for mask, x, z, u, v, low, high in struct.iter_unpack("<H2x6f", data[split:end]):
+                if mask >= 1 << count or (x, z) == (u, v) or high < low:
+                    raise ValueError(f"Invalid tile wall for {name}")
 
 
 def check_install(stage):
@@ -336,7 +351,7 @@ def check_install(stage):
             if key in entries or not size or pos % 2048 or pos+size > offset:
                 raise ValueError(f"Invalid geometry entry {key}")
             entries[key] = pos
-            if room == 0:
+            if room in (0, 0xffffffff):
                 graph_sizes[key] = size
         check_tile_graphs(src, entries, graph_sizes, routes)
         heads = (levels / "heads.xhd").read_bytes()
@@ -672,7 +687,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-79-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-80-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

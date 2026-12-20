@@ -59,7 +59,16 @@ float corner(XZ toPoint, XZ direction, float radius, XZ &normal)
 
 bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, unsigned budget)
 {
-    struct Header { char magic[4]; uint32_t rooms, floors, walls, points, groundNodes, wallNodes; };
+    MeshLocation loc;
+    if (!rooms || rooms>4096 || !archive.find(level,~0u,loc) ||
+        loc.size<sizeof(Header) || loc.size>budget) return false;
+    std::unique_ptr<uint8_t[]> block(new(std::nothrow) uint8_t[loc.size]);
+    if (!block || !archive.read(loc,block.get(),loc.size)) return false;
+    return install(block,loc.size,rooms);
+}
+
+bool Collision::install(std::unique_ptr<uint8_t[]> &block,unsigned size,unsigned rooms)
+{
     static_assert(sizeof(Node)==36 && sizeof(Floor)==28 && sizeof(Barrier)==28 && sizeof(XZ)==8);
     storage.reset();
     allocateScenery(0);
@@ -67,16 +76,11 @@ bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, un
     bytes = queries = candidates = peak = 0;
     clearPanels();
     playerStats={};
-    MeshLocation loc;
-    if (!rooms || rooms>4096 || !archive.find(level,~0u,loc) ||
-        loc.size<sizeof(Header) || loc.size>budget) return false;
-    std::unique_ptr<uint8_t[]> block(new(std::nothrow) uint8_t[loc.size]);
-    if (!block || !archive.read(loc,block.get(),loc.size)) return false;
     auto *h = reinterpret_cast<const Header *>(block.get());
     if (std::memcmp(h->magic,"XCL2",4) || h->rooms!=rooms ||
         sizeof(Header)+(uint64_t(h->groundNodes)+h->wallNodes)*sizeof(Node)+
         uint64_t(h->floors)*sizeof(Floor)+uint64_t(h->walls)*sizeof(Barrier)+
-        uint64_t(h->points)*sizeof(XZ)!=loc.size) return false;
+        uint64_t(h->points)*sizeof(XZ)!=size) return false;
     const auto *g = reinterpret_cast<const Node *>(h+1);
     const auto *w = g+h->groundNodes;
     auto valid = [rooms](const Node *nodes, unsigned size, unsigned total) {
@@ -110,7 +114,7 @@ bool Collision::load(MeshArchive &archive, const char *level, unsigned rooms, un
     floors = f;
     walls = reinterpret_cast<const Barrier *>(f+h->floors);
     points = reinterpret_cast<const XZ *>(walls+h->walls);
-    bytes = loc.size;
+    bytes = size;
     return true;
 }
 

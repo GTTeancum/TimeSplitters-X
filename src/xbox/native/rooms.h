@@ -77,6 +77,8 @@ class Rooms {
     std::unique_ptr<uint16_t[]> order;
     std::unique_ptr<RoomState[]> state;
     std::unique_ptr<Opening[]> openings;
+    std::unique_ptr<uint16_t[]> tileStarts;
+    unsigned tiles=0;
     unsigned count = 0, portals = 0, views = 0, lengths[4]{}, activeCount=0;
     bool install(std::unique_ptr<uint8_t[]> &block,unsigned bytes);
     void walk(const Projection &projection,unsigned origin,unsigned mask);
@@ -84,6 +86,12 @@ class Rooms {
 public:
     bool load(MeshArchive &archive, const char *asset);
     bool assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &routes);
+    unsigned tileCount() const { return tiles; }
+    // Zero-based room offsets including an end sentinel.
+    unsigned tileStart(unsigned i) const { return tileStarts[i]; }
+    const Portal &opening(unsigned id,unsigned index) const {
+        return portal[links[get(id).first+index]-1];
+    }
     unsigned sources() const { return lightCount; }
     const LightStats &lightStats() const { return lighting; }
     const VisibilityStats &visibilityReport() const { return visibilityStats; }
