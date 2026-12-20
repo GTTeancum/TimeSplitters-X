@@ -373,7 +373,9 @@ void Roster::act(unsigned slot)
         state.aiming = m.aiming;
         p = view.eye;
         dir = view.direction();
-        if (!state.aiming && buttons.autoAim && inv.selected!=6 && inv.selected!=17 && inv.selected)
+        const unsigned sightChoice=state.recoil[0].pending ? state.selected :
+                                   state.recoil[1].pending ? state.leftChoice : inv.selected;
+        if (!state.aiming && buttons.autoAim && sightChoice!=6 && sightChoice!=17 && sightChoice)
             assisted=assist(slot,p,dir);
     }
     if (inv.selected>32) return;
@@ -381,8 +383,23 @@ void Roster::act(unsigned slot)
     const unsigned hands=inv.leftAvailable ? gear.hands : 1;
     bool busy[2]{};
     if (player) {
-        busy[0]=changeWeapon(slot,0,inv.selected);
-        busy[1]=changeWeapon(slot,1,hands==2 ? inv.selected : 0);
+        for (unsigned side=0;side<2;++side) {
+            auto &r=state.recoil[side];
+            if (!r.pending) {
+                busy[side]=changeWeapon(slot,side,side && hands!=2 ? 0 : inv.selected);
+                continue;
+            }
+            // Hold the firing weapon through the release tick even if
+            // selection changed. The other hand still advances normally.
+            busy[side]=true;
+            const unsigned wait=map.equipment(state.weapon(side)).windup();
+            const unsigned age=state.age[side]+time.elapsed;
+            if (age<wait) continue;
+            r.pending=false;
+            ++actions.windupShots[side];
+            if (age>wait) ++actions.lateShots;
+            discharge(slot,side,p,dir,assisted);
+        }
         inv.drawn=state.selected;
         if (state.selected && state.leftChoice && state.selected!=state.leftChoice) ++actions.mixedTicks;
         if ((state.reload[0].duration && state.change[1].busy()) ||
@@ -396,11 +413,7 @@ void Roster::act(unsigned slot)
         state.flashes=0;
         state.age[0] = state.age[1] = 65535;
     }
-    if (gear.primary<0) {
-        if (player && !state.armed() && a.pose.strike.clip) swipePlayer(slot);
-        return;
-    }
-    a.pose.strike={};
+    if (gear.primary>=0) a.pose.strike={};
     // gunUpdateParts decays each hand using the mode that fired it, even
     // if the player releases or changes triggers during recovery.
     if (player) for (unsigned side=0;side<2;++side) {
@@ -451,6 +464,11 @@ void Roster::act(unsigned slot)
             hand.displacement=add(hand.displacement,hand.velocity,1);
         }
     }
+    for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
+    if (gear.primary<0) {
+        if (player && !state.armed() && a.pose.strike.clip) swipePlayer(slot);
+        return;
+    }
     const unsigned group = gear.group;
     unsigned &loaded = inv.loaded[group], &reserve = inv.reserve[group];
     const auto &view=map.viewModel(inv.selected);
@@ -465,7 +483,6 @@ void Roster::act(unsigned slot)
         return true;
     };
     const auto &rule = gear.actions[alternate];
-    for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
     if (player && busy[0] && (hands!=2 || busy[1])) {
         if ((held || pressed) && (state.change[0].busy() || state.change[1].busy()))
             ++actions.triggerDuringChange;
@@ -490,8 +507,7 @@ void Roster::act(unsigned slot)
     }
     // gunReload checks the last shot age before allowing the transfer.
     // A capacity of -1 draws from reserve directly and cycles after firing.
-    const unsigned delay=(gear.primary==8 || gear.primary==22) ? 20 :
-                         (gear.primary==11 || gear.primary==13) ? 15 : 0;
+    const unsigned delay=gear.reloadGuard();
     unsigned hand=state.hand%hands;
     if (player) {
         for (unsigned i=0;i<hands;++i) {
@@ -613,34 +629,54 @@ void Roster::act(unsigned slot)
     // gunPlayerFire skips only the debit. An empty gun still needs ammunition.
     if (!player || (!(rules.cheats&Rules::InfiniteAmmo) && !(rules.flags&0x80)))
         stock -= rule.cost;
-    if (assisted) ++actions.assistedShots;
-    if (player && hand) ++actions.leftShots;
-    if (player && gear.capacity==-1) state.needsCycle=true;
-    if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
-    if (player) {
-        // playerFireShots applies the impulse only after a successful shot.
-        auto &r=state.recoil[hand];
-        r.dry=false;
-        r.alternate=alternate;
-        r.kick=rule.kick;
-        r.slide=view.travel;
-        r.spinSpeed=view.spin[alternate].speed;
-        if (gear.primary==20) r.pumpPending=true;
-        else if (map.cartridge(inv.selected).model[alternate]) ejectCase(slot,hand);
-        if (view.lever[0].speed) r.stage=1;
-        r.pitch=-200.f*rule.kick*rule.lift;
-        r.vibration=1;
-        r.motor=rule.motor;
-        if (r.drift<.05f) {
-            auto &random=session.sequence();
-            r.displacement={};
-            r.velocity={(unit(random)-.5f)*rule.drift,(unit(random)-.5f)*rule.drift,
-                        unit(random)*.7f*rule.drift};
-            r.drift=1;
-        }
+    if (!player) {
+        if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
+        emit(slot,p,dir,rule,alternate,false);
+        return;
     }
-    emit(slot,p,dir,rule,alternate,assisted);
+    // gunPlayerFire starts the mechanism and repeat clock at trigger
+    // acceptance. Only playerFireShots releases the projectile and kick.
+    auto &r=state.recoil[hand];
+    r.dry=false;
+    r.alternate=alternate;
+    r.spinSpeed=view.spin[alternate].speed;
+    if (view.lever[0].speed) r.stage=1;
+    if (gear.windup()) {
+        r.pending=true;
+        ++actions.windups;
+        return;
+    }
+    discharge(slot,hand,p,dir,assisted);
+}
+
+void Roster::discharge(unsigned slot,unsigned hand,Point p,Point dir,bool assisted)
+{
+    auto &state=actors[slot].action;
+    auto &r=state.recoil[hand];
+    const unsigned choice=state.weapon(hand);
+    const auto &map=session.game().map();
+    const auto &gear=map.equipment(choice);
+    const auto &rule=gear.actions[r.alternate];
+    if (assisted) ++actions.assistedShots;
+    if (hand) ++actions.leftShots;
+    if (gear.capacity==-1) state.needsCycle=true;
+    if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
+    r.kick=rule.kick;
+    r.slide=map.viewModel(choice).travel;
+    r.pitch=-200.f*rule.kick*rule.lift;
+    r.vibration=1;
+    r.motor=rule.motor;
+    if (r.drift<.05f) {
+        auto &random=session.sequence();
+        r.displacement={};
+        r.velocity={(unit(random)-.5f)*rule.drift,(unit(random)-.5f)*rule.drift,
+                    unit(random)*.7f*rule.drift};
+        r.drift=1;
+    }
+    emit(slot,p,dir,rule,r.alternate,assisted);
+    if (gear.primary==20) r.pumpPending=true;
+    else if (map.cartridge(choice).model[r.alternate]) ejectCase(slot,hand);
 }
 
 unsigned Roster::hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing)

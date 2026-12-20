@@ -1167,3 +1167,23 @@ uses 134 of 136 instruction slots. Offline checks counted 239 steady and
 pairs in a mathematical model. The Xbox build and installer checks passed.
 No shader execution, appearance, menu layout, pulse timing, random sequence,
 glass, decal brightness or frame cost has been verified in play.
+
+## Trigger and discharge timing in build 84
+
+gunPlayerFire debits ammunition before testing the definition's delay.
+gunUpdateParts releases a pending shot when hand age reaches that delay.
+Previously all local weapons discharged on the trigger tick. Choices 12
+and 13 now wait five ticks, 27 through 29 wait four, in both fire modes.
+Spin and lever motion start with the trigger. Each hand retains its mode
+and weapon through release while the other can still fire. Recoil, rumble,
+flash, shot sound, casing handling and projectile emission follow release.
+Cartridge ejection now sees the firing pose including pitch.
+
+Compared definition delays and reload guards for all 24 primary weapon
+types used in the selection table. The ten delayed mode combinations fit
+their press and repeat intervals including paired half intervals. The
+manual XBE compiled and passed offline installer checks. [TS:windup]
+counts accepted triggers, releases by side and late releases. Check tap,
+hold, alternating hands, last round, weapon change during windup and
+pause in play. Shot alignment, actual sound, recoil strength, flash duration
+and performance remain unverified. Bot firing remains separate.

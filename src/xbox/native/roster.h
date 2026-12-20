@@ -107,7 +107,7 @@ struct HandRecoil {
     float spin=0, spinSpeed=0, lever[2]{};
     unsigned stage=0, spent=0;
     Point displacement{}, velocity{};
-    bool alternate=false, dry=false, pumpPending=false;
+    bool alternate=false, dry=false, pumpPending=false, pending=false;
 };
 struct ReloadMotion {
     // One simulation tick is 20 units. This retains the fractional stage
@@ -167,6 +167,7 @@ struct ActionStats {
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
+    unsigned windups, windupShots[2], lateShots;
     unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned contactBlocks, contactPoints;
@@ -372,6 +373,7 @@ class Roster {
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
+    void discharge(unsigned slot,unsigned hand,Point origin,Point direction,bool assisted);
     void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted);
     void scoreRound();
     void rankRound();
