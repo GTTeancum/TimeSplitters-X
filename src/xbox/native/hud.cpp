@@ -920,6 +920,21 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         b.rect(x+5,y,11,1,green,green);
         ++sightViews;
     }
+    const auto &death=r.deathViews[slot];
+    if (!a.active && death.message[0] && death.ticks<180 && r.time.elapsed) {
+        auto &line=gameplay->death[slot];
+        if (gameplay->deathNumber[slot]!=a.deaths) {
+            if (!line.layout(*this,art,1,death.message)) return false;
+            const int limit=win.right-win.left-24;
+            if (line.width>limit) {
+                const float scale=float(limit)/line.width;
+                for (unsigned i=0;i<4*line.count;++i) line.vertices[i].x*=scale;
+                line.width=limit;
+            }
+            gameplay->deathNumber[slot]=a.deaths;
+        }
+        b.label(line,(win.left+win.right)/2,win.bottom-(sy ? 20 : 32));
+    }
     if (!r.time.elapsed) {
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
         gameplay->pauseX[slot]=(win.left+win.right)/2;

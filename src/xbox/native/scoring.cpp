@@ -46,6 +46,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     a.pose.strike={};
     session.game().dropBag(equipment(victim),a.feet);
     a.lastSource = source;
+    if (victim<local) beginDeathView(victim,source);
     a.goal = {};
     a.speed = 0;
     a.respawnPending = false;

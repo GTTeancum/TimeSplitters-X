@@ -118,6 +118,8 @@ struct Hud {
     struct Gameplay {
         Line<5> rank,score;
         Line<16> notice,deadline;
+        Line<40> death[4];
+        unsigned deathNumber[4]{};
         Line<16> challenge,challengeTitle,timeTitle;
         Menu::Panel pause[4]{};
         int pauseX[4],pauseY[4];

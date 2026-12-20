@@ -860,3 +860,25 @@ staggered reloads, pickup and bag changes, firing with the free hand,
 round conservation, mixed-model occlusion and the two equip sounds. Only
 mixed models clear the full player depth region before drawing both guns.
 Measure that case at both resolutions. Runtime behavior is unverified.
+
+## TSX-NATIVE-70 - Death view, attribution and respawn
+
+playerTick at 0x2833c4 reads a new press through offset 0x24, the Activate
+binding from playerSetControls. The port had hardwired Right Trigger.
+Arcade respawn now follows the player's current preset or custom binding,
+including edits from pause. Default Activate is A. Story and Last Stand
+eligibility checks remain in place. Respawn clears the camera and gun bob.
+
+playerDeathView tracks the attacker's position plus 1.5 vertical units and
+uses a capped direction blend. After 24 ticks it checks visibility and can
+search eight groups for a visible replacement in the forward direction.
+Each local view now maintains independent tracking. playerDeathMessage
+uses text 1141 and playerMessage sets a 180-tick lifetime. The native HUD
+uses the signed-in name or character label and clears the line on respawn.
+The death log records tracking, searches, notices and respawn requests.
+
+The manual Xbox build compiled. Offline checks covered the source input
+field, preset offsets, localized label, timeout and direction coefficients.
+The camera keeps the last native eye position and uses the native collision
+query. Exact eye height, target filtering, message placement, unnamed actors,
+respawn timing and behavior with multiple dead players need runtime checks.

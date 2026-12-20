@@ -2081,6 +2081,8 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
 #ifdef TSX_HARNESS
     if (measure) session.measureFourPlayers();
 #endif
+    for (unsigned i=0;i<game.players;++i) roster.namePlayer(i,game.profiles.name(i));
+    for (const auto &entry:game.cast) roster.nameCharacter(entry.id,entry.name);
     if (demo) session.playback(demo->samples,demo->ticks);
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
@@ -2239,9 +2241,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-69-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-70-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-69-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-70-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -1,6 +1,7 @@
 #include "roster.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace tsx {
 bool Roster::damage(unsigned victim, const Hit &hit)
@@ -88,6 +89,92 @@ void Roster::equipStart(unsigned slot)
     inv.reserve[gear.group] = map.limit(gear.group);
 }
 
+void Roster::beginDeathView(unsigned slot,unsigned source)
+{
+    auto &d=deathViews[slot];
+    d={};
+    auto &view=session.game().local().views[slot];
+    d.direction=view.direction();
+    view.yaw+=view.yawOffset;
+    view.pitch+=view.pitchOffset;
+    view.yawOffset=view.pitchOffset=0;
+    view.targetFov=60;
+    if (source>=count || source==slot) return;
+    d.target=source;
+    const unsigned id=actors[source].settings.character;
+    const char *name=source<local ? playerNames[source] : nullptr;
+    if ((!name || !*name) && id<80) name=characterNames[id];
+    if (!name || !*name) return;
+    std::snprintf(d.message,sizeof d.message,"Killed by %.30s",name);
+    ++deathNotices;
+}
+
+void Roster::advanceDeathView(unsigned slot)
+{
+    auto &d=deathViews[slot];
+    auto &view=session.game().local().views[slot];
+    view.advanceZoom(1);
+    ++d.ticks;
+    auto direction=[&](unsigned id,Point &unit,Point &target) {
+        if (id>=count || !actors[id].active || id==slot) return false;
+        target=actors[id].feet;
+        target.y+=1.5f;
+        const auto eye=view.eye;
+        Point delta{target.x-eye.x,target.y-eye.y,target.z-eye.z};
+        const float size=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z;
+        if (!(size>.000001f)) return false;
+        const float scale=1/std::sqrt(size);
+        unit={delta.x*scale,delta.y*scale,delta.z*scale};
+        return true;
+    };
+    auto blocked=[&](Point target) {
+        return session.game().environment().collision().blocked(view.eye,target,120);
+    };
+    Point aim{},target{};
+    const bool valid=direction(d.target,aim,target);
+    // playerDeathView checks the current sight line after 24 ticks.
+    // When lost, spread candidate tests across eight simulation ticks.
+    if (!d.searching && ++d.lane>24) {
+        d.lane=0;
+        if (!valid || blocked(target)) {
+            d.searching=true;
+            d.candidate=~0u;
+            d.best=-2;
+            ++deathSearches;
+        }
+    }
+    if (d.searching) {
+        for (unsigned i=d.lane;i<count;i+=8) {
+            Point unit{},point{};
+            if (!direction(i,unit,point)) continue;
+            const float score=unit.x*d.direction.x+unit.y*d.direction.y+unit.z*d.direction.z;
+            if (score>d.best && !blocked(point)) {
+                d.best=score;
+                d.candidate=i;
+            }
+        }
+        if (++d.lane==8) {
+            d.lane=0;
+            d.searching=false;
+            d.target=d.candidate;
+        }
+    }
+    if (!valid) return;
+    auto &v=d.direction;
+    const Point delta{aim.x-v.x,aim.y-v.y,aim.z-v.z};
+    const float largest=std::max(std::abs(delta.x),std::max(std::abs(delta.y),std::abs(delta.z)));
+    const float gain=largest*.058333333f>.1f ? .1f/largest : .058333333f;
+    Point next{v.x+gain*delta.x,v.y+gain*delta.y,v.z+gain*delta.z};
+    const float horizontal=std::sqrt(next.x*next.x+next.z*next.z);
+    const float length=std::sqrt(horizontal*horizontal+next.y*next.y);
+    if (!(length>.000001f)) return;
+    v={next.x/length,next.y/length,next.z/length};
+    constexpr float degrees=57.29577951f;
+    if (horizontal>.000001f) view.yaw=std::atan2(v.x,v.z)*degrees;
+    view.pitch=std::clamp(std::atan2(v.y,horizontal/length)*degrees,-89.f,89.f);
+    ++deathTracks;
+}
+
 bool Roster::respawn(unsigned slot)
 {
     auto &game = session.game();
@@ -130,6 +217,8 @@ bool Roster::respawn(unsigned slot)
     a.active = true;
     ++a.respawns;
     if (player) {
+        deathViews[slot]={};
+        foreground.phase[slot]=0;
         game.local().views[slot] = start.view;
         session.resetMovement(slot);
     } else if (!session.spawnBody(slot,a.feet)) return false;
@@ -154,12 +243,15 @@ bool Roster::advanceLives()
             a.deathClip=0;
             continue;
         }
+        if (i<local) advanceDeathView(i);
         if (rules.mode==7 || i==objective.escort || objective.outcome!=ObjectiveState::Playing)
             continue;
         if (i<local) {
             if (rules.mode==6 && !session.game().defenseCount()) continue;
             if (!a.respawnPending) {
-                a.respawnPending = (session.input(i).pressed&a.settings.respawnButton)!=0;
+                // playerTick reads the live Use binding at player offset 0x24.
+                a.respawnPending = (session.input(i).pressed&session.profile(i).interact)!=0;
+                if (a.respawnPending) ++respawnRequests;
                 continue;
             }
         } else {

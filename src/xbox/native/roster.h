@@ -85,7 +85,6 @@ struct Participant {
     float runSpeed = 8, turnSpeed = 8, acceleration = 0.25f;
     unsigned skill = 2;
     bool autonomous = true;
-    uint32_t respawnButton = RightTrigger;
     unsigned startingChoice = 0;
     uint32_t hudColor = 0; // RGB, zero selects the match palette
     StoryPost post{};
@@ -376,6 +375,17 @@ class Roster {
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);
+    struct DeathView {
+        Point direction{};
+        unsigned target=~0u, candidate=~0u, ticks=0, lane=0;
+        float best=-2;
+        bool searching=false;
+        char message[42]{};
+    } deathViews[4]{};
+    const char *playerNames[4]{}, *characterNames[80]{};
+    unsigned deathTracks=0, deathSearches=0, deathNotices=0, respawnRequests=0;
+    void beginDeathView(unsigned slot,unsigned source);
+    void advanceDeathView(unsigned slot);
     bool advanceLives();
     bool respawn(unsigned slot);
     void equipStart(unsigned slot);
@@ -398,6 +408,8 @@ public:
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify listener, void *context, const ControlProfile *profiles,
                const Participant *members, unsigned size, unsigned motionBudget);
+    void namePlayer(unsigned i,const char *name) { if (i<4) playerNames[i]=name; }
+    void nameCharacter(unsigned id,const char *name) { if (id<80) characterNames[id]=name; }
     FrameTime begin();
     uint32_t levelTicks() const { return time.level; }
     uint32_t completionTick() const { return roundEndTick; }

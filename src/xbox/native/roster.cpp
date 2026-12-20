@@ -47,6 +47,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.dynamic.joints>65535-32*size) return false;
     end();
     for (auto &player:playerStats) player={};
+    for (auto &view:deathViews) view={};
+    deathTracks=deathSearches=deathNotices=respawnRequests=0;
     scenario=setup.scenario;
     challengeValue=0;
     headCount=0;
@@ -401,6 +403,10 @@ void Roster::report() const
         "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
         hits,absorbed,friendly,deaths,returns);
     if (lives>0 && unsigned(lives)<sizeof line) xboxLogWrite(line,unsigned(lives));
+    const int deathLength=std::snprintf(line,sizeof line,
+        "[TS:death] trackingTicks=%u searches=%u messages=%u respawnRequests=%u\n",
+        deathTracks,deathSearches,deathNotices,respawnRequests);
+    if (deathLength>0 && unsigned(deathLength)<sizeof line) xboxLogWrite(line,unsigned(deathLength));
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
         "specialRequests=%u reloads=%u cycles=%u breakActions=%u completed=%u leftShots=%u leftReloads=%u\n",actions.emitted,actions.peak,actions.exhausted,
