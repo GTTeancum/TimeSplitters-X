@@ -353,6 +353,50 @@ struct Canvas {
 };
 }
 
+bool Menu::boot(Commands &out,const Camera &camera,unsigned,void *context)
+{
+    auto &m=*static_cast<Menu *>(context);
+    Canvas b{out,*m.art,*m.fonts,camera.viewport};
+    for (unsigned i=0;i<3;++i) {
+        Surface s{};
+        if (!m.art->surface(m.loading[i],s) || s.width!=512 || s.height!=(i==2 ? 64 : 128))
+            return false;
+        b.rect(64,10+64*i,512,s.height/2,white,white,m.loading[i],0,0,
+               float(s.width)/s.pitchWidth,float(s.height)/s.pitchHeight);
+    }
+    // loadingGfx selects half-size font 1. Draw plain glyphs directly,
+    // since the legal lines exceed the capacity of outlined HUD labels.
+    const auto &font=m.fonts->fonts[1];
+    const auto atlas=m.fonts->atlas[1];
+    Surface s{};
+    if (!m.art->surface(atlas,s)) return false;
+    const float du=1.f/s.pitchWidth,dv=1.f/s.pitchHeight;
+    const auto advance=[&](const char *p) {
+        const auto &g=font.glyphs[*p-32];
+        const int k=p[1] ? font.pairs[g.right*11+font.glyphs[p[1]-32].left] : 0;
+        return (g.w+g.spacing+k)>>1;
+    };
+    int width=0;
+    for (const auto &line:m.notice) {
+        int w=0;
+        for (const char *p=line;*p;++p) w+=advance(p);
+        width=std::max(width,w);
+    }
+    int y=224-10-6*5;
+    for (const auto &line:m.notice) {
+        int x=320-width/2;
+        for (const char *p=line;*p;++p) {
+            const auto &g=font.glyphs[*p-32];
+            b.rect(x,y+(g.top>>1),g.w>>1,g.h>>1,white,white,atlas,
+                   g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
+            x+=advance(p);
+        }
+        y+=6;
+    }
+    b.flush();
+    return b.ok;
+}
+
 bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 {
     Menu &m=*static_cast<Menu *>(context);
@@ -453,15 +497,17 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 } else if (p.lines[j][0]) b.text(0,p.lines[j],x,y+4+17*j,1);
             }
         }
-    } else if (m.available) {
+    } else if (m.title) {
         constexpr int x[]={75,225,365,515};
-        b.text(0,"Players",320,100,1);
-        for (unsigned i=0;i<m.available;++i) {
-            if (m.row==i) b.rect(x[i]-46,181,92,22,0x683080c0,0x680c3050);
-            b.text(0,m.labels[i],x[i],186,1);
+        if (m.ticks>=138) {
+            for (unsigned i=0;i<4;++i) {
+                if (m.row==i && i<m.available)
+                    b.rect(x[i]-46,181,92,22,0x683080c0,0x680c3050);
+                b.text(0,m.labels[i],x[i],186,1);
+                if (i>=m.available) b.rect(x[i]-40,181,80,22,0x58000000,0x58000000);
+            }
+            if (!m.available) b.text(0,"Connect Controller",320,156,1);
         }
-    } else if (!m.rows) {
-        b.text(0,"PRESS START BUTTON",320,188,1);
     } else if (m.brief) {
         b.rect(12,12,616,200,0x70102038,0x70000814);
         b.text(0,m.labels[1],320,22,1);

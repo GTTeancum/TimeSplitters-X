@@ -30,7 +30,7 @@ class SignOn {
 public:
     void load(bool mounted);
     void reset();
-    bool tick(const Controllers &pads,const unsigned *ports,unsigned count,bool &cancel);
+    bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel);
     void draw(Menu &menu,unsigned count) const;
     ControlProfile controls(unsigned player) const;
     unsigned preset(unsigned player) const;

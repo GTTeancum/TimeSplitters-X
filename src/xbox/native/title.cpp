@@ -161,11 +161,16 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     if (!f) return false;
     char magic[4];
     unsigned tune=0;
-    const bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XFE1",4) &&
+    const bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XFE2",4) &&
         std::fread(&tune,4,1,f)==1 && tune>=1001 && tune<=1027 &&
-        std::fread(menu.layers,sizeof menu.layers,1,f)==1 && std::fgetc(f)==EOF;
+        std::fread(menu.layers,sizeof menu.layers,1,f)==1 &&
+        std::fread(menu.notice,sizeof menu.notice,1,f)==1 && std::fgetc(f)==EOF;
     std::fclose(f);
     if (!valid) return false;
+    for (const auto &line:menu.notice) {
+        if (line[127]) return false;
+        for (unsigned char c:line) if (c && (c<32 || c>126)) return false;
+    }
     for (const auto &l:menu.layers) {
         if ((l.texture!=1 && l.texture!=2) || !(l.start>=0 && l.start<l.end && l.end<=6)) return false;
         for (float v:{l.fromX,l.fromY,l.toX,l.toY}) if (!(v>=0 && v<=4)) return false;
@@ -181,15 +186,36 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         id=art.find(name);
         if (id==Textures::None || !art.select(id)) return false;
     }
+    if (title) {
+        if (!art.select(fonts.atlas[1])) return false;
+        for (unsigned i=0;i<3;++i) {
+            char name[48];
+            std::snprintf(name,sizeof name,"textures/misc/loading%ub.qpm",i+1);
+            menu.loading[i]=art.find(name);
+            if (menu.loading[i]==Textures::None || !art.select(menu.loading[i])) return false;
+        }
+    }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
+    Fence fence{video};
+    if (title) {
+        setRunPhase("boot notice",video.nextFrame());
+        if (!video.menu(Menu::boot,&menu,pb_vbl_count())) return false;
+        video.drain();
+        const unsigned start=pb_vbl_count();
+        for (unsigned now=start;now-start<10;now=pb_ts_wait_after(now)) {
+            pads.poll();
+            if (pads.dashboardRequested()) { game.dashboard=true; return false; }
+        }
+        logStage("boot notice displayed");
+    }
     FrontSound sound{audio};
     if (!sound.start(tune)) return false;
     const unsigned opened=pb_vbl_count();
-    Fence fence{video};
+    MenuInput navigation[4]{};
     const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story","Challenge"};
     unsigned owner=game.ports[0];
-    enum Page { Title, Count, SignIn, Type, Setup };
-    Page page=title ? Title : Setup;
+    enum Page { Count, SignIn, Type, Setup };
+    Page page=title ? Count : Setup;
     bool reconnecting=false;
     unsigned choice=0;
     if (!title && game.mode>6) menu.row=1;
@@ -201,32 +227,51 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             game.dashboard=true;
             return false;
         }
-        unsigned attached=0;
-        for (unsigned i=0;i<4;++i) attached+=pads.get(i).attached;
-        bool connected=pads.get(owner).attached;
-        if (page>=SignIn) for (unsigned i=0;i<game.players;++i)
-            connected&=pads.get(game.ports[i]).attached;
-        unsigned key=pads.get(owner).pressed;
         audio.service();
-        unsigned feedback=key;
-        if (page==SignIn) {
-            for (unsigned i=1;i<game.players;++i) feedback|=pads.get(game.ports[i]).pressed;
-        }
-        if (page!=Title && connected && !reconnecting) sound.input(feedback);
         menu.ticks=pb_vbl_count()-opened;
-        menu.title=page==Title;
-        const bool back=key&(BackButton|B|Y);
+        menu.title=page==Count;
         menu.seats=menu.available=menu.rows=0;
         menu.brief=nullptr;
         auto &label=menu.labels;
-        if (page==Title) {
-            for (unsigned i=0;i<4;++i) if (pads.get(i).pressed&(StartButton|A)) {
-                owner=i;
-                page=Count;
-                reconnecting=false;
-                menu.row=0;
-                sound.input(StartButton);
-                logStage("title accepted controller");
+        unsigned attached=0,keys[4]{};
+        for (unsigned i=0;i<4;++i) {
+            attached+=pads.get(i).attached;
+            keys[i]=navigation[i].read(pads.get(i),menu.ticks);
+        }
+        bool connected=true;
+        for (unsigned i=0;i<game.players;++i) connected&=pads.get(game.ports[i]).attached;
+        unsigned key=keys[owner];
+        const bool back=key&(BackButton|B|Y);
+        if (page!=Count && connected && !reconnecting) {
+            unsigned feedback=key;
+            if (page==SignIn)
+                for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
+            sound.input(feedback);
+        }
+        if (page==Count) {
+            // nplayers_pageTick owns the title. The pad confirming the
+            // count owns the first seat, including non-contiguous ports.
+            reconnecting=false;
+            menu.available=attached;
+            if (menu.row>=attached) menu.row=attached ? attached-1 : 0;
+            for (unsigned i=0;i<4;++i) std::snprintf(label[i],48,"%uup",i+1);
+            if (menu.ticks>=138 && attached) for (unsigned i=0;i<4;++i) {
+                const auto buttons=keys[i]&(Left|Right|Up|Down|A|StartButton);
+                if (!buttons) continue;
+                sound.input(buttons);
+                if (buttons&(A|StartButton)) {
+                    owner=i;
+                    game.players=menu.row+1;
+                    game.ports[0]=owner;
+                    unsigned joined=1;
+                    for (unsigned j=0;j<4;++j)
+                        if (j!=owner && pads.get(j).attached) game.ports[joined++]=j;
+                    game.profiles.reset();
+                    page=SignIn;
+                    logStage("title player count confirmed");
+                } else if (buttons&(Left|Up)) {
+                    if (menu.row) --menu.row;
+                } else if (menu.row+1<attached) ++menu.row;
                 break;
             }
         } else if (!connected || reconnecting) {
@@ -234,30 +279,13 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.rows=1;
             menu.row=0;
             std::snprintf(label[0],48,"Reconnect Controller");
-            if (!connected && (key&(BackButton|B|Y))) page=Title;
+            if (!connected && back) page=Count;
             if (!pads.get(owner).attached)
                 for (unsigned i=0;i<4;++i)
-                    if (pads.get(i).pressed&StartButton) { owner=i; page=Count; break; }
-        } else if (page==Count) {
-            menu.available=attached;
-            if (menu.row>=attached) menu.row=attached-1;
-            if (key&(Left|Up)) menu.row=(menu.row+attached-1)%attached;
-            if (key&(Right|Down)) menu.row=(menu.row+1)%attached;
-            for (unsigned i=0;i<attached;++i) std::snprintf(label[i],48,"%uup",i+1);
-            if (back) page=Title;
-            else if (key&(A|StartButton)) {
-                game.players=menu.row+1;
-                game.ports[0]=owner;
-                unsigned joined=1;
-                for (unsigned i=0;i<4;++i)
-                    if (i!=owner && pads.get(i).attached) game.ports[joined++]=i;
-                game.profiles.reset();
-                page=SignIn;
-                logStage("player count confirmed");
-            }
+                    if (keys[i]&StartButton) { page=Count; break; }
         } else if (page==SignIn) {
             bool cancel=false;
-            if (game.profiles.tick(pads,game.ports,game.players,cancel)) {
+            if (game.profiles.tick(keys,game.ports,game.players,cancel)) {
                 page=Type;
                 choice=game.players>2 ? 1 : 0;
                 error=nullptr;
@@ -666,6 +694,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     if (measure) video.beginTrace();
 #endif
     PauseMenu pause;
+    MenuInput pauseInput[4]{};
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
         setRunPhase("simulation",video.nextFrame());
@@ -676,7 +705,8 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         }
         if (!time.interfaceTicks) return false;
         unsigned keys[4]{};
-        for (unsigned i=0;i<game.players;++i) keys[i]=session.input(i).pressed;
+        for (unsigned i=0;i<game.players;++i)
+            keys[i]=pauseInput[i].read(session.input(i),pb_vbl_count());
         setRunPhase("render",video.nextFrame());
         if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr)) {
             n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
@@ -747,9 +777,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-34-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-35-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-34-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-35-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

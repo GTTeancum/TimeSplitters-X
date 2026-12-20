@@ -13,7 +13,9 @@ struct Menu {
         float start,end,fromX,fromY,toX,toY;
         float from[4],to[4];
     };
-    uint32_t logo[5], background[2];
+    uint32_t logo[5], background[2], loading[3];
+    char notice[5][128];
+    static bool boot(Commands &out,const Camera &camera,unsigned,void *context);
     Layer layers[20];
     unsigned ticks;
     bool title;

@@ -160,12 +160,12 @@ void SignOn::input(Seat &s,unsigned k)
     } else if (k&A) s.page=Ready;
 }
 
-bool SignOn::tick(const Controllers &pads,const unsigned *ports,unsigned count,bool &cancel)
+bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel)
 {
     unsigned ready=0;
     for (unsigned i=0;i<count;++i) {
         auto &s=seat[i];
-        const auto k=pads.get(ports[i]).pressed;
+        const auto k=keys[ports[i]];
         if (s.page==List && (k&(Y|B|BackButton))) { cancel=true; return false; }
         if (s.index<create && !bank.entries[s.index].name[0]) s.index=create;
         input(s,k);

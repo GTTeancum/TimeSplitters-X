@@ -9,7 +9,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
-| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Boot media, full transitions, statistics, credits, options and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
+| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Attract mode, full transitions, statistics, credits, options and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Full rebinding and validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
@@ -95,5 +95,22 @@ The stream stops and the menu sample bank is released before gameplay.
 The original layer records, textures, music and cue files were checked
 offline. Visual appearance, timing, sound and transitions remain unverified.
 
-Build 34 requires front.xfe, an XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
+## Startup and navigation in build 35
+
+The supplied loadingPreload and loadingGfx use three horizontal artwork
+strips and half-size font 1 for the disc notice. The installer supplies
+the original five lines including spacing and validates the required
+textures. The loading screen stays visible for at least ten refreshes
+before music initializes. Actual display time depends on disk access.
+
+The original nplayers_pageTick runs on the animated title. Its choices
+become active at the 2.3-second frontfxFinished threshold. The Xbox path
+accepts Start or A to confirm an available count and assigns that pad to
+player one. The separate press-start page has been removed. Back from
+sign-on returns to the count. Menu navigation combines the left stick
+and D-pad, with independent thirteen-tick repeats for each direction.
+Check timing, visibility of disabled choices, non-contiguous controller
+ports and control ownership on a real run. Demo playback remains open.
+
+Build 35 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

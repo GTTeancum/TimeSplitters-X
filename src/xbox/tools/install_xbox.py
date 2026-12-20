@@ -80,10 +80,36 @@ def check_install(stage):
     roster = stage / "roster.xrc"
     if header(roster, "<4sI", b"XRC1") != (80,) or roster.stat().st_size != 8+80*56:
         raise ValueError("Invalid character roster")
+    # The startup path runs before a level can report a missing texture.
+    pack = stage / "textures.xtn"
+    ids, named, pages = header(pack, "<4sIII", b"XTN1")
+    if not (0 < ids <= 65535 and 0 < named <= 4096 and 0 < pages <= 256):
+        raise ValueError("Invalid texture directory")
+    with pack.open("rb") as src:
+        src.seek(16+ids*20)
+        entries = src.read(named*20)
+        names = src.read(named*48)
+    if len(names) != named*48:
+        raise ValueError("Truncated texture directory")
+    textures = {key.rstrip(b"\0"): struct.unpack_from("<4H", entries, i*20+8)
+                for i, (key,) in enumerate(struct.iter_unpack("<48s", names))}
+    for asset in ("font07", "font09", "logoglow", "logoback", "logo10", "logotop1",
+                  "logotop2", "clouds", "back1", "loading1b", "loading2b", "loading3b"):
+        key = f"textures/misc/{asset}.qpm".encode()
+        if key not in textures or not all(textures[key]):
+            raise ValueError(f"Missing front-end texture {asset}")
+        if asset.startswith("loading"):
+            height = 64 if asset == "loading3b" else 128
+            if textures[key] != (512, height, 512, height):
+                raise ValueError(f"Unexpected loading texture size for {asset}")
     front = levels / "front.xfe"
-    tune, = header(front, "<4sI", b"XFE1")
-    if front.stat().st_size != 1208 or not (music / f"{tune}.xmu").is_file():
+    tune, = header(front, "<4sI", b"XFE2")
+    if front.stat().st_size != 1848 or not (music / f"{tune}.xmu").is_file():
         raise ValueError("Invalid front-end catalog")
+    for line, in struct.iter_unpack("<128s", front.read_bytes()[1208:]):
+        text, _, padding = line.partition(b"\0")
+        if len(text) == 128 or any(padding) or any(c < 32 or c > 126 for c in text):
+            raise ValueError("Invalid loading notice")
     fonts = levels / "hud.xhf"
     header(fonts, "<4s", b"XHF1")
     if fonts.stat().st_size != 4+4*889:
@@ -269,7 +295,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-34-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-35-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

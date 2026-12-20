@@ -13,6 +13,30 @@ struct Pad {
     uint32_t held, pressed, released;
     bool attached;
 };
+// frontControlsTick treats a half-deflected stick as a held direction.
+// Keep navigation repeat independent of the gameplay button edges.
+struct MenuInput {
+    unsigned next[4]{}, active=0;
+    unsigned read(const Pad &pad,unsigned tick)
+    {
+        if (!pad.attached) { active=0; return 0; }
+        unsigned directions=pad.held&(Up|Down|Left|Right);
+        if (pad.ly>.5f) directions|=Up;
+        if (pad.ly<-.5f) directions|=Down;
+        if (pad.lx<-.5f) directions|=Left;
+        if (pad.lx>.5f) directions|=Right;
+        unsigned result=pad.pressed&~(Up|Down|Left|Right);
+        for (unsigned i=0;i<4;++i) {
+            const unsigned bit=Up<<i;
+            if ((directions&bit) && (!(active&bit) || int(tick-next[i])>=0)) {
+                result|=bit;
+                next[i]=tick+13;
+            }
+        }
+        active=directions;
+        return result;
+    }
+};
 // The original preferences store movement and sight axes independently.
 enum class StickAxis : uint8_t { LeftX, LeftY, RightX, RightY };
 struct StickLayout {

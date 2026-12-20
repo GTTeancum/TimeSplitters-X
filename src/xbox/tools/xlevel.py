@@ -486,13 +486,22 @@ def build(source, target):
     if scene != 102 or not 1 <= tune <= 27:
         raise ValueError("Invalid front-end music")
     with (target / "front.xfe").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XFE1", 1000+tune))
+        out.write(struct.pack("<4sI", b"XFE2", 1000+tune))
         for i in range(20):
             row = image.read("I14f", 0x3525c8+60*i)
             if (row[0] not in (1, 2) or not 0 <= row[1] < row[2] <= 6
                     or any(not 0 <= x <= 4 for x in row[3:])):
                 raise ValueError("Invalid logo layer")
             out.write(struct.pack("<I14f", *row))
+        # loadingGfx uses the localized notice with its original blank line.
+        pointer, = image.read("I", 0x313750+4*854)
+        pos = image.offset(pointer)
+        notice = image.data[pos:image.data.index(b"\0", pos)].splitlines()
+        if len(notice) != 5 or any(len(line) >= 128 or
+                                   any(c < 32 or c > 126 for c in line) for line in notice):
+            raise ValueError("Invalid loading notice")
+        for line in notice:
+            out.write(struct.pack("<128s", line))
     arenas = []
     missions = set()
     boxes = volumes(source / "PAK/BG.PAK")
