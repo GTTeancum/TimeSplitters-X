@@ -687,7 +687,9 @@ def mapmaker(image, archive, files, target):
         return image.data[pos:image.data.index(b"\0", pos)]
 
     with (target / "maps.xmm").open("wb") as out:
-        out.write(struct.pack("<4sII", b"XMM1", 21, 10))
+        out.write(struct.pack("<4sII", b"XMM2", 21, 10))
+        out.write(struct.pack("<21H", *(image.read("I", 0x357940+116*i+24)[0]
+                                        for i in range(21))))
         for tile in range(21):
             w, d, h, pointer = image.read("4I", 0x357940+116*tile)
             if not (1 <= w <= 9 and 1 <= d <= 9 and 1 <= h <= 3):
@@ -714,7 +716,7 @@ def mapmaker(image, archive, files, target):
                     struct.unpack_from("<2I", raw, 188) != (0x1324628, length-204) or
                     struct.unpack_from("<2I", raw, length-8) != (0x1324629, length-8)):
                 raise ValueError(f"Invalid MapMaker chunks in {key}")
-            cost, count, theme, tune = struct.unpack_from("<IIHH", raw, 16)
+            modes, count, theme, tune = struct.unpack_from("<IIHH", raw, 16)
             description = raw[60:188].partition(b"\0")[0]
             tiles, items = [], []
             cursor = 196
@@ -731,7 +733,7 @@ def mapmaker(image, archive, files, target):
                     cursor += 4
             if cursor != length-8 or not 0 < count <= 220 or len(items) > 2048:
                 raise ValueError(f"Invalid MapMaker counts in {key}")
-            out.write(struct.pack("<32s128sI4H", name, description, cost, theme, tune,
+            out.write(struct.pack("<32s128sI4H", name, description, modes, theme, tune,
                                   count, len(items)))
             out.writelines(tiles)
             out.writelines(items)

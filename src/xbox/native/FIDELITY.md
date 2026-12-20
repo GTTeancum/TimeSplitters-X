@@ -971,3 +971,31 @@ The manual XBE compiled. Use the matching maps.xmm with this build.
 The browser is read-only. Editing, item display, custom save and load,
 theme geometry, navigation, collision, interactive preview and custom match
 selection remain open. Menu position, artwork and input need runtime review.
+
+## Build 76 - MapMaker tile editing and custom storage
+
+The game type menu opens the template and custom map browser. A enters
+the editor. Move with the left stick or D-pad and change floor with the
+triggers. A picks up an existing tile or starts insertion in an empty cell.
+White and Black cycle new shapes. X rotates, Black copies an existing
+tile, A places and B cancels placement or deletes a tile under the cursor.
+Start opens options with one undo, clear, save and return to the browser.
+The authored maps remain read-only. Changes preserve attached items,
+lighting and floor offsets. The placement check uses occupied cells on all
+floors, the original horizontal bounds, the 5000-point budget and the
+8188-byte map size limit. mmCheckGameModes determines the mode summary
+from team starts, bases and bag markers after each edit.
+
+The Xbox implementation uses ten numbered custom slots under the title
+save directory. Save alternates between two generations and checks the
+written records on readback. The Options menu asks before overwriting,
+clearing or discarding. Timesplitters.log records the slot and result.
+These storage and controller choices are native adaptations. Save names
+are automatic. The editor uses a fixed overview and single-tile selection.
+
+The manual build compiled with XMM2. Installer checks reproduced all ten
+mode masks and all 21 costs from the disc. All templates fit the native
+bounds. No interactive or save tests yet. Verify floor limits, rotation
+anchors, clipping, controls, undo, interrupted writes and persistence.
+Item and light editing, themes, music, multi-selection, zoom and pan,
+3D preview, map assembly, navigation and custom match launch remain open.

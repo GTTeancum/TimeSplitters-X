@@ -67,14 +67,16 @@ def check_install(stage):
     levels = stage / "levels"
     music = stage / "music"
     with (levels / "maps.xmm").open("rb") as maps:
-        if maps.read(12) != struct.pack("<4sII", b"XMM1", 21, 10):
+        if maps.read(12) != struct.pack("<4sII", b"XMM2", 21, 10):
             raise ValueError("Missing MapMaker catalog")
+        if not all(0 < n <= 5000 for n in struct.unpack("<21H", maps.read(42))):
+            raise ValueError("Invalid MapMaker tile costs")
         for _ in range(84):
             w, d, h, cells = struct.unpack("<3B243s", maps.read(246))
             if not (1 <= w <= 9 and 1 <= d <= 9 and 1 <= h <= 3) or any(cells[w*d*h:]):
                 raise ValueError("Invalid rotated tile")
         for _ in range(10):
-            name, _, _, _, _, count, items = struct.unpack("<32s128sI4H", maps.read(172))
+            name, _, modes, _, _, count, items = struct.unpack("<32s128sI4H", maps.read(172))
             if not name[0] or name[-1] or not 0 < count <= 220 or items > 2048:
                 raise ValueError("Invalid built-in map")
             total = 0
@@ -83,8 +85,16 @@ def check_install(stage):
                 if tile >= 21 or rot >= 4 or start != total:
                     raise ValueError("Invalid MapMaker placement")
                 total += n
-            if total != items or len(maps.read(4*items)) != 4*items:
+            data = maps.read(4*items)
+            if total != items or len(data) != 4*items:
                 raise ValueError("Incomplete MapMaker item list")
+            kinds = [kind for kind, _ in struct.iter_unpack("<hH", data)]
+            teams = sum(i in kinds and i+4 in kinds for i in range(1, 5))
+            expected = 4 | (kinds.count(14) == 1) | (2 if teams >= 2 else 0)
+            if teams >= 2 and 15 in kinds:
+                expected |= 16
+            if modes != expected:
+                raise ValueError("MapMaker mode flags disagree with placed items")
         if maps.read(1):
             raise ValueError("Unexpected MapMaker data")
     for path in music.glob("*.xmu"):
@@ -535,7 +545,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-75-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-76-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

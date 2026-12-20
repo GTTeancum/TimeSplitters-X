@@ -1279,23 +1279,13 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.credits=credits.get();
             menu.creditTicks=menu.ticks-creditsOpened;
         } else if (page==Maps) {
-            if (back) {
+            if (!maker->update(key)) {
                 maker.reset();
                 page=Type;
                 continue;
             }
-            if (key&(Left|Right)) {
-                if (!maker->load((maker->selected+(key&Left ? 9 : 1))%10)) {
-                    maker.reset();
-                    error="Map load failed";
-                    page=Type;
-                    continue;
-                }
-            }
-            if ((key&Up) && maker->floor<maker->highest) ++maker->floor;
-            if ((key&Down) && maker->floor>maker->lowest) --maker->floor;
             menu.maker=maker.get();
-            menu.previous=menu.next=true;
+            menu.previous=menu.next=maker->mode==MapMaker::Browse;
         } else if (page==Type) {
             const bool challengeOpen=game.story.challengeUnlocked(0);
             if (key&(Up|Down)) {
@@ -2278,9 +2268,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-75-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-76-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-75-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-76-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

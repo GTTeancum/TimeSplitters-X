@@ -1,9 +1,13 @@
 #include "mapmaker.h"
+#include "controls.h"
 #include "../xbox_log.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <nxdk/mount.h>
+#define NOMINMAX
+#include <windows.h>
 
 namespace tsx {
 namespace {
@@ -17,7 +21,8 @@ bool MapMaker::open()
     File file(std::fopen(path,"rb"),std::fclose);
     uint32_t prefix[3];
     if (!file || std::fread(prefix,sizeof prefix,1,file.get())!=1 ||
-        std::memcmp(prefix,"XMM1",4) || prefix[1]!=21 || prefix[2]!=10 ||
+        std::memcmp(prefix,"XMM2",4) || prefix[1]!=21 || prefix[2]!=10 ||
+        std::fread(costs,sizeof costs,1,file.get())!=1 ||
         std::fread(shapes,sizeof shapes,1,file.get())!=1) return false;
     for (auto &type:shapes) for (const auto &s:type)
         if (!s.width || s.width>9 || !s.depth || s.depth>9 || !s.height || s.height>3)
@@ -31,24 +36,151 @@ bool MapMaker::open()
             return false;
     }
     file.reset();
+    for (unsigned i=0;i<10;++i) {
+        unsigned generation=0;
+        occupied[i]=readSlot(i,scratch,generation);
+    }
     return load(0);
 }
 
 bool MapMaker::load(unsigned index)
 {
-    if (index>=10) return false;
-    const auto &m=maps[index];
-    File file(std::fopen(path,"rb"),std::fclose);
-    if (!file || std::fseek(file.get(),offsets[index],SEEK_SET) ||
-        std::fread(tiles,sizeof(Tile),m.count,file.get())!=m.count ||
-        std::fread(items,sizeof(Item),m.items,file.get())!=m.items) return false;
+    if (index>=20) return false;
+    if (index>=10) {
+        unsigned generation=0;
+        if (!readSlot(index-10,scratch,generation)) return false;
+        slot=index-10;
+    } else {
+        const auto &m=maps[index];
+        File file(std::fopen(path,"rb"),std::fclose);
+        scratch.info=m;
+        if (!file || std::fseek(file.get(),offsets[index],SEEK_SET) ||
+            std::fread(scratch.tiles,sizeof(Tile),m.count,file.get())!=m.count ||
+            std::fread(scratch.items,sizeof(Item),m.items,file.get())!=m.items ||
+            !validate(scratch)) return false;
+        slot=0;
+        while (slot<9 && occupied[slot]) ++slot;
+    }
+    active=scratch;
+    selected=index;
+    dirty=canUndo=false;
+    notice=nullptr;
+    mode=Browse;
+    bounds();
+    floor=std::clamp(0,lowest,highest);
+    const auto &m=active.info;
+    char line[144];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:mapmaker] map=%u tiles=%u items=%u theme=%u music=%u floors=%d..%d cost=%u\n",
+        index+1,m.count,m.items,m.theme,m.tune,lowest,highest,cost(active));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    return true;
+}
+
+namespace {
+bool covers(const MapMaker::Shape &s,const MapMaker::Tile &t,int x,int y,int z)
+{
+    x-=t.x;
+    y-=t.y;
+    z-=t.z;
+    return unsigned(x)<s.width && unsigned(y)<s.height && unsigned(z)<s.depth &&
+           s.cells[(y*s.depth+z)*s.width+x];
+}
+
+void savePath(char *name,unsigned slot,unsigned generation)
+{
+    std::snprintf(name,64,"E:\\UDATA\\54530001\\map%u%u.dat",slot,generation&1);
+}
+
+uint32_t digest(const MapMaker::Layout &m,unsigned generation)
+{
+    uint32_t value=2166136261u^generation;
+    auto add=[&](const void *data,unsigned n) {
+        const auto *p=static_cast<const uint8_t *>(data);
+        for (unsigned i=0;i<n;++i) value=(value^p[i])*16777619u;
+    };
+    add(&m.info,sizeof m.info);
+    add(m.tiles,sizeof(m.tiles[0])*m.info.count);
+    add(m.items,sizeof(m.items[0])*m.info.items);
+    return value;
+}
+}
+
+unsigned MapMaker::modes(const Layout &m)
+{
+    // mmCheckGameModes pairs team starts with their base markers.
+    unsigned count[16]{};
+    for (unsigned i=0;i<m.info.items;++i) {
+        const unsigned kind=m.items[i].kind;
+        if (kind<16) ++count[kind];
+    }
+    unsigned teams=0;
+    for (unsigned i=1;i<=4;++i) teams+=count[i] && count[i+4];
+    return 4u | (count[14]==1 ? 1u : 0u) | (teams>=2 ? 2u : 0u) |
+           (teams>=2 && count[15] ? 16u : 0u);
+}
+
+unsigned MapMaker::cost(const Layout &m) const
+{
+    unsigned total=m.info.items;
+    for (unsigned i=0;i<m.info.count;++i) total+=costs[m.tiles[i].type];
+    return total;
+}
+
+int MapMaker::hit(int x,int y,int z) const
+{
+    for (unsigned i=0;i<active.info.count;++i) {
+        const auto &t=active.tiles[i];
+        if (covers(shapes[t.type][t.rotation],t,x,y,z)) return int(i);
+    }
+    return -1;
+}
+
+bool MapMaker::fits(const Layout &m,const Tile &t,int skip) const
+{
+    if (t.type>=21 || t.rotation>=4) return false;
+    const auto &s=shapes[t.type][t.rotation];
+    if (t.x < -20 || t.z < -20 || t.x+s.width>20 || t.z+s.depth>20 ||
+        t.y < -3 || t.y+s.height>4) return false;
+    for (unsigned i=0;i<m.info.count;++i) {
+        if (int(i)==skip) continue;
+        const auto &other=m.tiles[i];
+        const auto &o=shapes[other.type][other.rotation];
+        if (other.x>=t.x+s.width || other.z>=t.z+s.depth || other.y>=t.y+s.height ||
+            t.x>=other.x+o.width || t.z>=other.z+o.depth || t.y>=other.y+o.height) continue;
+        for (int y=t.y;y<t.y+s.height;++y)
+            for (int z=t.z;z<t.z+s.depth;++z)
+                for (int x=t.x;x<t.x+s.width;++x)
+                    if (covers(s,t,x,y,z) && covers(o,other,x,y,z)) return false;
+    }
+    return true;
+}
+
+bool MapMaker::validate(const Layout &m) const
+{
+    const auto &info=m.info;
+    if (!info.count || !info.name[0] || info.name[31] || info.description[127] ||
+        info.count>220 || info.items>2048 || 204+36*info.count+4*info.items>8188) return false;
+    for (const char *c=info.name;*c;++c) if (*c<32 || *c>126) return false;
+    unsigned seen=0;
+    for (unsigned i=0;i<info.count;++i) {
+        const auto &t=m.tiles[i];
+        if (t.type>=21 || t.rotation>=4 || t.start!=seen) return false;
+        seen+=t.count;
+    }
+    if (seen!=info.items || cost(m)>5000 || info.modes!=modes(m)) return false;
+    for (unsigned i=0;i<info.count;++i)
+        if (!fits(m,m.tiles[i],int(i))) return false;
+    return true;
+}
+
+void MapMaker::bounds()
+{
+    active.info.modes=modes(active);
     lowest=left=top=256;
     highest=right=bottom=-256;
-    unsigned seen=0;
-    for (unsigned i=0;i<m.count;++i) {
-        const auto &t=tiles[i];
-        if (t.type>=21 || t.rotation>=4 || t.start!=seen || seen+t.count>m.items) return false;
-        seen+=t.count;
+    for (unsigned i=0;i<active.info.count;++i) {
+        const auto &t=active.tiles[i];
         const auto &s=shapes[t.type][t.rotation];
         lowest=std::min(lowest,int(t.y));
         highest=std::max(highest,t.y+s.height-1);
@@ -57,14 +189,215 @@ bool MapMaker::load(unsigned index)
         top=std::min(top,int(t.z));
         bottom=std::max(bottom,t.z+s.depth);
     }
-    if (seen!=m.items) return false;
-    selected=index;
-    floor=std::clamp(0,lowest,highest);
-    char line[144];
-    const int n=std::snprintf(line,sizeof line,
-        "[TS:mapmaker] template=%u tiles=%u items=%u theme=%u music=%u floors=%d..%d\n",
-        index+1,m.count,m.items,m.theme,m.tune,lowest,highest);
-    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (!active.info.count) {
+        lowest=highest=0;
+        left=top=-4;
+        right=bottom=4;
+    }
+}
+
+bool MapMaker::readSlot(unsigned index,Layout &dest,unsigned &generation)
+{
+    generation=0;
+    if (!nxIsDriveMounted('E') || index>=10) return false;
+    // Reuse the inactive layout while browsing. The live edit and its
+    // undo snapshot must both survive a failed save.
+    std::unique_ptr<Layout> candidate;
+    for (unsigned copy=0;copy<2;++copy) {
+        char name[64];
+        savePath(name,index,copy);
+        File f(std::fopen(name,"rb"),std::fclose);
+        uint32_t header[3];
+        if (!f || std::fread(header,sizeof header,1,f.get())!=1 ||
+            header[0]!=0x31534d58 || (header[1]&1)!=copy || header[1]<=generation) continue;
+        if (!candidate) candidate.reset(new(std::nothrow) Layout{});
+        if (!candidate) return false;
+        auto &m=*candidate;
+        if (std::fread(&m.info,sizeof m.info,1,f.get())!=1 ||
+            m.info.count>220 || m.info.items>2048 ||
+            std::fread(m.tiles,sizeof(Tile),m.info.count,f.get())!=m.info.count ||
+            std::fread(m.items,sizeof(Item),m.info.items,f.get())!=m.info.items ||
+            std::fgetc(f.get())!=EOF || std::ferror(f.get()) ||
+            header[2]!=digest(m,header[1]) || !validate(m)) continue;
+        dest=m;
+        generation=header[1];
+    }
+    return generation!=0;
+}
+
+bool MapMaker::save()
+{
+    if (!nxIsDriveMounted('E') || !validate(active)) return false;
+    CreateDirectoryA("E:\\UDATA",nullptr);
+    CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
+    unsigned generation=0;
+    if (!readSlot(slot,scratch,generation) && occupied[slot]) return false;
+    if (!++generation) return false;
+    scratch=active;
+    auto &m=scratch.info;
+    std::snprintf(m.name,sizeof m.name,"Custom Map %u",slot+1);
+    const uint32_t header[]={0x31534d58,generation,digest(scratch,generation)};
+    char name[64];
+    savePath(name,slot,generation);
+    auto f=std::fopen(name,"wb");
+    if (!f) return false;
+    const bool written=std::fwrite(header,sizeof header,1,f)==1 &&
+        std::fwrite(&m,sizeof m,1,f)==1 &&
+        std::fwrite(scratch.tiles,sizeof(Tile),m.count,f)==m.count &&
+        std::fwrite(scratch.items,sizeof(Item),m.items,f)==m.items;
+    if (std::fclose(f) || !written) return false;
+    unsigned check=0;
+    if (!readSlot(slot,scratch,check) || generation!=check || digest(scratch,check)!=header[2])
+        return false;
+    active=scratch;
+    occupied[slot]=true;
+    selected=10+slot;
+    dirty=false;
+    return true;
+}
+
+void MapMaker::backup()
+{
+    undo=active;
+    canUndo=dirty=true;
+}
+
+void MapMaker::remove(unsigned index)
+{
+    backup();
+    auto &m=active.info;
+    const Tile t=active.tiles[index];
+    std::memmove(active.items+t.start,active.items+t.start+t.count,
+                 (m.items-t.start-t.count)*sizeof(Item));
+    m.items-=t.count;
+    --m.count;
+    for (unsigned i=index;i<m.count;++i) {
+        active.tiles[i]=active.tiles[i+1];
+        active.tiles[i].start-=t.count;
+    }
+    bounds();
+}
+
+void MapMaker::preview()
+{
+    ghost=source>=0 ? active.tiles[source] : Tile{};
+    if (source<0) ghost.light=0x7f7f7f80;
+    ghost.type=type;
+    ghost.rotation=rotation;
+    ghost.x=cursorX;
+    ghost.y=floor;
+    ghost.z=cursorZ;
+    const auto &m=active.info;
+    valid=fits(active,ghost,moving ? source : -1) && (moving ||
+        (m.count<220 && cost(active)+costs[type]+ghost.count<=5000 &&
+         204+36*(m.count+1)+4*(m.items+ghost.count)<=8188));
+}
+
+void MapMaker::place()
+{
+    if (!valid) return;
+    backup();
+    auto &m=active.info;
+    if (moving) active.tiles[source]=ghost;
+    else {
+        std::copy_n(active.items+ghost.start,ghost.count,active.items+m.items);
+        ghost.start=m.items;
+        m.items+=ghost.count;
+        active.tiles[m.count++]=ghost;
+    }
+    mode=Edit;
+    bounds();
+}
+
+bool MapMaker::update(unsigned keys)
+{
+    if (keys) notice=nullptr;
+    const bool back=keys&(BackButton|Y);
+    if (mode==Browse) {
+        if (back || (keys&B)) return false;
+        if (keys&(Left|Right)) {
+            unsigned index=selected;
+            do index=(index+(keys&Left ? 19 : 1))%20;
+            while (index>=10 && !occupied[index-10]);
+            if (!load(index)) notice="Map load failed";
+        } else if (keys&A) {
+            mode=Edit;
+            cursorX=(left+right)/2;
+            cursorZ=(top+bottom)/2;
+        } else if ((keys&Up) && floor<highest) ++floor;
+        else if ((keys&Down) && floor>lowest) --floor;
+        return true;
+    }
+    if (mode==Options || mode==Confirm) {
+        if (back || (keys&B)) {
+            mode=mode==Options ? Edit : Options;
+            return true;
+        }
+        if (mode==Options) {
+            if (keys&Up) option=(option+Commands-1)%Commands;
+            if (keys&Down) option=(option+1)%Commands;
+            if (option==Save && (keys&(Left|Right))) slot=(slot+(keys&Left ? 9 : 1))%10;
+        }
+        if (!(keys&A)) return true;
+        if (mode==Options && (option==Clear || (option==Save && occupied[slot]) ||
+                             (option==Leave && dirty))) {
+            mode=Confirm;
+            return true;
+        }
+        mode=Edit;
+        if (option==Undo && canUndo) {
+            active=undo;
+            dirty=true;
+            canUndo=false;
+            bounds();
+        } else if (option==Clear) {
+            backup();
+            active.info.count=active.info.items=0;
+            bounds();
+            floor=cursorX=cursorZ=0;
+        } else if (option==Save) {
+            if (!active.info.count) { notice="Place a tile before saving"; return true; }
+            const bool ok=save();
+            notice=ok ? "Map saved" : "Save failed";
+            char line[96];
+            const int n=std::snprintf(line,sizeof line,"[TS:mapmaker] saveSlot=%u verified=%u\n",
+                                      slot+1,unsigned(ok));
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+        } else if (option==Leave && !load(selected)) notice="Map load failed";
+        return true;
+    }
+    cursorX=std::clamp(cursorX+int(bool(keys&Right))-int(bool(keys&Left)),-20,19);
+    cursorZ=std::clamp(cursorZ+int(bool(keys&Down))-int(bool(keys&Up)),-20,19);
+    floor=std::clamp(floor+int(bool(keys&RightTrigger))-int(bool(keys&LeftTrigger)),-3,3);
+    if (mode==Place) {
+        if (back || (keys&B)) { mode=Edit; return true; }
+        if (keys&X) rotation=(rotation+1)%4;
+        if (source<0 && (keys&(White|Black))) type=(type+(keys&White ? 20 : 1))%21;
+        preview();
+        if (keys&A) place();
+        return true;
+    }
+    if (back || (keys&StartButton)) {
+        mode=Options;
+        option=Resume;
+        return true;
+    }
+    const int index=hit(cursorX,floor,cursorZ);
+    if ((keys&B) && index>=0) remove(index);
+    else if ((keys&A) || ((keys&(X|Black)) && index>=0)) {
+        source=index;
+        moving=index>=0 && !(keys&Black);
+        if (index>=0) {
+            const auto &t=active.tiles[index];
+            type=t.type;
+            rotation=(t.rotation+bool(keys&X))%4;
+            cursorX=t.x;
+            cursorZ=t.z;
+            floor=t.y;
+        }
+        mode=Place;
+        preview();
+    }
     return true;
 }
 }
