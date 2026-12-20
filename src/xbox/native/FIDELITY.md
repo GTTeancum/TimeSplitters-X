@@ -181,5 +181,27 @@ game. Check the sight color, motion, clipping, trigger release, pause,
 recoil and actual impacts in every layout. The autoAim log now includes
 manual sight shots and the number of views prepared with the sight.
 
-Build 39 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Character selection in build 40
+
+Arcade setup now leads to individual selection panels. Each signed-in
+player selects a character and, for Capture the Bag and KnockOut, one
+of the two enabled teams. Escort and Last Stand keep players on team 1.
+Back reverses the current selection step. When everyone is ready, a
+separate press of A by player one starts the match. The seat log records
+the port, character and team handed to the roster. Story uses the mission
+pair and displays the lead by name. Challenge retains its assigned cast.
+
+The installer preserves the 64-entry fxSelectCharRight order and converts
+chrPlayable and unlockedEx conditions. Six characters start available,
+12 depend on groups of solo missions, 32 on individual solo results and
+14 on challenges. Timed awards use the specified difficulty. Untimed
+clears accept harder settings. The 716-byte profile bank remembers the
+last confirmed character and accepts all four earlier layouts.
+
+The panels still need original animated previews and transitions. Bot
+characters and teams are still assigned automatically. Verify the unlock
+boundaries, controller ownership, cancellation and team exclusions, saved
+selection and actual spawned models through ordinary play.
+
+Build 40 requires the XFE2 version of front.xfe, an XAR4 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

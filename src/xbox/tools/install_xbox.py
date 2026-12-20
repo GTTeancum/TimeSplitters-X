@@ -153,9 +153,9 @@ def check_install(stage):
                 if visible != ({0} if parts == 1 else set(range(1, parts))):
                     raise ValueError(f"Missing or unexpected moving part in {model}")
         catalog = levels / "arcade.xar"
-        arenas, = header(catalog, "<4sI", b"XAR3")
+        arenas, = header(catalog, "<4sI", b"XAR4")
         data = catalog.read_bytes()
-        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9:
+        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9+64*32:
             raise ValueError("Invalid arena or campaign directory")
         maps = [(n, False) for n, in struct.iter_unpack("<I36x", data[8:8+40*arenas])]
         for n in (5, 8, 9, 12):
@@ -163,12 +163,22 @@ def check_install(stage):
             level, sites, count, steps = header(waves, "<4s4B", b"XLD1")
             if level != n or not min(sites, count, steps) or waves.stat().st_size != 20+8*sites+12*(count+steps):
                 raise ValueError(f"Invalid Last Stand waves in {waves.name}")
-        for n, first, second in struct.iter_unpack("<H34x40s40s", data[8+40*arenas:]):
+        for n, first, second in struct.iter_unpack("<H34x40s40s", data[8+40*arenas:-64*32]):
             for line in (first, second):
                 text, _, padding = line.partition(b"\0")
                 if not text or len(text) >= 40 or any(padding) or not all(32 <= c < 127 for c in text):
                     raise ValueError("Invalid mission objective")
             maps.append((n, True))
+        seen = set()
+        for character, kind, key, difficulty, ticks, name in struct.iter_unpack("<4BI24s", data[-64*32:]):
+            text, _, padding = name.partition(b"\0")
+            if (character in seen or character >= 80 or not text or len(text) >= 24 or any(padding)
+                    or any(c < 32 or c > 126 for c in text) or kind not in range(1, 7)
+                    or (kind == 2 and (key >= 9 or difficulty >= 3))
+                    or (kind == 6 and key >= 27)
+                    or (kind != 2 and (ticks or difficulty or (kind != 6 and key)))):
+                raise ValueError("Invalid playable character directory")
+            seen.add(character)
         scenarios = (levels / "challenges.xch").read_bytes()
         if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH1", 27, 488):
             raise ValueError("Invalid challenge catalog")
@@ -295,7 +305,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-39-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-40-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

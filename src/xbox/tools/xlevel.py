@@ -547,13 +547,15 @@ def build(source, target):
                     arenas.append(struct.pack("<II32s", number, modes, label))
     challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR3", len(arenas)))
+        out.write(struct.pack("<4sI", b"XAR4", len(arenas)))
         out.writelines(arenas)
+        order = []
         for index in range(9):
             title, number, first, second = image.read("4H", 0x32c338+8*index)
             if number not in missions or max(first, second) >= 80 or first == second:
                 raise ValueError("Invalid campaign entry")
             missions.remove(number)
+            order.append(number)
             pointer, = image.read("I", 0x313750+4*title)
             pos = image.offset(pointer)
             label = image.data[pos:image.data.index(b"\0", pos)]
@@ -567,6 +569,29 @@ def build(source, target):
                                       not all(32 <= c < 127 for c in s) for s in lines):
                 raise ValueError("Invalid campaign objective")
             out.write(struct.pack("<HBB32s40s40s", number, first, second, label, *lines))
+        # fxSelectCharRight traverses this order, skipping chrPlayable failures.
+        roster = image.read("64B", 0x3536b0)
+        if len(set(roster)) != 64 or max(roster) >= 80:
+            raise ValueError("Invalid character order")
+        for character in roster:
+            title, = image.read("H", 0x3650e0+44*character)
+            pointer, = image.read("I", 0x313750+4*title)
+            pos = image.offset(pointer)
+            name = image.data[pos:image.data.index(b"\0", pos)].strip()
+            if not 0 < len(name) < 24 or any(c < 32 or c > 126 for c in name):
+                raise ValueError("Invalid character name")
+            kind, key, comparison, ticks = image.read("4I", 0x3331d8+16*character)
+            difficulty = 0
+            if kind == 2:
+                key, difficulty = order.index(key >> 16), key & 65535
+                if difficulty > 2 or (comparison, bool(ticks)) not in ((2, False), (0, True)):
+                    raise ValueError("Invalid character mission condition")
+            elif kind == 6:
+                if key >= 27 or comparison != 2 or ticks:
+                    raise ValueError("Invalid character challenge condition")
+            elif kind not in (1, 3, 4, 5) or key or comparison or ticks:
+                raise ValueError("Invalid character unlock")
+            out.write(struct.pack("<4BI24s", character, kind, key, difficulty, ticks, name))
 
 
 if __name__ == "__main__":

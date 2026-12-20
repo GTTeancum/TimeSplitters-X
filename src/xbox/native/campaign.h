@@ -8,12 +8,18 @@ struct Mission {
     char name[32];
     char objective[2][40];
 };
+struct Playable {
+    uint8_t id,kind,key,difficulty;
+    uint32_t ticks;
+    char name[24];
+};
 struct Campaign {
     Mission missions[9]{};
     unsigned index=0, difficulty=0, lead=0;
     bool readProgress();
     bool complete(unsigned players,unsigned ticks);
     bool unlocked(unsigned players,unsigned mission,unsigned setting) const;
+    bool playable(const Playable &entry) const;
     bool challengeUnlocked(unsigned index) const;
     bool challengePassed(unsigned index) const { return index<27 && (record.passed&(1u<<index)); }
     int challengeBest(unsigned index) const { return record.scores[index]; }

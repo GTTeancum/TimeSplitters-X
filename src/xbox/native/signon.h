@@ -16,7 +16,7 @@ class SignOn {
         // followed by the same four selectors while aiming.
         uint8_t axes[8]{0,1,0,1,0,1,0,1};
         uint8_t buttons[10]{10,0,1,11,9,4,8,5,2,3};
-        uint8_t motors=1, vibration=3, autoAim=1;
+        uint8_t motors=1, vibration=3, autoAim=1, character=255;
         bool valid() const;
         ControlProfile controls() const;
     };
@@ -34,7 +34,7 @@ public:
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x344e5354, generation=0;
+        uint32_t format=0x354e5354, generation=0;
         Profile entries[16]{};
         uint32_t checksum=0;
         uint32_t digest() const;
@@ -52,6 +52,9 @@ private:
     bool save();
     void input(Seat &s,unsigned buttons);
 public:
+    const char *name(unsigned player) const;
+    unsigned character(unsigned player) const;
+    bool rememberCharacters(const unsigned *choices,unsigned count);
     void load(bool mounted);
     void reset();
     bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel);

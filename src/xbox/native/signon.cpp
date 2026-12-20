@@ -55,6 +55,11 @@ void SignOn::load(bool mounted)
             LegacyProfile entries[16];
             uint32_t checksum;
         };
+        struct SightBank {
+            uint32_t format,generation;
+            uint8_t entries[16][43];
+            uint32_t checksum;
+        };
         struct FeedbackBank {
             uint32_t format,generation;
             uint8_t entries[16][42];
@@ -67,7 +72,8 @@ void SignOn::load(bool mounted)
         };
         static_assert(offsetof(Profile,motors)==40 && sizeof(LegacyBank)==332 &&
                       sizeof(CustomBank)==652 && sizeof(FeedbackBank)==684 &&
-                      offsetof(Profile,autoAim)==42 && sizeof(Bank)==700);
+                      offsetof(Profile,autoAim)==42 && sizeof(SightBank)==700 &&
+                      offsetof(Profile,character)==43 && sizeof(Bank)==716);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
@@ -82,7 +88,10 @@ void SignOn::load(bool mounted)
                 std::memcpy(&b.entries[i],old.entries[i],sizeof old.entries[i]);
             b.checksum=b.digest();
         };
-        if (exact && size==sizeof(FeedbackBank) && b.format==0x334e5354) {
+        if (exact && size==sizeof(SightBank) && b.format==0x344e5354) {
+            SightBank old{};
+            migrate(old);
+        } else if (exact && size==sizeof(FeedbackBank) && b.format==0x334e5354) {
             FeedbackBank old{};
             migrate(old);
         } else if (exact && size==sizeof(CustomBank) && b.format==0x324e5354) {
@@ -226,6 +235,29 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
     return ready==count;
 }
 
+const char *SignOn::name(unsigned player) const
+{
+    const auto &s=seat[player];
+    return s.page==Ready ? bank.entries[s.index].base.name : "";
+}
+
+unsigned SignOn::character(unsigned player) const
+{
+    const auto &s=seat[player];
+    return s.page==Ready ? bank.entries[s.index].character : 255;
+}
+
+bool SignOn::rememberCharacters(const unsigned *choices,unsigned count)
+{
+    for (unsigned i=0;i<count;++i) {
+        const auto &s=seat[i];
+        if (s.page!=Ready || choices[i]>=80) return false;
+        auto &id=bank.entries[s.index].character;
+        if (id!=choices[i]) { id=uint8_t(choices[i]); dirty=true; }
+    }
+    return !dirty || save();
+}
+
 SignOn::Editor SignOn::edit(unsigned player) const
 {
     Editor editor{};
@@ -245,6 +277,7 @@ bool SignOn::apply(unsigned player,const Editor &editor)
 
 bool SignOn::Profile::valid() const
 {
+    if (character!=255 && character>=80) return false;
     if (base.name[15] || base.preset>3 || base.invert>1 || base.toggleAim>1 ||
         base.toggleCrouch>1 || centre>1 || autoSwitch>2 || motors>1 || vibration>3 || autoAim>1) return false;
     for (char c:base.name) if (c && !std::strchr(keys,c)) return false;

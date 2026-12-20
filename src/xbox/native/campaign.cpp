@@ -56,6 +56,33 @@ bool Campaign::complete(unsigned players,unsigned ticks)
     return save();
 }
 
+bool Campaign::playable(const Playable &entry) const
+{
+    // chrPlayable requests the solo records from unlockedEx.
+    switch (entry.kind) {
+    case 1: return true;
+    case 2: {
+        const auto &times=record.times[0][entry.key];
+        if (entry.ticks) {
+            const unsigned time=times[entry.difficulty];
+            return time && time<=entry.ticks;
+        }
+        for (unsigned d=entry.difficulty;d<3;++d) if (times[d]) return true;
+        return false;
+    }
+    case 3: case 4: case 5: {
+        const unsigned start=(entry.kind-3)*3;
+        for (unsigned i=start;i<start+3;++i) {
+            const auto &times=record.times[0][i];
+            if (!times[0] && !times[1] && !times[2]) return false;
+        }
+        return true;
+    }
+    case 6: return challengePassed(entry.key);
+    default: return false;
+    }
+}
+
 bool Campaign::challengeUnlocked(unsigned index) const
 {
     if (index>=27) return false;
