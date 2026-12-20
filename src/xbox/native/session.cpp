@@ -104,7 +104,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         resetMovement(i);
     }
     constexpr uint16_t pickupCues[]{140,222,133,134,135,183,184,185,223,224,225,226,227,
-                                    228,229,230,231,232,233};
+                                    228,229,230,231,232,233,171,172};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
@@ -129,10 +129,6 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (setup.rules.mode==6) {
         cues[total++]=220;
         cues[total++]=221;
-        if (setup.number==8) {
-            cues[total++]=171;
-            cues[total++]=172;
-        }
     }
     // NPCs need the same sound bank even when their equipment never
     // appears in local hands. Pickups are already in the foreground set.

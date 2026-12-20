@@ -306,7 +306,11 @@ void Roster::act(unsigned slot)
         state.flashes=0;
         state.age[0] = state.age[1] = 65535;
     }
-    if (gear.primary<0) return;
+    if (gear.primary<0) {
+        if (player && a.pose.strike.clip) swipePlayer(slot);
+        return;
+    }
+    a.pose.strike={};
     // gunUpdateParts decays each hand using the mode that fired it, even
     // if the player releases or changes triggers during recovery.
     if (player) for (auto &hand:state.recoil) {
@@ -609,6 +613,27 @@ bool Roster::advanceFlight(Flight &f)
 bool Roster::updateActions()
 {
     sampleFailed = false;
+    // Install every player's swing before any visibility or shot query
+    // can sample a target for this simulation tick.
+    for (unsigned i=0;i<local;++i) {
+        auto &a=actors[i];
+        auto &strike=a.pose.strike;
+        if (!a.active || equipment(i).selected) { strike={}; continue; }
+        if (strike.clip) {
+            strike.advance(time.elapsed/60.f,1.1f,false);
+            if (strike.seconds>=strike.clip->duration()) strike={};
+        }
+        const auto &pad=session.input(i);
+        const auto &buttons=session.profile(i);
+        if (pad.pressed&(buttons.previous|buttons.next)) { strike={}; continue; }
+        if (!strike.clip && (pad.held&(buttons.primary|buttons.secondary))) {
+            strike={bank.get(a.clipOffset ? 503 : 465),0,a.scale};
+            if (!strike.clip) return false;
+            punches[i]={};
+            ++actions.punches;
+            session.effect((session.sequence().next()&1) ? 171 : 172);
+        }
+    }
     checkAimVisibility();
     for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
     unsigned out = 0;

@@ -11,6 +11,9 @@ struct Camera {
     Float4 planes[6]; // inward facing world-space planes
 };
 
+void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
+               const Matrix &lights,Float4 direction,bool dynamic);
+
 struct Carried;
 struct Instance {
     static constexpr unsigned rootOnly=~0u;

@@ -242,8 +242,24 @@ measurement retain their own equipment paths. The campaign record is
 
 Compare the weapons log with actual spawns, pickups and respawns. Check
 custom sets, unlocks, audio and save migration in the integrated run.
-Unarmed attacks are missing. Roster::act returns before gunUpdate's
-punch path, and drawForeground skips unarmed hands.
 
-Build 42 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Unarmed attacks in build 43
+
+The previous action and foreground paths returned without processing an
+unarmed attack. Either mapped trigger now plays swipe 465 or 503 at 1.1x
+with cue 171 or 172. Holding repeats on completion. As in gunUpdate, the
+right hand sweeps from the head at 2.5 times reach between 20% and 50%
+of the clip. The nearest character takes 0.5 damage or 0.8 from behind
+before damage rules. A defense base takes 0.4. A contact triggers mines
+within 0.25 units. The punch log counts swings and damaging character hits.
+
+The native renderer uses the shared upper-body pose and draws the right
+arm from the head instead of animating a second character. All 64 playable
+rigs have head and hand channels and right-arm geometry. Check framing,
+movement blending, effect timing, obstructions, repeat and split-screen
+lighting during play. Defense bases use the current reach segment only.
+General breakable prop contact and exact parity with propSwipeTest remain
+open. No runtime or performance result is available for this build.
+
+Build 43 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

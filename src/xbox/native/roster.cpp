@@ -122,7 +122,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (!registerModel(members[i].character,actors[i]) || members[i].startingChoice>=33 ||
             !(members[i].runSpeed>0) || !(members[i].acceleration>0) || !(members[i].turnSpeed>0)) return false;
         actors[i].settings=members[i];
-        if (i<local) plan.local[i].team=members[i].team;
+        if (i<local) {
+            plan.local[i].team=members[i].team;
+            models[actors[i].model].separateParts=true;
+        }
     }
     for (unsigned i=0;i<waveCount;++i) {
         auto &w=waves[i];
@@ -139,6 +142,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     ids[n++] = 471;
     for (unsigned set=0; set<2; ++set) {
         if (!sets[set]) continue;
+        ids[n++]=set ? 503 : 465;
         for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
         for (unsigned id=566; id<=585; ++id) ids[n++] = uint16_t(id+21*set);
     }
@@ -375,6 +379,9 @@ void Roster::report() const
         "[TS:contactIndex] queries=%u rosterSlots=%u spatialCandidates=%u\n",
         actions.bodyQueries,actions.bodySlots,actions.bodyCandidates);
     if (broad>0 && unsigned(broad)<sizeof line) xboxLogWrite(line,unsigned(broad));
+    const int melee=std::snprintf(line,sizeof line,
+        "[TS:punch] swings=%u hits=%u\n",actions.punches,actions.punchHits);
+    if (melee>0 && unsigned(melee)<sizeof line) xboxLogWrite(line,unsigned(melee));
     const int traces = std::snprintf(line,sizeof line,
         "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
         actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
@@ -764,6 +771,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     for (unsigned i=0;i<count;++i) {
         auto &a=actors[i];
         const auto *mesh=a.contactMesh;
+        if (a.active && a.pose.strike.clip && !contactPose(i)) return false;
         if (!a.sampled || !a.active) orient(i);
         // A lethal contact replaced the sampled pose. Reuse its joint slots
         // for the initial death frame only if this tick reaches the display.
@@ -777,7 +785,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         objects[i]={instance,a.model,&a.room,1,&a.lighting};
         auto &body=objects[i].object;
         const auto &inv=equipment(i);
-        if (i<local && a.active && inv.selected) {
+        if (i<local && a.active && (inv.selected || a.pose.strike.clip)) {
             // A first-person model needs lighting even if no other player
             // sees the body. World preparation inherits this palette.
             world.shadeActor(body,a.lighting,a.room);

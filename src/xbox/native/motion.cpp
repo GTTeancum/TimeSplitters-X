@@ -160,7 +160,11 @@ bool MotionPose::evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const
     const unsigned count = *mesh.rigCount();
     if (!dst || !current.clip || count!=capacity || !count || count>128 ||
         !(blend>=0 && blend<=1)) return false;
-    BoneSample a[maxBones], b[maxBones];
+    BoneSample a[maxBones], b[maxBones], upper[maxBones];
+    if (strike.clip) {
+        if (strike.clip->bones<12) return false;
+        strike.clip->sample(strike.seconds,upper);
+    }
     current.clip->sample(current.seconds,a);
     if (blend>0) {
         if (!incoming.clip) return false;
@@ -187,6 +191,9 @@ bool MotionPose::evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const
             if (r.channel>=incoming.clip->bones) return false;
             s = interpolate(s,scaled(b[r.channel],incoming.scale),blend);
         }
+        // Preserve the locomotion root and legs under the swipe.
+        if (strike.clip && r.channel>=1 && r.channel<=11)
+            s=scaled(upper[r.channel],strike.scale);
         if (consumeTravel && !r.channel && r.parent<0) s.x = s.z = 0;
         const auto &parent = r.parent<0 ? base : dst[rig[r.parent].output].world;
         dst[r.output].world = transform(s,parent);

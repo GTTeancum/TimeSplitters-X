@@ -40,16 +40,26 @@ float triangle(Point origin, Point delta, Point a, Point b, Point c,float *reach
 // The previous and current hand tips form a triangle with the upper body.
 // Measure contact along the reach so an intervening surface wins even if
 // neither sampled arm segment alone crosses it.
-float sweptContact(Point origin,Point delta,Point previous,Point a,Point b,Point c)
+float sweptContact(Point origin,Point delta,Point previous,Point a,Point b,Point c,Point &point)
 {
     const Point tip{origin.x+delta.x,origin.y+delta.y,origin.z+delta.z};
-    float best=std::min(triangle(origin,delta,a,b,c),
-                        triangle(origin,difference(previous,origin),a,b,c));
-    if (triangle(previous,difference(tip,previous),a,b,c)<=1) best=std::min(best,1.f);
+    float best=2;
+    auto record=[&](Point p,Point d,float t,float reach) {
+        if (reach>=best) return;
+        best=reach;
+        point={p.x+t*d.x,p.y+t*d.y,p.z+t*d.z};
+    };
+    const auto old=difference(previous,origin), arc=difference(tip,previous);
+    const float now=triangle(origin,delta,a,b,c), before=triangle(origin,old,a,b,c);
+    record(origin,delta,now,now);
+    record(origin,old,before,before);
+    const float across=triangle(previous,arc,a,b,c);
+    if (across<=1) record(previous,arc,across,1);
     auto edge=[&](Point p,Point q) {
         float reach;
-        if (triangle(p,difference(q,p),origin,previous,tip,&reach)<=1)
-            best=std::min(best,reach);
+        const auto d=difference(q,p);
+        const float t=triangle(p,d,origin,previous,tip,&reach);
+        if (t<=1) record(p,d,t,reach);
     };
     edge(a,b);
     edge(b,c);
@@ -133,7 +143,7 @@ bool Roster::followAttachment(Flight &f)
 }
 
 float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
-                         const Point *previous,Point *normal,Flight::Attachment *mount)
+                         const Point *previous,Point *normal,Flight::Attachment *mount,Point *contact)
 {
     auto &object = actors[slot];
     const auto &mesh = *object.contactMesh;
@@ -160,11 +170,13 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
             actions.triangles+=range.count/3;
             for (unsigned k=0;k<range.count;k+=3) {
                 const Point a=posed[corners[k]],b=posed[corners[k+1]],c=posed[corners[k+2]];
-                const float t = previous ? sweptContact(origin,delta,*previous,a,b,c)
+                Point point{};
+                const float t = previous ? sweptContact(origin,delta,*previous,a,b,c,point)
                                          : triangle(origin,delta,a,b,c);
                 if (!(t<nearest)) continue;
                 nearest=t;
                 region=part.region;
+                if (contact && previous) *contact=point;
                 if (normal) {
                     const Point n=cross(difference(b,a),difference(c,a));
                     const float scale=(dot(delta,n)>0 ? -1.f : 1.f)/std::sqrt(dot(n,n));
@@ -186,6 +198,66 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
         }
     }
     return nearest;
+}
+
+void Roster::swipePlayer(unsigned slot)
+{
+    const auto &a=actors[slot];
+    const auto *pose=contactPose(slot);
+    if (!pose) return;
+    auto joint=[&](unsigned channel) {
+        const auto &p=pose[a.contactMesh->rig()[channel].output].world.rows[3];
+        return Point{p.x,p.y,p.z};
+    };
+    const Point origin=joint(11);
+    const auto hand=difference(joint(10),origin);
+    const Point delta{hand.x*2.5f,hand.y*2.5f,hand.z*2.5f};
+    auto &swing=punches[slot];
+    const auto &strike=a.pose.strike;
+    const float phase=strike.seconds/strike.clip->duration();
+    if (swing.tracking && phase>.2f && phase<.5f) {
+        unsigned victim=~0u,region=0;
+        auto &game=session.game();
+        Point impact{};
+        float nearest=2;
+        const auto old=difference(swing.previous,origin);
+        const float reach=std::sqrt(std::max(dot(delta,delta),dot(old,old)));
+        auto nearby=contactCandidates(origin,origin,reach+contactRadius);
+        for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+            ++actions.bodyCandidates;
+            if (i==slot || !actors[i].active) continue;
+            unsigned part=0;
+            Point point{};
+            const float t=traceActor(i,origin,delta,part,&swing.previous,nullptr,nullptr,&point);
+            if (t<nearest) { nearest=t; victim=i; region=part; impact=point; }
+        }
+        for (unsigned i=0;i<game.defenseCount();++i) {
+            if (game.defenseDamage(i)>=1) continue;
+            const float t=game.defenseContact(i,origin,delta);
+            if (t>=nearest) continue;
+            nearest=t;
+            victim=count+i;
+            impact={origin.x+t*delta.x,origin.y+t*delta.y,origin.z+t*delta.z};
+        }
+        if (victim!=~0u && victim!=swing.last &&
+            !game.environment().collision().blocked(origin,impact,56)) {
+            swing.last=victim;
+            for (unsigned i=0;i<flying;++i) {
+                auto &f=flights[i];
+                if (!ActionRule::attached(f.kind)) continue;
+                const auto offset=difference(f.origin,impact);
+                if (dot(offset,offset)<=.25f*.25f) f.attachment.triggered=true;
+            }
+            if (victim>=count) hitBase(victim-count,.4f);
+            else {
+                const bool rear=std::cos((actors[victim].yaw-a.yaw)*.01745329252f)>.5f;
+                if (damage(victim,{slot,rear ? .8f : .5f,1,region,false,rear}))
+                    ++actions.punchHits;
+            }
+        }
+    }
+    swing.previous={origin.x+delta.x,origin.y+delta.y,origin.z+delta.z};
+    swing.tracking=true;
 }
 
 void Roster::swipeZombie(unsigned slot)

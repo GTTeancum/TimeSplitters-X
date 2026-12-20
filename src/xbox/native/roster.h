@@ -148,6 +148,7 @@ struct Flight {
 };
 
 struct ActionStats {
+    unsigned punches=0,punchHits=0;
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
@@ -277,9 +278,16 @@ class Roster {
     const Joint *contactPose(unsigned slot);
     float traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
                      const Point *previous=nullptr,Point *normal=nullptr,
-                     Flight::Attachment *mount=nullptr);
+                     Flight::Attachment *mount=nullptr,Point *contact=nullptr);
     bool followAttachment(Flight &f);
     bool moveZombie(unsigned slot,Point destination);
+    struct Punch {
+        Point previous{};
+        unsigned last=~0u;
+        bool tracking=false;
+    } punches[4];
+    void swipePlayer(unsigned slot);
+    bool drawPunch(Commands &out,const Camera &camera,unsigned slot);
     void swipeZombie(unsigned slot);
     unsigned aimPair=0;
     bool aimPoint(unsigned slot,Point &point);

@@ -6,7 +6,6 @@
 #include <xmmintrin.h>
 
 namespace tsx {
-namespace {
 void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
                const Matrix &lights,Float4 direction,bool dynamic)
 {
@@ -26,6 +25,7 @@ void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
     }
 }
 
+namespace {
 // The authored hand socket rotates local X onto Z, reverses Y and
 // rotates Z onto X. Both hands use the same axes with opposite Z offsets.
 void placeCarried(Instance &body,Bounds &bounds)

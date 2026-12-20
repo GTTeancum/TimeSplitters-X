@@ -40,6 +40,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
         if (standings.firstPoint==~0u) standings.firstPoint = source;
     }
     a.active = false;
+    a.pose.strike={};
     session.game().dropBag(equipment(victim),a.feet);
     a.lastSource = source;
     a.goal = {};

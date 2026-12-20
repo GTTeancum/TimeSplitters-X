@@ -51,6 +51,7 @@ struct MotionPose {
     float blend;
     Matrix base;
     bool consumeTravel = false;
+    MotionLayer strike{};
     bool evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const;
 };
 }

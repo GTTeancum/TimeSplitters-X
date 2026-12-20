@@ -1,6 +1,7 @@
 #include "roster.h"
 #include <pbkit/pbkit.h>
 #include <cmath>
+#include <cstring>
 #include <algorithm>
 
 namespace tsx {
@@ -68,11 +69,58 @@ Float4 projectLights(Float4 axis,const Matrix &basis,const Matrix &directions)
 }
 }
 
+bool Roster::drawPunch(Commands &out,const Camera &camera,unsigned slot)
+{
+    const auto &a=actors[slot];
+    const auto *mesh=a.contactMesh;
+    const auto *layers=session.game().environment().modelLayers(a.model);
+    if (!mesh || !a.sampled || !layers) return false;
+    const auto &head=a.sampled[mesh->rig()[11].output].world.rows[3];
+    const float angle=a.yaw*radians;
+    Camera close{};
+    if (!Lens{60,.015f,8}.project(close,GameWindow::player(slot,local),
+            {head.x,head.y,head.z},{head.x+std::sin(angle),head.y,head.z+std::cos(angle)},
+            {0,1,0})) return false;
+    close.viewport=camera.viewport;
+    // The other views can see the full character. Submit only the striking
+    // arm here, using the same sampled joints as the contact sweep.
+    unsigned words=30+Geometry::actorWords+3;
+    for (unsigned pass=0;pass<2;++pass) {
+        if (!layers[pass].parts) return false;
+        for (unsigned i=0;i<mesh->partCount;++i) {
+            const auto &range=layers[pass].parts[i];
+            if (mesh->parts()[i].region==4 && range.count)
+                words+=ResidentState::maxWords+range.words;
+        }
+    }
+    ActorPalette arm{};
+    packActor(arm,*mesh,a.sampled,a.lighting.sources.directions,{},false);
+    if (!clearDepth(out,close.viewport.raster()) || !out.reserve(words) ||
+        !Geometry::setView(out,close.view) ||
+        !Geometry::setActor(out,arm,objects[slot].object.lightColors)) return false;
+    ResidentState state{};
+    unsigned calls=0;
+    for (unsigned pass=0;pass<2;++pass) {
+        const auto &layer=layers[pass];
+        for (unsigned i=0;i<mesh->partCount;++i) {
+            const auto &range=layer.parts[i];
+            if (mesh->parts()[i].region!=4 || !range.count) continue;
+            if (!state.bind(out,*layer.bank,range.summary.initial,layer.raster,
+                            close.viewport,calls)) return false;
+            std::memcpy(out.cursor,range.calls,range.words*sizeof(uint32_t));
+            out.cursor+=range.words;
+            state.binding=range.summary.last;
+        }
+    }
+    return true;
+}
+
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &a=actors[slot];
     const auto &inv=equipment(slot);
-    if (!a.active || !inv.selected) return true;
+    if (!a.active) return true;
+    if (!inv.selected) return !a.pose.strike.clip || drawPunch(out,camera,slot);
     auto &game=session.game();
     const Mesh *mesh=game.viewMesh(inv.selected);
     const MeshLayer *layers=game.viewLayers(inv.selected);
