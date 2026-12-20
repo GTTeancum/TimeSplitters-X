@@ -5,12 +5,35 @@ namespace tsx {
 struct Menu;
 
 class SignOn {
-    struct Profile {
+    struct LegacyProfile {
         char name[16]{};
-        uint8_t preset=0, invert=0, toggleAim=0, toggleCrouch=1;
+        uint8_t preset=3, invert=0, toggleAim=0, toggleCrouch=1;
     };
+    struct Profile {
+        LegacyProfile base{};
+        uint8_t centre=1, autoSwitch=2;
+        // One stick selector for each of Run, Turn, Side step and Look,
+        // followed by the same four selectors while aiming.
+        uint8_t axes[8]{0,1,0,1,0,1,0,1};
+        uint8_t buttons[10]{10,0,1,11,9,4,8,5,2,3};
+        bool valid() const;
+        ControlProfile controls() const;
+    };
+public:
+    struct Editor {
+        enum Result { Editing, Cancel, Accept };
+        Result input(unsigned buttons);
+        void draw(char (&lines)[6][40],int &highlight) const;
+    private:
+        friend class SignOn;
+        Profile draft{};
+        unsigned row=0;
+    };
+    Editor edit(unsigned player) const;
+    bool apply(unsigned player,const Editor &editor);
+private:
     struct Bank {
-        uint32_t format=0x314e5354, generation=0;
+        uint32_t format=0x324e5354, generation=0;
         Profile entries[16]{};
         uint32_t checksum=0;
         uint32_t digest() const;
@@ -21,7 +44,7 @@ class SignOn {
         unsigned index=0, key=0;
         char name[16]{};
         const char *error=nullptr;
-        Profile draft{};
+        Editor editor{};
     } seat[4];
     bool writable=false, dirty=false;
     bool taken(unsigned index) const;
@@ -33,7 +56,5 @@ public:
     bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel);
     void draw(Menu &menu,unsigned count) const;
     ControlProfile controls(unsigned player) const;
-    unsigned preset(unsigned player) const;
-    bool preferences(unsigned player,unsigned layout,bool invert,bool aim,bool crouch);
 };
 }

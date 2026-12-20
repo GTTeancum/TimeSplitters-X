@@ -295,7 +295,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-35-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-36-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

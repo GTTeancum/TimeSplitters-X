@@ -16,14 +16,30 @@ constexpr const char *paths[]={
 constexpr char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.";
 constexpr unsigned done=sizeof(keys)-1;
 constexpr unsigned create=16;
+struct Binding { uint32_t button; const char *label; };
+constexpr Binding bindings[]={
+    {Up,"Up"},{Down,"Down"},{Left,"Left"},{Right,"Right"},
+    {Y,"Y"},{A,"A"},{X,"X"},{B,"B"},{White,"White"},{Black,"Black"},
+    {LeftTrigger,"LT"},{RightTrigger,"RT"},{LeftClick,"Left Click"},{RightClick,"Right Click"}
+};
+constexpr unsigned bindingCount=sizeof(bindings)/sizeof(bindings[0]);
+constexpr uint32_t ControlProfile::*actions[]={
+    &ControlProfile::aim,&ControlProfile::zoomIn,&ControlProfile::zoomOut,
+    &ControlProfile::primary,&ControlProfile::secondary,&ControlProfile::reload,
+    &ControlProfile::crouch,&ControlProfile::interact,&ControlProfile::previous,&ControlProfile::next
+};
+uint32_t checksumOf(const void *data,unsigned size)
+{
+    const auto *bytes=static_cast<const unsigned char *>(data);
+    uint32_t hash=2166136261u;
+    for (unsigned i=0;i<size;++i) hash=(hash^bytes[i])*16777619u;
+    return hash;
+}
 }
 
 uint32_t SignOn::Bank::digest() const
 {
-    const auto *bytes=reinterpret_cast<const unsigned char *>(this);
-    uint32_t hash=2166136261u;
-    for (unsigned i=0;i<offsetof(Bank,checksum);++i) hash=(hash^bytes[i])*16777619u;
-    return hash;
+    return checksumOf(this,offsetof(Bank,checksum));
 }
 
 void SignOn::load(bool mounted)
@@ -34,15 +50,30 @@ void SignOn::load(bool mounted)
         auto f=std::fopen(path,"rb");
         if (!f) continue;
         found=true;
+        struct LegacyBank {
+            uint32_t format,generation;
+            LegacyProfile entries[16];
+            uint32_t checksum;
+        };
+        static_assert(sizeof(LegacyBank)==332 && sizeof(Bank)==652);
         Bank b{};
-        bool valid=std::fread(&b,sizeof b,1,f)==1 && std::fgetc(f)==EOF &&
-                   b.format==bank.format && b.checksum==b.digest();
+        const auto size=std::fread(&b,1,sizeof b,f);
+        const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
-        for (const auto &p:b.entries) {
-            if (p.name[15] || p.preset>2 || p.invert>1 || p.toggleAim>1 || p.toggleCrouch>1)
-                valid=false;
-            for (char c:p.name) if (c && !std::strchr(keys,c)) valid=false;
+        bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (exact && size==sizeof(LegacyBank) && b.format==0x314e5354) {
+            LegacyBank old{};
+            std::memcpy(&old,&b,sizeof old);
+            valid=old.checksum==checksumOf(&old,offsetof(LegacyBank,checksum));
+            b=Bank{};
+            b.generation=old.generation;
+            for (unsigned i=0;i<16;++i) {
+                if (old.entries[i].preset>2) valid=false;
+                b.entries[i].base=old.entries[i];
+            }
+            b.checksum=b.digest();
         }
+        for (const auto &p:b.entries) if (!p.valid()) valid=false;
         if (valid && b.generation>bank.generation) bank=b;
     }
     writable=!found || bank.generation;
@@ -71,7 +102,7 @@ void SignOn::reset()
 {
     for (auto &s:seat) {
         s=Seat{};
-        while (s.index<create && !bank.entries[s.index].name[0]) ++s.index;
+        while (s.index<create && !bank.entries[s.index].base.name[0]) ++s.index;
     }
 }
 
@@ -98,20 +129,12 @@ void SignOn::input(Seat &s,unsigned k)
         return;
     }
     if (s.page==Settings) {
-        if (k&Up) s.key=(s.key+4)%5;
-        if (k&Down) s.key=(s.key+1)%5;
-        if (k&(Left|Right|A)) {
-            auto &p=s.draft;
-            if (!s.key) p.preset=(p.preset+((k&Left)?2:1))%3;
-            if (s.key==1) p.invert^=1;
-            if (s.key==2) p.toggleAim^=1;
-            if (s.key==3) p.toggleCrouch^=1;
-            if (s.key==4 && (k&A)) {
-                bank.entries[s.index]=p;
-                save();
-                s.page=List;
-            }
+        const auto result=s.editor.input(k);
+        if (result==Editor::Accept) {
+            bank.entries[s.index]=s.editor.draft;
+            save();
         }
+        if (result!=Editor::Editing) s.page=List;
         return;
     }
     if (s.page==Edit) {
@@ -130,19 +153,19 @@ void SignOn::input(Seat &s,unsigned k)
         if (!n) { s.error="Enter a name"; return; }
         unsigned free=create;
         for (unsigned i=0;i<create;++i) {
-            if (!std::strcmp(bank.entries[i].name,s.name)) { s.error="Name already used"; return; }
-            if (!bank.entries[i].name[0] && free==create) free=i;
+            if (!std::strcmp(bank.entries[i].base.name,s.name)) { s.error="Name already used"; return; }
+            if (!bank.entries[i].base.name[0] && free==create) free=i;
         }
         if (free==create) { s.error="16 Sign Ons reached"; return; }
         s.index=free;
-        std::memcpy(bank.entries[free].name,s.name,sizeof s.name);
+        std::memcpy(bank.entries[free].base.name,s.name,sizeof s.name);
         save();
         s.page=Ready;
         return;
     }
     if (k&(Up|Down)) {
         do { s.index=(s.index+((k&Up)?16:1))%17; }
-        while (s.index<create && !bank.entries[s.index].name[0]);
+        while (s.index<create && !bank.entries[s.index].base.name[0]);
         return;
     }
     if (s.index==create) {
@@ -154,7 +177,8 @@ void SignOn::input(Seat &s,unsigned k)
     } else if (taken(s.index)) s.error="Already in use";
     else if (k&X) s.page=Remove;
     else if (k&White) {
-        s.draft=bank.entries[s.index];
+        s.editor=Editor{};
+        s.editor.draft=bank.entries[s.index];
         s.key=0;
         s.page=Settings;
     } else if (k&A) s.page=Ready;
@@ -167,46 +191,136 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
         auto &s=seat[i];
         const auto k=keys[ports[i]];
         if (s.page==List && (k&(Y|B|BackButton))) { cancel=true; return false; }
-        if (s.index<create && !bank.entries[s.index].name[0]) s.index=create;
+        if (s.index<create && !bank.entries[s.index].base.name[0]) s.index=create;
         input(s,k);
         if (s.page==Ready) ++ready;
     }
     return ready==count;
 }
 
-unsigned SignOn::preset(unsigned player) const
+SignOn::Editor SignOn::edit(unsigned player) const
 {
-    return seat[player].page==Ready ? bank.entries[seat[player].index].preset : 0;
+    Editor editor{};
+    if (seat[player].page==Ready) editor.draft=bank.entries[seat[player].index];
+    return editor;
 }
 
-bool SignOn::preferences(unsigned player,unsigned layout,bool invert,bool aim,bool crouch)
+bool SignOn::apply(unsigned player,const Editor &editor)
 {
-    if (seat[player].page!=Ready || layout>2) return false;
-    auto &p=bank.entries[seat[player].index];
-    p.preset=layout;
-    p.invert=invert;
-    p.toggleAim=aim;
-    p.toggleCrouch=crouch;
+    const auto &s=seat[player];
+    if (s.page!=Ready || !editor.draft.valid()) return false;
+    auto &p=bank.entries[s.index];
+    if (std::strcmp(p.base.name,editor.draft.base.name)) return false;
+    p=editor.draft;
     return save();
 }
 
-ControlProfile SignOn::controls(unsigned player) const
+bool SignOn::Profile::valid() const
+{
+    if (base.name[15] || base.preset>3 || base.invert>1 || base.toggleAim>1 ||
+        base.toggleCrouch>1 || centre>1 || autoSwitch>2) return false;
+    for (char c:base.name) if (c && !std::strchr(keys,c)) return false;
+    for (auto axis:axes) if (axis>1) return false;
+    for (auto button:buttons) if (button>=bindingCount) return false;
+    return true;
+}
+
+ControlProfile SignOn::Profile::controls() const
 {
     ControlProfile c{};
-    if (seat[player].page!=Ready) return c;
-    const auto &p=bank.entries[seat[player].index];
-    c.invert=p.invert;
-    c.toggleAim=p.toggleAim;
-    c.toggleCrouch=p.toggleCrouch;
+    c.invert=base.invert;
+    c.toggleAim=base.toggleAim;
+    c.toggleCrouch=base.toggleCrouch;
+    c.centre=centre;
+    c.autoSwitch=autoSwitch;
     using Axis=StickAxis;
-    if (p.preset==1) c.normal={Axis::RightY,Axis::LeftX,Axis::LeftY,Axis::RightX};
-    if (p.preset==2) {
+    if (base.preset==1) c.normal={Axis::RightY,Axis::LeftX,Axis::LeftY,Axis::RightX};
+    if (base.preset==2) {
         c.normal=c.sight={Axis::RightY,Axis::RightX,Axis::LeftY,Axis::LeftX};
         c.primary=LeftTrigger; c.secondary=White; c.interact=Left; c.reload=Up;
         c.aim=RightTrigger; c.zoomIn=Black; c.zoomOut=A; c.crouch=Y;
         c.next=B; c.previous=X;
     }
+    if (base.preset==3) {
+        auto sticks=[&](unsigned i) -> StickLayout {
+            return {axes[i] ? Axis::RightY : Axis::LeftY,
+                    axes[i+2] ? Axis::RightX : Axis::LeftX,
+                    axes[i+3] ? Axis::RightY : Axis::LeftY,
+                    axes[i+1] ? Axis::RightX : Axis::LeftX};
+        };
+        c.normal=sticks(0);
+        c.sight=sticks(4);
+        for (unsigned i=0;i<10;++i) c.*actions[i]=bindings[buttons[i]].button;
+    }
     return c;
+}
+
+ControlProfile SignOn::controls(unsigned player) const
+{
+    const auto &s=seat[player];
+    return s.page==Ready ? bank.entries[s.index].controls() : ControlProfile{};
+}
+
+SignOn::Editor::Result SignOn::Editor::input(unsigned k)
+{
+    if (k&(Y|B|BackButton|StartButton)) return Cancel;
+    const unsigned last=draft.base.preset==3 ? 24 : 6;
+    if (k&Up) row=row ? row-1 : last;
+    else if (k&Down) row=row==last ? 0 : row+1;
+    else if (row==last) {
+        if (k&A) return Accept;
+    } else if (k&(Left|Right|A)) {
+        auto step=[&](uint8_t &value,unsigned count) {
+            value=(value+((k&Left) ? count-1 : 1))%count;
+        };
+        switch (row) {
+        case 0: step(draft.base.preset,4); break;
+        case 1: draft.base.invert^=1; break;
+        case 2: draft.base.toggleAim^=1; break;
+        case 3: draft.base.toggleCrouch^=1; break;
+        case 4: draft.centre^=1; break;
+        case 5: step(draft.autoSwitch,3); break;
+        default:
+            if (row<14) draft.axes[row-6]^=1;
+            else step(draft.buttons[row-14],bindingCount);
+        }
+    }
+    return Editing;
+}
+
+void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
+{
+    constexpr const char *labels[]={
+        "Configuration","Inverse Look","Aim Mode","Crouch Mode","Auto Lookahead","Weapon Change",
+        "Run","Turn","Side step","Look","Run (Aim)","Turn (Aim)","Strafe (Aim)",
+        "Look (Aim)","Aim","Zoom In","Zoom Out","Fire","Alternate Fire","Manual Reload",
+        "Crouch","Activate","Prev. Weapon","Next Weapon"
+    };
+    constexpr const char *layouts[]={"Preset A","Preset B","Preset C","Custom"};
+    constexpr const char *pickup[]={"Always","Never","Best"};
+    const unsigned last=draft.base.preset==3 ? 24 : 6;
+    const unsigned first=row<2 ? 0 : row+2>last ? last-4 : row-2;
+    highlight=1+row-first;
+    std::snprintf(lines[0],40,"Controls    %u/%u",row+1,last+1);
+    for (unsigned j=0;j<5;++j) {
+        const unsigned i=first+j;
+        if (i==last) {
+            std::snprintf(lines[j+1],40,"Accept Changes");
+            continue;
+        }
+        const char *value=nullptr;
+        switch (i) {
+        case 0: value=layouts[draft.base.preset]; break;
+        case 1: value=draft.base.invert ? "On" : "Off"; break;
+        case 2: value=draft.base.toggleAim ? "Toggle" : "Hold"; break;
+        case 3: value=draft.base.toggleCrouch ? "Toggle" : "Hold"; break;
+        case 4: value=draft.centre ? "On" : "Off"; break;
+        case 5: value=pickup[draft.autoSwitch]; break;
+        default: value=i<14 ? (draft.axes[i-6] ? "Right Stick" : "Left Stick")
+                           : bindings[draft.buttons[i-14]].label;
+        }
+        std::snprintf(lines[j+1],40,"%s  %s",labels[i],value);
+    }
 }
 
 void SignOn::draw(Menu &menu,unsigned count) const
@@ -221,7 +335,7 @@ void SignOn::draw(Menu &menu,unsigned count) const
             std::snprintf(p.lines[row],sizeof p.lines[row],"%s",text);
         };
         std::snprintf(p.lines[0],40,"Player %u",i+1);
-        const auto name=s.index==create ? "New Player..." : bank.entries[s.index].name;
+        const auto name=s.index==create ? "New Player..." : bank.entries[s.index].base.name;
         if (s.page==Ready) {
             line(2,name);
             line(3,"Awaiting other players");
@@ -231,13 +345,7 @@ void SignOn::draw(Menu &menu,unsigned count) const
             line(3,name);
             line(5,"A Yes    Y No");
         } else if (s.page==Settings) {
-            const auto &d=s.draft;
-            std::snprintf(p.lines[1],40,"Controls %u",unsigned(d.preset)+1);
-            line(2,d.invert ? "Invert On" : "Invert Off");
-            line(3,d.toggleAim ? "Aim Toggle" : "Aim Hold");
-            line(4,d.toggleCrouch ? "Crouch Toggle" : "Crouch Hold");
-            line(5,"Save");
-            p.highlight=s.key+1;
+            s.editor.draw(p.lines,p.highlight);
         } else if (s.page==Edit) {
             static_assert(done==39);
             p.key=s.key;
@@ -247,13 +355,13 @@ void SignOn::draw(Menu &menu,unsigned count) const
         } else {
             unsigned items[17],n=0,pos=0;
             for (unsigned j=0;j<=create;++j) {
-                if (j<create && !bank.entries[j].name[0]) continue;
+                if (j<create && !bank.entries[j].base.name[0]) continue;
                 if (j==s.index) pos=n;
                 items[n++]=j;
             }
             const unsigned start=pos/3*3;
             for (unsigned j=start;j<n && j<start+3;++j)
-                line(1+j-start,items[j]==create ? "New Player..." : bank.entries[items[j]].name);
+                line(1+j-start,items[j]==create ? "New Player..." : bank.entries[items[j]].base.name);
             p.highlight=1+pos-start;
             if (s.index!=create) line(4,"White Controls  X Delete");
             line(5,"A Select   Y Back");

@@ -69,6 +69,7 @@ bool Roster::respawn(unsigned slot)
     const unsigned captures = inv.captures;
     inv = {};
     inv.captures = captures;
+    if (player) inv.autoSwitch=session.profile(slot).autoSwitch;
     equipStart(slot);
     a.feet = start.view.feet;
     a.room = uint16_t(start.view.room);

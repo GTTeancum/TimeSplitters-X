@@ -403,9 +403,9 @@ struct PauseMenu {
     enum Tab { Statistics, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
     struct Seat {
         Tab tab=Pause;
-        unsigned row=0, layout=0;
+        unsigned row=0;
         bool editing=false, confirming=false, unsaved=false;
-        ControlProfile draft{};
+        SignOn::Editor editor{};
     } seats[4];
     unsigned owner=0;
     bool active=false;
@@ -466,12 +466,7 @@ struct PauseMenu {
                 if (s.unsaved) line(4,"Changes unsaved");
                 break;
             }
-            std::snprintf(p.lines[1],40,"Controls   %u",s.layout+1);
-            line(2,s.draft.invert ? "Invert On" : "Invert Off");
-            line(3,s.draft.toggleAim ? "Aim Toggle" : "Aim Hold");
-            line(4,s.draft.toggleCrouch ? "Crouch Toggle" : "Crouch Hold");
-            line(5,"Save");
-            p.highlight=1+s.row;
+            s.editor.draw(p.lines,p.highlight);
             break;
         case EndGame:
             if (!s.confirming) line(2,"Press A to end game");
@@ -516,26 +511,14 @@ struct PauseMenu {
                         s.tab=Pause;
                     }
                 } else if (s.editing) {
-                    if (back || (k&StartButton)) s.editing=false;
-                    else if (k&(Up|Down)) { s.row=(s.row+((k&Up)?4:1))%5; move=true; }
-                    else if (k&(Left|Right|A)) {
-                        move=true;
-                        switch (s.row) {
-                        case 0: s.layout=(s.layout+((k&Left)?2:1))%3; break;
-                        case 1: s.draft.invert^=1; break;
-                        case 2: s.draft.toggleAim^=1; break;
-                        case 3: s.draft.toggleCrouch^=1; break;
-                        case 4:
-                            if (k&A) {
-                                s.unsaved=!game.profiles.preferences(i,s.layout,s.draft.invert,
-                                              s.draft.toggleAim,s.draft.toggleCrouch);
-                                session.changeControls(i,game.profiles.controls(i));
-                                s.editing=false;
-                                logStage(s.unsaved ? "pause controls unsaved" : "pause controls saved");
-                            }
-                            break;
-                        }
+                    const auto result=s.editor.input(k);
+                    if (result==SignOn::Editor::Accept) {
+                        s.unsaved=!game.profiles.apply(i,s.editor);
+                        session.changeControls(i,game.profiles.controls(i));
+                        logStage(s.unsaved ? "pause controls unsaved" : "pause controls saved");
                     }
+                    s.editing=result==SignOn::Editor::Editing;
+                    move=s.editing || move;
                 } else if ((k&StartButton) && (i==owner || !session.input(owner).attached)) {
                     resume=true;
                 } else if (back) {
@@ -550,8 +533,7 @@ struct PauseMenu {
                     if (s.tab==Setup) {
                         s.editing=true;
                         s.row=0;
-                        s.layout=game.profiles.preset(i);
-                        s.draft=session.profile(i);
+                        s.editor=game.profiles.edit(i);
                     }
                 }
             }
@@ -777,9 +759,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-35-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-36-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-35-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-36-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

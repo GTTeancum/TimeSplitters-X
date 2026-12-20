@@ -12,7 +12,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 | Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Attract mode, full transitions, statistics, credits, options and full setup pages remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
-| Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Full rebinding and validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
+| Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Build 36 adds custom mappings, lookahead and pickup policy. Controller and save validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
 | Weapon motion | Build 28 imports seven coefficients per fire mode and applies per-hand motion from playerFireShots and gunUpdateParts. Build 31 separates the silent equip fill from reload motion and firing lockout. The original also transfers ammunition at reload start. Runtime verification remains open. | Compare shot onset, return, alternating hands, muzzle timing, reload parts and sounds, aiming and switching at the same simulation ticks. |
 | Pause and progression | Build 33 adds player-specific pause tabs, preference editing and explicit end-game confirmation. Full ranking, award, preference and results pages remain open. | Verify each mode, pause actions, score, unlocks, save and reload, mission transitions and return to menus. |
 | Rendering and sound | Earlier captures and DirectSound counters cover a short scripted match. External audio, ordinary controller use and full scene fidelity remain unverified. | Check actual pictures and sound through normal play. Measure displayed intervals at 480p and 720p in busy four-player Tomb with six bots. |
@@ -112,5 +112,25 @@ and D-pad, with independent thirteen-tick repeats for each direction.
 Check timing, visibility of disabled choices, non-contiguous controller
 ports and control ownership on a real run. Demo playback remains open.
 
-Build 35 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
+## Custom controls in build 36
+
+White on a sign-on and Setup Controls during pause open the same editor.
+Custom exposes separate Run, Turn, Side step and Look assignments for
+normal and aimed movement. Ten actions can each use any of fourteen
+buttons, including both stick clicks. Start and Back remain menu controls.
+The physical reset chord is checked before all bindings. Accept Changes
+stores the draft. Back discards it. Switching to a preset retains custom
+values for later use.
+
+New profiles start with Custom, auto lookahead on and Weapon Change set
+to Best, following playerprefsNew. The pickup policy is reapplied on
+respawn. The reader accepts both the original 332-byte profile bank and
+the expanded 652-byte bank. Old profiles keep their names, presets and
+toggles. The next save writes the new format to the alternate slot.
+The controls log records axis selectors in Run, Turn, Side step, Look
+order and button masks in hexadecimal. Check split-screen editing, save
+and reload, pickup policy and actual input response in the integrated run.
+Auto aim, vibration and full preferences presentation remain open.
+
+Build 36 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

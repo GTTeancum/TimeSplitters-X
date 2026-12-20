@@ -65,6 +65,7 @@ public:
     void changeControls(unsigned i,ControlProfile settings) {
         settings.port=profiles[i].port;
         profiles[i]=settings;
+        match.equipment(i).autoSwitch=settings.autoSwitch;
     }
     void end();
     FrameTime begin();

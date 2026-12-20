@@ -48,6 +48,7 @@ struct ControlProfile {
     uint32_t crouch = White, aim = LeftTrigger;
     bool invert = false, toggleAim = false, toggleCrouch = true;
     bool centre = true;
+    uint8_t autoSwitch=2;
     StickLayout normal{}, sight{};
     uint32_t zoomIn=Up, zoomOut=Down;
     uint32_t primary = RightTrigger, secondary = Black, reload = Y;

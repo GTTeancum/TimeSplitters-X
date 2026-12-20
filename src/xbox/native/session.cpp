@@ -99,6 +99,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     waypointFrame = waypointSlot = 0;
     for (unsigned i=0; i<setup.players; ++i) {
         profiles[i] = controls ? controls[i] : ControlProfile{i};
+        match.equipment(i).autoSwitch=profiles[i].autoSwitch;
         disconnected[i] = 0;
         resetMovement(i);
     }
@@ -397,6 +398,20 @@ void Session::closeSegment()
     if (visibility>0 && unsigned(visibility)<sizeof line) xboxLogWrite(line,unsigned(visibility));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];
+        const auto &p=profiles[i];
+        const int settings=std::snprintf(line,sizeof line,
+            "[TS:controls] slot=%u port=%u normal=%u%u%u%u sight=%u%u%u%u "
+            "invert=%u toggleAim=%u toggleCrouch=%u lookahead=%u pickup=%u "
+            "aim=%x zoomIn=%x zoomOut=%x fire=%x alt=%x reload=%x crouch=%x "
+            "activate=%x prev=%x next=%x\n",
+            i,p.port,unsigned(p.normal.forward),unsigned(p.normal.yaw),
+            unsigned(p.normal.strafe),unsigned(p.normal.pitch),
+            unsigned(p.sight.forward),unsigned(p.sight.yaw),
+            unsigned(p.sight.strafe),unsigned(p.sight.pitch),
+            unsigned(p.invert),unsigned(p.toggleAim),unsigned(p.toggleCrouch),
+            unsigned(p.centre),unsigned(p.autoSwitch),p.aim,p.zoomIn,p.zoomOut,
+            p.primary,p.secondary,p.reload,p.crouch,p.interact,p.previous,p.next);
+        if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));
         const int bytes = std::snprintf(line,sizeof line,
             "[TS:player] slot=%u port=%u disconnectedUpdates=%u contacts=%u landings=%u "
             "room=%u falling=%u\n",i,profiles[i].port,disconnected[i],m.contacts,
