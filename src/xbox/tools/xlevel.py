@@ -645,6 +645,41 @@ def arcade_directory(image, arenas):
         yield arenas[number]+bytes((kind, key, difficulty, 0))
 
 
+def attract_clips(archive, files, target):
+    # demoLoad and replayTick use a 112-byte setup and 26-byte input records.
+    # Expand variable spans here so a native catch-up tick costs one sample.
+    for index in range(1, 8):
+        offset, size, flags = files[f"game/demos/demo{index:02}.raw"]
+        if flags or size != 112 + 3600*26:
+            raise ValueError("Invalid title recording size")
+        archive.seek(offset)
+        header = archive.read(112)
+        players, views, bots = struct.unpack_from("<3I", header)
+        level, _, mode, difficulty, rules = struct.unpack_from("<5I", header, 64)
+        cast = header[22:27]
+        if (players != 1 or views != 1 or not 1 <= level <= 28 or
+                (mode, bots, difficulty, rules) not in ((7, 0, 0, 0), (3, 5, 1, 2)) or
+                max(cast) >= 80 or header[18] >= 80):
+            raise ValueError("Unsupported title recording setup")
+        samples = bytearray()
+        previous = 0
+        for span, advance, tick, old, held, press, release, rx, ry, lx, ly, _, _ in struct.iter_unpack(
+                "<BBI4H4BII", archive.read(size-112)):
+            if (not 1 <= span <= 5 or span != advance or tick*6 != len(samples) or
+                    previous != old or press != held & ~old or release != old & ~held or held & ~0x204b):
+                raise ValueError("Inconsistent title recording input")
+            # Original default bindings to native LT, RT, Black, A and D-pad Right.
+            buttons = ((held & 3) << 6) | ((held & 8) << 2) | ((held & 64) >> 6) | ((held & 8192) << 2)
+            samples.extend(struct.pack("<H4B", buttons, lx, ly, rx, ry)*span)
+            previous = held
+        if not 3600 <= len(samples)//6 <= 3800:
+            raise ValueError("Unexpected title recording duration")
+        with (target / f"demo{index}.xdm").open("xb") as out:
+            out.write(struct.pack("<4sI4B5s", b"XDM1", len(samples)//6, level, mode,
+                                  bots, header[18], cast))
+            out.write(samples)
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
@@ -721,6 +756,7 @@ def build(source, target):
         f.seek(table)
         files = {raw.partition(b"\0")[0].decode("ascii"): (start, length, flags)
                  for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size))}
+        attract_clips(f, files, target)
         for number in range(1, 29):
             for story in (False, True):
                 setup = image.setup(number, story)

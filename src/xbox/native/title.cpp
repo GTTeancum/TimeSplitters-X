@@ -911,7 +911,8 @@ struct LifetimeView {
     }
 };
 
-bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *notice)
+bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *notice,
+               bool boot,bool &attract)
 {
     Textures art;
     Hud fonts{};
@@ -957,7 +958,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         id=art.find(i ? "textures/misc/mm_cursor22.qpm" : "textures/misc/mm_cursor21.qpm");
         if (id==Textures::None || !art.select(id)) return false;
     }
-    if (title) {
+    if (boot) {
         for (unsigned i=0;i<3;++i) {
             char name[48];
             std::snprintf(name,sizeof name,"textures/misc/loading%ub.qpm",i+1);
@@ -978,7 +979,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     std::unique_ptr<Previews> previews;
     Fence fence{video};
-    if (title) {
+    if (boot) {
         setRunPhase("boot notice",video.nextFrame());
         if (!video.menu(Menu::boot,&menu,pb_vbl_count())) return false;
         video.drain();
@@ -994,7 +995,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     if (!sound.start(tune)) return false;
     const unsigned opened=pb_vbl_count();
     MenuInput navigation[4]{};
-    unsigned arenaRow=0, cheatRow=0, previousRow=0;
+    unsigned arenaRow=0, cheatRow=0, previousRow=0, lastInput=0;
     if (!title && game.mode<=6) {
         unsigned modes[6];
         const auto size=game.arcadeModes(modes);
@@ -1068,7 +1069,10 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         auto &label=menu.labels;
         unsigned attached=0,keys[4]{};
         for (unsigned i=0;i<4;++i) {
-            attached+=pads.get(i).attached;
+            const auto &physical=pads.get(i);
+            attached+=physical.attached;
+            if (page!=Count || physical.held || physical.lx*physical.lx+physical.ly*physical.ly>.25f ||
+                physical.rx*physical.rx+physical.ry*physical.ry>.25f) lastInput=menu.ticks;
             keys[i]=navigation[i].read(pads.get(i),menu.ticks);
         }
         bool connected=true;
@@ -1087,6 +1091,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             // nplayers_pageTick owns the title. The pad confirming the
             // count owns the first seat, including non-contiguous ports.
             reconnecting=false;
+            // demoplaybackTick resets its 0x1518 timer on input.
+            if (menu.ticks-lastInput>5400) {
+                attract=true;
+                logStage("title idle, opening recording");
+                return true;
+            }
             menu.available=attached;
             if (menu.row>=attached) menu.row=attached ? attached-1 : 0;
             for (unsigned i=0;i<4;++i) std::snprintf(label[i],48,"%uup",i+1);
@@ -1875,9 +1885,50 @@ struct Events {
     }
 };
 
-bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool measure=false)
+struct TitleDemo {
+    AVSettings av{};
+    DemoSample samples[3800];
+    unsigned ticks=0;
+    uint8_t cast[5]{},bots=0;
+
+    bool load(unsigned index,Arcade &game) {
+        char path[48];
+        std::snprintf(path,sizeof path,"D:\\levels\\demo%u.xdm",index);
+        auto f=std::fopen(path,"rb");
+        if (!f) return false;
+        char magic[4];
+        uint8_t setup[4];
+        const bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XDM1",4) &&
+            std::fread(&ticks,4,1,f)==1 && ticks>=3600 && ticks<=3800 &&
+            std::fread(setup,4,1,f)==1 && std::fread(cast,5,1,f)==1 &&
+            std::fread(samples,sizeof(DemoSample),ticks,f)==ticks && std::fgetc(f)==EOF && !std::ferror(f);
+        std::fclose(f);
+        if (!ok || setup[3]>=80) return false;
+        for (auto id:cast) if (id>=80) return false;
+        for (unsigned i=0;i<ticks;++i) if (samples[i].buttons&~0x80e1u) return false;
+        game.mode=setup[1];
+        bots=setup[2];
+        if (game.mode==7 && !bots) {
+            for (unsigned i=0;i<9;++i) if (game.story.missions[i].number==setup[0]) {
+                game.story.index=i;
+                game.character[0]=game.story.missions[i].character[0];
+                return true;
+            }
+        } else if (game.mode==3 && bots==5) {
+            for (unsigned i=0;i<game.count;++i) if (game.maps[i].number==setup[0]) {
+                game.map=i;
+                game.character[0]=setup[3];
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool measure=false,
+          const TitleDemo *demo=nullptr)
 {
-    if (!measure && game.mode<=6 && !game.available(game.map)) return false;
+    if (!measure && !demo && game.mode<=6 && !game.available(game.map)) return false;
     MatchSetup setup{};
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
@@ -1885,31 +1936,33 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     const bool teams=options.teams || story;
     setup.number=story ? mission.number : game.maps[game.map].number;
     setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
-                 story ? 1u : measure ? 2u : game.flags()};
+                 story ? 1u : (measure || demo) ? 2u : game.flags()};
     setup.rules.cheats=measure ? 0 : game.activeCheats();
     // The same five choices feed gun pickups, matching ammo boxes and
     // playerSetStartGun. Keep the measurement route on the authored map set.
     const auto weapons=game.weaponSettings();
-    if (game.mode>=1 && game.mode<=5) {
+    if (!demo && game.mode>=1 && game.mode<=5) {
         if (measure || weapons.armed) setup.rules.flags|=0x200u;
         if (!measure) setup.selection.custom=game.weapons(weapons);
     }
     setup.selection.teamMask=teams && !game.selectTeams() ? 6 : 0;
     setup.players=game.players;
     setup.timeLimitTicks=measure ? 36000 : options.minutes*3600;
-    setup.scoreLimit=measure ? 0 : options.score;
+    setup.scoreLimit=(measure || demo) ? 0 : options.score;
     setup.levelBudget=2u<<20;
     setup.dynamic.geometryAndTextures=36u<<20;
     ControlProfile controls[4]{};
     Participant actors[108]{};
     const auto &bots=game.story.bots();
-    unsigned size=game.players+(game.mode<=5 ? (measure ? 6 : game.botCount(bots)) : 0);
+    unsigned size=game.players+(demo ? demo->bots : game.mode<=5 ? (measure ? 6 : game.botCount(bots)) : 0);
     unsigned nextBot=0;
     for (unsigned i=0;i<size;++i) {
         auto &p=actors[i];
         p.autonomous=i>=game.players;
         if (p.autonomous) {
-            if (measure) {
+            if (demo) {
+                p.character=demo->cast[i-1];
+            } else if (measure) {
                 p.character=i; // Preserve the hardware benchmark cast.
             } else {
                 while (nextBot<10 && !game.activeBot(bots,nextBot)) ++nextBot;
@@ -1968,7 +2021,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     Roster roster(session);
     Events events{};
     Fence fence{video};
-    const auto &av=game.story.av();
+    const auto &av=demo ? demo->av : game.story.av();
     SessionSound sound{nullptr,0,4u<<20,av.effectsGain(),av.musicGain()};
     char line[224];
     const int ruleLength=std::snprintf(line,sizeof line,
@@ -1983,7 +2036,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
                         i+1,controls[i].port,actors[i].character,actors[i].team,actors[i].handicap);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
-    if (game.mode<=5 && !measure) {
+    if (game.mode<=5 && !measure && !demo) {
         const auto *items=setup.selection.custom;
         n=std::snprintf(line,sizeof line,
             "[TS:weapons] set=%u armed=%u choices=%u,%u,%u,%u,%u\n",
@@ -1995,7 +2048,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
                         bots.selected,i,actors[i].character,actors[i].team,actors[i].skill);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
-    if (!roster.start(setup,sound,pb_vbl_count(),Events::pickup,&events,
+    if (!roster.start(setup,sound,demo ? 1u : pb_vbl_count(),Events::pickup,&events,
                       controls,actors,size,6u<<20)) {
         constexpr char failure[]="[TS:load] failed during roster start\n";
         xboxLogWrite(failure,sizeof failure-1);
@@ -2004,6 +2057,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
 #ifdef TSX_HARNESS
     if (measure) session.measureFourPlayers();
 #endif
+    if (demo) session.playback(demo->samples,demo->ticks);
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u "
@@ -2051,6 +2105,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             game.dashboard=true;
             return false;
         }
+        if (!time.interfaceTicks && session.demoDone()) break;
         if (!time.interfaceTicks) return false;
         unsigned keys[4]{};
         for (unsigned i=0;i<game.players;++i)
@@ -2084,11 +2139,21 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             break;
         }
 #endif
+        if (demo) {
+            if (session.demoDone()) break;
+            continue;
+        }
         if (roster.objectives().outcome!=ObjectiveState::Playing) {
             if (!elapsed) elapsed=roster.completionTick();
             continue;
         }
         if (!interrupted && pause.tick(game,session,roster,keys)) break;
+    }
+    if (demo) {
+        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u\n",
+                        roster.levelTicks(),demo->ticks,unsigned(roster.objectives().outcome));
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        return true;
     }
     Results results;
     notice="Start Game";
@@ -2150,9 +2215,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-65-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-66-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-65-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-66-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -2192,8 +2257,27 @@ int title()
     outputMode.screenX=game.story.av().screenX;
     logAV(game.story.av(),storage ? "ready" : "unavailable");
     game.profiles.load(storage);
-    while (configure(video,mixer,game,first,notice)) {
+    unsigned nextDemo=1;
+    bool title=true,attract=false;
+    while (configure(video,mixer,game,title,notice,first,attract)) {
         first=false;
+        title=attract;
+        if (attract) {
+            attract=false;
+            // Never give the demo a signed-in profile, personal options or a
+            // path to results. Front-end textures have retired before loading.
+            std::unique_ptr<Arcade> idle(new(std::nothrow) Arcade{});
+            std::unique_ptr<TitleDemo> clip(new(std::nothrow) TitleDemo{});
+            if (idle && clip && idle->read() && clip->load(nextDemo,*idle)) {
+                clip->av=game.story.av();
+                if (!play(video,mixer,*idle,notice,false,clip.get())) {
+                    if (idle->dashboard) return 0;
+                    logStage("title demo failed");
+                }
+            } else logStage("title demo unavailable");
+            nextDemo=nextDemo%7+1;
+            continue;
+        }
         do {
             game.retry=false;
             if (!play(video,mixer,game,notice)) {

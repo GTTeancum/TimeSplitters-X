@@ -7,6 +7,11 @@ namespace tsx {
 struct FrameTime {
     uint32_t level, elapsed, interfaceTicks;
 };
+struct DemoSample {
+    uint16_t buttons;
+    uint8_t lx,ly,rx,ry;
+};
+static_assert(sizeof(DemoSample)==6);
 struct SessionStats {
     unsigned updates, catchupTicks, lateUpdates, longestUpdate, peakDebt;
     unsigned taken, returned, carried, delivered, missedCues;
@@ -28,6 +33,9 @@ class Session {
     Controllers pads;
     Pad sampled[4]{};
     unsigned measurementRead=0;
+    const DemoSample *recording=nullptr;
+    unsigned duration=0;
+    bool cancelled=false;
     ControlProfile profiles[4]{};
     Movement movement[4]{};
     BodyPool bodies;
@@ -69,11 +77,17 @@ public:
     }
     void feedback(unsigned slot,float hit,float fire) {
         const auto &p=profiles[slot];
-        const unsigned mode=p.motors && !paused ? p.vibration : 0;
+        const unsigned mode=!recording && p.motors && !paused ? p.vibration : 0;
         pads.feedback(p.port,mode&2 ? hit : 0,mode&1 ? fire : 0);
     }
     void end();
     FrameTime begin(bool playing);
+    void playback(const DemoSample *track,unsigned ticks) {
+        recording=track;
+        duration=ticks;
+    }
+    bool demo() const { return recording!=nullptr; }
+    bool demoDone() const { return recording && (cancelled || time.level>=duration); }
     void measureFourPlayers() { measurementRead=1; }
     bool dashboardRequested() const { return pads.dashboardRequested(); }
     bool moreTicks() const { return remaining!=0; }

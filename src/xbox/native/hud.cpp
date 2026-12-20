@@ -162,6 +162,7 @@ void Hud::prepare(Roster &r)
     gameplay->used=0;
     gameplay->players=r.local;
     gameplay->paused=!r.time.elapsed;
+    gameplay->demo=r.session.demo();
     static_assert(BodyPool::capacity+20<=Radar::capacity);
     if (r.rules.mode==6) {
         char buf[32];
@@ -913,6 +914,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
             break;
         }
     }
+    if (gameplay->demo) b.text(1,"DEMO",320,32,1);
     if (gameplay->paused) {
         const auto &panel=gameplay->pause[slot];
         const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;

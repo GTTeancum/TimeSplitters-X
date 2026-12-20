@@ -9,7 +9,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
-| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. Build 59 restores the name keyboard. Setup lists remain interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Build 54 adds View Credits. Build 55 separates Story difficulty and character selection. Attract mode, full transitions and animated previews remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
+| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. Build 59 restores the name keyboard. Setup lists remain interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Build 54 adds View Credits. Build 55 separates Story difficulty and character selection. Build 66 adds title recordings. Playback fidelity, full transitions and animated previews remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Build 36 adds custom mappings, lookahead and pickup policy. Controller and save validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
@@ -780,3 +780,27 @@ port numbering on reattachment remain unverified. Check one and multiple
 disconnects, non-contiguous ports, held Start and fire, editor contents,
 audio recovery, and unchanged game time across the interruption. Check the
 reset chord independently. Offline checks cover the manual XBE and assets only.
+
+## TSX-NATIVE-66 - Idle title recordings
+
+nplayers_pageTick calls demoplaybackTick. The original countdown resets to
+0x1518 on input, expires below zero and rotates through US recordings 1-7.
+demoLoad and replayTick consume a 112-byte setup and 26-byte frames. The
+installer expands all 25,200 records into 25,288 native ticks in demo1.xdm
+through demo7.xdm. Install these alongside the matching manual executable.
+
+Idle playback uses a separate session without signed-in players with default controls, the
+five Story levels and two five-bot Arcade setups, and the user's AV levels.
+The DEMO label uses original text 815. Physical input returns to the title
+without results, retries, awards or progress writes. This deliberately accepts
+any button or substantial stick movement, broader than replayTick's 0x950
+exit mask. No scripted benchmark marker is involved. Timesplitters.log records
+the playback duration, elapsed ticks and outcome.
+
+Offline checks matched all spans, four axes, button transitions, level and
+cast fields to the supplied recordings. This does not establish identical
+routes. Original random-state checks do not apply to the native simulation.
+The port uses a fixed initial seed, first Story actor and default bot skill.
+Check routes for drift, stalls or early deaths, audio, the DEMO overlay,
+physical dismissal, automatic return, seven-clip rotation and unchanged
+records before accepting playback. No runtime verification yet.

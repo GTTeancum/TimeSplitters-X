@@ -109,6 +109,14 @@ def check_install(stage):
         key = b"textures/misc/" + name + b".qpm"
         if key not in textures or not all(textures[key]):
             raise ValueError("Missing Paintball impact texture")
+    for index in range(1, 8):
+        clip = (levels / f"demo{index}.xdm").read_bytes()
+        magic, ticks, level, mode, bots, actor, cast = struct.unpack_from("<4sI4B5s", clip)
+        if (magic != b"XDM1" or not 3600 <= ticks <= 3800 or len(clip) != 17+6*ticks or
+                (mode, bots) not in ((7, 0), (3, 5)) or max(actor, *cast) >= 80 or
+                not (levels / f"{'s' if mode == 7 else 'a'}{level}.xlv").is_file() or
+                any(buttons & ~0x80e1 for buttons, in struct.iter_unpack("<H4x", clip[17:]))):
+            raise ValueError("Invalid title recording")
     cheats = (levels / "cheats.xct").read_bytes()
     if len(cheats) != 604 or cheats[:4] != b"XCT1":
         raise ValueError("Invalid cheat directory")
@@ -495,7 +503,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"TSX-NATIVE-65-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-66-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

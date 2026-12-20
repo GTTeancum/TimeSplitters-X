@@ -74,6 +74,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     }
     end();
     measurementRead=0;
+    recording=nullptr;
+    cancelled=false;
     counters = {};
     random.seed(seed);
     auto stage=[](const char *name) {
@@ -454,7 +456,16 @@ FrameTime Session::begin(bool playing)
     audio.beginFrame();
     pads.poll();
     if (pads.dashboardRequested()) return {};
-    for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
+    if (recording) {
+        // Physical input can only leave the demo. Never route it to an actor.
+        for (unsigned i=0;i<4;++i) {
+            const auto &p=pads.get(i);
+            if (p.held || p.lx*p.lx+p.ly*p.ly>.25f || p.rx*p.rx+p.ry*p.ry>.25f)
+                cancelled=true;
+        }
+        if (demoDone()) return {};
+        sampled[0].attached=true;
+    } else for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
 #ifdef TSX_HARNESS
     if (measurementRead) {
         // Same eight 24-read movements as arcade-4p.pad, staggered by
@@ -489,7 +500,8 @@ FrameTime Session::begin(bool playing)
         // Bound recovery work per presentation without throwing away game
         // time. Paused refreshes never enter the simulation clock.
         debt+=elapsed;
-        const unsigned batch=std::min<uint32_t>(debt,5);
+        unsigned batch=std::min<uint32_t>(debt,5);
+        if (recording) batch=std::min(batch,duration-time.level);
         debt-=batch;
         remaining=batch-1;
         counters.peakDebt=std::max<unsigned>(counters.peakDebt,debt);
@@ -514,6 +526,13 @@ FrameTime Session::nextTick()
 FrameTime Session::step()
 {
     time.elapsed = paused ? 0 : 1;
+    if (recording && time.elapsed) {
+        const auto &sample=recording[time.level];
+        const unsigned old=time.level ? recording[time.level-1].buttons : 0;
+        auto axis=[](int x) { return float(x-128)/(x<128 ? 128.f : 127.f); };
+        sampled[0]={axis(sample.lx),-axis(sample.ly),axis(sample.rx),-axis(sample.ry),
+                    sample.buttons,sample.buttons&~old,old&~sample.buttons,true};
+    }
     time.level += time.elapsed;
     if (!paused) {
         if (match.advanceDoors(time.elapsed)) effect(45);
