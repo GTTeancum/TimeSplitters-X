@@ -102,7 +102,7 @@ struct Hit {
 };
 
 struct HandRecoil {
-    float kick=0, pitch=0, vibration=0, drift=0;
+    float kick=0, pitch=0, vibration=0, drift=0, motor=0;
     Point displacement{}, velocity{};
     bool alternate=false;
 };
@@ -174,6 +174,7 @@ struct Character {
     Clip actorClips[4]{};
     ActorLighting lighting{};
     Inventory inventory{};
+    float impact=0, impactDecay=0;
     ActionState action{};
     Destination goal{};
     Point feet{};

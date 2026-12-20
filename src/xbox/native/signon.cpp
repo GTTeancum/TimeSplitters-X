@@ -55,12 +55,28 @@ void SignOn::load(bool mounted)
             LegacyProfile entries[16];
             uint32_t checksum;
         };
-        static_assert(sizeof(LegacyBank)==332 && sizeof(Bank)==652);
+        struct CustomBank {
+            uint32_t format,generation;
+            uint8_t entries[16][40];
+            uint32_t checksum;
+        };
+        static_assert(offsetof(Profile,motors)==40 && sizeof(LegacyBank)==332 &&
+                      sizeof(CustomBank)==652 && sizeof(Bank)==684);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (exact && size==sizeof(CustomBank) && b.format==0x324e5354) {
+            CustomBank old{};
+            std::memcpy(&old,&b,sizeof old);
+            valid=old.checksum==checksumOf(&old,offsetof(CustomBank,checksum));
+            b=Bank{};
+            b.generation=old.generation;
+            for (unsigned i=0;i<16;++i)
+                std::memcpy(&b.entries[i],old.entries[i],sizeof old.entries[i]);
+            b.checksum=b.digest();
+        }
         if (exact && size==sizeof(LegacyBank) && b.format==0x314e5354) {
             LegacyBank old{};
             std::memcpy(&old,&b,sizeof old);
@@ -218,7 +234,7 @@ bool SignOn::apply(unsigned player,const Editor &editor)
 bool SignOn::Profile::valid() const
 {
     if (base.name[15] || base.preset>3 || base.invert>1 || base.toggleAim>1 ||
-        base.toggleCrouch>1 || centre>1 || autoSwitch>2) return false;
+        base.toggleCrouch>1 || centre>1 || autoSwitch>2 || motors>1 || vibration>3) return false;
     for (char c:base.name) if (c && !std::strchr(keys,c)) return false;
     for (auto axis:axes) if (axis>1) return false;
     for (auto button:buttons) if (button>=bindingCount) return false;
@@ -233,6 +249,8 @@ ControlProfile SignOn::Profile::controls() const
     c.toggleCrouch=base.toggleCrouch;
     c.centre=centre;
     c.autoSwitch=autoSwitch;
+    c.motors=motors;
+    c.vibration=vibration;
     using Axis=StickAxis;
     if (base.preset==1) c.normal={Axis::RightY,Axis::LeftX,Axis::LeftY,Axis::RightX};
     if (base.preset==2) {
@@ -264,7 +282,7 @@ ControlProfile SignOn::controls(unsigned player) const
 SignOn::Editor::Result SignOn::Editor::input(unsigned k)
 {
     if (k&(Y|B|BackButton|StartButton)) return Cancel;
-    const unsigned last=draft.base.preset==3 ? 24 : 6;
+    const unsigned last=draft.base.preset==3 ? 26 : 8;
     if (k&Up) row=row ? row-1 : last;
     else if (k&Down) row=row==last ? 0 : row+1;
     else if (row==last) {
@@ -280,9 +298,11 @@ SignOn::Editor::Result SignOn::Editor::input(unsigned k)
         case 3: draft.base.toggleCrouch^=1; break;
         case 4: draft.centre^=1; break;
         case 5: step(draft.autoSwitch,3); break;
+        case 6: draft.motors^=1; break;
+        case 7: step(draft.vibration,4); break;
         default:
-            if (row<14) draft.axes[row-6]^=1;
-            else step(draft.buttons[row-14],bindingCount);
+            if (row<16) draft.axes[row-8]^=1;
+            else step(draft.buttons[row-16],bindingCount);
         }
     }
     return Editing;
@@ -292,13 +312,15 @@ void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
 {
     constexpr const char *labels[]={
         "Configuration","Inverse Look","Aim Mode","Crouch Mode","Auto Lookahead","Weapon Change",
+        "Vibration","Vibration Mode",
         "Run","Turn","Side step","Look","Run (Aim)","Turn (Aim)","Strafe (Aim)",
         "Look (Aim)","Aim","Zoom In","Zoom Out","Fire","Alternate Fire","Manual Reload",
         "Crouch","Activate","Prev. Weapon","Next Weapon"
     };
     constexpr const char *layouts[]={"Preset A","Preset B","Preset C","Custom"};
+    constexpr const char *modes[]={"Off","Fire","Hit","Fire & Hit"};
     constexpr const char *pickup[]={"Always","Never","Best"};
-    const unsigned last=draft.base.preset==3 ? 24 : 6;
+    const unsigned last=draft.base.preset==3 ? 26 : 8;
     const unsigned first=row<2 ? 0 : row+2>last ? last-4 : row-2;
     highlight=1+row-first;
     std::snprintf(lines[0],40,"Controls    %u/%u",row+1,last+1);
@@ -316,8 +338,10 @@ void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
         case 3: value=draft.base.toggleCrouch ? "Toggle" : "Hold"; break;
         case 4: value=draft.centre ? "On" : "Off"; break;
         case 5: value=pickup[draft.autoSwitch]; break;
-        default: value=i<14 ? (draft.axes[i-6] ? "Right Stick" : "Left Stick")
-                           : bindings[draft.buttons[i-14]].label;
+        case 6: value=draft.motors ? "On" : "Off"; break;
+        case 7: value=modes[draft.vibration]; break;
+        default: value=i<16 ? (draft.axes[i-8] ? "Right Stick" : "Left Stick")
+                           : bindings[draft.buttons[i-16]].label;
         }
         std::snprintf(lines[j+1],40,"%s  %s",labels[i],value);
     }

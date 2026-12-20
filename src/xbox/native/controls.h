@@ -48,7 +48,8 @@ struct ControlProfile {
     uint32_t crouch = White, aim = LeftTrigger;
     bool invert = false, toggleAim = false, toggleCrouch = true;
     bool centre = true;
-    uint8_t autoSwitch=2;
+    uint8_t autoSwitch=2, vibration=3;
+    bool motors=true;
     StickLayout normal{}, sight{};
     uint32_t zoomIn=Up, zoomOut=Down;
     uint32_t primary = RightTrigger, secondary = Black, reload = Y;
@@ -59,6 +60,7 @@ struct ControlProfile {
 class Controllers {
     _SDL_GameController *devices[4]{};
     Pad pads[4]{};
+    bool running[4]{}, failed[4]{};
     bool initialized = false;
     bool resetRequested = false;
 public:
@@ -68,6 +70,8 @@ public:
     ~Controllers();
     bool open();
     void poll();
+    void feedback(unsigned port,float hit,float fire);
+    void silence();
     bool dashboardRequested() const { return resetRequested; }
     const Pad &get(unsigned port) const { return pads[port]; }
 };

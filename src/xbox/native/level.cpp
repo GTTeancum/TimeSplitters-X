@@ -108,8 +108,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(EquipmentRule)==128 && sizeof(ViewModel)==108 && sizeof(Catalog)==11856);
-    if (std::memcmp(h->magic,"XLVE",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==108 && sizeof(Catalog)==12384);
+    if (std::memcmp(h->magic,"XLVF",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
@@ -160,7 +160,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
         for (const auto &a : e.actions) {
             if (!a.cost || !a.pressTicks || !a.repeatTicks || a.cue>=1215 ||
                 !(a.speed>0 && a.speed<=32 && a.power>=0 && a.scatter>=0)) return false;
-            for (float c : {a.kick,a.lift,a.recovery,a.vibration,a.vibrationDecay,a.drift,a.driftDecay})
+            for (float c : {a.kick,a.lift,a.recovery,a.vibration,a.vibrationDecay,a.drift,a.driftDecay,a.motor,a.motorDecay})
                 if (!(c>=0 && c<=1)) return false;
         }
     }

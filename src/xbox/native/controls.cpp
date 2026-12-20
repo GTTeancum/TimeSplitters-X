@@ -5,6 +5,7 @@
 namespace tsx {
 Controllers::~Controllers()
 {
+    silence();
     logStage("closing controllers");
     for (auto *pad : devices) if (pad) SDL_GameControllerClose(pad);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
@@ -16,6 +17,30 @@ bool Controllers::open()
     if (initialized) return true;
     initialized = SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)==0;
     return initialized;
+}
+
+void Controllers::feedback(unsigned port,float hit,float fire)
+{
+    if (port>=4 || !devices[port] || failed[port]) return;
+    // joySetShock rounds to seven bits and saturates after adding both hands.
+    auto strength=[](float value) -> Uint16 {
+        if (!(value>.1f)) return 0;
+        const unsigned level=value>=1 ? 127 : unsigned(value*128+.5f);
+        return Uint16((level>=127 ? 127 : level)*65535/127);
+    };
+    const auto low=strength(hit), high=strength(fire);
+    if (!running[port] && !low && !high) return;
+    // A short lease also stops the pad if a scene stalls between polls.
+    if (SDL_GameControllerRumble(devices[port],low,high,50)<0) {
+        logStage("controller rumble unavailable");
+        failed[port]=true;
+    }
+    running[port]=low || high;
+}
+
+void Controllers::silence()
+{
+    for (unsigned i=0;i<4;++i) feedback(i,0,0);
 }
 
 void Controllers::poll()
@@ -41,7 +66,10 @@ void Controllers::poll()
             port = 0;
             while (port<4 && devices[port]) ++port;
         }
-        if (port<4) devices[port] = pad;
+        if (port<4) {
+            devices[port] = pad;
+            running[port]=failed[port]=false;
+        }
         else SDL_GameControllerClose(pad);
     }
     static constexpr SDL_GameControllerButton buttons[]{
@@ -67,6 +95,7 @@ void Controllers::poll()
         // input. Latch across the initial poll when opening a new screen.
         constexpr unsigned reset=LeftTrigger|RightTrigger|BackButton|Black;
         if ((p.held&reset)==reset) {
+            silence();
             resetRequested=true;
             logStage("IGR requested on physical controller");
             p={};

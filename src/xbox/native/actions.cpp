@@ -215,6 +215,7 @@ void Roster::act(unsigned slot)
             hand.kick*=mode.recovery*.9f;
             hand.pitch*=mode.recovery*.9f;
             hand.vibration*=mode.vibrationDecay*.9f;
+            hand.motor*=mode.motorDecay*.9f;
             hand.drift*=mode.driftDecay*.9f;
             hand.displacement=add(hand.displacement,hand.velocity,1);
         }
@@ -383,6 +384,7 @@ void Roster::act(unsigned slot)
         r.kick=rule.kick;
         r.pitch=-200.f*rule.kick*rule.lift;
         r.vibration=1;
+        r.motor=rule.motor;
         if (r.drift<.05f) {
             auto &random=session.sequence();
             r.displacement={};

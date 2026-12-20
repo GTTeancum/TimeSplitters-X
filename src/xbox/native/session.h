@@ -67,6 +67,11 @@ public:
         profiles[i]=settings;
         match.equipment(i).autoSwitch=settings.autoSwitch;
     }
+    void feedback(unsigned slot,float hit,float fire) {
+        const auto &p=profiles[slot];
+        const unsigned mode=p.motors && !paused ? p.vibration : 0;
+        pads.feedback(p.port,mode&2 ? hit : 0,mode&1 ? fire : 0);
+    }
     void end();
     FrameTime begin();
     void measureFourPlayers() { measurementRead=1; }

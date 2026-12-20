@@ -21,6 +21,20 @@ bool Roster::damage(unsigned victim, const Hit &hit)
         if (victim<scenario->count) amount*=scenario->cast[victim].incoming;
         if (hit.source<scenario->count) amount*=scenario->cast[hit.source].outgoing;
     }
+    // propDamage uses the impact type before armour subtraction.
+    if (victim<local) {
+        const int kind=hit.animationClass;
+        if (kind<0) {
+            a.impact=std::min(1.f,4*amount);
+            a.impactDecay=.7f;
+        } else if (kind>=8 && kind<=18) {
+            a.impact=5*amount;
+            a.impactDecay=.95f;
+        } else {
+            a.impact=kind>=1 && kind<=3 ? .9f : kind>=4 && kind<=7 ? 1.f : 0.f;
+            a.impactDecay=kind<=2 ? .7f : .8f;
+        }
+    }
     const float absorbed = std::min(inv.armour,amount);
     inv.armour -= absorbed;
     float remaining = amount-absorbed;
@@ -79,6 +93,7 @@ bool Roster::respawn(unsigned slot)
     a.stationaryTicks = a.deathClip = 0;
     a.lastSource = ~0u;
     a.falling = a.respawnPending = false;
+    a.impact=0;
     a.action = {};
     a.pose = {};
     a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};

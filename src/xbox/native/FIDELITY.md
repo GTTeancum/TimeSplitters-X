@@ -130,7 +130,21 @@ toggles. The next save writes the new format to the alternate slot.
 The controls log records axis selectors in Run, Turn, Side step, Look
 order and button masks in hexadecimal. Check split-screen editing, save
 and reload, pickup policy and actual input response in the integrated run.
-Auto aim, vibration and full preferences presentation remain open.
+Auto aim and full preferences presentation remain open.
 
-Build 36 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVE level files. XLVC lacks recoil and XLVD
+## Controller feedback in build 37
+
+The editor stores Vibration and Vibration Mode independently for each
+player. Both older bank formats load with Fire & Hit enabled. The new
+bank occupies 684 bytes. Check migration and saving on the integrated run.
+
+The converter reads the motor impulse and decay at offsets 128 and 132
+of each fire mode. The native simulation combines both hands on the
+right motor and applies propDamage and playerTick response on the left.
+The driver receives one combined request per active port per displayed
+frame. Check pause, end of match, death, reset, unplug and reconnect
+with real pads. Landing and special weapon pulses remain unverified.
+The emulator alone cannot establish physical motor response.
+
+Build 37 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

@@ -726,15 +726,31 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     // camera visibility, ambient queries, GPU submission and HUD painting.
     foreground.flashedViews=0;
     unsigned advanced=0;
+    float impacts[4]{},shots[4]{};
     if (time.elapsed) for (unsigned i=0;i<count;++i) actors[i].action.flashes=0;
     for (;;) {
         if (!simulateTick()) return false;
+        // Preserve a short pulse across catch-up ticks. Submit once per pad.
+        if (time.elapsed) for (unsigned i=0;i<local;++i) {
+            auto &a=actors[i];
+            if (!a.active || objective.outcome!=ObjectiveState::Playing || !session.input(i).attached) {
+                impacts[i]=shots[i]=a.impact=0;
+                for (auto &hand:a.action.recoil) hand.motor=0;
+                continue;
+            }
+            impacts[i]=std::max(impacts[i],a.impact);
+            a.impact*=a.impactDecay;
+            float fire=0;
+            for (const auto &hand:a.action.recoil) if (hand.motor>.1f) fire+=hand.motor;
+            shots[i]=std::max(shots[i],fire);
+        }
         advanced+=time.elapsed;
         if (!session.moreTicks()) break;
         time=session.nextTick();
         if (!time.elapsed) return false;
         animateLocals();
     }
+    if (advanced) for (unsigned i=0;i<local;++i) session.feedback(i,impacts[i],shots[i]);
     time.elapsed=advanced;
     if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     auto &world=session.game().environment();
