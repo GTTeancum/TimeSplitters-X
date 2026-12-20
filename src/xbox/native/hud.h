@@ -73,8 +73,8 @@ struct Hud {
             float right,lower;
         };
         // Five health quads, radar, two four-element panels, notice,
-        // six inventory elements and one pause backdrop.
-        Element elements[24];
+        // six inventory elements, four sight bars and one pause backdrop.
+        Element elements[28];
         unsigned count;
         bool ok;
         void add(Element element);
@@ -108,6 +108,7 @@ struct Hud {
     std::unique_ptr<Gameplay> gameplay;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
     unsigned radarBatches=0, radarEdge=0, radarObjectives=0;
+    unsigned sightViews=0;
     unsigned readoutLayouts=0,sharedReadouts=0,retainedReadouts=0,plannedElements=0;
     bool ready=false;
     Status status[4]{};

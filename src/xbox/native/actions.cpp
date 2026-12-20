@@ -34,14 +34,25 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 }
 }
 
-void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate)
+void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted)
 {
     const unsigned n = rule.kind==4 ? 6 : 1;
     const float spread = rule.scatter*(actors[slot].action.aiming && n==1 ? 0.1f : 1.f);
-    const float yaw = actors[slot].yaw*radians;
+    const auto *view=slot<local ? &session.game().local().views[slot] : nullptr;
+    const float yaw = (view ? view->yaw+view->yawOffset : actors[slot].yaw)*radians;
     const Point side{std::cos(yaw),0,-std::sin(yaw)};
-    const Point up{side.z*direction.y,side.x*direction.z-side.z*direction.x,
-                   -side.x*direction.y};
+    const auto forward=assisted ? view->direction() : direction;
+    const Point up{side.z*forward.y,side.x*forward.z-side.z*forward.x,
+                   -side.x*forward.y};
+    if (view && !assisted) {
+        // playerTick builds the firing vector on the view plane even when
+        // the sight is hidden. playerFireShots adds spread before scaling
+        // by projectile speed, without normalizing the off-centre vector.
+        const auto &m=session.motion(slot);
+        const auto plane=view->sightPlane(GameWindow::player(slot,local));
+        direction=add(add(direction,side,-m.reticleX*plane.x),up,-m.reticleY*plane.y);
+        if (m.aiming) ++actions.manualSightShots;
+    }
     auto &rng = session.sequence();
     for (unsigned i=0; i<n; ++i) {
         if (flying==flightLimit) { actions.exhausted += n-i; break; }
@@ -211,8 +222,9 @@ bool Roster::assist(unsigned slot,Point origin,Point &direction)
     const float sy=std::sin(yaw),cy=std::cos(yaw);
     const float right=sight.z*sy-sight.x*cy;
     const float up=sight.y*std::cos(tilt)-(sight.x*sy+sight.z*cy)*std::sin(tilt);
-    const float scale=std::sqrt(length2(sight))*best*.8f*std::tan(view.fov*.5f*radians);
-    session.assistSight(slot,right/(scale*(local==2 ? 8.f/3 : 4.f/3)),-up/scale);
+    const auto plane=view.sightPlane(GameWindow::player(slot,local));
+    const float depth=std::sqrt(length2(sight))*best;
+    session.assistSight(slot,right/(depth*plane.x),-up/(depth*plane.y));
     direction=add({},shot,1/std::sqrt(distance2));
     ++actions.aimTicks;
     return true;
@@ -270,12 +282,7 @@ void Roster::act(unsigned slot)
         state.aiming = m.aiming;
         p = view.eye;
         dir = view.direction();
-        if (state.aiming) {
-            PlayerView eye = view;
-            eye.yawOffset -= m.reticleX*view.fov*0.5f;
-            eye.pitchOffset -= m.reticleY*view.fov*0.5f;
-            dir = eye.direction();
-        } else if (buttons.autoAim && inv.selected!=6 && inv.selected!=17 && inv.selected)
+        if (!state.aiming && buttons.autoAim && inv.selected!=6 && inv.selected!=17 && inv.selected)
             assisted=assist(slot,p,dir);
     }
     if (inv.selected>32) return;
@@ -487,7 +494,7 @@ void Roster::act(unsigned slot)
             r.drift=1;
         }
     }
-    emit(slot,p,dir,rule,alternate);
+    emit(slot,p,dir,rule,alternate,assisted);
 }
 
 unsigned Roster::hitGlass(Point from,Point to,float power,bool crossing)

@@ -657,6 +657,24 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             }
         }
     }
+    const auto &motion=r.session.motion(slot);
+    if (a.active && motion.aiming && r.time.elapsed) {
+        // menuGfx uses integer half-extents, rounds the travel before
+        // applying the smoothed stick and includes both ends of each bar.
+        const auto screen=GameWindow::player(slot,r.local);
+        const int halfX=(screen.right-screen.left)/2, halfY=(screen.bottom-screen.top)/2;
+        auto offset=[](float value,int half) {
+            return int(std::round(value*std::round(GameWindow::sightRange*half)));
+        };
+        const float x=(screen.left+halfX+offset(motion.reticleX,halfX))*outputMode.x/outputMode.y;
+        const float y=screen.top+halfY+offset(motion.reticleY,halfY);
+        constexpr uint32_t green=0x8000ff00;
+        b.rect(x,y-8,1,6,green,green);
+        b.rect(x,y+3,1,6,green,green);
+        b.rect(x-15,y,11,1,green,green);
+        b.rect(x+5,y,11,1,green,green);
+        ++sightViews;
+    }
     if (!r.time.elapsed) {
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
         gameplay->pauseX[slot]=(win.left+win.right)/2;

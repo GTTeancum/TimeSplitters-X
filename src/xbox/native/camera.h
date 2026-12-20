@@ -9,6 +9,8 @@ struct GameWindow {
     static GameWindow player(unsigned slot, unsigned players);
     static GameWindow menu(unsigned slot, unsigned players, bool header);
     Clip pixels() const;
+    float aspect() const;
+    static constexpr float sightRange=.8f;
     float screenY(float row) const;
 };
 
@@ -19,6 +21,9 @@ struct PlayerView {
     float fov = 60, targetFov = 60;
     void advanceZoom(float gameTicks);
     Point direction() const;
+    // Tangents at the limits of the movable sight in this viewport.
+    struct SightPlane { float x,y; };
+    SightPlane sightPlane(GameWindow window) const;
 };
 
 struct Lens {

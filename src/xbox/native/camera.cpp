@@ -53,6 +53,17 @@ GameWindow GameWindow::menu(unsigned slot, unsigned players, bool header)
     return {x,start,x+(x ? 320 : 318),start+half+int(lower)};
 }
 
+float GameWindow::aspect() const
+{
+    return (right-left)*pixelAspect/(bottom-top);
+}
+
+PlayerView::SightPlane PlayerView::sightPlane(GameWindow window) const
+{
+    const float y=GameWindow::sightRange*std::tan(radians(fov)*.5f);
+    return {y*window.aspect()*(outputMode.x/outputMode.y),y};
+}
+
 Clip GameWindow::pixels() const
 {
     return {std::clamp(left,0,640),edge(std::clamp(top,0,224)),
@@ -77,7 +88,7 @@ bool Lens::project(Camera &out, GameWindow window, Point eye, Point target, Poin
 {
     const int width = window.right-window.left, height = window.bottom-window.top;
     if (width<2 || height<2) return false;
-    return projectWindow(out,window,window.pixels(),width*pixelAspect/height,
+    return projectWindow(out,window,window.pixels(),window.aspect(),
                          radians(verticalDegrees),eye,target,up);
 }
 

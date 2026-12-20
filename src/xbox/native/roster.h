@@ -148,7 +148,7 @@ struct Flight {
 };
 
 struct ActionStats {
-    unsigned aimChecks, aimBlocks, aimTicks, assistedShots;
+    unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
@@ -289,7 +289,7 @@ class Roster {
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
-    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate);
+    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted);
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);

@@ -164,5 +164,22 @@ frame. Check pause, end of match, death, reset, unplug and reconnect
 with real pads. Landing and special weapon pulses remain unverified.
 The emulator alone cannot establish physical motor response.
 
-Build 38 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Manual sight and firing direction in build 39
+
+The original menuGfx draws four green bars during manual aim. The HUD
+uses the same inclusive endpoints and rounded 80 percent travel in each
+view. The playerTick firing vector follows the smoothed sight even during
+hip fire. The native vector now uses the lens tangents, view dimensions
+and output aspect. Spread stays on the camera axes. Auto aim projects
+the target back onto the same plane while retaining its direct shot.
+
+An offline calculation checked the unscattered ray against the projected
+sight for 13,500 combinations of player view, resolution, zoom, camera
+orientation and stick position. The largest sampled difference after HUD
+rounding was 0.4 logical units per axis. This calculation did not run the
+game. Check the sight color, motion, clipping, trigger release, pause,
+recoil and actual impacts in every layout. The autoAim log now includes
+manual sight shots and the number of views prepared with the sight.
+
+Build 39 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.
