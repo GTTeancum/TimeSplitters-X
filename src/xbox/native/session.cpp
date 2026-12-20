@@ -429,7 +429,9 @@ FrameTime Session::begin()
     frameStartCycles=__builtin_ia32_rdtsc();
     audio.beginFrame();
     pads.poll();
+    if (pads.dashboardRequested()) return {};
     for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
+#ifdef TSX_HARNESS
     if (measurementRead) {
         // Same eight 24-read movements as arcade-4p.pad, staggered by
         // two steps per player. Only this match sees the synthetic pads.
@@ -449,6 +451,7 @@ FrameTime Session::begin()
             if (t%24==6) p.released=RightTrigger;
         }
     }
+#endif
     time.interfaceTicks = elapsed;
     remaining=0;
     if (!paused) {

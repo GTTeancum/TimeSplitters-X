@@ -19,7 +19,7 @@ struct Arcade {
     Arena maps[28];
     unsigned count=0, map=0, mode=3, players=1, bots=6, minutes=10, limit=10;
     unsigned ports[4]{}, character[4]{0,1,2,3};
-    bool radar=true;
+    bool radar=true, dashboard=false;
     bool read()
     {
         static_assert(sizeof(Arena)==40 && sizeof(Mission)==36);
@@ -143,20 +143,25 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
     bool waiting=false;
     for (;;) {
         pads.poll();
+        if (pads.dashboardRequested()) {
+            game.dashboard=true;
+            return false;
+        }
         if (title || !pads.get(owner).attached) {
             for (unsigned i=0;i<4;++i) if (pads.get(i).pressed&StartButton) {
                 owner=i;
                 title=false;
+                logStage("title accepted Start");
                 break;
             }
         } else {
             unsigned key=pads.get(owner).pressed;
-            if (key&BackButton || key&B) { title=true; waiting=false; }
+            if (key&(BackButton|B)) { title=true; waiting=false; key=0; }
             const unsigned last=game.mode==8 ? 1 : game.mode==7 ? 4 : 6;
             if (key&Up) menu.row=menu.row==7 ? last : (menu.row+7)%8;
             if (key&Down) menu.row=menu.row==last ? 7 : (menu.row+1)%8;
             if (key&(Left|Right)) { game.change(menu.row,key&Left ? -1 : 1); waiting=false; }
-            if ((key&StartButton) || ((key&A) && menu.row==7)) {
+            if ((key&A) && menu.row==7) {
                 game.ports[0]=owner;
                 unsigned joined=1;
                 for (unsigned i=0;i<4;++i)
@@ -297,7 +302,9 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         xboxLogWrite(failure,sizeof failure-1);
         return false;
     }
+#ifdef TSX_HARNESS
     if (measure) session.measureFourPlayers();
+#endif
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u "
@@ -332,12 +339,18 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     logStage("gameplay");
+#ifdef TSX_HARNESS
     if (measure) video.beginTrace();
+#endif
     bool paused=false;
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
         setRunPhase("simulation",video.nextFrame());
         auto time=roster.begin();
+        if (session.dashboardRequested()) {
+            game.dashboard=true;
+            return false;
+        }
         if (!time.interfaceTicks) return false;
         unsigned key=0;
         for (unsigned i=0;i<game.players;++i) key|=session.input(i).pressed;
@@ -347,6 +360,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
+#ifdef TSX_HARNESS
         if (measure) video.observeFlash(roster.flashedViews());
         if (measure && time.level>=1800) {
             // Finish timing before any synchronous journal writes.
@@ -366,6 +380,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             xboxLogWrite(line,n);
             break;
         }
+#endif
         if (roster.objectives().outcome!=ObjectiveState::Playing) {
             if (!elapsed) elapsed=roster.completionTick();
             continue;
@@ -406,16 +421,21 @@ int title()
 {
     beginRunLog();
     xboxLogInit();
+#ifdef TSX_HARNESS
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-26\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-27-HARNESS\n";
+#else
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-27-MANUAL\n";
+#endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
     Audio mixer;
     if (!video.open()) { xboxLogWrite("[TS:boot] video failed\n",23); return 1; }
     if (!game.read()) { xboxLogWrite("[TS:boot] catalog failed\n",25); return 1; }
+#ifdef TSX_HARNESS
     if (measure) {
         game.players=4;
         game.limit=0;
@@ -424,6 +444,7 @@ int title()
             if (!std::strcmp(game.maps[game.map].name,"Tomb")) break;
         const char *notice=nullptr;
         const bool ok=game.map<game.count && play(video,mixer,game,notice,true);
+        if (game.dashboard) return 0;
         logStage(ok ? "match released" : "match failed");
         constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
@@ -439,13 +460,15 @@ int title()
         logStage("leaving title");
         return ok ? 0 : 1;
     }
+#endif
     bool first=true;
     const char *notice=game.story.readProgress() ? "Start Game" : "Save unavailable";
     while (configure(video,game,first,notice)) {
         first=false;
         if (!play(video,mixer,game,notice)) notice="Match failed - retry";
+        if (game.dashboard) return 0;
     }
-    return 1;
+    return game.dashboard ? 0 : 1;
 }
 }
 

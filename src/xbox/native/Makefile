@@ -1,6 +1,13 @@
 # Invoke from the repository root with make -f src/xbox/native/Makefile
 XBOX := src/xbox
+# The installer consumes the normal player build. Opt into scripted
+# measurement with HARNESS=1, using an independent object and XBE tree.
+ifeq ($(HARNESS),1)
+OUT := build/xbox/native-bench
+HARNESS_FLAGS := -DTSX_HARNESS
+else
 OUT := build/xbox/native
+endif
 OBJ := $(OUT)/obj
 NXDK_DIR ?= /c/nxdk
 XDK_LIB_DIR ?= C:/XDK/Xbox/lib
@@ -18,7 +25,7 @@ title: $(OUT)/default.xbe
 CPP := $(wildcard $(XBOX)/native/*.cpp) $(XBOX)/xbox_log.cpp
 C := $(XBOX)/pbkit/pbkit_ts.c $(XBOX)/winapi/sync_ts.c
 OBJECTS := $(patsubst $(XBOX)/%.cpp,$(OBJ)/%.obj,$(CPP)) $(patsubst $(XBOX)/%.c,$(OBJ)/%.obj,$(C))
-FLAGS = -O2 -std=c++20 -mfpmath=sse -fms-compatibility-version=19.29 -DXBOX -DPLATFORM_XBOX=1 -DTSX_TITLE \
+FLAGS = $(HARNESS_FLAGS) -O2 -std=c++20 -mfpmath=sse -fms-compatibility-version=19.29 -DXBOX -DPLATFORM_XBOX=1 -DTSX_TITLE \
          -I$(NXDK_DIR)/lib/sdl/SDL2/include -I$(SHADERS)
 $(OUT)/tmp:
 	@mkdir -p $@

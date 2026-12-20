@@ -20,7 +20,7 @@ bool Controllers::open()
 
 void Controllers::poll()
 {
-    if (!initialized) return;
+    if (!initialized || resetRequested) return;
     SDL_PumpEvents();
     SDL_GameControllerUpdate();
     SDL_FlushEvents(SDL_JOYAXISMOTION,SDL_CONTROLLERDEVICEREMAPPED);
@@ -63,6 +63,15 @@ void Controllers::poll()
             if (SDL_GameControllerGetButton(device,buttons[j])) p.held |= 1u<<(j<6 ? j : j+2);
         if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERLEFT)>8000) p.held |= LeftTrigger;
         if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>8000) p.held |= RightTrigger;
+        // Check a single physical pad before player remapping or scripted
+        // input. Latch across the initial poll when opening a new screen.
+        constexpr unsigned reset=LeftTrigger|RightTrigger|BackButton|Black;
+        if ((p.held&reset)==reset) {
+            resetRequested=true;
+            logStage("IGR requested on physical controller");
+            p={};
+            return;
+        }
         auto stick = [device](SDL_GameControllerAxis id) {
             const int v = SDL_GameControllerGetAxis(device,id);
             return float(v)/(v<0 ? 32768.f : 32767.f);

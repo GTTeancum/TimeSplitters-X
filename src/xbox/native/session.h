@@ -62,6 +62,7 @@ public:
     void end();
     FrameTime begin();
     void measureFourPlayers() { measurementRead=1; }
+    bool dashboardRequested() const { return pads.dashboardRequested(); }
     bool moreTicks() const { return remaining!=0; }
     FrameTime nextTick();
     const Pad &input(unsigned slot) const { return sampled[slot]; }

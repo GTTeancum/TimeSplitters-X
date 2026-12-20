@@ -27,6 +27,7 @@ class Controllers {
     _SDL_GameController *devices[4]{};
     Pad pads[4]{};
     bool initialized = false;
+    bool resetRequested = false;
 public:
     Controllers() = default;
     Controllers(const Controllers &) = delete;
@@ -34,6 +35,7 @@ public:
     ~Controllers();
     bool open();
     void poll();
+    bool dashboardRequested() const { return resetRequested; }
     const Pad &get(unsigned port) const { return pads[port]; }
 };
 }
