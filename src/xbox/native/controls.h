@@ -54,7 +54,7 @@ struct StickLayout {
 struct ControlProfile {
     unsigned port;
     uint32_t crouch = White, aim = LeftTrigger;
-    bool invert = false, toggleAim = false, toggleCrouch = true;
+    bool invert = true, toggleAim = false, toggleCrouch = true;
     bool centre = true;
     uint8_t autoSwitch=2, vibration=3;
     bool motors=true, autoAim=true;

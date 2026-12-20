@@ -1318,3 +1318,26 @@ The supplied label 364 and font 4 give LOADING a 117 by 13 extent at
 (261,105) on the 640 by 224 canvas. Offline checks covered the installed
 glyphs and manual XBE. Check actual presentation, sound continuity, demo
 entry and the transition back from gameplay during integrated verification.
+
+## Build 91 controls and preferences
+
+This supersedes the combined editor in build 36. Pause Setup and the White
+shortcut at sign-on now offer Setup Controls and Preferences separately.
+The supplied page tables at 0x32a718 and 0x32a8e0 specify five and four
+rows. The vibration mode is unavailable when vibration is disabled. Left
+and Right select a configuration. A on Custom opens the eighteen mappings
+and Accept Changes from 0x32a318. Y there restores just the bindings
+snapshot. Leaving the parent page saves changes and applies them to that
+seat. Xbox button names and the compact six-line layout are adaptations.
+
+playerprefsNew writes 0xfd. setup_vars takes bit zero for Inverse Look
+and the original Yes/No table maps one to Yes. New profiles now enable it.
+Existing profiles keep their saved setting. The default also applies to
+the unsigned title recording player. Check vertical direction and demo
+tracking during the integrated pass.
+
+Xbox compiler assertions exercised binding cancel, acceptance, parent
+settings and the vibration mode selector. Offline checks compared the
+thirty menu entries against original IDs and native source, checked the
+custom mapping order and validated the manual build and catalog. Physical
+controls, visible labels, save reload and split-screen behavior await play.

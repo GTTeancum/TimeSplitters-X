@@ -305,7 +305,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
     if (!k) return;
     s.error=nullptr;
     const bool back=k&(Y|B|BackButton);
-    if (back) { s.page=List; return; }
+    if (back && s.page!=Settings) { s.page=List; return; }
     if (s.page==Ready) return;
     if (s.page==Remove) {
         if (k&A) {
@@ -322,13 +322,23 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
         }
         return;
     }
+    if (s.page==Options) {
+        if (k&(Up|Down)) s.key^=1;
+        else if (k&A) {
+            s.editor=Editor{};
+            s.editor.draft=bank.entries[s.index];
+            s.editor.preferences=s.key!=0;
+            s.page=Settings;
+        }
+        return;
+    }
     if (s.page==Settings) {
         const auto result=s.editor.input(k);
         if (result==Editor::Accept) {
             bank.entries[s.index]=s.editor.draft;
-            save();
+            if (!save()) s.error="Changes unsaved";
         }
-        if (result!=Editor::Editing) s.page=List;
+        if (result!=Editor::Editing) s.page=Options;
         return;
     }
     if (s.page==Edit) {
@@ -389,10 +399,8 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
     } else if (taken(s.index)) s.error="Already in use";
     else if (k&X) s.page=Remove;
     else if (k&White) {
-        s.editor=Editor{};
-        s.editor.draft=bank.entries[s.index];
         s.key=0;
-        s.page=Settings;
+        s.page=Options;
     } else if (k&A) s.page=Ready;
 }
 
@@ -441,9 +449,10 @@ bool SignOn::rememberCharacters(const unsigned *choices,const unsigned *handicap
     return !dirty || save();
 }
 
-SignOn::Editor SignOn::edit(unsigned player) const
+SignOn::Editor SignOn::edit(unsigned player,bool preferences) const
 {
     Editor editor{};
+    editor.preferences=preferences;
     if (seat[player].page==Ready) {
         editor.profile=seat[player].index;
         editor.draft=bank.entries[editor.profile];
@@ -511,74 +520,120 @@ ControlProfile SignOn::controls(unsigned player) const
     return s.page==Ready ? bank.entries[s.index].controls() : ControlProfile{};
 }
 
-SignOn::Editor::Result SignOn::Editor::input(unsigned k)
+constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
 {
-    if (k&(Y|B|BackButton|StartButton)) return Cancel;
-    const unsigned last=draft.base.preset==3 ? 27 : 9;
-    if (k&Up) row=row ? row-1 : last;
+    const bool back=k&(Y|B|BackButton|StartButton);
+    const unsigned last=bindingsOpen ? 18 : preferences ? (draft.motors ? 3 : 2) : 4;
+    auto step=[&](uint8_t &value,unsigned count) {
+        value=(value+((k&Left) ? count-1 : 1))%count;
+    };
+    if (back) {
+        if (!bindingsOpen) return changed ? Accept : Cancel;
+        // setupcontrols_pageTick restores the snapshot taken by setup_pageTick.
+        draft=beforeBindings;
+        bindingsOpen=false;
+        row=0;
+    } else if (k&Up) row=row ? row-1 : last;
     else if (k&Down) row=row==last ? 0 : row+1;
-    else if (row==last) {
-        if (k&A) return Accept;
+    else if (bindingsOpen) {
+        if (row==18) {
+            if (k&A) {
+                bindingsOpen=false;
+                changed=true;
+                row=0;
+            }
+        } else if (k&(Left|Right|A)) {
+            if (row<8) draft.axes[row]^=1;
+            else step(draft.buttons[row-8],bindingCount);
+        }
+    } else if (!preferences && !row && (k&A)) {
+        if (draft.base.preset==3) {
+            beforeBindings=draft;
+            bindingsOpen=true;
+        }
     } else if (k&(Left|Right|A)) {
-        auto step=[&](uint8_t &value,unsigned count) {
-            value=(value+((k&Left) ? count-1 : 1))%count;
-        };
-        switch (row) {
-        case 0: step(draft.base.preset,4); break;
-        case 1: draft.base.invert^=1; break;
-        case 2: draft.base.toggleAim^=1; break;
-        case 3: draft.base.toggleCrouch^=1; break;
-        case 4: draft.centre^=1; break;
-        case 5: step(draft.autoSwitch,3); break;
-        case 6: draft.motors^=1; break;
-        case 7: step(draft.vibration,4); break;
-        case 8: draft.autoAim^=1; break;
-        default:
-            if (row<17) draft.axes[row-9]^=1;
-            else step(draft.buttons[row-17],bindingCount);
+        changed=true;
+        if (preferences) {
+            switch (row) {
+            case 0: draft.autoAim^=1; break;
+            case 1: step(draft.autoSwitch,3); break;
+            case 2: draft.motors^=1; break;
+            case 3: step(draft.vibration,4); break;
+            }
+        } else {
+            switch (row) {
+            case 0: step(draft.base.preset,4); break;
+            case 1: draft.base.invert^=1; break;
+            case 2: draft.base.toggleAim^=1; break;
+            case 3: draft.base.toggleCrouch^=1; break;
+            case 4: draft.centre^=1; break;
+            }
         }
     }
     return Editing;
 }
 
+SignOn::Editor::Result SignOn::Editor::input(unsigned k)
+{
+    static_assert([] {
+        Editor e{};
+        if (!e.draft.base.invert || e.draft.base.preset!=3) return false;
+        e.change(Down); e.change(A); e.change(Up);
+        e.change(A); e.change(Right); e.change(Y);
+        if (e.bindingsOpen || e.draft.axes[0] || e.draft.base.invert) return false;
+        e.change(A); e.change(Right); e.change(Up); e.change(A);
+        if (e.bindingsOpen || !e.draft.axes[0] || e.change(Y)!=Accept) return false;
+        e.preferences=true;
+        e.change(Up); e.change(Left);
+        e.change(Up); e.change(A); e.change(Down);
+        if (e.row || e.draft.motors || e.draft.vibration!=2) return false;
+        e.change(Up); e.change(A); e.change(Down);
+        return e.row==3 && e.draft.motors && e.draft.vibration==2 && e.draft.axes[0];
+    }());
+    return change(k);
+}
+
 void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
 {
-    constexpr const char *labels[]={
-        "Configuration","Inverse Look","Aim Mode","Crouch Mode","Auto Lookahead","Weapon Change",
-        "Vibration","Vibration Mode","Auto Aim",
-        "Run","Turn","Side step","Look","Run (Aim)","Turn (Aim)","Strafe (Aim)",
-        "Look (Aim)","Aim","Zoom In","Zoom Out","Fire","Alternate Fire","Manual Reload",
-        "Crouch","Activate","Prev. Weapon","Next Weapon"
-    };
-    constexpr const char *layouts[]={"Preset A","Preset B","Preset C","Custom"};
-    constexpr const char *modes[]={"Off","Fire","Hit","Fire & Hit"};
-    constexpr const char *pickup[]={"Always","Never","Best"};
-    const unsigned last=draft.base.preset==3 ? 27 : 9;
-    const unsigned first=row<2 ? 0 : row+2>last ? last-4 : row-2;
-    highlight=1+row-first;
-    std::snprintf(lines[0],40,"Controls    %u/%u",row+1,last+1);
-    for (unsigned j=0;j<5;++j) {
-        const unsigned i=first+j;
-        if (i==last) {
-            std::snprintf(lines[j+1],40,"Accept Changes");
-            continue;
+    if (bindingsOpen) {
+        constexpr const char *labels[]={
+            "Run","Turn","Side step","Look","Run (Aiming)","Turn (Aiming)",
+            "Side step (Aiming)","Look (Aiming)","Aim","Zoom In","Zoom Out",
+            "Fire","Alternate Fire","Manual Reload","Crouch","Activate","Prev. Weapon","Next Weapon"
+        };
+        const unsigned first=row<2 ? 0 : row>16 ? 14 : row-2;
+        highlight=1+row-first;
+        std::snprintf(lines[0],40,"Custom   %u/19   Y Cancel",row+1);
+        for (unsigned j=0;j<5;++j) {
+            const unsigned i=first+j;
+            if (i==18) std::snprintf(lines[j+1],40,"Accept Changes");
+            else {
+                const auto value=i<8 ? (draft.axes[i] ? "Right Stick" : "Left Stick")
+                                     : bindings[draft.buttons[i-8]].label;
+                std::snprintf(lines[j+1],40,"%s  %s",labels[i],value);
+            }
         }
-        const char *value=nullptr;
-        switch (i) {
-        case 0: value=layouts[draft.base.preset]; break;
-        case 1: value=draft.base.invert ? "On" : "Off"; break;
-        case 2: value=draft.base.toggleAim ? "Toggle" : "Hold"; break;
-        case 3: value=draft.base.toggleCrouch ? "Toggle" : "Hold"; break;
-        case 4: value=draft.centre ? "On" : "Off"; break;
-        case 5: value=pickup[draft.autoSwitch]; break;
-        case 6: value=draft.motors ? "On" : "Off"; break;
-        case 7: value=modes[draft.vibration]; break;
-        case 8: value=draft.autoAim ? "On" : "Off"; break;
-        default: value=i<17 ? (draft.axes[i-9] ? "Right Stick" : "Left Stick")
-                           : bindings[draft.buttons[i-17]].label;
-        }
-        std::snprintf(lines[j+1],40,"%s  %s",labels[i],value);
+        return;
     }
+    highlight=1+row;
+    if (preferences) {
+        constexpr const char *modes[]={"Off","Fire","Hit","Fire&Hit"};
+        constexpr const char *pickup[]={"Always","Never","Best"};
+        std::snprintf(lines[0],40,"Preferences    Y Back");
+        std::snprintf(lines[1],40,"Auto Aim  %s",draft.autoAim ? "Yes" : "No");
+        std::snprintf(lines[2],40,"Weapon Change  %s",pickup[draft.autoSwitch]);
+        std::snprintf(lines[3],40,"Vibration  %s",draft.motors ? "Yes" : "No");
+        if (draft.motors) std::snprintf(lines[4],40,"Vibration mode  %s",modes[draft.vibration]);
+        return;
+    }
+    constexpr const char *layouts[]={"Preset A","Preset B","Preset C","Custom"};
+    std::snprintf(lines[0],40,"Setup Controls   Y Back%s",
+                  !row && draft.base.preset==3 ? "   A Edit" : "");
+    std::snprintf(lines[1],40,"Configuration  < %s >",layouts[draft.base.preset]);
+    std::snprintf(lines[2],40,"Inverse Look  %s",draft.base.invert ? "Yes" : "No");
+    std::snprintf(lines[3],40,"Aim Mode  %s",draft.base.toggleAim ? "Toggle" : "Hold");
+    std::snprintf(lines[4],40,"Crouch Mode  %s",draft.base.toggleCrouch ? "Toggle" : "Hold");
+    std::snprintf(lines[5],40,"Auto Lookahead  %s",draft.centre ? "Yes" : "No");
 }
 
 void SignOn::draw(Menu &menu,unsigned count) const
@@ -602,6 +657,12 @@ void SignOn::draw(Menu &menu,unsigned count) const
             line(2,"Delete Sign On?");
             line(3,name);
             line(5,"A Yes    Y No");
+        } else if (s.page==Options) {
+            line(0,name);
+            line(2,"Setup Controls...");
+            line(3,"Preferences...");
+            p.highlight=2+s.key;
+            line(5,"A Select    Y Back");
         } else if (s.page==Settings) {
             s.editor.draw(p.lines,p.highlight);
         } else if (s.page==Edit) {

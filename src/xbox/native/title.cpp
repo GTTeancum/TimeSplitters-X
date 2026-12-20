@@ -1823,7 +1823,7 @@ struct PauseMenu {
         StatPages stats{};
         unsigned scroll=0;
         unsigned row=0;
-        bool editing=false, confirming=false, unsaved=false;
+        bool editing=false, preferences=false, confirming=false, unsaved=false;
         SignOn::Editor editor{};
     } seats[4];
     unsigned owner=0;
@@ -1877,7 +1877,8 @@ struct PauseMenu {
         case Setup:
             if (!s.editing) {
                 line(2,"Setup Controls...");
-                p.highlight=2;
+                line(3,"Preferences...");
+                p.highlight=2+s.preferences;
                 if (s.unsaved) line(4,"Changes unsaved");
                 break;
             }
@@ -1998,6 +1999,9 @@ struct PauseMenu {
                 } else if (back) {
                     if (s.tab==Pause && i==owner) resume=true;
                     else s.tab=Pause;
+                } else if (s.tab==Setup && (k&(Up|Down))) {
+                    s.preferences=!s.preferences;
+                    move=true;
                 } else if ((s.tab==Scores || s.tab==Statistics) && (k&(Up|Down))) {
                     s.scroll=k;
                     move=true;
@@ -2009,8 +2013,8 @@ struct PauseMenu {
                     if (s.tab==EndGame) { s.confirming=true; s.row=0; }
                     if (s.tab==Setup) {
                         s.editing=true;
-                        s.row=0;
-                        s.editor=game.profiles.edit(i);
+                        s.editor=game.profiles.edit(i,s.preferences);
+                        logStage(s.preferences ? "pause preferences opened" : "pause controls opened");
                     }
                 }
             }
@@ -2379,9 +2383,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-90-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-91-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-90-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-91-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

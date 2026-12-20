@@ -24,7 +24,7 @@ struct ChallengeRecord {
 class SignOn {
     struct LegacyProfile {
         char name[16]{};
-        uint8_t preset=3, invert=0, toggleAim=0, toggleCrouch=1;
+        uint8_t preset=3, invert=1, toggleAim=0, toggleCrouch=1;
     };
     struct Profile {
         LegacyProfile base{};
@@ -44,10 +44,12 @@ public:
         void draw(char (&lines)[6][40],int &highlight) const;
     private:
         friend class SignOn;
-        Profile draft{};
+        constexpr Result change(unsigned buttons);
+        Profile draft{}, beforeBindings{};
+        bool preferences=false, bindingsOpen=false, changed=false;
         unsigned row=0, profile=16;
     };
-    Editor edit(unsigned player) const;
+    Editor edit(unsigned player,bool preferences) const;
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
@@ -65,7 +67,7 @@ private:
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
-    enum Page { List, Edit, Remove, Ready, Settings };
+    enum Page { List, Edit, Remove, Ready, Settings, Options };
     struct Seat {
         Page page=List;
         unsigned index=0, key=0;
