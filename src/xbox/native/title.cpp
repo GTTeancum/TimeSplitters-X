@@ -1053,13 +1053,15 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     WeaponEditor weapons{};
     RuleEditor rules{};
     LifetimeView history{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies, ViewCredits, Cheats, Maps };
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies, Update, ViewCredits, Cheats, Maps };
     std::unique_ptr<MapMaker> maker;
     std::unique_ptr<Credits> credits;
     unsigned creditsOpened=0;
     unsigned reward=game.pending.next(),since=0;
     menu.opening=title;
-    Page page=title ? Count : reward<Arcade::RewardCount ? Goodies : Setup;
+    auto afterGoodies=[&]() { return game.profiles.nextUpdate()<4 ? Update : Setup; };
+    Page page=title ? Count : reward<Arcade::RewardCount ? Goodies : afterGoodies();
+    bool updateFailed=false, updateArmed=false;
     const char *lastHeading=nullptr;
     bool reconnecting=false;
     unsigned choice=0;
@@ -1091,6 +1093,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         menu.heading=nullptr;
         switch (page) {
         case SignIn: menu.heading="Sign On"; break;
+        case Update: menu.heading="Save Sign On"; break;
         case Maps: menu.heading=maker->selecting ? "Select Map" : "MapMaker"; break;
         case Type: menu.heading="Select Game Type"; break;
         case Setup: menu.heading=game.mode==8 ? "Select Challenge" : "Select Level"; break;
@@ -1116,10 +1119,17 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         bool connected=true;
         for (unsigned i=0;i<game.players;++i) connected&=pads.get(game.ports[i]).attached;
+        // Save decisions belong to the current seat alone. A missing
+        // controller must not prevent another seat from saving.
+        const unsigned updateSeat=game.profiles.nextUpdate();
+        if (page==Update) {
+            if (updateSeat>=game.players) return false;
+            connected=pads.get(game.ports[updateSeat]).attached;
+        }
         unsigned key=keys[owner];
         const bool back=key&(BackButton|B|Y);
         if (page!=Count && page!=AudioVideo && page!=Characters && connected && !reconnecting) {
-            unsigned feedback=key;
+            unsigned feedback=page==Update ? keys[game.ports[updateSeat]] : key;
             if (page==SignIn || page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
             sound.input(feedback);
@@ -1160,16 +1170,35 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
         } else if (!connected || reconnecting) {
             reconnecting=!connected;
+            updateArmed=false;
             since=menu.ticks;
             menu.rows=1;
             menu.row=0;
             std::snprintf(label[0],48,"Reconnect Controller");
             const bool adjusting=page==AudioVideo;
             const bool viewing=page==ViewCredits;
-            if (!connected && back) page=Count;
-            if (!pads.get(owner).attached)
-                for (unsigned i=0;i<4;++i)
-                    if (keys[i]&StartButton) { page=Count; break; }
+            if (page==Update) {
+                std::snprintf(label[0],48,"Reconnect Controller %u",game.ports[updateSeat]+1);
+                // A fresh explicit skip can only decline the absent player.
+                // Never accept their save using another player's pad.
+                if (!connected) {
+                    menu.rows=2;
+                    std::snprintf(label[1],48,"Hold Back + Y to skip Player %u",updateSeat+1);
+                    for (unsigned i=0;i<4;++i) {
+                        const auto &p=pads.get(i);
+                        if (!(p.held&BackButton) || !(p.pressed&Y)) continue;
+                        if (!game.profiles.update(updateSeat,false)) return false;
+                        updateFailed=false;
+                        page=afterGoodies();
+                        break;
+                    }
+                }
+            } else {
+                if (!connected && back) { game.profiles.reset(); page=Count; }
+                if (!pads.get(owner).attached)
+                    for (unsigned i=0;i<4;++i)
+                        if (keys[i]&StartButton) { game.profiles.reset(); page=Count; break; }
+            }
             if (viewing && page==Count) {
                 menu.creditTicks=0;
                 if (!audio.music(tune,.5f*sound.settings.musicGain())) return false;
@@ -1210,8 +1239,31 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 game.pending.open[reward]=false;
                 reward=game.pending.next();
                 since=menu.ticks;
-                if (reward==Arcade::RewardCount) { page=Setup; menu.row=1; }
+                if (reward==Arcade::RewardCount) { page=afterGoodies(); menu.row=1; }
                 continue;
+            }
+        } else if (page==Update) {
+            // statsupdate_pageTick asks the signed-in seats in order.
+            // Require release on entry, retry and controller replacement.
+            const unsigned seat=updateSeat;
+            const unsigned port=game.ports[seat];
+            constexpr unsigned cancel=Y|B|BackButton;
+            menu.rows=4;
+            menu.row=0;
+            std::snprintf(label[0],48,"Player %u",seat+1);
+            std::snprintf(label[1],48,"%s",game.profiles.name(seat));
+            std::snprintf(label[2],48,"%s",updateFailed ? "Save failed" : "Update saved game data ?");
+            std::snprintf(label[3],48,"%s",updateFailed ? "A Retry    Y Cancel" : "A Yes    Y No");
+            if (!updateArmed) updateArmed=!(pads.get(port).held&(A|cancel));
+            else if (keys[port]&(A|cancel)) {
+                updateArmed=false;
+                updateFailed=!game.profiles.update(seat,!(keys[port]&cancel));
+                if (!updateFailed) {
+                    page=afterGoodies();
+                    menu.row=1;
+                    continue;
+                }
+                sound.play(142);
             }
         } else if (page==SignIn) {
             bool cancel=false;
@@ -1635,7 +1687,7 @@ struct StatPages {
 };
 
 struct Results {
-    bool newBest=false, saveFailed=false, profileFailed=false;
+    bool newBest=false, profileFailed=false;
     enum Tab { Outcome, Scores, Stats, Awards };
     struct Seat {
         Tab tab=Outcome;
@@ -1683,8 +1735,7 @@ struct Results {
             for (unsigned j=0;j<3 && awards[j];++j)
                 std::snprintf(lines[j+2],40,"%s",awards[j]);
         } else if (mode==8) {
-            std::snprintf(lines[0],40,"< %s >",saveFailed ? "Complete - save failed" :
-                result==ObjectiveState::ChallengePassed ? "Completed" : "Failed");
+            std::snprintf(lines[0],40,"< %s >",result==ObjectiveState::ChallengePassed ? "Completed" : "Failed");
             std::snprintf(lines[1],40,"%.25s",game.scenario.title);
             auto score=[&](unsigned row,const char *name,int value) {
                 char text[32];
@@ -1698,8 +1749,7 @@ struct Results {
         } else if (mode==7) {
             const auto &s=game.story;
             const auto &m=s.missions[s.index];
-            std::snprintf(lines[0],40,"< %s >",saveFailed ? "Complete - save failed" :
-                result==ObjectiveState::MissionComplete ? "Level Completed" : "Game Over");
+            std::snprintf(lines[0],40,"< %s >",result==ObjectiveState::MissionComplete ? "Level Completed" : "Game Over");
             std::snprintf(lines[1],40,"%s",m.name);
             char duration[32];
             formatGameTime(duration,ticks);
@@ -2267,20 +2317,20 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
         session.pause(true);
         roster.assignAwards();
-        if (game.mode==8 && roster.objectives().outcome==ObjectiveState::ChallengePassed)
+        results.profileFailed=!game.profiles.stageResults(game.players);
+        if (!results.profileFailed && game.mode==8 && roster.objectives().outcome==ObjectiveState::ChallengePassed)
             results.newBest=game.profiles.challengeWin(game.challenge,roster.challengeScore(),
                                                        game.scenario.score().compare);
-        // Persist times, wins and round statistics in the same generation.
-        results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty);
+        if (!results.profileFailed)
+            results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty);
         if (!game.profiles.combine(game.story,game.players)) return false;
     }
     if (game.mode==8) {
         const auto result=roster.objectives().outcome;
         if (result==ObjectiveState::ChallengePassed) {
-            const bool saved=!results.profileFailed;
+            const bool staged=!results.profileFailed;
             game.logAvailability(&before);
-            results.saveFailed=!saved;
-            notice=saved ? "Challenge Complete" : "Complete - save failed";
+            notice=staged ? "Challenge Complete" : "Statistics unavailable";
         } else if (result==ObjectiveState::ChallengeFailed) notice="Challenge Failed";
         const auto personal=game.profiles.challengeRecord(game.challenge);
         n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d passed=%u\n",
@@ -2293,13 +2343,12 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             notice="Cheats on - no Story progress";
             logStage("Story completion excluded from records by cheats");
         } else if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
-            const bool saved=!results.profileFailed;
+            const bool staged=!results.profileFailed;
             game.logAvailability(&before);
-            results.saveFailed=!saved;
-            results.newBest=saved && (!previous || elapsed<previous);
-            notice=saved ? "Mission Complete" : "Complete - save failed";
-            n=std::snprintf(line,sizeof line,"[TS:story] level=%u difficulty=%u players=%u ticks=%u best=%u saved=%u\n",
-                            setup.number,setup.rules.difficulty,game.players,elapsed,game.story.best(game.players),unsigned(saved));
+            results.newBest=staged && (!previous || elapsed<previous);
+            notice=staged ? "Mission Complete" : "Statistics unavailable";
+            n=std::snprintf(line,sizeof line,"[TS:story] level=%u difficulty=%u players=%u ticks=%u best=%u staged=%u\n",
+                            setup.number,setup.rules.difficulty,game.players,elapsed,game.story.best(game.players),unsigned(staged));
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         } else if (roster.objectives().outcome==ObjectiveState::PlayersLost) notice="Mission Failed";
     }
@@ -2308,8 +2357,8 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
                         events.lastActor,events.lastItem,events.deliveries);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
-        n=std::snprintf(line,sizeof line,"[TS:results] ticks=%u bestChanged=%u saveFailed=%u teams=%u actors=%u\n",
-                        roster.completionTick(),unsigned(results.newBest),unsigned(results.saveFailed),
+        n=std::snprintf(line,sizeof line,"[TS:results] ticks=%u bestChanged=%u stageFailed=%u teams=%u actors=%u\n",
+                        roster.completionTick(),unsigned(results.newBest),unsigned(results.profileFailed),
                         roster.scores().teamCount,roster.size());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         return results.run(video,game,session,roster);
@@ -2326,9 +2375,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-88-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-89-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-88-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-89-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

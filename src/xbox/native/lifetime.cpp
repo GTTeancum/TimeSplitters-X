@@ -64,7 +64,7 @@ bool SignOn::challengeWin(unsigned index,int score,unsigned comparison)
                         comparison==2 ? score==record.best : score>record.best);
     if (improved) record.best=score;
     if (record.wins!=UINT32_MAX) ++record.wins;
-    dirty=true; // Saved with the rest of this round by record().
+    // The update page commits this win with the matching round statistics.
     return improved;
 }
 
@@ -148,14 +148,13 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
         if (category==1 && mode!=6) std::copy_n(p.earned,2,round.earned);
         bank.history[seat[i].index][category].merge(round);
     }
-    // One generation covers the entire split-screen result.
-    const bool saved=save();
+    // Results remain live while each player decides whether to save.
     char line[160];
     const int n=std::snprintf(line,sizeof line,
-        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u saved=%u soloBest=%u\n",
-        category+1,players,roster.completionTick(),unsigned(bank.generation),unsigned(saved),
+        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u pending=%u soloBest=%u\n",
+        category+1,players,roster.completionTick(),unsigned(bank.generation),prompts,
         mode==7 && players==1 ? soloBest(mission,difficulty) : 0u);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
-    return saved;
+    return true;
 }
 }

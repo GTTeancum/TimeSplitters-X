@@ -1,5 +1,6 @@
 #pragma once
 #include "controls.h"
+#include <memory>
 
 namespace tsx {
 struct Menu;
@@ -73,14 +74,28 @@ private:
         const char *error=nullptr;
         Editor editor{};
     } seat[4];
+    // One snapshot for each active sign-on with unsaved results. Settings
+    // and newly created profiles still save independently of round data.
+    struct Snapshot {
+        Lifetime history[3];
+        uint32_t solo[9][3],coop[9][3];
+        ChallengeRecord challenges[27];
+        void exchange(Bank &bank,unsigned id);
+    };
+    std::unique_ptr<Snapshot> prior[16];
+    unsigned prompts=0;
     bool writable=false, dirty=false;
     bool taken(unsigned index) const;
-    bool save();
+    bool save(unsigned approved=16);
+    bool writeBank();
     void input(Seat &s,unsigned buttons,const Menu &menu);
 public:
     const char *name(unsigned player) const;
     unsigned character(unsigned player) const;
     ChallengeRecord challengeRecord(unsigned index) const;
+    bool stageResults(unsigned players);
+    unsigned nextUpdate() const { return prompts ? __builtin_ctz(prompts) : 4; }
+    bool update(unsigned player,bool accept);
     bool challengeWin(unsigned index,int score,unsigned comparison);
     bool combine(Campaign &campaign,unsigned players) const;
     unsigned soloBest(unsigned mission,unsigned difficulty) const;

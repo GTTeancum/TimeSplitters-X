@@ -6,6 +6,9 @@
 #include <cstring>
 #define NOMINMAX
 #include <windows.h>
+#include <xboxkrnl/xboxkrnl.h>
+#include <algorithm>
+#include <new>
 
 namespace tsx {
 namespace {
@@ -191,7 +194,66 @@ void SignOn::load(bool mounted)
     logStage(writable ? "sign on storage ready" : "invalid sign on storage preserved");
 }
 
-bool SignOn::save()
+void SignOn::Snapshot::exchange(Bank &b,unsigned id)
+{
+    std::swap(history,b.history[id]);
+    std::swap(solo,b.solo[id]);
+    std::swap(coop,b.coop[id]);
+    std::swap(challenges,b.challenges[id]);
+}
+
+bool SignOn::stageResults(unsigned players)
+{
+    if (!players || players>4) return false;
+    for (unsigned i=0;i<players;++i) {
+        const auto id=seat[i].index;
+        if (seat[i].page!=Ready || id>=16) return false;
+        // A retry can add more results before returning to the front end.
+        if (prior[id]) continue;
+        auto *p=new(std::nothrow) Snapshot;
+        if (!p) return false;
+        std::memcpy(p->history,bank.history[id],sizeof p->history);
+        std::memcpy(p->solo,bank.solo[id],sizeof p->solo);
+        std::memcpy(p->coop,bank.coop[id],sizeof p->coop);
+        std::memcpy(p->challenges,bank.challenges[id],sizeof p->challenges);
+        prior[id].reset(p);
+    }
+    prompts=(1u<<players)-1;
+    return true;
+}
+
+bool SignOn::update(unsigned player,bool accept)
+{
+    if (player>=4 || player!=nextUpdate()) return false;
+    const unsigned id=seat[player].index;
+    if (id>=16 || !prior[id]) return false;
+    const bool ok=!accept || save(id);
+    char line[112];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:update] seat=%u accept=%u success=%u generation=%u\n",
+        player+1,unsigned(accept),unsigned(ok),unsigned(bank.generation));
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+    if (!ok) return false;
+    if (accept) prior[id].reset();
+    prompts&=~(1u<<player);
+    return true;
+}
+
+bool SignOn::save(unsigned approved)
+{
+    // The bank contains all 16 profiles. Exclude every unapproved result
+    // for the duration of the synchronous write, even on a controls save.
+    auto exchange=[&]() {
+        for (unsigned id=0;id<16;++id)
+            if (prior[id] && id!=approved) prior[id]->exchange(bank,id);
+    };
+    exchange();
+    const bool ok=writeBank();
+    exchange();
+    return ok;
+}
+
+bool SignOn::writeBank()
 {
     dirty=true;
     if (!writable) return false;
@@ -199,12 +261,16 @@ bool SignOn::save()
     CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
     // Reuse the in-memory bank instead of copying every player's history
     // onto the game stack. Retry the same slot if a write fails.
-    auto f=std::fopen(paths[(bank.generation+1)&1],"wb");
-    if (!f) return false;
+    const auto f=CreateFileA(paths[(bank.generation+1)&1],GENERIC_WRITE,0,nullptr,
+                             CREATE_ALWAYS,FILE_FLAG_WRITE_THROUGH,nullptr);
+    if (f==INVALID_HANDLE_VALUE) return false;
     ++bank.generation;
     bank.checksum=bank.digest();
-    const bool written=std::fwrite(&bank,sizeof bank,1,f)==1;
-    if (std::fclose(f) || !written) {
+    DWORD bytes=0;
+    IO_STATUS_BLOCK io{};
+    const bool written=WriteFile(f,&bank,sizeof bank,&bytes,nullptr) && bytes==sizeof bank &&
+                       NT_SUCCESS(NtFlushBuffersFile(f,&io));
+    if (!CloseHandle(f) || !written) {
         --bank.generation;
         return false;
     }
@@ -214,6 +280,13 @@ bool SignOn::save()
 
 void SignOn::reset()
 {
+    // Declined updates remain playable until sign-out. Re-selecting the
+    // name starts from its last confirmed results.
+    for (unsigned i=0;i<16;++i) if (prior[i]) {
+        prior[i]->exchange(bank,i);
+        prior[i].reset();
+    }
+    prompts=0;
     for (auto &s:seat) {
         s=Seat{};
         while (s.index<create && !bank.entries[s.index].base.name[0]) ++s.index;

@@ -1281,3 +1281,27 @@ covered long names, offsets, legacy and mixed pairs, deletion and checksum
 changes. [TS:progress] logs active profiles and challenge flags. Actual
 save migration, power loss recovery, credit texture residency, sign-on
 changes and reward transitions still need verification in play.
+
+## Per-player progress confirmation in build 89
+
+setStatsUpdatePage and statsupdate_pageTick walk eligible sign-ons after
+the reward notices. The original text at index 481 asks whether to update
+saved game data. The Xbox front end now asks each seat on return from a
+finished game. A accepts and Y declines. The previous automatic write on
+opening results is removed. Restarts accumulate results until the front
+end returns. Leaving through IGR before confirming can lose those results.
+
+Snapshots preserve the previous history, solo and co-op times and Challenge
+scores for every pending sign-on. A write temporarily restores all other
+unconfirmed records. Changes to controls cannot commit them. Declined
+results stay live until sign-out and can be included in a later explicit
+update during the same sign-in. Retry repeats only the write. The prior
+generation remains available while the next slot is written and flushed.
+The Xbox adaptation uses the hard disk. Back plus a fresh Y on a connected
+controller skips only an absent seat. No other controller can approve it.
+
+The manual build and installer checks passed. An offline decision model
+covered 120 save, decline and retry sequences across one to four seats.
+[TS:update] records the responding seat, choice, result and generation.
+This does not prove the actual save path, prompt timing, error handling,
+disconnects, dashboard interruptions or subsequent reload on the console.
