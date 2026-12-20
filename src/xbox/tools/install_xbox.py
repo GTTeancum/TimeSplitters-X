@@ -211,17 +211,31 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVG")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVH")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
-                level_file.seek(-33*120, 2)
+                level_file.seek(-33*208, 2)
                 views = level_file.read()
-            for choice, (name, carried, part, travel, decay) in enumerate(struct.iter_unpack("<48s12x48siff", views)):
+            for choice, row in enumerate(struct.iter_unpack("<48s12x48siff48s10f", views)):
+                name, carried, part, travel, decay, pivots, *rates = row
                 if not choice:
                     continue
+                key = (name.rstrip(b"\0"), 0)
+                if key not in entries or not all(-360 <= r <= 360 for r in rates):
+                    raise ValueError(f"Invalid view model for choice {choice}")
+                for piece, x, y, z in struct.iter_unpack("<I3f", pivots):
+                    if not piece:
+                        continue
+                    src.seek(entries[key])
+                    parts, = struct.unpack("<I", src.read(4))
+                    if piece >= min(16, parts) or not all(-2 <= c <= 2 for c in (x, y, z)):
+                        raise ValueError(f"Invalid pivot for choice {choice}")
+                    src.seek(entries[key]+32+16*piece)
+                    joint, parent, draws = struct.unpack("<xbb11xH", src.read(16))
+                    if joint != piece or parent != 0 or not draws:
+                        raise ValueError(f"Invalid rotating part for choice {choice}")
                 if part != -1:
-                    key = (name.rstrip(b"\0"), 0)
                     if key not in entries or not 0 < part < 16 or not -1 <= travel < 0 or not 0 <= decay <= 1:
                         raise ValueError(f"Invalid weapon motion for choice {choice}")
                     src.seek(entries[key])
@@ -343,7 +357,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-49-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-50-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

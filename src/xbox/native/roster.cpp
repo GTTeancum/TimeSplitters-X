@@ -293,7 +293,7 @@ void Roster::report() const
         failures += actors[i].routeFailures;
         stopped = std::max(stopped,actors[i].stationaryTicks);
     }
-    char line[256];
+    char line[320];
     const int n = std::snprintf(line,sizeof line,
         "[TS:roster] levelTicks=%u participants=%u local=%u motionBytes=%u "
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
@@ -414,10 +414,10 @@ void Roster::report() const
         hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
     if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
     const int fg=std::snprintf(line,sizeof line,
-        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u\n",
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u rotatingHands=%u openBarrels=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,
         foreground.carried,foreground.pairedActors,foreground.clearPixels,
-        foreground.flashes,foreground.hidden,foreground.slidingHands);
+        foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
     const int programs=std::snprintf(line,sizeof line,

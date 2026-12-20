@@ -284,7 +284,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (playerChoices&(1u<<(i-1))) {
             const auto &view=level.viewModel(i);
             viewModels[i]=modelIndex(view.asset);
-            if (view.slidePart>=0) list[viewModels[i]].separateParts=true;
+            if (view.slidePart>=0 || view.articulated()) list[viewModels[i]].separateParts=true;
         }
         if ((playerChoices|setup.npcStarts)&(1u<<(i-1))) {
             carriedModels[i]=modelIndex(level.viewModel(i).carried);

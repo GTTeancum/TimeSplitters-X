@@ -333,6 +333,25 @@ void Roster::act(unsigned slot)
             } else {
                 hand.slide*=view.decay;
             }
+            if (view.pivots[0].part) {
+                hand.spin+=hand.spinSpeed;
+                if (hand.spin>=360) hand.spin-=360;
+                if (gear.primary==23 && state.age[side]+tick+1>=9) hand.spin=0;
+                hand.spinSpeed*=view.spin[hand.alternate].decay*.9f;
+            }
+            // gunUpdateParts advances the second lever in the same tick
+            // that the first reaches its stop. Each has its own return rate.
+            if (view.lever[0].speed) for (unsigned i=0;i<2;++i) {
+                const auto &l=view.lever[i];
+                auto &angle=hand.lever[i];
+                if (hand.stage==i+1) {
+                    angle+=l.speed;
+                    if (l.speed<0 ? angle<l.limit : angle>l.limit) {
+                        angle=l.limit;
+                        hand.stage=!i && view.lever[1].speed ? 2 : 0;
+                    }
+                } else angle*=l.decay;
+            }
             hand.kick*=mode.recovery*.9f;
             hand.pitch*=mode.recovery*.9f;
             hand.vibration*=mode.vibrationDecay*.9f;
@@ -505,6 +524,8 @@ void Roster::act(unsigned slot)
         r.alternate=alternate;
         r.kick=rule.kick;
         r.slide=view.travel;
+        r.spinSpeed=view.spin[alternate].speed;
+        if (view.lever[0].speed) r.stage=1;
         r.pitch=-200.f*rule.kick*rule.lift;
         r.vibration=1;
         r.motor=rule.motor;

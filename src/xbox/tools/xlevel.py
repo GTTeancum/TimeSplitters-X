@@ -86,6 +86,33 @@ def navigation(data):
     return ids, pads, arcs
 
 
+def weapon_pivots(archive):
+    # First-person object roots carry the attachment points in model space.
+    pivots = {}
+    with archive.open("rb") as f:
+        magic, offset, size = struct.unpack("<4sII", f.read(12))
+        if magic != b"P4CK" or size % 60:
+            raise ValueError("Invalid object archive")
+        f.seek(offset)
+        for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size)):
+            name = raw.partition(b"\0")[0]
+            if not name.startswith(b"ob/gun"):
+                continue
+            if flags:
+                raise ValueError("Compressed weapon model")
+            f.seek(start)
+            data = f.read(length)
+            obj, = struct.unpack_from("<I", data, 4)
+            parts, = struct.unpack_from("<I", data, obj)
+            base = obj - 80*parts
+            if base < 0 or not parts:
+                raise ValueError("Invalid weapon root")
+            table, = struct.unpack_from("<I", data, base+72)
+            pivots[name] = [struct.unpack_from("<3f", data, table+12*i)
+                            for i in range(data[base+7])]
+    return pivots
+
+
 def pickup_catalog(image, number):
     # Resolve the authored equipment sets and both item variants on the host.
     era = image.read("I", 0x3a1560+4*(number-2))[0] if 2 <= number <= 27 else 0x227ed0
@@ -142,7 +169,7 @@ def pickup_catalog(image, number):
     for i in range(33):
         left, right = image.read("hh", 0x3690f8+8*i+2)
         if right < 0:
-            catalog.extend(bytes(120))
+            catalog.extend(bytes(208))
             continue
         if left >= 0 and left != right:
             raise ValueError("Mismatched paired view models")
@@ -157,6 +184,28 @@ def pickup_catalog(image, number):
             raise ValueError("Unsupported weapon part motion")
         catalog.extend(struct.pack("<48s3f48siff", image.model(model)[2], *image.read("3f", base+32),
                                    image.model(carried)[2], part, travel, decay))
+        # Spindle, first lever and second lever. gunUpdateParts and
+        # updateShotgunReload also address three pivots directly.
+        points = image.pivots[image.model(model)[2]]
+        markers = list(image.read("3i", base+0x160))
+        parts = list(image.read("3i", base+0x174))
+        if right == 5:
+            markers[1:], parts[1:] = [1, 2], [5, 4]
+        if right == 24:
+            markers[1], parts[1] = 3, 2
+        for marker, piece in zip(markers, parts):
+            if marker < 0:
+                catalog.extend(bytes(16))
+                continue
+            if not 0 <= marker < len(points) or not 0 < piece < 16:
+                raise ValueError("Invalid weapon rotation")
+            catalog.extend(struct.pack("<I3f", piece, *points[marker]))
+        for mode in (52, 188):
+            catalog.extend(struct.pack("<2f", *image.read("2f", base+mode+80)))
+        levers = image.read("6f", base+52+104)
+        if levers != image.read("6f", base+188+104):
+            raise ValueError("Inconsistent weapon lever timing")
+        catalog.extend(struct.pack("<6f", *levers))
     return catalog
 
 
@@ -421,7 +470,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVG", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVH", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)
@@ -486,6 +535,7 @@ def challenges(image, target):
 
 def build(source, target):
     image = Image(source / "SLUS_200.90")
+    image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
     hud_fonts(image, target / "hud.xhf")
     # The front-end scene has its own music entry and twenty overlapping

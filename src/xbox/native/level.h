@@ -102,6 +102,10 @@ struct ViewModel {
     char asset[48]; Point offset; char carried[48];
     int slidePart;
     float travel, decay;
+    struct Pivot { unsigned part; Point origin; } pivots[3];
+    struct Spin { float speed, decay; } spin[2];
+    struct Lever { float speed, limit, decay; } lever[2];
+    bool articulated() const { return pivots[0].part || pivots[1].part || pivots[2].part; }
 };
 struct EquipmentRule {
     uint16_t rank;

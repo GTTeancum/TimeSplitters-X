@@ -104,6 +104,8 @@ struct Hit {
 
 struct HandRecoil {
     float kick=0, pitch=0, vibration=0, drift=0, motor=0, slide=0;
+    float spin=0, spinSpeed=0, lever[2]{};
+    unsigned stage=0;
     Point displacement{}, velocity{};
     bool alternate=false;
 };
@@ -234,7 +236,7 @@ class Roster {
     Effects effects;
     struct Foreground {
         unsigned carried=0, pairedActors=0, clearPixels=0;
-        unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0;
+        unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;

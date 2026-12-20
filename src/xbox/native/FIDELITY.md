@@ -405,6 +405,26 @@ Verify direction, travel, pump timing, lighting, paired shots and clipping
 on screen. Rotating components, the break-action hinge and ejected cases
 remain open. No speed or memory result is inferred from the cross-build.
 
-Build 49 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVG level files.
+## Weapon part rotation in build 50
+
+The converter now reads the weapon root's attachment points from OB.PAK.
+It follows gunUpdateParts for the spindle, its child assembly, the paired
+slide followers and two lever stages. It follows updateShotgunReload for
+the break-action barrel, using marker 3 and part 2. The 45-degree opening
+and cubic close follow the existing hand reload clock. Each hand carries
+its own shot rotation and recovery. The renderer transforms the affected
+opaque ranges and their light directions around the exported pivots. It
+includes those poses in the depth-clear bounds and keeps the flash separate.
+
+All 30 exported levels share the checked motion records. Eleven weapon
+choices use 15 pivots across seven distinct models. The foreground log
+counts hands with visible rotation and open shotgun barrels. The catalog
+grows by 2,904 bytes per loaded level. Verify the motion, direction, timing,
+trigger changes, split-screen cost and clear bounds on screen. The hand
+motion is still a native approximation. Ejected cases, visible cartridge
+insertion and empty-magazine handling of moving parts remain open.
+
+Build 50 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVH level files.
+XLVG lacks rotation pivots.
 XLVF lacks moving parts. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

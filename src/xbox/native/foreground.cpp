@@ -8,6 +8,30 @@ namespace tsx {
 namespace {
 constexpr float radians=.017453292519943295f;
 
+// Rotate two local basis axes, holding the authored pivot fixed in view
+// space. The paired side pieces also travel with the slide along local Z.
+Matrix pivotPose(const Matrix &base,Point pivot,unsigned axis,float degrees,float travel)
+{
+    Matrix result=base;
+    const unsigned i=(axis+1)%3,j=(axis+2)%3;
+    const auto &a=base.rows[i],&b=base.rows[j];
+    const float c=std::cos(degrees*radians),s=std::sin(degrees*radians);
+    result.rows[i]={a.x*c+b.x*s,a.y*c+b.y*s,a.z*c+b.z*s,0};
+    result.rows[j]={b.x*c-a.x*s,b.y*c-a.y*s,b.z*c-a.z*s,0};
+    auto &t=result.rows[3];
+    const float coords[]={pivot.x,pivot.y,pivot.z};
+    for (unsigned k=0;k<3;++k) {
+        const auto &u=base.rows[k],&v=result.rows[k];
+        t.x+=coords[k]*(u.x-v.x);
+        t.y+=coords[k]*(u.y-v.y);
+        t.z+=coords[k]*(u.z-v.z);
+    }
+    t.x+=travel*base.rows[2].x;
+    t.y+=travel*base.rows[2].y;
+    t.z+=travel*base.rows[2].z;
+    return result;
+}
+
 // Bound both hands before drawing either. The foreground lens looks down
 // -Z from the origin. With positive W, the projected box lies inside the
 // projected corner extrema. Keep the entire player window at the near plane.
@@ -171,7 +195,13 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     }
     const Visit visit{&model,close.viewport,0};
     if (hands>2) return false;
-    Matrix poses[2];
+    Matrix poses[8]; // Two hand roots plus up to three rotations each.
+    unsigned poseCount=hands, rotation[2][3]{};
+    if (weapon.articulated()) {
+        if (!layers[0].parts) return false;
+        for (const auto &p:weapon.pivots)
+            if (p.part && (p.part>=mesh->partCount || !layers[0].parts[p.part].count)) return false;
+    }
     float slides[2]{};
     auto bounds=mesh->bounds();
     const float clock=time.level/20.f;
@@ -199,8 +229,32 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             poses[hand].rows[0]={c*cr+s*v*sr,u*sr,-s*cr+c*v*sr,0};
             poses[hand].rows[1]={s*v*cr-c*sr,u*cr,c*v*cr+s*sr,0};
         }
+        for (unsigned k=0;k<3;++k) {
+            const auto &pivot=weapon.pivots[k];
+            if (!pivot.part) continue;
+            unsigned axis=k ? 0 : 2;
+            float degrees=k ? r.lever[k-1] : r.spin;
+            float travel=0;
+            if (gear.primary==5) {
+                axis=1;
+                travel=slides[hand];
+                degrees=travel*(k==1 ? -1080.f : 1080.f);
+            } else if (gear.primary==24) {
+                // updateShotgunReload uses a linear opening and cubic close.
+                if (!reload.duration) continue;
+                const float t=reload.elapsed;
+                degrees=45*std::min(1.f,t/117.f);
+                if (t>=1260) {
+                    const float u=std::max(0.f,1-(t-1260)/117.f);
+                    degrees=45*u*u*u;
+                }
+            }
+            if (std::abs(degrees)<.0001f && !travel) continue;
+            rotation[hand][k]=poseCount;
+            poses[poseCount++]=pivotPose(poses[hand],pivot.origin,axis,degrees,travel);
+        }
     }
-    const auto region=handRegion(close,bounds,poses,hands).raster();
+    const auto region=handRegion(close,bounds,poses,poseCount).raster();
     if (hands && !clearDepth(out,region)) return false;
     if (hands) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
     for (unsigned hand=0;hand<hands;++hand) {
@@ -208,7 +262,9 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         for (unsigned i=0;i<3;++i)
             root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
         scene.invalidateState();
-        if (!slides[hand]) {
+        const auto &indices=rotation[hand];
+        const bool rotating=indices[0] || indices[1] || indices[2];
+        if (!slides[hand] && !rotating) {
             if (!scene.replay(out,visit,0)) return false;
         } else {
             // A separate joint address makes the model constant change
@@ -219,16 +275,32 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             t.x+=axis.x*slides[hand];
             t.y+=axis.y*slides[hand];
             t.z+=axis.z*slides[hand];
+            Joint rotated[3];
+            for (unsigned k=0;k<3;++k) if (indices[k]) {
+                auto &joint=rotated[k];
+                joint.world=poses[indices[k]];
+                joint.lightDirections.rows[3]={0,0,0,1};
+                for (unsigned j=0;j<3;++j)
+                    joint.lightDirections.rows[j]=projectLights(joint.world.rows[j],basis,a.lighting.sources.directions);
+            }
             for (unsigned i=0;i<mesh->partCount;++i) {
                 const auto &range=layers[0].parts[i];
                 if (!range.count) continue;
                 model.pose=i==unsigned(weapon.slidePart) ? &moving : &root;
+                // Barrel children inherit the spindle transform. Reuse its
+                // joint so successive parts share the same GPU constants.
+                for (unsigned k=0;k<3;++k) if (indices[k]) {
+                    const auto part=weapon.pivots[k].part;
+                    if (i==part || mesh->parts()[i].parent==int(part)) model.pose=&rotated[k];
+                }
                 model.ranges[0]=&range;
                 if (!scene.replay(out,visit,0)) return false;
             }
             model.pose=&root;
             model.ranges[0]=&layers[0].whole;
-            ++foreground.slidingHands;
+            foreground.slidingHands+=slides[hand]!=0;
+            foreground.rotatingHands+=rotating;
+            foreground.openBarrels+=rotating && gear.primary==24;
         }
         if (flashLayer) {
             if (a.action.selected!=inv.selected || !(a.action.flashes&(1u<<hand))) {
