@@ -902,3 +902,22 @@ warnings follow the leading score and can miss another player tying for the
 lead. Unknown names use Player or Bot. Bag recovery by a teammate remains
 unimplemented. Verify simultaneous messages, timing, layout, clipping,
 audio sync and memory headroom on all split layouts at both resolutions.
+
+## Build 72 - Capture the Bag recovery and medals
+
+pickupPropTick returns a dropped friendly bag on contact in mode 2 even
+when the toucher cannot carry a second bag. Restore its original placement,
+room membership and waypoint once, play cue 232 at the drop, and leave the
+player's inventory and capture score alone. bagSecuredMessage awards stat
+38 and sends labels 1151 and 1152 to teammates and the returning player.
+Native bots can select a dropped friendly bag and abandon it on recovery.
+
+StatsCalcMedals assigns Porter for four or more recoveries and Bag Man for
+four or more deliveries. Recovery ties favor the first leader and scoring
+ties favor the last. Session and award logs separate the two counts.
+
+The manual build compiled. Offline checks matched the original recovery
+conditions, cue, labels, stat IDs and medal thresholds. Bot target selection
+uses the native objective distance rule. Exact bot strategy, drop physics,
+simultaneous touches, delivery while defending, sound and medal presentation
+still need verification. Neither the console nor XEMU was launched.

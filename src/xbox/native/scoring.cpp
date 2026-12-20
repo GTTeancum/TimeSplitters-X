@@ -42,6 +42,14 @@ void Roster::notify(unsigned seat,const char *text,bool sliding,const char *seco
 void Roster::bagNotice(const ItemEvent &e)
 {
     if (e.actor>=count || (rules.mode!=2 && rules.mode!=5)) return;
+    if (e.kind==ItemEvent::BagSecured) {
+        auto &actor=actors[e.actor];
+        ++actor.stats.secured;
+        for (unsigned i=0;i<local;++i)
+            if (actors[i].settings.team==actor.settings.team)
+                notify(i,i==e.actor ? "Bag secured" : "Bag secured by teammate",false);
+        return;
+    }
     const bool took=e.kind==ItemEvent::BagTaken;
     if (!took && e.kind!=ItemEvent::BagDelivered) return;
     notify(e.actor,took ? "Got the bag!" : "Score!");

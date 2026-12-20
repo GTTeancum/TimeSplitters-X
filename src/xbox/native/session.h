@@ -14,7 +14,7 @@ struct DemoSample {
 static_assert(sizeof(DemoSample)==6);
 struct SessionStats {
     unsigned updates, catchupTicks, lateUpdates, longestUpdate, peakDebt;
-    unsigned taken, returned, carried, delivered, missedCues;
+    unsigned taken, returned, carried, delivered, secured, missedCues;
     uint64_t collectionCycles, peakCollectionCycles;
     AudioStats audio;
 };

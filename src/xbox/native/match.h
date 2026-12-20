@@ -35,7 +35,7 @@ struct Collector {
 };
 
 struct ItemEvent {
-    enum Kind { Taken, Returned, BagTaken, BagDelivered } kind;
+    enum Kind { Taken, Returned, BagTaken, BagDelivered, BagSecured } kind;
     unsigned item, actor, sound, variant;
     Point position;
     bool first;
@@ -157,6 +157,10 @@ public:
     bool placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                      unsigned kind,const Matrix &root,unsigned piece=0);
     const Pickup &item(unsigned i) const { return pickups[i]; }
+    bool canSecure(unsigned i,unsigned team) const {
+        return mode==2 && available(i) && pickups[i].category==1 &&
+               pickups[i].group==team && states[i].dropped;
+    }
     Point itemPosition(unsigned i) const { return states[i].anchor; }
     unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }
     void dropBag(Inventory &inventory, Point feet);

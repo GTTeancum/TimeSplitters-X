@@ -70,9 +70,12 @@ void Roster::assignAwards()
     if (actors[i].stats.punches>6) mark(i,10);
     i=leader([](const Character &a){return a.stats.punched;},entrants);
     if (actors[i].stats.punched>6) mark(i,11);
+    // StatsCalcMedals uses the first maximum for recoveries (stat 38)
+    // and the last tied scorer for deliveries (stat 39).
+    const unsigned defender=leader([](const Character &a){return a.stats.secured;},entrants);
     unsigned carrier=0;
     for (unsigned j=1;j<entrants;++j)
-        if (equipment(j).captures>equipment(carrier).captures) carrier=j;
+        if (equipment(j).captures>=equipment(carrier).captures) carrier=j;
     bool taken[48]{};
     auto &random=session.sequence();
     for (unsigned slot=0;slot<3;++slot) {
@@ -89,7 +92,11 @@ void Roster::assignAwards()
             for (unsigned attempt=0;attempt<24;++attempt) {
                 const unsigned id=random.next()%48;
                 if (taken[id]) continue;
-                if (id==33 && j==carrier && equipment(j).captures>=4) awards[slot]="Porter";
+                if (id==33 && rules.mode==2 && j==defender && actors[j].stats.secured>=4)
+                    awards[slot]="Porter";
+                else if (id==34 && (rules.mode==2 || rules.mode==5) &&
+                         j==carrier && equipment(j).captures>=4)
+                    awards[slot]="Bag Man";
                 else if (id<sizeof(names)/sizeof(*names) && (eligible[j]&(1u<<id)))
                     awards[slot]=names[id];
                 if (awards[slot]) {
@@ -101,10 +108,11 @@ void Roster::assignAwards()
         }
     }
     for (unsigned j=0;j<local;++j) {
-        char line[160];
+        char line[224];
         const auto &awards=playerStats[j].awards;
-        const int n=std::snprintf(line,sizeof line,"[TS:awards] player=%u eligible=%x selected=%s,%s,%s\n",
-            j+1,eligible[j],awards[0] ? awards[0] : "-",awards[1] ? awards[1] : "-",
+        const int n=std::snprintf(line,sizeof line,"[TS:awards] player=%u eligible=%x secured=%u captures=%u selected=%s,%s,%s\n",
+            j+1,eligible[j],actors[j].stats.secured,equipment(j).captures,
+            awards[0] ? awards[0] : "-",awards[1] ? awards[1] : "-",
             awards[2] ? awards[2] : "-");
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }

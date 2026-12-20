@@ -77,7 +77,8 @@ Destination Roster::choose(unsigned slot, Destination rejected)
         }
         for (unsigned i:targets.bagItems()) {
             const auto &p = game.item(i);
-            if (p.group==team || !game.available(i) || avoid(Destination::Item,i))
+            if (!game.available(i) || (p.group==team && !game.canSecure(i,team)) ||
+                avoid(Destination::Item,i))
                 continue;
             const float d = itemDistance(i);
             if (d<best) { best=d; result={Destination::Item,i}; }
@@ -147,7 +148,11 @@ void Roster::decide(unsigned slot)
     const bool failed = a.nextWaypoint==-2;
     if (!failed && goal.kind==Destination::Item && game.available(goal.index)) {
         const auto &p = game.item(goal.index);
-        if (delivery==(p.category==16) && useful(equipment(slot),p.category)) return;
+        // A return moves the same visible item back to base. Stop chasing
+        // the previous waypoint as soon as any teammate secures it.
+        const bool friendly=rules.mode==2 && p.category==1 && p.group==a.settings.team;
+        if ((!friendly || game.canSecure(goal.index,a.settings.team)) &&
+            delivery==(p.category==16) && useful(equipment(slot),p.category)) return;
     }
     if (!failed && !delivery && goal.kind==Destination::Actor && goal.index<count &&
         actors[goal.index].active) {

@@ -288,12 +288,12 @@ void Session::closeSegment()
     const int n = std::snprintf(line,sizeof line,
         "[TS:session] level=%u mode=%u players=%u segment=%s levelTicks=%u "
         "updates=%u over2ticks=%u longest=%u items=%u taken=%u "
-        "returned=%u carried=%u delivered=%u missedCues=%u activeVoices=%u "
+        "returned=%u carried=%u delivered=%u secured=%u missedCues=%u activeVoices=%u "
         "starved=%u audioErrors=%u samplesBytes=%u worldBytes=%u levelBytes=%u\n",
         match.map().number(),match.map().mode(),match.local().count,measuringPause?"paused":"game",
         time.level,counters.updates,counters.lateUpdates,counters.longestUpdate,
         match.itemCount(),counters.taken,counters.returned,
-        counters.carried,counters.delivered,counters.missedCues,a.active,a.starved,
+        counters.carried,counters.delivered,counters.secured,counters.missedCues,a.active,a.starved,
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
@@ -590,6 +590,7 @@ void Session::event(const ItemEvent &item, void *context)
     case ItemEvent::Taken: ++s.counters.taken; break;
     case ItemEvent::Returned: ++s.counters.returned; break;
     case ItemEvent::BagTaken: ++s.counters.carried; break;
+    case ItemEvent::BagSecured: ++s.counters.secured; break;
     case ItemEvent::BagDelivered: ++s.counters.delivered; break;
     }
     if (item.sound) {

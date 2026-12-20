@@ -178,7 +178,7 @@ struct ActionStats {
 
 struct RoundStats {
     unsigned fired=0, connected=0, head=0, body=0, arms=0, legs=0;
-    unsigned punches=0, punched=0, suicides=0;
+    unsigned punches=0, punched=0, suicides=0, secured=0;
     unsigned life=0, bestLife=0, bestThree=0, spree=0, bestSpree=0;
     unsigned recent[20]{};
     void killed(unsigned tick);

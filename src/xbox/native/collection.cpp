@@ -184,6 +184,17 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
             ItemEvent event{ItemEvent::Taken,i,a,0,0,feet,false};
             auto &inv = local ? inventory[a] : *actor.inventory;
             if (p.category==1) {
+                // Returning a loose friendly bag is a touch, independent
+                // of whether the player can carry another bag.
+                if (canSecure(i,actor.team)) {
+                    moveBag(i);
+                    if (placementFailed) return false;
+                    event.kind = ItemEvent::BagSecured;
+                    event.sound = 232;
+                    event.position = anchor;
+                    notify(event,context);
+                    break;
+                }
                 if (actor.blockBag || inv.bag!=~0u || (mode!=1 && actor.team==p.group)) continue;
                 inv.bag = i;
                 states[i].carried = true;
