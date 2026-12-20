@@ -764,3 +764,19 @@ distinct rigid meshes, 13 default permissions and the sound bank entry.
 All 15 cheat switches now have native paths. Visibility, collision,
 launch direction, audio timing, fades, scoring and performance still
 need verification in the game. No emulator or console run.
+
+## TSX-NATIVE-65 - Controller loss during a match
+
+Previously a missing controller only incremented a counter during simulation.
+The ordinary match now checks assigned seats before advancing the shared clock,
+pauses audio and motors, and lists the missing logical ports on all views.
+After all seats reconnect and release their buttons, a fresh Start from the
+first missing player resumes gameplay. An existing pause instead returns to
+the same owner's tabs and pending edits. Setup preserves its selected row.
+Timesplitters.log records changes to the missing seat mask.
+
+This is a native recovery policy. Exact original disconnect behavior and SDL
+port numbering on reattachment remain unverified. Check one and multiple
+disconnects, non-contiguous ports, held Start and fire, editor contents,
+audio recovery, and unchanged game time across the interruption. Check the
+reset chord independently. Offline checks cover the manual XBE and assets only.

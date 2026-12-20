@@ -1081,6 +1081,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
             sound.input(feedback);
         }
+        const auto savedRow=menu.row;
+        const bool reconnectPanel=page!=Count && (!connected || reconnecting);
         if (page==Count) {
             // nplayers_pageTick owns the title. The pad confirming the
             // count owns the first seat, including non-contiguous ports.
@@ -1430,7 +1432,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             std::snprintf(label[size+1],48,"%s",error ? error :
                 std::strcmp(notice,"Start Game") ? notice : "A Select    Y Back");
         }
-        if (page==Setup && game.mode!=8 && !reconnecting && connected &&
+        if (page==Setup && game.mode!=8 && !reconnectPanel &&
             (game.availableCheats()&Arcade::supported) && menu.rows<10 && menu.rows) {
             std::snprintf(label[menu.rows++],48,"X Cheats Menu%s",game.activeCheats() ? "    ON" : "");
         }
@@ -1440,6 +1442,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         }
         setRunPhase("menu",video.nextFrame());
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
+        if (reconnectPanel) menu.row=page==Count ? 0 : savedRow;
     }
 }
 
@@ -1730,6 +1733,65 @@ struct PauseMenu {
         }
     }
 
+    bool interrupted=false, released=false;
+    unsigned absent=0;
+
+    // Session has already stopped the clock. Keep the current pause tabs,
+    // edits and owner intact while the reconnect panel covers them.
+    bool reconnect(Arcade &game,Session &session,Roster &roster)
+    {
+        unsigned missing=0,held=0;
+        for (unsigned i=0;i<game.players;++i) {
+            const auto &pad=session.input(i);
+            if (!pad.attached) missing|=1u<<i;
+            held|=pad.held;
+        }
+        if (!missing && !interrupted) return false;
+        if (missing!=absent) {
+            absent=missing;
+            released=false;
+            char line[96];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:pads] missingSeats=%x pausedBeforeLoss=%u\n",missing,unsigned(active));
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        }
+        if (!interrupted) {
+            interrupted=true;
+            if (!active) {
+                owner=0;
+                while (!(missing&(1u<<owner))) ++owner;
+            }
+        }
+        if (!missing) {
+            if (!held) released=true;
+            if (released && (session.input(owner).pressed&StartButton) &&
+                !(held&~StartButton)) {
+                interrupted=false;
+                if (active) {
+                    for (unsigned i=0;i<game.players;++i) draw(game,roster,i);
+                } else {
+                    session.pause(false);
+                    logStage("controller reconnected and game resumed");
+                }
+                return true;
+            }
+        }
+        for (unsigned i=0;i<game.players;++i) {
+            auto &panel=roster.pausePanel(i);
+            panel={};
+            panel.highlight=-1;
+            std::snprintf(panel.lines[0],40,"Game Paused");
+            unsigned row=1;
+            for (unsigned j=0;j<game.players;++j) if (missing&(1u<<j))
+                std::snprintf(panel.lines[row++],40,"Reconnect Controller %u",game.ports[j]+1);
+            if (!missing) {
+                if (!released) std::snprintf(panel.lines[2],40,"Release Buttons");
+                else std::snprintf(panel.lines[2],40,"Player %u   Press Start",owner+1);
+            }
+        }
+        return true;
+    }
+
     // Consume each physical seat's own edges once per presented frame.
     // Only an explicit Confirm on the end page terminates the match.
     bool tick(Arcade &game,Session &session,Roster &roster,const unsigned *keys)
@@ -1768,7 +1830,7 @@ struct PauseMenu {
                     }
                     s.editing=result==SignOn::Editor::Editing;
                     move=s.editing || move;
-                } else if ((k&StartButton) && (i==owner || !session.input(owner).attached)) {
+                } else if ((k&StartButton) && i==owner) {
                     resume=true;
                 } else if (back) {
                     if (s.tab==Pause && i==owner) resume=true;
@@ -1993,6 +2055,8 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         unsigned keys[4]{};
         for (unsigned i=0;i<game.players;++i)
             keys[i]=pauseInput[i].read(session.input(i),pb_vbl_count());
+        const bool interrupted=roster.objectives().outcome==ObjectiveState::Playing &&
+            pause.reconnect(game,session,roster);
         setRunPhase("render",video.nextFrame());
         if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr)) {
             n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
@@ -2024,7 +2088,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             if (!elapsed) elapsed=roster.completionTick();
             continue;
         }
-        if (pause.tick(game,session,roster,keys)) break;
+        if (!interrupted && pause.tick(game,session,roster,keys)) break;
     }
     Results results;
     notice="Start Game";
@@ -2086,9 +2150,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-64-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-65-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-64-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-65-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

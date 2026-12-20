@@ -588,7 +588,7 @@ FrameTime Roster::begin()
 {
     if (!count) return {};
     if (objective.outcome!=ObjectiveState::Playing) session.freezePlayers((1u<<local)-1);
-    time = session.begin();
+    time = session.begin(objective.outcome==ObjectiveState::Playing);
     animateLocals();
     return time;
 }

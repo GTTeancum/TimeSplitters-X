@@ -73,7 +73,7 @@ public:
         pads.feedback(p.port,mode&2 ? hit : 0,mode&1 ? fire : 0);
     }
     void end();
-    FrameTime begin();
+    FrameTime begin(bool playing);
     void measureFourPlayers() { measurementRead=1; }
     bool dashboardRequested() const { return pads.dashboardRequested(); }
     bool moreTicks() const { return remaining!=0; }

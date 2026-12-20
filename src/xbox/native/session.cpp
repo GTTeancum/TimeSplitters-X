@@ -412,7 +412,7 @@ void Session::closeSegment()
             p.primary,p.secondary,p.reload,p.crouch,p.interact,p.previous,p.next);
         if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));
         const int bytes = std::snprintf(line,sizeof line,
-            "[TS:player] slot=%u port=%u disconnectedUpdates=%u contacts=%u landings=%u "
+            "[TS:player] slot=%u port=%u disconnectedPolls=%u contacts=%u landings=%u "
             "room=%u falling=%u\n",i,profiles[i].port,disconnected[i],m.contacts,
             m.landings,match.local().views[i].room,unsigned(m.falling));
         if (bytes>0 && unsigned(bytes)<sizeof line) xboxLogWrite(line,unsigned(bytes));
@@ -438,7 +438,7 @@ void Session::end()
     active = pending = paused = resume = false;
 }
 
-FrameTime Session::begin()
+FrameTime Session::begin(bool playing)
 {
     if (!active || pending) return {};
     if (measuringPause!=paused) {
@@ -476,6 +476,13 @@ FrameTime Session::begin()
         }
     }
 #endif
+    // Check the assigned seats after harness substitution, before advancing
+    // doors, movement or catch-up ticks. Completion effects must still finish.
+    if (playing) for (unsigned i=0;i<match.local().count;++i) {
+        if (sampled[i].attached) continue;
+        ++disconnected[i];
+        pause(true);
+    }
     time.interfaceTicks = elapsed;
     remaining=0;
     if (!paused) {
@@ -517,7 +524,6 @@ FrameTime Session::step()
         for (unsigned i=0; i<players.count; ++i) {
             movement[i].path.count=0;
             const auto &pad = input(i);
-            if (!pad.attached) ++disconnected[i];
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);
             const unsigned choice=match.equipment(i).selected;
