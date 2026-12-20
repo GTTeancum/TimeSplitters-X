@@ -164,6 +164,32 @@ def pickup_catalog(image, number):
             if not all(0 <= value <= 1 for value in recoil):
                 raise ValueError("Invalid weapon motion coefficients")
             catalog.extend(struct.pack("<9f", *recoil))
+    # fireCartridges uses two model markers for origin and direction.
+    # Store the scaled vector so a shot needs no asset traversal.
+    cases = image.read("4I", 0x3a8e10)
+    for model in cases:
+        catalog.extend(struct.pack("<48s", image.model(model)[2]))
+    for i in range(33):
+        right, = image.read("h", 0x3690f8+8*i+4)
+        base = 0x366218+400*right
+        first, last = image.read("2i", base+0x158) if right >= 0 else (-1, -1)
+        if first < 0 and right != 23:
+            catalog.extend(bytes(40))
+            continue
+        points = image.pivots[image.model(image.read("I", base)[0])[2]]
+        # The revolver has no port markers. fireCartridges uses its zero
+        # vector and gunUpdate releases the spent rounds during reload.
+        if right == 23:
+            points = [(0., 0., 0.)]
+            first = last = 0
+        if not (0 <= first < len(points) and 0 <= last < len(points)):
+            raise ValueError("Invalid cartridge markers")
+        spread = image.read("3f", base+0x144)
+        scale, = image.read("f", base+0x150)
+        velocity = [(b-a)*scale for a, b in zip(points[first], points[last])]
+        ids = [image.read("i", base+off+4)[0] for off in (52, 188)]
+        catalog.extend(struct.pack("<9f2H", *points[first], *velocity, *spread,
+                                   *(0 if k == -1 else 1+cases.index(k) for k in ids)))
     # gunReload creates two model 222 shells. updateShotgunReload seats
     # them at markers 0 and 1 on the same barrel that uses hinge marker 3.
     shotgun = image.model(image.read("I", 0x366218+400*24)[0])[2]
@@ -477,7 +503,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVI", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVJ", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)

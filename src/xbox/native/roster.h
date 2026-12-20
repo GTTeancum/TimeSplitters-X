@@ -105,9 +105,9 @@ struct Hit {
 struct HandRecoil {
     float kick=0, pitch=0, vibration=0, drift=0, motor=0, slide=0;
     float spin=0, spinSpeed=0, lever[2]{};
-    unsigned stage=0;
+    unsigned stage=0, spent=0;
     Point displacement{}, velocity{};
-    bool alternate=false, dry=false;
+    bool alternate=false, dry=false, pumpPending=false;
 };
 struct ReloadMotion {
     // One simulation tick is 20 units. This retains the fractional stage
@@ -278,7 +278,25 @@ class Roster {
     ObjectiveState objective{};
     Standings standings{};
     static constexpr unsigned flightLimit=Effects::flightLimit;
-    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16);
+    static constexpr unsigned caseLimit=10;
+    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16)+caseLimit;
+    struct SpentCase {
+        Matrix basis;
+        Point center,velocity,rotation,spin;
+        float floor;
+        unsigned age,model;
+        uint16_t room;
+    };
+    struct CasePool {
+        SpentCase items[caseLimit]{};
+        unsigned first=0, count=0, spawned=0, recycled=0, bounces=0, placements=0;
+        Random variation{};
+        Point movement[4]{}, lastPort[4][2]{};
+        uint16_t lastRoom[4][2]{};
+    } cases;
+    void ejectCase(unsigned slot,unsigned hand,bool unloading=false);
+    void advanceCase(SpentCase &piece);
+    void tickCases();
     std::unique_ptr<Flight[]> flights;
     struct FlightPose { RigidPose pose; Clip windows[4]; };
     std::unique_ptr<FlightPose[]> flightPoses;

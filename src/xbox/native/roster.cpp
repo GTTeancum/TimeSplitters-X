@@ -210,6 +210,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     actions = {};
     aimPair=0;
     foreground = {};
+    cases = {};
     bursts.reset(new(std::nothrow) BurstTick[burstHistory]{});
     if (!bursts) { session.end(); return false; }
     burstCursor=0;
@@ -413,6 +414,10 @@ void Roster::report() const
         "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",
         hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
     if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
+    const int casing=std::snprintf(line,sizeof line,
+        "[TS:cases] spawned=%u recycled=%u bounces=%u placements=%u active=%u\n",
+        cases.spawned,cases.recycled,cases.bounces,cases.placements,cases.count);
+    if (casing>0 && unsigned(casing)<sizeof line) xboxLogWrite(line,unsigned(casing));
     const int shells=std::snprintf(line,sizeof line,
         "[TS:shells] ejected=%u inserted=%u draws=%u dryClicks=%u\n",
         foreground.ejected,foreground.inserted,foreground.shellDraws,foreground.dryClicks);
@@ -566,6 +571,7 @@ void Roster::animateLocals()
         const float dx=view.feet.x-a.feet.x, dz=view.feet.z-a.feet.z;
         const float dy=view.feet.y-a.feet.y;
         playerStats[i].metres+=std::sqrt(dx*dx+dy*dy+dz*dz);
+        cases.movement[i]={dx,dy,dz};
         a.feet = view.feet;
         a.yaw = view.yaw;
         a.room = uint16_t(view.room);

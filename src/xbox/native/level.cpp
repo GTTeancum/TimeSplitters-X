@@ -108,8 +108,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
     if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==208 && sizeof(ShotgunShell)==80 && sizeof(Catalog)==15764);
-    if (std::memcmp(h->magic,"XLVI",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==208 && sizeof(ShotgunShell)==80 && sizeof(CartridgeRule)==40 && sizeof(Catalog)==17276);
+    if (std::memcmp(h->magic,"XLVJ",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
@@ -144,6 +144,13 @@ bool Level::open(unsigned number, Rules settings, unsigned budget)
     if (first!=h->spans) return false;
     for (const auto &name : table->names) if (!name[0] || name[47]) return false;
     for (const auto &c : table->choices) if (c.group>=15) return false;
+    for (const auto &asset:table->cartridgeAssets) if (!asset[0] || asset[47]) return false;
+    for (const auto &rule:table->cartridges) {
+        if (rule.model[0]>4 || rule.model[1]>4) return false;
+        for (auto p:{rule.origin,rule.velocity})
+            for (float c:{p.x,p.y,p.z}) if (!(c>=-2 && c<=2)) return false;
+        for (float c:{rule.spread.x,rule.spread.y,rule.spread.z}) if (!(c>=0 && c<=1)) return false;
+    }
     const auto &shell=table->shell;
     if (!shell.asset[0] || shell.asset[47] || !(shell.velocityY<0 && shell.velocityY>-1 &&
         shell.velocityZ>0 && shell.velocityZ<1)) return false;

@@ -411,11 +411,64 @@ bool Roster::advanceAttachment(Flight &f)
     return true;
 }
 
+void Roster::advanceCase(SpentCase &piece)
+{
+    auto &v=piece.velocity;
+    if (!v.x && !v.y && !v.z) return;
+    const auto before=piece.center;
+    piece.center=offset(before,v,1);
+    piece.rotation=offset(piece.rotation,piece.spin,1);
+    v.y-=.00272222236f;
+    v.x*=.97f;
+    v.z*=.97f;
+    if (piece.center.y<=piece.floor) {
+        ++cases.bounces;
+        piece.center.y=piece.floor;
+        v={v.x*.5f,-v.y*.5f,v.z*.5f};
+        if (v.y<.01f) v={};
+        piece.spin={v.x*1000,0,v.z*1000};
+    }
+    const Point delta=offset(piece.center,before,-1);
+    piece.room=uint16_t(session.game().environment().graph().follow(piece.room,before,delta));
+}
+
+void Roster::tickCases()
+{
+    // Ordered by launch time. Expire oldest entries before allowing new
+    // shots to claim slots, including multiple hands firing this tick.
+    for (unsigned i=0;i<cases.count;++i) {
+        auto &piece=cases.items[(cases.first+i)%caseLimit];
+        if (++piece.age<100) advanceCase(piece);
+    }
+    while (cases.count && cases.items[cases.first].age>=100) {
+        cases.first=(cases.first+1)%caseLimit;
+        --cases.count;
+    }
+}
+
 bool Roster::placeFlights(unsigned &placements)
 {
     // Simulation may compact the pool several times before a display.
     // Publish stable pose and clip addresses only after the final tick.
     unsigned used=0;
+    for (unsigned i=0;i<cases.count;++i) {
+        const auto &piece=cases.items[(cases.first+i)%caseLimit];
+        if (!piece.room) continue;
+        auto &entry=flightPoses[used++];
+        const auto turn=propPose(piece.center,piece.rotation);
+        Matrix transform=turn;
+        for (unsigned j=0;j<3;++j) {
+            const auto axis=piece.basis.rows[j];
+            const auto *b=turn.rows;
+            transform.rows[j]={axis.x*b[0].x+axis.y*b[1].x+axis.z*b[2].x,
+                               axis.x*b[0].y+axis.y*b[1].y+axis.z*b[2].y,
+                               axis.x*b[0].z+axis.y*b[1].z+axis.z*b[2].z,0};
+        }
+        if (!session.game().placeCase(objects[placements],entry.pose,entry.windows,
+                                      piece.room,piece.model,transform)) return false;
+        ++placements;
+        ++cases.placements;
+    }
     for (unsigned i=0;i<flying;++i) {
         const auto &f=flights[i];
         if (!ActionRule::movingModel(f.kind)) continue;

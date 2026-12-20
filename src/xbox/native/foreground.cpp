@@ -136,6 +136,14 @@ bool clearDepth(Commands &out,Clip clip)
     return true;
 }
 
+Matrix viewBasis(const PlayerView &view)
+{
+    const float yaw=(view.yaw+view.yawOffset)*radians;
+    const float pitch=(view.pitch+view.pitchOffset)*radians;
+    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
+    return Matrix{{{-cy,0,sy,0},{-sy*sp,cp,-cy*sp,0},{-sy*cp,-sp,-cy*cp,0},{0,0,0,1}}};
+}
+
 // Convert a local axis through the camera basis for the player's room lights.
 Float4 projectLights(Float4 axis,const Matrix &basis,const Matrix &directions)
 {
@@ -194,6 +202,64 @@ bool Roster::drawPunch(Commands &out,const Camera &camera,unsigned slot)
     return true;
 }
 
+void Roster::ejectCase(unsigned slot,unsigned hand,bool unloading)
+{
+    auto &game=session.game();
+    auto &state=actors[slot].action;
+    auto &r=state.recoil[hand];
+    const auto &rule=game.map().cartridge(state.selected);
+    const auto model=rule.model[r.alternate];
+    if (!model) return;
+    const auto &gear=game.map().equipment(state.selected);
+    const auto &view=game.local().views[slot];
+    const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],time.level);
+    const auto gun=frame.pose(hand,game.map().viewModel(state.selected).offset,gear,r,state.reload[hand]);
+    const Matrix world=viewBasis(view);
+    auto rotate=[&](Float4 v) {
+        const auto *b=world.rows;
+        return Float4{v.x*b[0].x+v.y*b[1].x+v.z*b[2].x,
+                      v.x*b[0].y+v.y*b[1].y+v.z*b[2].y,
+                      v.x*b[0].z+v.y*b[1].z+v.z*b[2].z,0};
+    };
+    const auto port=rotate(seatShell(gun,rule.origin).rows[3]);
+    const Point delta{port.x,port.y,port.z};
+    const auto &graph=game.environment().graph();
+    Point origin{view.eye.x+port.x,view.eye.y+port.y,view.eye.z+port.z};
+    auto room=uint16_t(graph.follow(view.room,view.eye,delta));
+    if (gear.primary==23) {
+        if (!unloading) {
+            cases.lastPort[slot][hand]=origin;
+            cases.lastRoom[slot][hand]=room;
+            ++r.spent;
+            return;
+        }
+        origin=cases.lastPort[slot][hand];
+        room=cases.lastRoom[slot][hand];
+    }
+    if (cases.count==caseLimit) {
+        cases.first=(cases.first+1)%caseLimit;
+        --cases.count;
+        ++cases.recycled;
+    }
+    auto &piece=cases.items[(cases.first+cases.count++)%caseLimit];
+    ++cases.spawned;
+    piece={};
+    piece.model=model;
+    piece.floor=view.feet.y;
+    for (unsigned i=0;i<3;++i) piece.basis.rows[i]=rotate(gun.rows[i]);
+    const auto movement=cases.movement[slot];
+    // Keep cosmetic variation out of gameplay's weapon and bot RNG.
+    auto noise=[&]() { return 2.f*(float(cases.variation.next())*0x1p-32f)-1.f; };
+    const auto u=seatShell(piece.basis,rule.velocity).rows[3];
+    auto spread=rule.spread;
+    if (gear.primary==23) spread.x-=.03f;
+    const auto j=seatShell(piece.basis,spread).rows[3];
+    piece.velocity={u.x+noise()*j.x+movement.x,u.y+noise()*j.y+movement.y,u.z+noise()*j.z+movement.z};
+    piece.spin={piece.velocity.x*1000,0,piece.velocity.z*1000};
+    piece.center={origin.x+piece.velocity.x,origin.y+piece.velocity.y,origin.z+piece.velocity.z};
+    piece.room=uint16_t(graph.follow(room,origin,piece.velocity));
+}
+
 void Roster::releaseShells(unsigned slot,unsigned hand)
 {
     const auto &state=actors[slot].action;
@@ -232,10 +298,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     Scene scene{};
     if (!scene.prepare(&close,1,nullptr,0,nullptr,nullptr,0)) return false;
 
-    const float yaw=(view.yaw+view.yawOffset)*radians;
-    const float pitch=(view.pitch+view.pitchOffset)*radians;
-    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
-    const Matrix basis{{{-cy,0,sy,0},{-sy*sp,cp,-cy*sp,0},{-sy*cp,-sp,-cy*cp,0},{0,0,0,1}}};
+    const Matrix basis=viewBasis(view);
     const GunFrame frame(view,motion,local,gear.primary,foreground.phase[slot],time.level);
     Joint root{};
     root.lightDirections.rows[3]={0,0,0,1};

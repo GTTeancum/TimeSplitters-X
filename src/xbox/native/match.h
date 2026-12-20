@@ -83,7 +83,7 @@ class Match {
     std::unique_ptr<ItemState[]> states;
     PickupIndex pickupIndex;
     Inventory inventory[4]{};
-    unsigned shellModel=~0u;
+    unsigned shellModel=~0u, caseModels[4]{};
     unsigned viewModels[33]{};
     unsigned carriedModels[33]{};
     unsigned flightModels[10]{};
@@ -149,6 +149,8 @@ public:
     const PickupIndex &itemIndex() const { return pickupIndex; }
     uint32_t foregroundChoices() const { return playerChoices; }
     unsigned carriedModel(unsigned choice) const { return choice<33 ? carriedModels[choice] : ~0u; }
+    bool placeCase(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                   unsigned model,const Matrix &root);
     bool placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                      unsigned kind,const Matrix &root,unsigned piece=0);
     const Pickup &item(unsigned i) const { return pickups[i]; }

@@ -169,6 +169,20 @@ unsigned flightAsset(unsigned kind,unsigned piece)
 }
 }
 
+bool Match::placeCase(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                      unsigned model,const Matrix &root)
+{
+    if (!room || !model || model>4) return false;
+    const unsigned id=caseModels[model-1];
+    const auto *mesh=world.model(id);
+    if (!mesh || mesh->jointCount!=1 || mesh->partCount!=1 || *mesh->shapeCount()) return false;
+    pose={};
+    pose.root.world=root;
+    item={{mesh,rotatedBounds(mesh->bounds(),root),&pose,nullptr,{},1,15},id,&room,1};
+    item.object.actorClips=windows;
+    return true;
+}
+
 bool Match::placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                         unsigned kind,const Matrix &root,unsigned piece)
 {
@@ -230,7 +244,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     items.reset(new(std::nothrow) Placement[propCount]);
     constexpr unsigned flightCount=sizeof(flightAssets)/sizeof(*flightAssets);
     static_assert(sizeof(flightModels)/sizeof(*flightModels)==flightCount);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+65+flightCount]);
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+69+flightCount]);
     if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -278,6 +292,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (p.category==2 && p.value && p.value<=32) playerChoices|=1u<<(p.value-1);
     }
     shellModel=~0u;
+    std::fill_n(caseModels,4,~0u);
     std::fill_n(viewModels,33,~0u);
     std::fill_n(carriedModels,33,~0u);
     std::fill_n(flightModels,flightCount,~0u);
@@ -285,6 +300,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (playerChoices&(1u<<(i-1))) {
             const auto &view=level.viewModel(i);
             viewModels[i]=modelIndex(view.asset);
+            for (unsigned key:level.cartridge(i).model)
+                if (key && caseModels[key-1]==~0u)
+                    caseModels[key-1]=modelIndex(level.cartridgeAsset(key-1));
             if (level.equipment(i).primary==24 && shellModel==~0u)
                 shellModel=modelIndex(level.shotgunShell().asset);
             if (view.slidePart>=0 || view.articulated()) list[viewModels[i]].separateParts=true;

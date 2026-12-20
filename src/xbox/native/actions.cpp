@@ -330,6 +330,10 @@ void Roster::act(unsigned slot)
                 // The pump travels out and back on authored shot ages.
                 const unsigned age=state.age[side]+tick+1;
                 if (age>=25 && age<33) hand.slide+=view.travel;
+                if (age>33 && hand.pumpPending) {
+                    ejectCase(slot,side);
+                    hand.pumpPending=false;
+                }
                 if (age>37 && age<50) hand.slide-=view.travel;
             } else {
                 if (!hand.dry) hand.slide*=view.decay;
@@ -421,6 +425,11 @@ void Roster::act(unsigned slot)
                 // Capture the last tipped pose at the simulation boundary,
                 // even if multiple simulation ticks precede this display.
                 if (gear.primary==24 && motion.elapsed==300) releaseShells(slot,i);
+                if (gear.primary==23 && motion.elapsed==400) {
+                    auto &r=state.recoil[i];
+                    for (unsigned n=0;n<r.spent;++n) ejectCase(slot,i,true);
+                    r.spent=0;
+                }
                 if (!motion.advance(gear.primary)) ++actions.completedReloads;
                 else if (gear.primary==24 && motion.elapsed==1180) foreground.inserted+=2;
                 else if (gear.primary==24 && motion.elapsed==1320) session.effect(197);
@@ -553,6 +562,8 @@ void Roster::act(unsigned slot)
         r.kick=rule.kick;
         r.slide=view.travel;
         r.spinSpeed=view.spin[alternate].speed;
+        if (gear.primary==20) r.pumpPending=true;
+        else if (map.cartridge(inv.selected).model[alternate]) ejectCase(slot,hand);
         if (view.lever[0].speed) r.stage=1;
         r.pitch=-200.f*rule.kick*rule.lift;
         r.vibration=1;
@@ -681,6 +692,7 @@ bool Roster::advanceFlight(Flight &f)
 bool Roster::updateActions()
 {
     sampleFailed = false;
+    tickCases();
     // Install every player's swing before any visibility or shot query
     // can sample a target for this simulation tick.
     for (unsigned i=0;i<local;++i) {

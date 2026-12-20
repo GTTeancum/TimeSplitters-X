@@ -444,7 +444,32 @@ ejected and inserted pieces, submitted shell models and dry clicks.
 Ordinary spent cases from fireCartridges are separate world objects and
 remain open, as do the visual and performance checks at both resolutions.
 
-Build 51 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVI level files.
+## Spent cases in build 52
+
+The XLVJ converter reads the four model keys from the cartridge table,
+the origin and direction markers used by fireCartridges, the per-weapon
+velocity scale and spread, and the cartridge ID for each trigger. Twenty
+loadout choices covering thirteen weapons use the resulting records.
+The new data adds 1,512 bytes to the loaded catalog. The match loads only
+case meshes referenced by the selectable first-person weapons.
+
+Local shots eject cases on firing, except for the pump action after shot
+age 33 and the Colt Pistol's per-hand spent count at the reload midpoint.
+The Colt uses its last shot position, as gunUpdate calls addCartridge
+directly during reload. The separate break-action shell path is unchanged.
+
+One ten-entry pool follows the original recycling order, 100-tick lifetime,
+gravity, drag, spin and bounce. The native implementation follows room
+portals, takes the shooter's foot height as its bounce plane and uses an
+independent random stream for visual variation. Exact trajectories are
+unverified. Poses and placement windows are shared across cameras.
+The cases log records creation, recycling, bounces and scene submissions.
+Check fast fire, hand changes, pump timing, Colt reloads after movement,
+floor contact, lighting, visibility and busy split-screen frame costs.
+No emulator or hardware evidence is available for this build.
+
+Build 52 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVJ level files.
+XLVI lacks ordinary case records.
 XLVH lacks the shotgun shell record.
 XLVG lacks rotation pivots.
 XLVF lacks moving parts. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD

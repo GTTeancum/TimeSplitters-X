@@ -98,6 +98,10 @@ struct ActionRule {
     }
     bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };
+struct CartridgeRule {
+    Point origin,velocity,spread;
+    uint16_t model[2]; // 0 for no case, otherwise one-based catalog slot.
+};
 struct ShotgunShell {
     char asset[48];
     Point seats[2];
@@ -145,6 +149,8 @@ class Level {
         uint32_t capacity[15];
         uint32_t weaponOrder[33];
         EquipmentRule equipment[33];
+        char cartridgeAssets[4][48];
+        CartridgeRule cartridges[33];
         ShotgunShell shell;
         ViewModel views[33];
     };
@@ -208,6 +214,8 @@ public:
     unsigned startingChoice() const { return startChoice; }
     unsigned weaponAt(unsigned position) const { return catalog->weaponOrder[position]; }
     const EquipmentRule &equipment(unsigned id) const { return catalog->equipment[id]; }
+    const CartridgeRule &cartridge(unsigned choice) const { return catalog->cartridges[choice]; }
+    const char *cartridgeAsset(unsigned index) const { return catalog->cartridgeAssets[index]; }
     const ShotgunShell &shotgunShell() const { return catalog->shell; }
     const ViewModel &viewModel(unsigned id) const { return catalog->views[id]; }
     bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,

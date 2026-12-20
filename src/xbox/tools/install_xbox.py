@@ -211,11 +211,23 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVI")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVJ")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
-                level_file.seek(-33*208-80, 2)
+                level_file.seek(-33*208-80-33*40-4*48, 2)
+                for _ in range(4):
+                    key = (level_file.read(48).rstrip(b"\0"), 0)
+                    if key not in entries:
+                        raise ValueError(f"Missing cartridge model for {path.name}")
+                    src.seek(entries[key])
+                    parts, joints, _, draws = struct.unpack("<4I", src.read(16))
+                    if parts != 1 or joints != 1 or not draws:
+                        raise ValueError(f"Invalid cartridge mesh for {path.name}")
+                for row in struct.iter_unpack("<9f2H", level_file.read(33*40)):
+                    if (not all(-2 <= c <= 2 for c in row[:6]) or
+                            not all(0 <= j <= 1 for j in row[6:9]) or max(row[9:]) > 4):
+                        raise ValueError(f"Invalid cartridge rule for {path.name}")
                 shell, *points, vy, vz = struct.unpack("<48s8f", level_file.read(80))
                 shell_key = (shell.rstrip(b"\0"), 0)
                 if (shell_key not in entries or points[:3] == points[3:] or
@@ -366,7 +378,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-51-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-52-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
