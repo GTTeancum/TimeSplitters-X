@@ -2,6 +2,7 @@
 #ifdef TSX_TITLE
 #include "roster.h"
 #include "campaign.h"
+#include "signon.h"
 #include "../xbox_log.h"
 #include <cstdio>
 #include <hal/xbox.h>
@@ -14,6 +15,7 @@ namespace {
 struct Arena { uint32_t number, modes; char name[32]; };
 struct Arcade {
     Campaign story;
+    SignOn profiles;
     Challenge scenario{};
     unsigned challenge=0;
     Arena maps[28];
@@ -75,7 +77,6 @@ struct Arcade {
             case 1:
                 do { move(story.index,0,8); } while (!story.unlocked(players,story.index,0));
                 break;
-            case 2: move(players,1,2); break;
             case 3:
                 do { move(story.difficulty,0,2); }
                 while (!story.unlocked(players,story.index,story.difficulty));
@@ -88,25 +89,13 @@ struct Arcade {
         }
         switch (row) {
         case 0:
-            for (unsigned i=0;i<8;++i) {
-                move(mode,1,8);
-                if (mode==8) {
-                    if (!story.challengeUnlocked(challenge)) continue;
-                    players=1;
-                    break;
-                }
-                if (mode==7) {
-                    if (players>2) players=2;
-                    if (!story.unlocked(players,story.index,0)) story.index=0;
-                    if (!story.unlocked(players,story.index,story.difficulty)) story.difficulty=0;
-                    break;
-                }
+            for (unsigned i=0;i<6;++i) {
+                move(mode,1,6);
                 if ((maps[map].modes&(1u<<(mode-1))) || cycleMap(step,map)) break;
             }
             if (mode==4 && !bots) bots=1;
             break;
         case 1: cycleMap(step,map); break;
-        case 2: move(players,1,4); break;
         case 3: if (mode!=6) move(bots,mode==4 ? 1 : 0,10); break;
         case 4: move(minutes,0,60); break;
         case 5: move(limit,0,99); break;
@@ -139,80 +128,175 @@ bool configure(Display &video,Arcade &game,bool title,const char *notice)
     Fence fence{video};
     const char *names[]={"","BagTag","Capture the Bag","Deathmatch","Escort","KnockOut","LastStand","Story","Challenge"};
     unsigned owner=game.ports[0];
+    enum Page { Title, Count, SignIn, Type, Setup };
+    Page page=title ? Title : Setup;
+    bool reconnecting=false;
+    unsigned choice=0;
+    if (!title && game.mode>6) menu.row=1;
+    const char *error=nullptr;
     pads.poll();
-    bool waiting=false;
     for (;;) {
         pads.poll();
         if (pads.dashboardRequested()) {
             game.dashboard=true;
             return false;
         }
-        if (title || !pads.get(owner).attached) {
-            for (unsigned i=0;i<4;++i) if (pads.get(i).pressed&StartButton) {
+        unsigned attached=0;
+        for (unsigned i=0;i<4;++i) attached+=pads.get(i).attached;
+        bool connected=pads.get(owner).attached;
+        if (page>=SignIn) for (unsigned i=0;i<game.players;++i)
+            connected&=pads.get(game.ports[i]).attached;
+        unsigned key=pads.get(owner).pressed;
+        const bool back=key&(BackButton|B|Y);
+        menu.seats=menu.available=menu.rows=0;
+        menu.brief=nullptr;
+        auto &label=menu.labels;
+        if (page==Title) {
+            for (unsigned i=0;i<4;++i) if (pads.get(i).pressed&(StartButton|A)) {
                 owner=i;
-                title=false;
-                logStage("title accepted Start");
+                page=Count;
+                reconnecting=false;
+                menu.row=0;
+                logStage("title accepted controller");
                 break;
             }
-        } else {
-            unsigned key=pads.get(owner).pressed;
-            if (key&(BackButton|B)) { title=true; waiting=false; key=0; }
-            const unsigned last=game.mode==8 ? 1 : game.mode==7 ? 4 : 6;
-            if (key&Up) menu.row=menu.row==7 ? last : (menu.row+7)%8;
-            if (key&Down) menu.row=menu.row==last ? 7 : (menu.row+1)%8;
-            if (key&(Left|Right)) { game.change(menu.row,key&Left ? -1 : 1); waiting=false; }
-            if ((key&A) && menu.row==7) {
+        } else if (!connected || reconnecting) {
+            reconnecting=!connected;
+            menu.rows=1;
+            menu.row=0;
+            std::snprintf(label[0],48,"Reconnect Controller");
+            if (!connected && (key&(BackButton|B|Y))) page=Title;
+            if (!pads.get(owner).attached)
+                for (unsigned i=0;i<4;++i)
+                    if (pads.get(i).pressed&StartButton) { owner=i; page=Count; break; }
+        } else if (page==Count) {
+            menu.available=attached;
+            if (menu.row>=attached) menu.row=attached-1;
+            if (key&(Left|Up)) menu.row=(menu.row+attached-1)%attached;
+            if (key&(Right|Down)) menu.row=(menu.row+1)%attached;
+            for (unsigned i=0;i<attached;++i) std::snprintf(label[i],48,"%uup",i+1);
+            if (back) page=Title;
+            else if (key&(A|StartButton)) {
+                game.players=menu.row+1;
                 game.ports[0]=owner;
                 unsigned joined=1;
                 for (unsigned i=0;i<4;++i)
                     if (i!=owner && pads.get(i).attached) game.ports[joined++]=i;
-                if (joined>=game.players) {
-                    constexpr char line[]="[TS:segment] frontend\n";
-                    xboxLogWrite(line,sizeof line-1);
-                    video.resetMeasurements();
-                    return true;
+                game.profiles.reset();
+                page=SignIn;
+                logStage("player count confirmed");
+            }
+        } else if (page==SignIn) {
+            bool cancel=false;
+            if (game.profiles.tick(pads,game.ports,game.players,cancel)) {
+                page=Type;
+                choice=game.players>2 ? 1 : 0;
+                error=nullptr;
+                logStage("all players signed on");
+            } else if (cancel) {
+                page=Count;
+                menu.row=game.players-1;
+            }
+            game.profiles.draw(menu,game.players);
+        } else if (page==Type) {
+            if (key&(Up|Down)) { choice=(choice+((key&Up)?2:1))%3; error=nullptr; }
+            if (back) {
+                game.profiles.reset();
+                page=SignIn;
+            } else if (key&A) {
+                if (!choice && game.players>2) error="Story requires 1 or 2 players";
+                else if (choice==2 && game.players!=1) error="Challenge requires 1 player";
+                else if (choice==2 && !game.story.challengeUnlocked(game.challenge)) error="Challenge locked";
+                else {
+                    error=nullptr;
+                    if (!choice) {
+                        game.mode=7;
+                        auto &s=game.story;
+                        if (!s.unlocked(game.players,s.index,0)) s.index=0;
+                        if (!s.unlocked(game.players,s.index,s.difficulty)) s.difficulty=0;
+                    } else if (choice==2) game.mode=8;
+                    else if (game.mode>6) {
+                        game.mode=3;
+                        if (!game.cycleMap(1,(game.map+game.count-1)%game.count)) return false;
+                    }
+                    page=Setup;
+                    logStage("game type confirmed");
                 }
-                waiting=true;
+            }
+            menu.row=choice;
+            menu.rows=error ? 4 : 3;
+            std::snprintf(label[0],48,"STORY");
+            std::snprintf(label[1],48,"ARCADE");
+            std::snprintf(label[2],48,"CHALLENGE");
+            if (error) std::snprintf(label[3],48,"%s",error);
+            if (page==Setup) {
+                menu.row=game.mode>6 ? 1 : 0;
+                continue;
+            }
+        } else {
+            const auto selectable=[&](unsigned row) {
+                if (row==7 || row==1) return true;
+                if (game.mode==8) return false;
+                if (game.mode==7) return row==3 || row==4;
+                return row!=2 && !(game.mode==6 && row==3);
+            };
+            if (!selectable(menu.row)) menu.row=1;
+            if ((key&(BackButton|B)) || ((key&Y) && game.mode!=8)) {
+                page=Type;
+                choice=game.mode==7 ? 0 : game.mode==8 ? 2 : 1;
+                error=nullptr;
+            } else if (key&(Up|Down)) {
+                do { menu.row=(menu.row+((key&Up)?7:1))%8; } while (!selectable(menu.row));
+            } else if (key&(Left|Right)) {
+                game.change(menu.row,key&Left ? -1 : 1);
+            } else if ((key&A) && menu.row==7 && !(game.mode==8 && (pads.get(owner).held&Y))) {
+                constexpr char line[]="[TS:segment] frontend\n";
+                xboxLogWrite(line,sizeof line-1);
+                video.resetMeasurements();
+                return true;
+            }
+            menu.rows=8;
+            std::snprintf(label[0],32,"%s",names[game.mode]);
+            std::snprintf(label[1],32,"%s",game.maps[game.map].name);
+            std::snprintf(label[2],32,"Players     %u",game.players);
+            std::snprintf(label[3],32,"Bots     %u",game.bots);
+            if (game.mode==6) std::snprintf(label[3],32,"Enemies     Waves");
+            std::snprintf(label[4],32,"Minutes     %u",game.minutes);
+            std::snprintf(label[5],32,"Score Limit     %u",game.limit);
+            std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
+            if (game.mode==8) {
+                const auto &c=game.scenario;
+                std::snprintf(label[1],sizeof label[1],"%s",c.title);
+                std::snprintf(label[2],32,"%s",names[c.mode]);
+                std::snprintf(label[3],32,"Opponents and allies  %u",unsigned(c.count-1));
+                char value[32];
+                c.format(value,sizeof value,c.score().target);
+                std::snprintf(label[4],32,"Target  %s",value);
+                if (game.story.challengePassed(game.challenge)) {
+                    c.format(value,sizeof value,game.story.challengeBest(game.challenge));
+                    std::snprintf(label[5],32,"Best  %s",value);
+                } else std::snprintf(label[5],32,"Not completed");
+                std::snprintf(label[6],32,"Hold Y for briefing");
+                menu.brief=(pads.get(owner).held&Y) ? c.brief : nullptr;
+            } else if (game.mode==7) {
+                const auto &s=game.story;
+                const auto &m=s.missions[s.index];
+                constexpr const char *difficulty[]={"Easy","Normal","Hard"};
+                std::snprintf(label[1],32,"%s",m.name);
+                std::snprintf(label[3],32,"Difficulty     %s",difficulty[s.difficulty]);
+                std::snprintf(label[4],32,"Player 1 character     %u",unsigned(m.character[s.lead])+1);
+                std::snprintf(label[5],32,"%s",game.players==1 ? "Solo" : "Co-operative");
+                unsigned ticks=s.best(game.players);
+                if (ticks) std::snprintf(label[6],32,"Best     %u:%02u.%02u",ticks/3600,ticks/60%60,ticks%60*100/60);
+                else std::snprintf(label[6],32,"Not completed");
+            }
+            if (game.mode!=8) menu.brief=nullptr;
+            std::snprintf(label[7],48,"Start Game");
+            if (std::strcmp(notice,"Start Game")) {
+                menu.rows=9;
+                std::snprintf(label[8],48,"%s",notice);
             }
         }
-        menu.rows=title ? 0 : 8;
-        auto &label=menu.labels;
-        std::snprintf(label[0],32,"%s",names[game.mode]);
-        std::snprintf(label[1],32,"%s",game.maps[game.map].name);
-        std::snprintf(label[2],32,"Players     %u",game.players);
-        std::snprintf(label[3],32,"Bots     %u",game.bots);
-        if (game.mode==6) std::snprintf(label[3],32,"Enemies     Waves");
-        std::snprintf(label[4],32,"Minutes     %u",game.minutes);
-        std::snprintf(label[5],32,"Score Limit     %u",game.limit);
-        std::snprintf(label[6],32,"Radar     %s",game.radar ? "On" : "Off");
-        if (game.mode==8) {
-            const auto &c=game.scenario;
-            std::snprintf(label[1],sizeof label[1],"%s",c.title);
-            std::snprintf(label[2],32,"%s",names[c.mode]);
-            std::snprintf(label[3],32,"Opponents and allies  %u",unsigned(c.count-1));
-            char value[32];
-            c.format(value,sizeof value,c.score().target);
-            std::snprintf(label[4],32,"Target  %s",value);
-            if (game.story.challengePassed(game.challenge)) {
-                c.format(value,sizeof value,game.story.challengeBest(game.challenge));
-                std::snprintf(label[5],32,"Best  %s",value);
-            } else std::snprintf(label[5],32,"Not completed");
-            std::snprintf(label[6],32,"Hold Y for briefing");
-            menu.brief=(pads.get(owner).held&Y) ? c.brief : nullptr;
-        } else if (game.mode==7) {
-            const auto &s=game.story;
-            const auto &m=s.missions[s.index];
-            constexpr const char *difficulty[]={"Easy","Normal","Hard"};
-            std::snprintf(label[1],32,"%s",m.name);
-            std::snprintf(label[3],32,"Difficulty     %s",difficulty[s.difficulty]);
-            std::snprintf(label[4],32,"Player 1 character     %u",unsigned(m.character[s.lead])+1);
-            std::snprintf(label[5],32,"%s",game.players==1 ? "Solo" : "Co-operative");
-            unsigned ticks=s.best(game.players);
-            if (ticks) std::snprintf(label[6],32,"Best     %u:%02u.%02u",ticks/3600,ticks/60%60,ticks%60*100/60);
-            else std::snprintf(label[6],32,"Not completed");
-        }
-        if (game.mode!=8) menu.brief=nullptr;
-        std::snprintf(label[7],32,"%s",waiting ? "Connect Controllers" : notice);
         setRunPhase("menu",video.nextFrame());
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
     }
@@ -262,6 +346,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
             p.team=1;
         }
         if (!p.autonomous) {
+            controls[i]=game.profiles.controls(i);
             controls[i].port=game.ports[i];
             setup.local[i]={i,p.team,false};
         }
@@ -425,9 +510,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-29-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-30-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-29-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-30-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -462,7 +547,9 @@ int title()
     }
 #endif
     bool first=true;
-    const char *notice=game.story.readProgress() ? "Start Game" : "Save unavailable";
+    const bool storage=game.story.readProgress();
+    const char *notice=storage ? "Start Game" : "Save unavailable";
+    game.profiles.load(storage);
     while (configure(video,game,first,notice)) {
         first=false;
         if (!play(video,mixer,game,notice)) notice="Match failed - retry";

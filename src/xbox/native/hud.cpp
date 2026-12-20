@@ -352,7 +352,33 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 {
     Menu &m=*static_cast<Menu *>(context);
     Canvas b{out,*m.art,*m.fonts,camera.viewport};
-    if (!m.rows) {
+    if (m.seats) {
+        for (unsigned i=0;i<m.seats;++i) {
+            const auto &p=m.panels[i];
+            const int x=m.seats==1 ? 320 : (i%2 ? 480 : 160);
+            const int y=m.seats<=2 ? 58 : (i<2 ? 2 : 114);
+            b.rect(x-156,y,312,108,0x70102038,0x70000814);
+            if (p.highlight>=0) b.rect(x-152,y+2+17*p.highlight,304,17,0x683080c0,0x680c3050);
+            for (int j=0;j<6;++j) {
+                if (p.key>=0 && j>=1 && j<=4) {
+                    for (int k=0;k<10;++k) {
+                        const int n=(j-1)*10+k;
+                        const int cx=x-135+30*k;
+                        if (p.key==n) b.rect(cx-14,y+2+17*j,28,17,0x683080c0,0x680c3050);
+                        char c[]={p.lines[j][k],0};
+                        b.text(0,n==39 ? "OK" : n==36 ? "_" : c,cx,y+4+17*j,1);
+                    }
+                } else if (p.lines[j][0]) b.text(0,p.lines[j],x,y+4+17*j,1);
+            }
+        }
+    } else if (m.available) {
+        constexpr int x[]={75,225,365,515};
+        b.text(0,"Players",320,100,1);
+        for (unsigned i=0;i<m.available;++i) {
+            if (m.row==i) b.rect(x[i]-46,181,92,22,0x683080c0,0x680c3050);
+            b.text(0,m.labels[i],x[i],186,1);
+        }
+    } else if (!m.rows) {
         for (unsigned i=0;i<3;++i) {
             Surface s{};
             if (!m.art->surface(m.logo[i],s)) return false;

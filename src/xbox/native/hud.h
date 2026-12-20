@@ -12,6 +12,11 @@ struct Menu {
     unsigned row, rows;
     char labels[10][48];
     const char *brief=nullptr;
+    unsigned seats=0, available=0;
+    struct Panel {
+        char lines[6][40];
+        int highlight, key;
+    } panels[4];
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);
 };
 struct Hud {
