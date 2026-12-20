@@ -153,9 +153,9 @@ def check_install(stage):
                 if visible != ({0} if parts == 1 else set(range(1, parts))):
                     raise ValueError(f"Missing or unexpected moving part in {model}")
         catalog = levels / "arcade.xar"
-        arenas, = header(catalog, "<4sI", b"XAR6")
+        arenas, = header(catalog, "<4sI", b"XAR7")
         data = catalog.read_bytes()
-        if not 1 <= arenas <= 28 or len(data) != 8+40*arenas+116*9+64*32+101+814:
+        if arenas != 18 or len(data) != 8+44*arenas+116*9+64*32+101+814:
             raise ValueError("Invalid arena or campaign directory")
         weapons, data = data[-814:], data[:-814]
         for name, in struct.iter_unpack("<24s", weapons[:768]):
@@ -167,7 +167,11 @@ def check_install(stage):
             raise ValueError("Invalid weapon set directory")
         bots, data = data[-101:], data[:-101]
         maps = []
-        for n, modes in struct.iter_unpack("<II32x", data[8:8+40*arenas]):
+        for n, modes, kind, key, difficulty, pad in struct.iter_unpack("<II32x4B", data[8:8+44*arenas]):
+            if (not 1 <= n <= 28 or (n, False) in maps or pad or kind not in (1, 2, 3, 4)
+                    or (kind == 2 and (key >= 9 or difficulty != 1))
+                    or (kind != 2 and (key or difficulty))):
+                raise ValueError("Invalid Arcade unlock rule")
             if any(not ((modes >> shift) & 15) for shift in (8, 12, 16, 20)):
                 raise ValueError("Missing team starts")
             maps.append((n, False))
@@ -176,7 +180,7 @@ def check_install(stage):
             level, sites, count, steps = header(waves, "<4s4B", b"XLD1")
             if level != n or not min(sites, count, steps) or waves.stat().st_size != 20+8*sites+12*(count+steps):
                 raise ValueError(f"Invalid Last Stand waves in {waves.name}")
-        for n, first, second in struct.iter_unpack("<H34x40s40s", data[8+40*arenas:-64*32]):
+        for n, first, second in struct.iter_unpack("<H34x40s40s", data[8+44*arenas:-64*32]):
             for line in (first, second):
                 text, _, padding = line.partition(b"\0")
                 if not text or len(text) >= 40 or any(padding) or not all(32 <= c < 127 for c in text):
@@ -378,7 +382,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-52-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-53-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

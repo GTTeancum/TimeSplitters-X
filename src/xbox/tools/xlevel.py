@@ -566,6 +566,36 @@ def challenges(image, target):
             out.write(checks.ljust(40, b"\0"))
 
 
+def arcade_directory(image, arenas):
+    # Convert levelAvail and levelAvailSTORY into regular solo campaign gates.
+    order = image.read("19I", 0x354aa0)
+    story = [image.read("H", 0x32c33a+8*i)[0] for i in range(9)]
+    if order[-1] != 100 or len(arenas) != 18 or set(order[:-1]) != set(arenas):
+        raise ValueError("Unexpected standard Arcade map list")
+    for number in order[:-1]:
+        branch, = image.read("I", 0x3a0ba0+4*(number-2))
+        kind, key, difficulty = 1, 0, 0
+        if branch == 0x224e04:
+            gate, = image.read("I", 0x3a0b30+4*(number-2))
+            if gate in (0x224d94, 0x224da8):
+                address = 0x333728 if gate == 0x224d94 else 0x333738
+                kind, *args = image.read("4I", address)
+                if kind not in (3, 4) or any(args):
+                    raise ValueError("Unexpected Arcade chapter requirement")
+            elif gate != 0x224dbc:
+                raise ValueError("Unknown Arcade story requirement")
+        elif branch in range(0x224e38, 0x224ef9, 24):
+            address = 0x333748+16*((branch-0x224e20)//24)
+            kind, target, compare, ticks = image.read("4I", address)
+            difficulty = target & 0xffff
+            if (kind, difficulty, compare, ticks) != (2, 1, 2, 0):
+                raise ValueError("Unexpected Arcade mission requirement")
+            key = story.index(target >> 16)
+        elif branch != 0x224e18:
+            raise ValueError("Unknown Arcade unlock rule")
+        yield arenas[number]+bytes((kind, key, difficulty, 0))
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
@@ -593,7 +623,7 @@ def build(source, target):
             raise ValueError("Invalid loading notice")
         for line in notice:
             out.write(struct.pack("<128s", line))
-    arenas = []
+    arenas = {}
     missions = set()
     boxes = volumes(source / "PAK/BG.PAK")
     with (source / "PAK/MISC.PAK").open("rb") as f:
@@ -643,11 +673,11 @@ def build(source, target):
                     if not 0 < len(label) < 32 or not all(32 <= b < 127 for b in label):
                         raise ValueError("Invalid arcade arena name")
                     modes |= teams[0] << 8 | teams[1] << 16
-                    arenas.append(struct.pack("<II32s", number, modes, label))
+                    arenas[number] = struct.pack("<II32s", number, modes, label)
     challenges(image, target)
     with (target / "arcade.xar").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XAR6", len(arenas)))
-        out.writelines(arenas)
+        out.write(struct.pack("<4sI", b"XAR7", len(arenas)))
+        out.writelines(arcade_directory(image, arenas))
         order = []
         for index in range(9):
             title, number, first, second = image.read("4H", 0x32c338+8*index)

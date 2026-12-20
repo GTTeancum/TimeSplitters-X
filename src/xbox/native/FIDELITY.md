@@ -468,7 +468,27 @@ Check fast fire, hand changes, pump timing, Colt reloads after movement,
 floor contact, lighting, visibility and busy split-screen frame costs.
 No emulator or hardware evidence is available for this build.
 
-Build 52 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVJ level files.
+## Arcade progression and reward notices in build 53
+
+Earlier builds offered every standard arena immediately in conversion order.
+The converter reads the Arcade list and resolves levelAvail and levelAvailSTORY
+into native solo record requirements. Tomb, Chinese and Cyberden start open.
+Finishing each of the first two groups of three missions opens that group's
+three Story maps. Each solo Normal or Hard clear also opens a separate arena.
+The map and mode selectors skip unavailable combinations. The Game Type menu
+hides Challenge until a solo Spaceways clear.
+
+Story and Challenge wins compare availability before and after recording the
+result. New maps, bot sets, bots, characters, Challenge Mode and the Brick
+queue for display on return to setup, including after retries. The availability
+log reports totals and new rewards. Save errors remain on the results screen.
+Notices use native text and a two-second timer with A to advance. Original
+animation, precise button timing, cheats, credits and custom maps remain open.
+Check notices, mode navigation, reconnect, retries, failed saves and reloads
+during the integrated playthrough. Only the Xbox cross-build and offline
+catalog checks have been performed.
+
+Build 53 requires the XFE2 version of front.xfe, an XAR7 arcade directory and XLVJ level files.
 XLVI lacks ordinary case records.
 XLVH lacks the shotgun shell record.
 XLVG lacks rotation pivots.

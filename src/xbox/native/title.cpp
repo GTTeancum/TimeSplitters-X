@@ -12,7 +12,7 @@
 
 namespace tsx {
 namespace {
-struct Arena { uint32_t number, modes; char name[32]; };
+struct Arena { uint32_t number, modes; char name[32]; uint8_t kind,key,difficulty,pad; };
 struct ModeOptions {
     unsigned minutes=0, score=0;
     bool teams=false, friendly=true, radar=true, killsOnly=false, oneShot=false;
@@ -41,7 +41,7 @@ struct Arcade {
     SignOn profiles;
     Challenge scenario{};
     unsigned challenge=0;
-    Arena maps[28];
+    Arena maps[18];
     Playable cast[64]{};
     struct BotSet { uint8_t kind,key,ids[10]; } presets[8]{};
     uint8_t bonus[5]{};
@@ -115,12 +115,12 @@ struct Arcade {
     bool dashboard=false, retry=false;
     bool read()
     {
-        static_assert(sizeof(Arena)==40 && sizeof(Mission)==116 && sizeof(Playable)==32);
+        static_assert(sizeof(Arena)==44 && sizeof(Mission)==116 && sizeof(Playable)==32);
         auto f=std::fopen("D:\\levels\\arcade.xar","rb");
         if (!f) return false;
         char magic[4];
-        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR6",4) &&
-                std::fread(&count,4,1,f)==1 && count && count<=28 &&
+        bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XAR7",4) &&
+                std::fread(&count,4,1,f)==1 && count==18 &&
                 std::fread(maps,sizeof(Arena),count,f)==count &&
                 std::fread(story.missions,sizeof(Mission),9,f)==9 &&
                 std::fread(cast,sizeof(Playable),64,f)==64 &&
@@ -164,7 +164,11 @@ struct Arcade {
             for (unsigned char c : m.name) if (c && (c<32 || c>126)) return false;
         }
         for (unsigned i=0;i<count;++i) {
-            if (!maps[i].number || maps[i].number>28 || maps[i].name[31]) return false;
+            const auto &m=maps[i];
+            if (!m.number || m.number>28 || !m.name[0] || m.name[31] || m.pad ||
+                !m.kind || m.kind>4 || (m.kind==2 ? m.key>=9 || m.difficulty!=1 : m.key || m.difficulty))
+                return false;
+            for (unsigned j=0;j<i;++j) if (maps[j].number==m.number) return false;
             for (unsigned shift:{8u,16u}) {
                 const auto teams=(maps[i].modes>>shift)&255;
                 if (!(teams&15) || !(teams&240)) return false;
@@ -173,11 +177,49 @@ struct Arcade {
         }
         return scenario.read(challenge) && cycleMap(1,count-1);
     }
+    bool available(unsigned index) const {
+        if (index>=count) return false;
+        const auto &m=maps[index];
+        return story.playable({0,m.kind,m.key,m.difficulty,0,{}});
+    }
+    // Original frontmpgStoreGoodies snapshots availability before rewards.
+    enum { MapStart=2, SetStart=MapStart+18, BotStart=SetStart+8,
+           CharacterStart=BotStart+64, RewardCount=CharacterStart+64 };
+    struct Rewards {
+        bool open[RewardCount]{};
+        unsigned next() const {
+            for (unsigned i=0;i<RewardCount;++i) if (open[i]) return i;
+            return RewardCount;
+        }
+    } pending;
+    Rewards availability() const {
+        Rewards r;
+        r.open[0]=story.challengeUnlocked(0);
+        r.open[1]=story.challengePassed(brickChallenge);
+        for (unsigned i=0;i<count;++i) r.open[MapStart+i]=available(i);
+        for (unsigned i=0;i<8;++i) r.open[SetStart+i]=setAvailable(i);
+        for (unsigned i=0;i<64;++i) {
+            r.open[BotStart+i]=botAvailable(cast[i]);
+            r.open[CharacterStart+i]=story.playable(cast[i]);
+        }
+        return r;
+    }
+    void logAvailability(const Rewards *before=nullptr) {
+        const auto now=availability();
+        unsigned levels=0,added=0;
+        for (unsigned i=0;i<count;++i) levels+=now.open[MapStart+i];
+        if (before) for (unsigned i=0;i<RewardCount;++i)
+            if (!before->open[i] && now.open[i]) { pending.open[i]=true; ++added; }
+        char line[96];
+        int n=std::snprintf(line,sizeof line,"[TS:availability] arcade=%u challenge=%u brick=%u new=%u\n",
+                            levels,unsigned(now.open[0]),unsigned(now.open[1]),added);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    }
     bool cycleMap(int step,unsigned from)
     {
         for (unsigned i=0;i<count;++i) {
             from=(from+count+step)%count;
-            if (maps[from].modes&(1u<<(mode-1))) { map=from; return true; }
+            if (available(from) && (maps[from].modes&(1u<<(mode-1)))) { map=from; return true; }
         }
         return false;
     }
@@ -219,7 +261,7 @@ struct Arcade {
         case 0:
             for (unsigned i=0;i<6;++i) {
                 move(mode,1,6);
-                if ((maps[map].modes&(1u<<(mode-1))) || cycleMap(step,map)) break;
+                if ((available(map) && (maps[map].modes&(1u<<(mode-1)))) || cycleMap(step,map)) break;
             }
             break;
         case 1: cycleMap(step,map); break;
@@ -778,8 +820,9 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     WeaponEditor weapons{};
     RuleEditor rules{};
     LifetimeView history{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo };
-    Page page=title ? Count : Setup;
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies };
+    unsigned reward=game.pending.next(),since=0;
+    Page page=title ? Count : reward<Arcade::RewardCount ? Goodies : Setup;
     bool reconnecting=false;
     unsigned choice=0;
     if (!title && game.mode>6) menu.row=1;
@@ -841,6 +884,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             }
         } else if (!connected || reconnecting) {
             reconnecting=!connected;
+            since=menu.ticks;
             menu.rows=1;
             menu.row=0;
             std::snprintf(label[0],48,"Reconnect Controller");
@@ -853,6 +897,37 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 sound.settings=game.story.av();
                 outputMode.screenX=sound.settings.screenX;
                 audio.musicLevel(.5f*sound.settings.musicGain());
+            }
+        } else if (page==Goodies) {
+            const char *heading=nullptr,*name="";
+            char set[32];
+            if (!reward) heading="Challenge Mode available!";
+            else if (reward==1) heading="The Brick is now available!";
+            else if (reward<Arcade::SetStart) {
+                heading="New Arcade level available!";
+                name=game.maps[reward-Arcade::MapStart].name;
+            } else if (reward<Arcade::BotStart) {
+                heading="New Arcade Bot Set available!";
+                std::snprintf(set,sizeof set,"Preset Bots   %u",reward-Arcade::SetStart+1);
+                name=set;
+            } else if (reward<Arcade::CharacterStart) {
+                heading="New Arcade Bot available!";
+                name=game.cast[reward-Arcade::BotStart].name;
+            } else {
+                heading="New Playable Character available!";
+                name=game.cast[reward-Arcade::CharacterStart].name;
+            }
+            menu.row=0;
+            menu.rows=*name ? 3 : 2;
+            std::snprintf(label[0],48,"%s",heading);
+            if (*name) std::snprintf(label[1],48,"%s",name);
+            std::snprintf(label[menu.rows-1],48,"A Continue");
+            if (menu.ticks-since>=120 || ((key&A) && menu.ticks>since+1)) {
+                game.pending.open[reward]=false;
+                reward=game.pending.next();
+                since=menu.ticks;
+                if (reward==Arcade::RewardCount) { page=Setup; menu.row=1; }
+                continue;
             }
         } else if (page==SignIn) {
             bool cancel=false;
@@ -912,7 +987,11 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             if (back) { page=Type; continue; }
             history.draw(menu,game,keys);
         } else if (page==Type) {
-            if (key&(Up|Down)) { choice=(choice+((key&Up)?4:1))%5; error=nullptr; }
+            const bool challengeOpen=game.story.challengeUnlocked(0);
+            if (key&(Up|Down)) {
+                do choice=(choice+((key&Up)?4:1))%5; while (choice==2 && !challengeOpen);
+                error=nullptr;
+            }
             if (back) {
                 game.profiles.reset();
                 page=SignIn;
@@ -949,14 +1028,14 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                     logStage("game type confirmed");
                 }
             }
-            menu.row=choice;
-            menu.rows=error ? 6 : 5;
+            menu.row=choice-(!challengeOpen && choice>2);
+            menu.rows=2;
             std::snprintf(label[0],48,"STORY");
             std::snprintf(label[1],48,"ARCADE");
-            std::snprintf(label[2],48,"CHALLENGE");
-            std::snprintf(label[3],48,"View Statistics");
-            std::snprintf(label[4],48,"Audio / Video Options");
-            if (error) std::snprintf(label[5],48,"%s",error);
+            if (challengeOpen) std::snprintf(label[menu.rows++],48,"CHALLENGE");
+            std::snprintf(label[menu.rows++],48,"View Statistics");
+            std::snprintf(label[menu.rows++],48,"Audio / Video Options");
+            if (error) std::snprintf(label[menu.rows++],48,"%s",error);
             if (page==Setup) {
                 menu.row=game.mode>6 ? 1 : 0;
                 continue;
@@ -1431,6 +1510,7 @@ struct Events {
 
 bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool measure=false)
 {
+    if (!measure && game.mode<=6 && !game.available(game.map)) return false;
     MatchSetup setup{};
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
@@ -1640,8 +1720,10 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         if (result==ObjectiveState::ChallengePassed) {
             const bool passed=game.story.challengePassed(game.challenge);
             const int previous=game.story.challengeBest(game.challenge);
+            const auto before=game.availability();
             const bool saved=game.story.passChallenge(game.challenge,roster.challengeScore(),
                                                       game.scenario.score().compare);
+            game.logAvailability(&before);
             results.saveFailed=!saved;
             results.newBest=saved && (!passed || game.story.challengeBest(game.challenge)!=previous);
             notice=saved ? "Challenge Complete" : "Complete - save failed";
@@ -1653,7 +1735,9 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     if (story) {
         if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
             const unsigned previous=game.story.best(game.players);
+            const auto before=game.availability();
             const bool saved=game.story.complete(game.players,elapsed);
+            game.logAvailability(&before);
             results.saveFailed=!saved;
             results.newBest=saved && (!previous || elapsed<previous);
             notice=saved ? "Mission Complete" : "Complete - save failed";
@@ -1685,9 +1769,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-52-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-53-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-52-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-53-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -1722,6 +1806,7 @@ int title()
 #endif
     bool first=true;
     const bool storage=game.story.readProgress();
+    game.logAvailability();
     const char *notice=storage ? "Start Game" : "Save unavailable";
     outputMode.screenX=game.story.av().screenX;
     logAV(game.story.av(),storage ? "ready" : "unavailable");
