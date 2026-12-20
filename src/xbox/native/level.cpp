@@ -1,4 +1,5 @@
 #include "level.h"
+#include "../xbox_log.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -87,26 +88,35 @@ uint32_t Rules::spawnMask() const
     return (flags&32) && challenge<2 ? 512 : creationMask();
 }
 
-bool Level::open(unsigned number, Rules settings, unsigned budget)
+bool Level::open(unsigned number, Rules settings, unsigned budget,
+                 const MapMaker *map,const MapRoutes *routes)
 {
     static_assert(sizeof(Header)==132 && sizeof(VehicleRoute)==72 && sizeof(VehicleSpan)==76 &&
                   sizeof(Waypoint)==40 && sizeof(Connection)==8 &&
                   sizeof(Start)==12 && sizeof(PropLocation)==108 && sizeof(PickupLocation)==44);
-    if (!number || number>28 || !settings.creationMask()) return false;
+    if (!number || !settings.creationMask() || bool(map)!=bool(routes) ||
+        (map ? number!=100 : number>28)) return false;
     const bool story = settings.mode==7 && number!=1;
-    char path[64];
-    std::snprintf(path,sizeof path,"D:\\levels\\%c%u.xlv",story?'s':'a',number);
-    std::unique_ptr<std::FILE,decltype(&std::fclose)> f(std::fopen(path,"rb"),std::fclose);
-    if (!f || std::fseek(f.get(),0,SEEK_END)) return false;
-    long size = std::ftell(f.get());
-    if (size<long(sizeof(Header)) || unsigned(size)>budget || std::fseek(f.get(),0,SEEK_SET))
-        return false;
     memory.reset();
     header = nullptr;
     located = false;
     bytes = 0;
-    std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[size]);
-    if (!data || std::fread(data.get(),1,size,f.get())!=unsigned(size)) return false;
+    unsigned size=0;
+    std::unique_ptr<uint8_t[]> data;
+    if (map) {
+        if (!assemble(*map,*routes,settings,budget,data,size)) return false;
+    } else {
+        char path[64];
+        std::snprintf(path,sizeof path,"D:\\levels\\%c%u.xlv",story?'s':'a',number);
+        std::unique_ptr<std::FILE,decltype(&std::fclose)> f(std::fopen(path,"rb"),std::fclose);
+        if (!f || std::fseek(f.get(),0,SEEK_END)) return false;
+        long length=std::ftell(f.get());
+        if (length<long(sizeof(Header)) || unsigned(length)>budget || std::fseek(f.get(),0,SEEK_SET))
+            return false;
+        size=unsigned(length);
+        data.reset(new(std::nothrow) uint8_t[size]);
+        if (!data || std::fread(data.get(),1,size,f.get())!=size) return false;
+    }
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==208 && sizeof(ShotgunShell)==80 && sizeof(CartridgeRule)==40 && sizeof(Catalog)==17276);
     if (std::memcmp(h->magic,"XLVK",4) || h->level!=number || h->story!=story || h->sky[47] ||
@@ -246,6 +256,17 @@ bool Level::locate(const World &world)
         Waypoint &w = nodes[i];
         if (!(w.flags&1)) continue;
         const auto surface = world.groundAt({w.position.x,w.position.y+1.25f,w.position.z},0xffff);
+        if (header->level==100 && (w.flags&16) &&
+            (!surface.room || std::fabs(w.position.y-surface.height)>1.25f)) {
+            for (unsigned j=0;j<header->starts;++j) if (starts[j].waypoint==i) {
+                char line[144];
+                int n=std::snprintf(line,sizeof line,
+                    "[TS:mapspawn] start=%u pad=%u room=%u dropCm=%d\n",
+                    j,w.reference,surface.room,surface.room ? int((w.position.y-surface.height)*100) : 0);
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+                break;
+            }
+        }
         if (surface.room) w.position.y = surface.height+0.01f;
     }
     if (rules.barrelBlast()) for (unsigned i=0;i<header->props;++i) {
@@ -473,7 +494,8 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
         } else if (code==-30 || code==-31) id=353;
         else if (code==-32 || code==-33) id=catalog->armour+unsigned(code==-33);
         else return false;
-        if (id<320 || id>384 || count>=capacity || (paired && capacity-count<2)) return false;
+        const bool virtualArmour=header->level==100 && p->category==8 && (id==240 || id==241);
+        if ((!virtualArmour && (id<320 || id>384)) || count>=capacity || (paired && capacity-count<2)) return false;
         const bool small = id>=342 && id<=352;
         float height = p->transform[3], scale = 1;
         if (rules.mode==7 && small) height -= 0.15f;
@@ -490,7 +512,8 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
         }
         const float roll = (rules.mode==7 || p->category==16) && !small ? p->transform[2] : 0;
         auto phase = [&]() { return float(sequence.next()) * (1.f/4294967296.f); };
-        out[count++] = {p,catalog->names[id-320],id,p->category,value,group,amount,
+        const char *asset=virtualArmour ? mapArmour[id-240] : catalog->names[id-320];
+        out[count++] = {p,asset,id,p->category,value,group,amount,
                         height,roll,phase(),scale};
         if (paired) {
             const unsigned bag = 314-code;

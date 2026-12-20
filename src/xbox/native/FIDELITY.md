@@ -1119,3 +1119,30 @@ draws, 2615 regular draws, 1080 reflection vertices and seven panes.
 The previous archive failed the new tile check as expected. Match setup
 still needs to supply the layout, routes, starts and pickups. Edited light
 colors and pulses remain outstanding. No gameplay, visuals or FPS verified.
+
+### Build 82 - Custom Arcade matches
+
+White on Arcade's level selector opens the MapMaker browser. This is an
+Xbox binding chosen for this port. A selects a built-in or saved layout
+and returns to mode selection. Y cancels. Left or Right on the level
+selector resumes standard arenas. Options and character confirmation
+still precede the match. The editor and the browser have separate state.
+
+Match setup passes the selected layout as level 100. lvCreateTileSetSetup
+supplies the start roles, mode masks, pickup categories, heights and
+restore amounts. lvGetPropNum selects the theme's bag and armour models,
+including the two Virtual icons. The installer generates mapplay.xmp and
+checks the equipment catalog against Arcade. The native loader builds
+waypoints and items, applies normal level validation, then passes the
+layout and seals to world loading. The mapplay log records setup totals.
+Keep the build 81 geometry conversion and regenerate the levels directory.
+
+Offline checks on ten templates resolved 130 starts and 232 pickups.
+One start on template 4 (tile type 11, local pad 1025) has a floor four
+units below its authored height. The other 361 placements have a floor
+within 1.25 units in their source tile. Existing ground placement remains
+in effect. The mapspawn log reports missing ground or large adjustments.
+Check that start and disconnected layouts in play. The Xbox cross-build
+and installer checks passed. Map selection, team behavior, placement,
+audio, lighting, memory use and frame rate await runtime verification.
+Edited room lighting and pulses are still outstanding.

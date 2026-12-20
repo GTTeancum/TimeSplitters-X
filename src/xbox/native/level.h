@@ -194,8 +194,12 @@ class Level {
     bool located = false;
     unsigned bytes = 0;
     unsigned startChoice = 0;
+    char mapArmour[2][48]{};
+    bool assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
+                  unsigned budget,std::unique_ptr<uint8_t[]> &data,unsigned &size);
 public:
-    bool open(unsigned number, Rules settings, unsigned budget);
+    bool open(unsigned number, Rules settings, unsigned budget,
+              const MapMaker *map=nullptr,const MapRoutes *routes=nullptr);
     bool locate(const World &world);
     unsigned residentBytes() const { return bytes; }
     unsigned vehicleCount() const { return moving; }

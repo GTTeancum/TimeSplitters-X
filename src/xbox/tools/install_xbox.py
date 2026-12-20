@@ -149,15 +149,20 @@ def check_install(stage):
     """Check the cross-file references the title needs before publishing."""
     levels = stage / "levels"
     music = stage / "music"
+    play = (levels / "mapplay.xmp").read_bytes()
+    if (len(play) != 17444 or struct.unpack_from("<4s2f15I", play) !=
+            (b"XMP1", .5, 1., 324, 333, 335, 334, 337, 240, 356, 354, 358, 358, 241, 357, 355, 359, 359)):
+        raise ValueError("Invalid MapMaker pickup rules")
     points = {}
     with (levels / "mapitems.xmi").open("rb") as catalog:
         if catalog.read(4) != b"XMI1":
             raise ValueError("Missing MapMaker placement catalog")
         limits = struct.unpack("<10I", catalog.read(40))
         groups = []
-        for _ in range(20):
-            name, group, _, _ = struct.unpack("<24sIIi", catalog.read(36))
-            if not name[0] or name[-1] or group >= 10:
+        models = [-1]*5+[-6, -7, -8, -9, -1, -2, -3, -4, -5, -34, -34, -30, -31, -32, -33]
+        for expected in models:
+            name, group, _, model = struct.unpack("<24sIIi", catalog.read(36))
+            if not name[0] or name[-1] or group >= 10 or model != expected:
                 raise ValueError("Invalid MapMaker item type")
             groups.append(group)
         for _ in range(5):
@@ -382,6 +387,9 @@ def check_install(stage):
             if room in (0, 0xffffffff) or name.startswith(b"ob/tile"):
                 graph_sizes[key] = size
         check_tile_graphs(src, entries, graph_sizes, routes)
+        for name, in struct.iter_unpack("<48s", play[72:168]):
+            if (name.rstrip(b"\0"), 0) not in entries:
+                raise ValueError("Missing Virtual armour mesh")
         heads = (levels / "heads.xhd").read_bytes()
         if len(heads) != 4164 or heads[:4] != b"XHD1":
             raise ValueError("Invalid detachable head catalog")
@@ -451,6 +459,9 @@ def check_install(stage):
             if any(not ((modes >> shift) & 15) for shift in (8, 12, 16, 20)):
                 raise ValueError("Missing team starts")
             maps.append((n, False))
+        # All arenas share the equipment catalog after its armour model word.
+        if play[172:] != (levels / f"a{maps[0][0]}.xlv").read_bytes()[-17272:]:
+            raise ValueError("MapMaker equipment catalog differs from Arcade")
         for n in (5, 8, 9, 12):
             waves = levels / f"a{n}.xld"
             level, sites, count, steps = header(waves, "<4s4B", b"XLD1")
@@ -712,10 +723,10 @@ def main():
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr",
+                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-81-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-82-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

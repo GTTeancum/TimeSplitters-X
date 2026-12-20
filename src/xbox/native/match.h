@@ -58,6 +58,7 @@ struct MatchSetup {
     unsigned scoreLimit = 0;
     uint32_t playerStarts = 0, npcStarts = 0;
     const Challenge *scenario = nullptr;
+    const MapMaker *map = nullptr;
 };
 
 class Match {

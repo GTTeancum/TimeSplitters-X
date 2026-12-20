@@ -933,6 +933,19 @@ def build(source, target):
                  for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size))}
         attract_clips(f, files, target)
         mapmaker(image, f, files, target)
+        # lvCreateTileSetSetup and lvGetPropNum use the custom level ID
+        # and choose bag and armour models by tile theme.
+        with (target / "mapplay.xmp").open("wb") as out:
+            out.write(struct.pack("<4s2f", b"XMP1", *image.read("2f", 0x3ae770)))
+            for table in (0x3a1470, 0x3a1490, 0x3a14b0):
+                for pc in image.read("5I", table):
+                    inst, = image.read("I", pc+4)
+                    if inst >> 16 != 0x2402:
+                        raise ValueError("Unexpected tile model selection")
+                    out.write(struct.pack("<I", inst & 65535))
+            for model in (240, 241):
+                out.write(struct.pack("<48s", image.model(model)[2]))
+            out.write(pickup_catalog(image, 100))
         map_routes(image, f, files, target)
         for number in range(1, 29):
             for story in (False, True):

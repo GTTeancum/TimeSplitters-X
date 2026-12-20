@@ -837,7 +837,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 for (int j=0;j<MapMaker::Commands;++j) b.text(1,rows[j],320,84+j*18,1);
             }
         } else {
-            b.text(1,map.notice ? map.notice : !editing ? "Left/Right Map    Up/Down Floor    A Edit    Y Back" :
+            b.text(1,map.notice ? map.notice : map.selecting ? "Left/Right Map    Up/Down Floor    A Select    Y Back" :
+                !editing ? "Left/Right Map    Up/Down Floor    A Edit    Y Back" :
                 placing ? "X Rotate    White/Black Tile    B Cancel" :
                 "A Insert/Move   Black Copy   B Delete   LT/RT Floor",320,190,1);
             if (editing) b.text(1,placing ? "Triggers Floor    A Place" : "White Items   Right Stick Light   Start Options",320,205,1);

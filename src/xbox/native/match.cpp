@@ -1,4 +1,5 @@
 #include "match.h"
+#include "map_routes.h"
 #include "../xbox_log.h"
 #include <algorithm>
 #include <cmath>
@@ -231,7 +232,16 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     bases.reset();
     intactBarrels = baseCount = propCount = pickupCount = capacity = 0;
     bagCount = bagDelay = 0;
-    if (!level.open(setup.number,setup.rules,setup.levelBudget)) return false;
+    std::unique_ptr<MapRoutes> layout;
+    if (setup.map) {
+        layout.reset(new(std::nothrow) MapRoutes);
+        if (!layout || !layout->build(*setup.map)) return false;
+    }
+    if (!level.open(setup.number,setup.rules,setup.levelBudget,setup.map,layout.get())) return false;
+    if (layout) {
+        layout->nodes.reset();
+        layout->arcs.reset();
+    }
     Random sequence = rng;
     const unsigned maxItems = level.pickupCount()*2;
     pickups.reset(new(std::nothrow) Pickup[maxItems]);
@@ -351,7 +361,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         art=withIcon.get();
     }
     if (!world.loadAfterFence(level.background(),list.get(),models,art,
-                              artCount,limits,level.sky(),setup.players,setup.rules.cheats&Rules::Paintball)) return false;
+                              artCount,limits,level.sky(),setup.players,setup.rules.cheats&Rules::Paintball,
+                              setup.map,layout.get())) return false;
+    layout.reset();
     withIcon.reset();
     list.reset();
     constexpr char loadObjects[]="[TS:load] stage=placements\n";

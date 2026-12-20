@@ -47,7 +47,7 @@ struct MapMaker {
     bool moving=false, dirty=false, canUndo=false, occupied[10]{};
     const char *notice=nullptr;
     Tile ghost{};
-    bool valid=false;
+    bool valid=false,selecting=false;
     static unsigned modes(const Layout &layout);
     unsigned cost(const Layout &layout) const;
     bool fits(const Layout &layout,const Tile &tile,int skip) const;

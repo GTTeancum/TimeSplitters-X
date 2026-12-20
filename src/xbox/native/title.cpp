@@ -69,7 +69,23 @@ struct Arcade {
     SignOn profiles;
     Challenge scenario{};
     unsigned challenge=0;
-    Arena maps[18];
+    Arena maps[18],customArena{};
+    std::unique_ptr<MapMaker> custom;
+    const Arena &arena() const { return custom ? customArena : maps[map]; }
+    void selectLayout(std::unique_ptr<MapMaker> &maker) {
+        const auto &m=maker->active;
+        unsigned starts=0,bases=0;
+        for (unsigned i=0;i<m.info.items;++i) {
+            const unsigned k=m.items[i].kind;
+            if (k>=1 && k<=4) starts|=1u<<(k-1);
+            if (k>=5 && k<=8) bases|=1u<<(k-5);
+        }
+        const unsigned teams=starts&bases;
+        customArena={100,m.info.modes|(teams*0x111100u)};
+        std::snprintf(customArena.name,sizeof customArena.name,"%s",m.info.name);
+        custom.swap(maker);
+        maker.reset();
+    }
     Playable cast[64]{};
     struct BotSet { uint8_t kind,key,ids[10]; } presets[8]{};
     uint8_t bonus[5]{};
@@ -110,7 +126,7 @@ struct Arcade {
         if (mode==4) return bot ? 6 : 2;
         if (mode!=2 && mode!=5) return 30;
         const unsigned shift=(mode==2 ? 8 : 16)+(bot ? 4 : 0);
-        return ((maps[map].modes>>shift)&15)<<1;
+        return ((arena().modes>>shift)&15)<<1;
     }
     unsigned moveTeam(unsigned team,bool left) const {
         for (unsigned i=0;i<4;++i) {
@@ -271,7 +287,7 @@ struct Arcade {
         unsigned size=0;
         for (unsigned id:{3u,1u,2u,5u,4u,6u}) {
             if (id==6 && players>2) continue;
-            if (maps[map].modes&(1u<<(id-1))) choices[size++]=id;
+            if (arena().modes&(1u<<(id-1))) choices[size++]=id;
         }
         return size;
     }
@@ -1074,7 +1090,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         menu.heading=nullptr;
         switch (page) {
         case SignIn: menu.heading="Sign On"; break;
-        case Maps: menu.heading="MapMaker"; break;
+        case Maps: menu.heading=maker->selecting ? "Select Map" : "MapMaker"; break;
         case Type: menu.heading="Select Game Type"; break;
         case Setup: menu.heading=game.mode==8 ? "Select Challenge" : "Select Level"; break;
         case Cheats: menu.heading="CHEATS"; break;
@@ -1279,9 +1295,19 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.credits=credits.get();
             menu.creditTicks=menu.ticks-creditsOpened;
         } else if (page==Maps) {
-            if (!maker->update(key)) {
+            if (maker->selecting && (key&A) && !back) {
+                if (!maker->active.info.count) {
+                    maker->notice="Place a tile first";
+                } else {
+                    game.selectLayout(maker);
+                    arenaRow=0;
+                    page=Setup;
+                    error=nullptr;
+                    continue;
+                }
+            } else if (!maker->update(key)) {
+                page=maker->selecting ? Setup : Type;
                 maker.reset();
-                page=Type;
                 continue;
             }
             menu.maker=maker.get();
@@ -1451,11 +1477,24 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             if (back) {
                 page=Type;
                 choice=1;
+                game.custom.reset();
                 error=nullptr;
                 continue;
             }
-            if (key&(Left|Right)) {
+            if (key&White) {
+                maker.reset(new(std::nothrow) MapMaker);
+                if (maker && maker->open()) {
+                    if (game.custom && !maker->load(game.custom->selected))
+                        maker->notice="Previous map unavailable";
+                    maker->selecting=true;
+                    page=Maps;
+                    continue;
+                }
+                maker.reset();
+                error="Map load failed";
+            } else if (key&(Left|Right)) {
                 const auto previous=game.map;
+                game.custom.reset();
                 if (!game.cycleMap(key&Left ? -1 : 1,game.map)) return false;
                 if (previous!=game.map) error=nullptr;
             }
@@ -1472,7 +1511,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 char report[112];
                 const int n=std::snprintf(report,sizeof report,
                     "[TS:arcade] level=%u mode=%u players=%u choices=%u\n",
-                    game.maps[game.map].number,game.mode,game.players,size);
+                    game.arena().number,game.mode,game.players,size);
                 if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
                 continue;
             }
@@ -1480,10 +1519,10 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.rows=size+2;
             menu.selector=0;
             menu.previous=menu.next=true;
-            std::snprintf(label[0],48,"%s",game.maps[game.map].name);
+            std::snprintf(label[0],48,"%s",game.arena().name);
             for (unsigned i=0;i<size;++i) std::snprintf(label[i+1],48,"%s",game.modeName(modes[i]));
             std::snprintf(label[size+1],48,"%s",error ? error :
-                std::strcmp(notice,"Start Game") ? notice : "A Select    Y Back");
+                std::strcmp(notice,"Start Game") ? notice : "A Select    White Load Map    Y Back");
         }
         if (page==Setup && game.mode!=8 && !reconnectPanel &&
             (game.availableCheats()&Arcade::supported) && menu.rows<10 && menu.rows) {
@@ -1979,13 +2018,14 @@ struct TitleDemo {
 bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool measure=false,
           const TitleDemo *demo=nullptr)
 {
-    if (!measure && !demo && game.mode<=6 && !game.available(game.map)) return false;
+    if (!measure && !demo && game.mode<=6 && !game.custom && !game.available(game.map)) return false;
     MatchSetup setup{};
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
     const auto &options=game.options[game.mode];
     const bool teams=options.teams || story;
-    setup.number=story ? mission.number : game.maps[game.map].number;
+    if (!measure && !demo && game.mode<=5) setup.map=game.custom.get();
+    setup.number=story ? mission.number : setup.map ? 100 : game.maps[game.map].number;
     setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
                  story ? 1u : (measure || demo) ? 2u : game.flags()};
     setup.rules.cheats=measure ? 0 : game.activeCheats();
@@ -2268,9 +2308,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-81-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-82-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-81-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-82-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
