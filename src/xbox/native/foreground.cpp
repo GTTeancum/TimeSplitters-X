@@ -10,11 +10,9 @@ constexpr float radians=.017453292519943295f;
 // Bound both hands before drawing either. The foreground lens looks down
 // -Z from the origin. With positive W, the projected box lies inside the
 // projected corner extrema. Keep the entire player window at the near plane.
-Clip handRegion(const Camera &camera,const LocalBounds &box,const Matrix &rotation,
-                const Float4 *origins,unsigned hands)
+Clip handRegion(const Camera &camera,const LocalBounds &box,const Matrix *poses,unsigned hands)
 {
     const auto &v=camera.view;
-    const auto *r=rotation.rows;
     const auto *m=v.projectionView.rows;
     const Clip full=camera.viewport;
     Clip region={full.right,full.bottom,full.left,full.top};
@@ -23,7 +21,8 @@ Clip handRegion(const Camera &camera,const LocalBounds &box,const Matrix &rotati
         const float y=i&2 ? box.maxY : box.minY;
         const float z=i&4 ? box.maxZ : box.minZ;
         for (unsigned h=0;h<hands;++h) {
-            const auto t=origins[h];
+            const auto *r=poses[h].rows;
+            const auto t=r[3];
             const float w=-(x*r[0].z+y*r[1].z+z*r[2].z+t.z);
             if (!(w>.015f)) return full;
             const float u=(x*r[0].x+y*r[1].x+z*r[2].x+t.x)*m[0].x/w;
@@ -103,11 +102,8 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const float gain=(reduced ? .2f : 1.f)*view.fov*.5f*radians;
     const float turn=180*radians-motion.reticleX*gain*(local==2 ? 2 : 1);
     const float tilt=motion.reticleY*gain;
-    const float c=std::cos(turn),s=std::sin(turn),u=std::cos(tilt),v=std::sin(tilt);
+    const float c=std::cos(turn),s=std::sin(turn);
     Joint root{};
-    root.world={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},{0,0,0,1}}};
-    for (unsigned i=0;i<3;++i)
-        root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
     root.lightDirections.rows[3]={0,0,0,1};
     DrawSource model{mesh,&root,&objects[slot].object.lightColors,nullptr,nullptr,1,layers,{}};
     if (!model.select(0)) return false;
@@ -123,13 +119,27 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     }
     const Visit visit{&model,close.viewport,0};
     if (hands>2) return false;
-    const Float4 origins[]={{offset.x+shiftX,offset.y+shiftY,offset.z,1},
-                            {-offset.x+shiftX,offset.y+shiftY,offset.z,1}};
-    const auto region=handRegion(close,mesh->bounds(),root.world,origins,hands).raster();
+    Matrix poses[2];
+    const float clock=time.level/20.f;
+    for (unsigned hand=0;hand<hands;++hand) {
+        const auto &r=a.action.selected==inv.selected ? a.action.recoil[hand] : HandRecoil{};
+        const float angle=tilt+r.pitch*radians;
+        const float u=std::cos(angle),v=std::sin(angle);
+        const float shake=gear.actions[r.alternate].vibration*r.vibration;
+        const float x=(hand ? -offset.x : offset.x)+shiftX+r.displacement.x*r.drift;
+        const float y=offset.y+shiftY+r.displacement.y*r.drift;
+        const float z=offset.z+r.kick+r.displacement.z*r.drift;
+        poses[hand]={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},
+                      {x+shake*std::sin(clock*1.1f),y+shake*std::sin(clock),
+                       z+shake*std::sin(clock*1.2f),1}}};
+    }
+    const auto region=handRegion(close,mesh->bounds(),poses,hands).raster();
     if (hands && !clearDepth(out,region)) return false;
     if (hands) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
     for (unsigned hand=0;hand<hands;++hand) {
-        root.world.rows[3]=origins[hand];
+        root.world=poses[hand];
+        for (unsigned i=0;i<3;++i)
+            root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
         scene.invalidateState();
         if (!scene.replay(out,visit,0)) return false;
         if (flashLayer) {

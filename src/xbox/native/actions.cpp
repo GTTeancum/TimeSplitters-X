@@ -132,9 +132,23 @@ void Roster::act(unsigned slot)
     if (state.selected!=inv.selected) {
         state.selected = inv.selected;
         state.hand = 0;
+        for (auto &hand:state.recoil) hand={};
+        state.flashes=0;
         state.age[0] = state.age[1] = 65535;
     }
     if (gear.primary<0) return;
+    // gunUpdateParts decays each hand using the mode that fired it, even
+    // if the player releases or changes triggers during recovery.
+    if (player) for (auto &hand:state.recoil) {
+        const auto &mode=gear.actions[hand.alternate];
+        for (unsigned tick=0;tick<time.elapsed;++tick) {
+            hand.kick*=mode.recovery*.9f;
+            hand.pitch*=mode.recovery*.9f;
+            hand.vibration*=mode.vibrationDecay*.9f;
+            hand.drift*=mode.driftDecay*.9f;
+            hand.displacement=add(hand.displacement,hand.velocity,1);
+        }
+    }
     const unsigned group = gear.group;
     unsigned &loaded = inv.loaded[group], &reserve = inv.reserve[group];
     const unsigned hands = inv.leftAvailable ? gear.hands : 1;
@@ -230,6 +244,21 @@ void Roster::act(unsigned slot)
     stock -= rule.cost;
     if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
+    if (player) {
+        // playerFireShots applies the impulse only after a successful shot.
+        auto &r=state.recoil[hand];
+        r.alternate=alternate;
+        r.kick=rule.kick;
+        r.pitch=-200.f*rule.kick*rule.lift;
+        r.vibration=1;
+        if (r.drift<.05f) {
+            auto &random=session.sequence();
+            r.displacement={};
+            r.velocity={(unit(random)-.5f)*rule.drift,(unit(random)-.5f)*rule.drift,
+                        unit(random)*.7f*rule.drift};
+            r.drift=1;
+        }
+    }
     emit(slot,p,dir,rule,alternate);
 }
 

@@ -101,9 +101,15 @@ struct Hit {
     bool blast = false, fromBehind = false;
 };
 
+struct HandRecoil {
+    float kick=0, pitch=0, vibration=0, drift=0;
+    Point displacement{}, velocity{};
+    bool alternate=false;
+};
 struct ActionState {
     unsigned selected = 0, target = ~0u, reaction = 0;
     unsigned age[2]{}, hand = 0;
+    HandRecoil recoil[2]{};
     unsigned flashes=0;
     bool aiming = false;
 };

@@ -87,6 +87,7 @@ struct ActionRule {
     uint16_t kind, pressTicks, repeatTicks, cost;
     float power, speed, scatter, delay;
     uint16_t cue, poseFlags;
+    float kick, lift, recovery, vibration, vibrationDecay, drift, driftDecay;
     static constexpr bool attached(unsigned type) { return type>=14 && type<=16; }
     static constexpr unsigned pieces(unsigned type) { return type==16 ? 3 : type==15 ? 2 : 1; }
     static constexpr bool timedThrow(unsigned type) { return type==17 || type==18; }

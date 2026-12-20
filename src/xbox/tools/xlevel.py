@@ -112,7 +112,7 @@ def pickup_catalog(image, number):
         rank, left, right = image.read("3h", 0x3690f8+8*i)
         catalog.extend(struct.pack("<Hh", rank, right))
         if right < 0:
-            catalog.extend(bytes(60))
+            catalog.extend(bytes(116))
             continue
         base = 0x366218+400*right
         pose_flags = image.read("I", base+28)[0] & 2
@@ -123,6 +123,11 @@ def pickup_catalog(image, number):
                 image.read("IiII5f2Ii", base+offset))
             catalog.extend(struct.pack("<4H4f2H", kind, press, repeat, cost,
                                        power, speed, scatter, delay, cue, pose_flags))
+            # Each fire mode owns a distinct camera-space impulse and decay.
+            recoil = image.read("ff4xf", base+offset+56) + image.read("4f", base+offset+88)
+            if not all(0 <= value <= 1 for value in recoil):
+                raise ValueError("Invalid weapon motion coefficients")
+            catalog.extend(struct.pack("<7f", *recoil))
     # Store camera-space placement with the Xbox model key. The two hands
     # share a mesh and reflect the lateral displacement about the view axis.
     for i in range(33):
@@ -400,7 +405,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVC", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVD", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)
