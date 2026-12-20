@@ -62,6 +62,46 @@ def header(path, layout, magic):
     return struct.unpack(layout, raw)[1:]
 
 
+def check_tile_graphs(src, entries, sizes, routes):
+    for tile in range(21):
+        count, = struct.unpack_from("<I", routes, 4+44*tile)
+        doors = []
+        for i in range(count):
+            side, x, z, floor, span = struct.unpack_from("<5B", routes, 8+44*tile+5*i)
+            nx, nz = ((0, 1), (-1, 0), (0, -1), (1, 0))[side-1]
+            width = (5*span-1) / 2
+            cx, cz = 5*x+2.5*span*abs(nz), 5*z+2.5*span*abs(nx)
+            doors.append((nx, 0, nz, cx-width*abs(nz), 4*floor, cz-width*abs(nx),
+                          cx+width*abs(nz), 4*floor+3, cz+width*abs(nx)))
+        for theme in range(1, 6):
+            name = f"ob/tile{theme}_{tile+1}/tile{theme}_{tile+1}.raw".encode()
+            if (name, 0) not in sizes or (name, 0xffffffff) not in entries:
+                raise ValueError(f"Missing room graph or collision for {name}")
+            src.seek(entries[name, 0])
+            graph = src.read(sizes[name, 0])
+            magic, rooms, links, portals = struct.unpack_from("<4s3I", graph)
+            start = 48+32*rooms+4*links
+            if (magic != b"XRG3" or not 1 <= rooms <= 32 or not 1 <= portals <= 128
+                    or start+52*portals > len(graph)
+                    or any((name, r+1) not in entries for r in range(rooms))):
+                raise ValueError(f"Invalid room data for {name}")
+            pending = doors.copy()
+            for index in range(portals):
+                a, b, nx, ny, nz, _, n, _, *bounds = struct.unpack_from(
+                    "<ii3fIHH6f", graph, start+52*index)
+                if a != -1:
+                    continue
+                face = (nx, ny, nz, *bounds)
+                # Each half of a join must stay within half the runtime tolerance.
+                match = next((door for door in pending if all(
+                    abs(p-q) < .005 for p, q in zip(face, door))), None)
+                if not match or n != 4 or not 1 <= b <= rooms:
+                    raise ValueError(f"Unexpected external portal for {name}")
+                pending.remove(match)
+            if pending:
+                raise ValueError(f"Missing doorway for {name}")
+
+
 def check_install(stage):
     """Check the cross-file references the title needs before publishing."""
     levels = stage / "levels"
@@ -298,6 +338,7 @@ def check_install(stage):
             entries[key] = pos
             if room == 0:
                 graph_sizes[key] = size
+        check_tile_graphs(src, entries, graph_sizes, routes)
         heads = (levels / "heads.xhd").read_bytes()
         if len(heads) != 4164 or heads[:4] != b"XHD1":
             raise ValueError("Invalid detachable head catalog")
@@ -631,7 +672,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-78-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-79-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

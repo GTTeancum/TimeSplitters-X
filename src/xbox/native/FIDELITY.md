@@ -1052,3 +1052,26 @@ reached 1/4 rooms and 9/36 items. Preserve disconnected layouts and check
 spawn behavior on each island. This analysis cannot prove runtime routes.
 The game still needs to consume the graph together with assembled room
 geometry, collision, spawn and item setup. No custom match was launched.
+
+### Build 79 - MapMaker room and visibility assembly
+
+Check Routes now compiles the active layout into the native room graph.
+Navigation and room placement use one quarter-turn transform. Rooms retain
+their local link ordering. Opposing doorway polygons share one portal, and
+unpaired openings retain the exterior sentinel. Room bounds, portal vertices,
+normals and static light positions rotate into world space. The light lookup
+uses the fixed-level strip format and 300-source limit. Timesplitters.log
+records assembled room, portal, join, seal and light counts.
+
+Offline checks matched the installed graphs to all 105 converted tile
+variants and checked 440 exterior openings against the door catalog. Across
+the ten layouts in each of five themes, an independent layout reconstruction
+found 318 pairs and 211 unpaired openings per theme, matching saved seal
+counts. The installer now checks door bounds and normals, room mesh entries
+and collision entry presence. The manual Xbox cross-build and install checks
+passed. This does not verify execution on the console or in an emulator.
+
+The editor discards this graph after validation. Custom gameplay still needs
+to retain it, assemble collision and wall caps, place room meshes, apply
+edited lighting and connect match setup, spawns and items. No new timing
+or visual result is available.

@@ -4,6 +4,14 @@
 
 namespace tsx {
 // Storage has the same layout used by the fixed-level navigation system.
+struct TileTransform {
+    Point origin;
+    unsigned rotation;
+    TileTransform(const MapMaker &map,unsigned index);
+    Point direction(Point p) const;
+    Point point(Point p) const;
+    void bounds(Point &low,Point &high) const;
+};
 struct MapRoutes {
     std::unique_ptr<Waypoint[]> nodes;
     std::unique_ptr<Connection[]> arcs;

@@ -116,7 +116,7 @@ bool MapRoutes::build(const MapMaker &map)
         const auto &t=m.tiles[i];
         const auto &e=entries[t.type];
         const auto &src=bank->tiles[t.type];
-        const auto &s=map.shapes[t.type][t.rotation];
+        const TileTransform transform(map,i);
         unsigned span=0;
         for (unsigned j=0;j<e.nodes;++j) {
             const auto &p=src.pads[j];
@@ -128,12 +128,7 @@ bool MapRoutes::build(const MapMaker &map)
             span=std::max(span,1u+p.group);
             auto a=p.position;
             if (!std::isfinite(a.x+a.y+a.z+p.yaw)) return false;
-            switch (t.rotation) {
-            case 1: a={5*s.width-a.z,a.y,a.x}; break;
-            case 2: a={5*s.width-a.x,a.y,5*s.depth-a.z}; break;
-            case 3: a={a.z,a.y,5*s.depth-a.x}; break;
-            }
-            w.position={a.x+5*t.x,a.y+4*t.y,a.z+5*t.z};
+            w.position=transform.point(a);
             w.yaw=p.yaw-90*t.rotation;
             if (w.yaw<0) w.yaw+=360;
             if (p.mask && !(p.mask&seals[i])) {
@@ -234,6 +229,9 @@ bool MapRoutes::inspect(MapMaker &map) const
     std::unique_ptr<uint16_t[]> queue(new(std::nothrow) uint16_t[count]);
     std::unique_ptr<bool[]> seen(new(std::nothrow) bool[count]{});
     if (!queue || !seen || !count) return false;
+    MeshArchive archive;
+    Rooms rooms;
+    if (!archive.open() || !rooms.assemble(archive,map,*this)) return false;
     unsigned start=0;
     for (unsigned i=0;i<m.info.items;++i)
         if (m.items[i].kind<=4) { start=itemNode[i]; break; }

@@ -39,6 +39,8 @@ struct VisibilityStats {
     uint64_t cycles;
 };
 
+struct MapMaker;
+struct MapRoutes;
 class Rooms {
     struct Axis { int32_t first; uint32_t count; };
     struct Header {
@@ -76,10 +78,12 @@ class Rooms {
     std::unique_ptr<RoomState[]> state;
     std::unique_ptr<Opening[]> openings;
     unsigned count = 0, portals = 0, views = 0, lengths[4]{}, activeCount=0;
+    bool install(std::unique_ptr<uint8_t[]> &block,unsigned bytes);
     void walk(const Projection &projection,unsigned origin,unsigned mask);
     void include(unsigned id,unsigned view,Clip clip,int depth);
 public:
     bool load(MeshArchive &archive, const char *asset);
+    bool assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &routes);
     unsigned sources() const { return lightCount; }
     const LightStats &lightStats() const { return lighting; }
     const VisibilityStats &visibilityReport() const { return visibilityStats; }

@@ -12,6 +12,11 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     if (!archive.find(asset, 0, loc) || loc.size < sizeof(Header) || loc.size > 1024*1024) return false;
     std::unique_ptr<uint8_t[]> block(new (std::nothrow) uint8_t[loc.size]);
     if (!block || !archive.read(loc, block.get(), loc.size)) return false;
+    return install(block,loc.size);
+}
+
+bool Rooms::install(std::unique_ptr<uint8_t[]> &block,unsigned bytes)
+{
     auto *h = reinterpret_cast<Header *>(block.get());
     static_assert(sizeof(Header)==48 && sizeof(Light)==28);
     if (std::memcmp(h->magic, "XRG3", 4) || !h->rooms || h->rooms > 4096 || h->lights>300)
@@ -24,7 +29,7 @@ bool Rooms::load(MeshArchive &archive, const char *asset)
     }
     if (sizeof(Header) + uint64_t(h->rooms)*sizeof(Room) + uint64_t(h->links)*4 +
         uint64_t(h->portals)*sizeof(Portal) + uint64_t(h->points)*sizeof(Point) +
-        uint64_t(h->lights)*sizeof(Light) + maskBytes != loc.size)
+        uint64_t(h->lights)*sizeof(Light) + maskBytes != bytes)
         return false;
     auto *r = reinterpret_cast<Room *>(h+1);
     auto *edge = reinterpret_cast<uint32_t *>(r+h->rooms);
