@@ -16,7 +16,7 @@ struct Rules {
     unsigned mode, difficulty, challenge;
     uint32_t flags;
     uint32_t cheats=0;
-    enum { InfiniteAmmo=8, Paintball=16, GunSounds=32, EnemyRockets=64, EnemyBricks=128 };
+    enum { InfiniteAmmo=8, Paintball=16, GunSounds=32, EnemyRockets=64, EnemyBricks=128, Detachable=0x4000 };
     unsigned enemyChoice(unsigned choice) const {
         if (!choice) return 0;
         return cheats&EnemyRockets ? 11 : cheats&EnemyBricks ? 32 : choice;

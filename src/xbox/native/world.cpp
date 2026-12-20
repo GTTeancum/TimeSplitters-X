@@ -954,8 +954,8 @@ bool World::draw(Commands &out, unsigned camera)
                             return false;
                         continue;
                     }
-                    if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},item.fading ? 0 : layer,
-                                                  item.fading)) return false;
+                    if ((mask&8) && !scene.replay(out,{&item.source,clip,camera},0,true)) return false;
+                    if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},layer)) return false;
                 }
             }
         }

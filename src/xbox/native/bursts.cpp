@@ -213,7 +213,7 @@ bool Roster::advanceThrown(Flight &f)
         }
     } else {
         if (target<count) {
-            damage(target,{f.source,f.power,int(f.kind),region});
+            damage(target,{f.source,f.power,int(f.kind),region,false,false,f.velocity});
             ++actions.contacts;
         }
         const auto n=hit.normal;
@@ -411,6 +411,67 @@ bool Roster::advanceAttachment(Flight &f)
     return true;
 }
 
+void Roster::detach(unsigned slot,Point direction)
+{
+    auto &a=actors[slot];
+    const auto *pose=contactPose(slot);
+    if (!pose || !a.room) return;
+    if (heads.count==headLimit) {
+        heads.first=(heads.first+1)%headLimit;
+        --heads.count;
+        ++heads.evicted;
+    }
+    auto &piece=heads.items[(heads.first+heads.count++)%headLimit];
+    piece={};
+    piece.model=a.headModel;
+    piece.room=a.room;
+    piece.basis=pose[a.contactMesh->rig()[11].output].world;
+    const auto &origin=piece.basis.rows[3];
+    piece.center={origin.x,origin.y,origin.z};
+    const float scale=rules.cheats&1 ? 2.f : rules.cheats&2 ? .5f : 1.f;
+    for (unsigned i=0;i<3;++i) {
+        auto &axis=piece.basis.rows[i];
+        axis.x*=scale; axis.y*=scale; axis.z*=scale;
+    }
+    // headPropTick adds upward bias before normalizing to 12 units/s.
+    direction.y+=.5f;
+    const float length=std::sqrt(dot(direction,direction));
+    piece.velocity=length>.001f ? offset({},direction,.2f/length) : Point{0,.2f,0};
+    piece.spin={15,0,0};
+    a.detached=true;
+    ++heads.spawned;
+    session.effectAt(211,piece.center);
+}
+
+void Roster::tickHeads()
+{
+    auto &world=session.game().environment();
+    for (unsigned i=0;i<heads.count;++i) {
+        auto &h=heads.items[(heads.first+i)%headLimit];
+        if (++h.age>=240 || !h.room || !dot(h.velocity,h.velocity)) continue;
+        const Point before=h.center;
+        auto &v=h.velocity;
+        SegmentHit hit{};
+        if (world.collision().blocked(before,offset(before,v,1),48,&hit)) {
+            ++heads.bounces;
+            h.center=offset(offset(before,v,hit.fraction),hit.normal,.02f);
+            v=offset(v,hit.normal,-2*dot(v,hit.normal));
+            v={v.x*.6f,v.y*.6f,v.z*.6f};
+            if (hit.normal.y>.5f && dot(v,v)<.001f) v={};
+            h.spin={v.z*120,0,-v.x*120};
+        } else {
+            h.center=offset(before,v,1);
+            v={v.x*.98f,(v.y-1.f/120)*.98f,v.z*.98f};
+        }
+        h.rotation=offset(h.rotation,h.spin,1);
+        h.room=uint16_t(world.graph().follow(h.room,before,offset(h.center,before,-1)));
+    }
+    while (heads.count && heads.items[heads.first].age>=240) {
+        heads.first=(heads.first+1)%headLimit;
+        --heads.count;
+    }
+}
+
 void Roster::advanceCase(SpentCase &piece)
 {
     auto &v=piece.velocity;
@@ -451,10 +512,7 @@ bool Roster::placeFlights(unsigned &placements)
     // Simulation may compact the pool several times before a display.
     // Publish stable pose and clip addresses only after the final tick.
     unsigned used=0;
-    for (unsigned i=0;i<cases.count;++i) {
-        const auto &piece=cases.items[(cases.first+i)%caseLimit];
-        if (!piece.room) continue;
-        auto &entry=flightPoses[used++];
+    auto transformFor=[](const auto &piece) {
         const auto turn=propPose(piece.center,piece.rotation);
         Matrix transform=turn;
         for (unsigned j=0;j<3;++j) {
@@ -464,8 +522,24 @@ bool Roster::placeFlights(unsigned &placements)
                                axis.x*b[0].y+axis.y*b[1].y+axis.z*b[2].y,
                                axis.x*b[0].z+axis.y*b[1].z+axis.z*b[2].z,0};
         }
+        return transform;
+    };
+    for (unsigned i=0;i<heads.count;++i) {
+        const auto &piece=heads.items[(heads.first+i)%headLimit];
+        if (!piece.room) continue;
+        auto &entry=flightPoses[used++];
+        if (!session.game().placeRigid(objects[placements],entry.pose,entry.windows,
+                                       piece.room,piece.model,transformFor(piece))) return false;
+        if (piece.age>180) entry.pose.root.world.rows[3].w=(240-piece.age)/60.f;
+        ++placements;
+        ++heads.draws;
+    }
+    for (unsigned i=0;i<cases.count;++i) {
+        const auto &piece=cases.items[(cases.first+i)%caseLimit];
+        if (!piece.room) continue;
+        auto &entry=flightPoses[used++];
         if (!session.game().placeCase(objects[placements],entry.pose,entry.windows,
-                                      piece.room,piece.model,transform)) return false;
+                                      piece.room,piece.model,transformFor(piece))) return false;
         ++placements;
         ++cases.placements;
     }

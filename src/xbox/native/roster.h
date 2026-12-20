@@ -48,7 +48,7 @@ struct StoryWave {
         uint8_t options, simultaneous, total, nearDistance, farDistance, flags;
         float delay;
     } data;
-    unsigned model=0, clipOffset=0, spawned=0, alive=0;
+    unsigned model=0, clipOffset=0, spawned=0, alive=0, headModel=~0u;
     float scale=1, remaining=0;
     bool activated=false;
 };
@@ -59,7 +59,7 @@ struct LastStand {
         uint16_t waypoint;
         uint8_t group,character,alternate,choice,hunter,pad;
     };
-    struct Model { unsigned model,clipOffset; float scale; };
+    struct Model { unsigned model,clipOffset; float scale; unsigned headModel=~0u; };
     struct Wave { float delay,reference; uint16_t first; uint8_t count,repeats; };
     struct Batch { uint8_t amount,group,target,pad; float spacing,pause; };
     struct Header {
@@ -100,6 +100,7 @@ struct Hit {
     int animationClass = 0;
     unsigned part = 0;
     bool blast = false, fromBehind = false;
+    Point direction{};
 };
 
 struct HandRecoil {
@@ -218,7 +219,8 @@ struct Character {
     float recoveryThreshold = 0, protectionSeconds = 0;
     int nextWaypoint = -1;
     uint16_t room = 0;
-    bool active = true, falling = false;
+    bool active = true, falling = false, detached=false;
+    unsigned headModel=~0u;
     unsigned patrolStep=0, storyTarget=~0u;
     bool holdPost=false, patrolled=false, triggered=false, alerted=false;
     int wave=-1;
@@ -279,7 +281,20 @@ class Roster {
     Standings standings{};
     static constexpr unsigned flightLimit=Effects::flightLimit;
     static constexpr unsigned caseLimit=10;
-    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16)+caseLimit;
+    static constexpr unsigned headLimit=16;
+    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16)+caseLimit+headLimit;
+    struct Detached {
+        Matrix basis;
+        Point center,velocity,rotation,spin;
+        unsigned age,model;
+        uint16_t room;
+    };
+    struct HeadPool {
+        Detached items[headLimit]{};
+        unsigned first=0,count=0,spawned=0,evicted=0,bounces=0,draws=0;
+    } heads;
+    void detach(unsigned slot,Point direction);
+    void tickHeads();
     struct SpentCase {
         Matrix basis;
         Point center,velocity,rotation,spin;

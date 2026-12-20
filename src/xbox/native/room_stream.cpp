@@ -316,9 +316,10 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
         passes[layer]=source.ranges[layer]->count ? 1 : 0;
     fading=object.rigid && object.actorClips && object.rigid->root.world.rows[3].w<1;
     if (fading) {
-        if (!passes[0] || passes[1]) return false;
+        // A fading prop can also have authored translucent parts. Keep
+        // those draws and move its opaque span to the same pass.
+        if (passes[0]) passes[1]|=8;
         passes[0]=0;
-        passes[1]=1;
     }
     auto *held=object.carried;
     if (held && (!source.actor || held->count>2)) return false;

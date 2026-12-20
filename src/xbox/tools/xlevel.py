@@ -692,6 +692,24 @@ def build(source, target):
             if not 0 < len(name) < 32 or any(c < 32 or c > 126 for c in name):
                 raise ValueError("Invalid cheat name")
             out.write(struct.pack("<4BI32s", modes, kind, key, difficulty, ticks, name))
+    # chrGetChrHeadPropUse maps appearances to rigid prop meshes. The
+    # default permission is a separate test on the original character.
+    normal = image.read("25I", 0x3a89b0)
+    with (target / "heads.xhd").open("xb") as out:
+        out.write(b"XHD1")
+        branches = image.read("73I", 0x3a8880)
+        for i in range(80):
+            branch = branches[i] if i < len(branches) else 0x288694
+            key = b""
+            if branch != 0x288694:
+                if branch not in range(0x288488, 0x288691, 8):
+                    raise ValueError("Unknown head model selection")
+                model, = image.read("H", branch if branch == 0x288690 else branch+4)
+                key = image.model(model)[2]
+                if not key.startswith(b"ob/chrs/") or not key.endswith(b"_head.raw"):
+                    raise ValueError("Invalid head mesh")
+            detachable = 40 <= i <= 64 and normal[i-40] == 0x2886f0
+            out.write(struct.pack("<48sB3x", key, detachable))
     credits(image, target)
     arenas = {}
     missions = set()

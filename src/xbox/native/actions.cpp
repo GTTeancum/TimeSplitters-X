@@ -678,7 +678,7 @@ bool Roster::advanceFlight(Flight &f)
             constexpr float cap[]{0.1f,0.2f,0.4f};
             power = std::min(power,cap[rules.difficulty]);
         }
-        damage(target,{f.source,power,int(f.kind),region,false,rear});
+        damage(target,{f.source,power,int(f.kind),region,false,rear,d});
         return false;
     }
     if (target!=~0u) {
@@ -695,6 +695,7 @@ bool Roster::updateActions()
 {
     sampleFailed = false;
     tickCases();
+    tickHeads();
     // Install every player's swing before any visibility or shot query
     // can sample a target for this simulation tick.
     for (unsigned i=0;i<local;++i) {

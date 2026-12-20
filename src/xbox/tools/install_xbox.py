@@ -162,6 +162,29 @@ def check_install(stage):
             entries[key] = pos
             if room == 0:
                 graph_sizes[key] = size
+        heads = (levels / "heads.xhd").read_bytes()
+        if len(heads) != 4164 or heads[:4] != b"XHD1":
+            raise ValueError("Invalid detachable head catalog")
+        for name, normal in struct.iter_unpack("<48sB3x", heads[4:]):
+            if normal > 1 or name[-1]:
+                raise ValueError("Invalid head record")
+            if not name[0]:
+                continue
+            key = (name.rstrip(b"\0"), 0)
+            if key not in entries:
+                raise ValueError("Missing head prop")
+            src.seek(entries[key])
+            parts, joints, lit, draws = struct.unpack("<4I", src.read(16))
+            if (parts, joints, lit) != (1, 1, 1) or not draws:
+                raise ValueError("Expected a rigid lit head mesh")
+            src.seek(entries[key]+48)
+            for shader, layer, part in struct.iter_unpack("<28xBBH", src.read(draws*32)):
+                if shader != 3 or layer > 1 or part:
+                    raise ValueError("Invalid head draw")
+            bones, = struct.unpack("<I", src.read(4))
+            src.seek(bones*4+24, 1)
+            if src.read(4) != bytes(4):
+                raise ValueError("Expected a rigid head without a contact skin")
         moving = {"rocket1": 1, "grenade1": 1, "grenade2": 1, "brick": 1, "tnt": 1,
                   "remotemine": 1, "timedmine": 3, "proximityminebase": 2,
                   "proximitymineclip": 1, "proximityminemine": 2}
@@ -472,7 +495,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"TSX-NATIVE-63-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"TSX-NATIVE-64-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

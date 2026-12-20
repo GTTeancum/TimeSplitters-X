@@ -61,7 +61,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         !stand.read(setup.number,scenario && setup.rules.challenge==26))) return false;
     if (setup.rules.mode==7 && !loadWaves(setup.number,setup.rules.difficulty)) return false;
     const unsigned capacity=size+(stand.header.sites ? LastStand::limit : waveCount ? 10 : 0);
-    const unsigned modelSlots=size+waveCount+stand.header.sites;
+    const unsigned modelSlots=2*(size+waveCount+stand.header.sites);
     if (capacity>BodyPool::capacity || setup.modelCount>65535-modelSlots ||
         setup.dynamic.instances>65535-capacity-flightPieces ||
         setup.dynamic.links>65535-setup.players*(capacity+flightPieces) ||
@@ -78,6 +78,15 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::memcmp(h.magic,"XRC1",4) || h.entries!=80 ||
         std::fread(table.get(),sizeof(Definition),80,file.get())!=80) return false;
     file.reset();
+    struct HeadModel { char name[48]; uint8_t normal,pad[3]; };
+    static_assert(sizeof(HeadModel)==52);
+    std::unique_ptr<HeadModel[]> headTable(new(std::nothrow) HeadModel[80]);
+    file.reset(std::fopen("D:\\levels\\heads.xhd","rb"));
+    if (!file || !headTable || std::fread(h.magic,4,1,file.get())!=1 ||
+        std::memcmp(h.magic,"XHD1",4) || std::fread(headTable.get(),52,80,file.get())!=80 ||
+        std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+    file.reset();
+    heads={};
     MatchSetup plan = setup;
     constexpr unsigned extraArt=27;
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
@@ -105,7 +114,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     plan.models = models.get();
     local = setup.players;
     bool sets[2]{};
-    auto registerModel=[&](unsigned character,auto &a) {
+    auto registerModel=[&](unsigned character,auto &a,unsigned original,bool npc=true) {
         if (character>=80) return false;
         const auto &def = table[character];
         if (!def.name[0] || def.name[47] || def.female>1 || !(def.scale>0)) return false;
@@ -117,10 +126,23 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
                std::strcmp(models[index].name,def.name))) ++index;
         if (index==plan.modelCount) models[plan.modelCount++] = {def.name,0};
         a.model = index;
+        if (original>=80 || headTable[original].normal>1) return false;
+        const char *head=headTable[character].name;
+        if (head[47]) return false;
+        a.headModel=~0u;
+        if (npc && *head && (headTable[original].normal || (setup.rules.cheats&Rules::Detachable))) {
+            unsigned id=0;
+            while (id<plan.modelCount && (models[id].room || !models[id].name ||
+                   std::strcmp(models[id].name,head))) ++id;
+            if (id==plan.modelCount) models[plan.modelCount++]={head,0};
+            a.headModel=id;
+        }
         return true;
     };
     for (unsigned i=0; i<size; ++i) {
-        if (!registerModel(members[i].character,actors[i]) || members[i].startingChoice>=33 ||
+        const unsigned original=setup.rules.mode==7 && i>=local ?
+                                members[i].post.character : members[i].character;
+        if (!registerModel(members[i].character,actors[i],original,i>=local) || members[i].startingChoice>=33 ||
             !(members[i].runSpeed>0) || !(members[i].acceleration>0) || !(members[i].turnSpeed>0)) return false;
         actors[i].settings=members[i];
         if (i<local) {
@@ -130,14 +152,15 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     }
     for (unsigned i=0;i<waveCount;++i) {
         auto &w=waves[i];
-        w.data.character=setup.rules.enemyCharacter(w.data.character);
+        const unsigned original=w.data.character;
+        w.data.character=setup.rules.enemyCharacter(original);
         w.data.choice=setup.rules.enemyChoice(w.data.choice);
-        if (!registerModel(w.data.character,w)) return false;
+        if (!registerModel(w.data.character,w,original)) return false;
         if (w.data.choice) plan.npcStarts|=1u<<(w.data.choice-1);
     }
     for (unsigned i=0;i<stand.header.sites;++i) {
         const auto &site=stand.sites[i];
-        if (!registerModel(site.character,stand.models[i])) return false;
+        if (!registerModel(site.character,stand.models[i],site.character)) return false;
         if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
     uint16_t ids[96];
@@ -308,6 +331,10 @@ void Roster::report() const
         actions.aimChecks,actions.aimBlocks,actions.aimTicks,actions.assistedShots,
         actions.manualSightShots,hudState.sightViews);
     if (assistBytes>0 && unsigned(assistBytes)<sizeof line) xboxLogWrite(line,unsigned(assistBytes));
+    const int headLog=std::snprintf(line,sizeof line,
+        "[TS:heads] spawned=%u live=%u evicted=%u bounces=%u placements=%u\n",
+        heads.spawned,heads.count,heads.evicted,heads.bounces,heads.draws);
+    if (headLog>0 && unsigned(headLog)<sizeof line) xboxLogWrite(line,unsigned(headLog));
     const auto &marks=scenery.decalReport();
     const int decals=std::snprintf(line,sizeof line,
         "[TS:decals] contacts=%u missed=%u candidates=%u fragments=%u replaced=%u packets=%u replays=%u culled=%u\n",
@@ -807,7 +834,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             !a.pose.evaluate(*mesh,a.sampled,mesh->jointCount)) return false;
         const unsigned mask=!a.active && !a.deathClip ? 0 : i<local ? 15u^(1u<<i) : 15u;
         Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,uint8_t(mask),&a.pose};
-        instance.appearance=uint16_t(rules.cheats&0x2007);
+        instance.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));
         instance.actor=&a.palette;
         instance.actorClips=a.actorClips;
         instance.sampled=a.sampled;

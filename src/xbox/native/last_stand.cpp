@@ -67,6 +67,7 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         auto &a=actors[slot];
         a=Character{};
         a.model=stand.models[id].model;
+        a.headModel=stand.models[id].headModel;
         a.clipOffset=stand.models[id].clipOffset;
         a.scale=stand.models[id].scale;
         a.settings.character=site.character;

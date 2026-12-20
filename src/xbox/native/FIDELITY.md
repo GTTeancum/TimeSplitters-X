@@ -742,3 +742,25 @@ entries, scale groups and texture names against the original data. Both
 64 by 64 textures are in the converted pack. In-game projection, tint,
 fading, glass break timing and overlap remain unverified. All Heads
 Detachable still needs its separate prop and damage behavior.
+
+## TSX-NATIVE-64 - Detachable head props
+
+Reconvert levels for heads.xhd. The installer resolves chrGetChrHeadPropUse
+and the separate default eligibility test in chrGetChrHeadProp. It checks
+the referenced rigid meshes, including their opaque and transparent draws.
+Only eligible NPC models from this match are requested. Story replacements
+use the original character for eligibility and the new appearance for art.
+
+Direct player head contacts on eligible NPCs spawn a separate lit prop at
+the sampled joint, suppress repeat contacts, shrink the head on the body
+and play cue 211. Respawn restores the body. A shared 16-slot pool follows
+room transitions, simulates rebounds and fades over the last second of the
+four-second lifetime. Fading now preserves authored transparent draws.
+The pool size, contact response and spin are native approximations. The
+oldest prop is recycled if all slots are occupied. Monitor [TS:heads].
+
+Cross-built the manual Xbox executable. Checked 80 catalog entries, 66
+distinct rigid meshes, 13 default permissions and the sound bank entry.
+All 15 cheat switches now have native paths. Visibility, collision,
+launch direction, audio timing, fades, scoring and performance still
+need verification in the game. No emulator or console run.

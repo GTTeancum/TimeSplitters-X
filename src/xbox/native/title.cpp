@@ -57,7 +57,7 @@ struct Arcade {
         return mask;
     }
     // Expose only choices with a native gameplay implementation.
-    static constexpr unsigned supported=0x3fff;
+    static constexpr unsigned supported=0x7fff;
     unsigned activeCheats() const { return availableCheats()&enabled&supported; }
     void toggle(unsigned i) {
         const auto bit=1u<<i;
@@ -2086,9 +2086,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-63-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-64-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-63-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-64-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

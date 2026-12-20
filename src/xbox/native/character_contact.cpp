@@ -156,6 +156,7 @@ float Roster::traceActor(unsigned slot, Point origin, Point delta, unsigned &reg
     float nearest = 2;
     for (unsigned i=0; i<mesh.partCount; ++i) {
         const auto &part = mesh.parts()[i];
+        if (object.detached && part.region==2) continue;
         if (!part.count || !overlaps(mesh.shapes()[i],part,object.sampled,origin,delta,
                                      std::min(1.f,nearest),previous)) continue;
         ++actions.parts;

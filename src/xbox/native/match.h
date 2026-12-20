@@ -149,6 +149,8 @@ public:
     const PickupIndex &itemIndex() const { return pickupIndex; }
     uint32_t foregroundChoices() const { return playerChoices; }
     unsigned carriedModel(unsigned choice) const { return choice<33 ? carriedModels[choice] : ~0u; }
+    bool placeRigid(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                    unsigned id,const Matrix &root);
     bool placeCase(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                    unsigned model,const Matrix &root);
     bool placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,

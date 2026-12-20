@@ -32,6 +32,9 @@ bool Roster::damage(unsigned victim, const Hit &hit)
             }
         }
     }
+    // propDamage requires a player attacker and a non-player victim.
+    if (hit.part==2 && !hit.blast && hit.source<local && victim>=local &&
+        !a.detached && a.headModel!=~0u) detach(victim,hit.direction);
     a.lastSource = hit.source;
     float amount=hit.amount;
     // propDamage excludes head contacts and bulletTypeExplosive (8..18).
@@ -123,6 +126,7 @@ bool Roster::respawn(unsigned slot)
     a.pose = {};
     a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
     a.pose.consumeTravel = true;
+    a.detached=false;
     a.active = true;
     ++a.respawns;
     if (player) {

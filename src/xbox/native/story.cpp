@@ -119,6 +119,7 @@ bool Roster::advanceWaves()
         a=Character{};
         a.wave=int(i);
         a.model=w.model;
+        a.headModel=w.headModel;
         a.clipOffset=w.clipOffset;
         a.scale=w.scale;
         auto &settings=a.settings;

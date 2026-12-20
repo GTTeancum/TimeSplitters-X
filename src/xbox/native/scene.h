@@ -150,7 +150,7 @@ struct Prepared {
     uint32_t propFrame=0;
     uint8_t views;
     bool fading;
-    uint8_t passes[2]; // Body, first hand, second hand in submission order.
+    uint8_t passes[2]; // Body, first hand, second hand, fading opaque span.
     bool plan(const Instance &object,SceneStats &stats);
 };
 struct Visit {

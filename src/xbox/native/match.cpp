@@ -173,7 +173,13 @@ bool Match::placeCase(Placement &item,RigidPose &pose,Clip *windows,const uint16
                       unsigned model,const Matrix &root)
 {
     if (!room || !model || model>4) return false;
-    const unsigned id=caseModels[model-1];
+    return placeRigid(item,pose,windows,room,caseModels[model-1],root);
+}
+
+bool Match::placeRigid(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                       unsigned id,const Matrix &root)
+{
+    if (!room) return false;
     const auto *mesh=world.model(id);
     if (!mesh || mesh->jointCount!=1 || mesh->partCount!=1 || *mesh->shapeCount()) return false;
     pose={};
