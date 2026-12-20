@@ -230,7 +230,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     items.reset(new(std::nothrow) Placement[propCount]);
     constexpr unsigned flightCount=sizeof(flightAssets)/sizeof(*flightAssets);
     static_assert(sizeof(flightModels)/sizeof(*flightModels)==flightCount);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+64+flightCount]);
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+65+flightCount]);
     if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -277,6 +277,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         const auto &p=pickups[i];
         if (p.category==2 && p.value && p.value<=32) playerChoices|=1u<<(p.value-1);
     }
+    shellModel=~0u;
     std::fill_n(viewModels,33,~0u);
     std::fill_n(carriedModels,33,~0u);
     std::fill_n(flightModels,flightCount,~0u);
@@ -284,6 +285,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (playerChoices&(1u<<(i-1))) {
             const auto &view=level.viewModel(i);
             viewModels[i]=modelIndex(view.asset);
+            if (level.equipment(i).primary==24 && shellModel==~0u)
+                shellModel=modelIndex(level.shotgunShell().asset);
             if (view.slidePart>=0 || view.articulated()) list[viewModels[i]].separateParts=true;
         }
         if ((playerChoices|setup.npcStarts)&(1u<<(i-1))) {
@@ -317,6 +320,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     list.reset();
     constexpr char loadObjects[]="[TS:load] stage=placements\n";
     xboxLogWrite(loadObjects,sizeof loadObjects-1);
+    if (shellModel!=~0u) {
+        const auto *mesh=shellMesh();
+        if (!mesh || mesh->jointCount!=1 || mesh->partCount!=1 || *mesh->shapeCount()) return false;
+    }
     for (unsigned id:viewModels) if (id!=~0u) {
         const auto *mesh=world.model(id);
         if (!mesh || !mesh->jointCount || mesh->jointCount>16) return false;

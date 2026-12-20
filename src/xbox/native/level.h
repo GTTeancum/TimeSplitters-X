@@ -98,6 +98,11 @@ struct ActionRule {
     }
     bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };
+struct ShotgunShell {
+    char asset[48];
+    Point seats[2];
+    float velocityY,velocityZ;
+};
 struct ViewModel {
     char asset[48]; Point offset; char carried[48];
     int slidePart;
@@ -140,6 +145,7 @@ class Level {
         uint32_t capacity[15];
         uint32_t weaponOrder[33];
         EquipmentRule equipment[33];
+        ShotgunShell shell;
         ViewModel views[33];
     };
     struct Header {
@@ -202,6 +208,7 @@ public:
     unsigned startingChoice() const { return startChoice; }
     unsigned weaponAt(unsigned position) const { return catalog->weaponOrder[position]; }
     const EquipmentRule &equipment(unsigned id) const { return catalog->equipment[id]; }
+    const ShotgunShell &shotgunShell() const { return catalog->shell; }
     const ViewModel &viewModel(unsigned id) const { return catalog->views[id]; }
     bool selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
                      unsigned &count, Random &rng);

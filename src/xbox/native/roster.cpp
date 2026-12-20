@@ -413,6 +413,10 @@ void Roster::report() const
         "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",
         hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
     if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
+    const int shells=std::snprintf(line,sizeof line,
+        "[TS:shells] ejected=%u inserted=%u draws=%u dryClicks=%u\n",
+        foreground.ejected,foreground.inserted,foreground.shellDraws,foreground.dryClicks);
+    if (shells>0 && unsigned(shells)<sizeof line) xboxLogWrite(line,unsigned(shells));
     const int fg=std::snprintf(line,sizeof line,
         "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u rotatingHands=%u openBarrels=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,

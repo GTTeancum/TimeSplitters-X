@@ -164,6 +164,13 @@ def pickup_catalog(image, number):
             if not all(0 <= value <= 1 for value in recoil):
                 raise ValueError("Invalid weapon motion coefficients")
             catalog.extend(struct.pack("<9f", *recoil))
+    # gunReload creates two model 222 shells. updateShotgunReload seats
+    # them at markers 0 and 1 on the same barrel that uses hinge marker 3.
+    shotgun = image.model(image.read("I", 0x366218+400*24)[0])[2]
+    seats = image.pivots[shotgun]
+    velocity_y, velocity_z = image.read("2f", 0x3b47f0-0x73f0)
+    catalog.extend(struct.pack("<48s8f", image.model(222)[2], *seats[0], *seats[1],
+                               velocity_y, velocity_z))
     # Store camera-space placement with the Xbox model key. The two hands
     # share a mesh and reflect the lateral displacement about the view axis.
     for i in range(33):
@@ -470,7 +477,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVH", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVI", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)

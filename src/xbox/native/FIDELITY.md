@@ -424,7 +424,28 @@ trigger changes, split-screen cost and clear bounds on screen. The hand
 motion is still a native approximation. Ejected cases, visible cartridge
 insertion and empty-magazine handling of moving parts remain open.
 
-Build 50 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVH level files.
+## Shotgun shells and empty triggers in build 51
+
+gunReload creates two model 222 cartridges per break-action gun. The XLVI
+catalog adds their mesh name, chamber markers 0 and 1 and the two ejection
+velocity components from gunUpdate. Only maps with a selectable break-action
+gun request this mesh. updateShotgunReload attaches the pair to the barrel,
+releases them in state 11, clears them for state 14 and seats a fresh pair
+in state 12. The native path takes a per-hand pose snapshot at release and
+derives travel from elapsed simulation ticks. The foreground depth bounds
+include the shells. Exact pose timing and occlusion still need visual review.
+
+gunUpdate and gunPlayerFire distinguish a held dry trigger from automatic
+reload or switch on release. Dry attempts now use cue 187 with the six-tick
+minimum and the authored partial slide or lever position. No projectile or
+flash is generated. Check trigger release, paired magazines, insufficient
+alternate ammo, manual reload and the sound in play. The shells log counts
+ejected and inserted pieces, submitted shell models and dry clicks.
+Ordinary spent cases from fireCartridges are separate world objects and
+remain open, as do the visual and performance checks at both resolutions.
+
+Build 51 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVI level files.
+XLVH lacks the shotgun shell record.
 XLVG lacks rotation pivots.
 XLVF lacks moving parts. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

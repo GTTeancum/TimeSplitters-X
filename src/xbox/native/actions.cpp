@@ -324,6 +324,7 @@ void Roster::act(unsigned slot)
     if (player) for (unsigned side=0;side<2;++side) {
         auto &hand=state.recoil[side];
         const auto &mode=gear.actions[hand.alternate];
+        if ((!held && !pressed) || reload) hand.dry=false;
         for (unsigned tick=0;tick<time.elapsed;++tick) {
             if (gear.primary==20) {
                 // The pump travels out and back on authored shot ages.
@@ -331,7 +332,7 @@ void Roster::act(unsigned slot)
                 if (age>=25 && age<33) hand.slide+=view.travel;
                 if (age>37 && age<50) hand.slide-=view.travel;
             } else {
-                hand.slide*=view.decay;
+                if (!hand.dry) hand.slide*=view.decay;
             }
             if (view.pivots[0].part) {
                 hand.spin+=hand.spinSpeed;
@@ -350,7 +351,7 @@ void Roster::act(unsigned slot)
                         angle=l.limit;
                         hand.stage=!i && view.lever[1].speed ? 2 : 0;
                     }
-                } else angle*=l.decay;
+                } else if (!hand.dry) angle*=l.decay;
             }
             hand.kick*=mode.recovery*.9f;
             hand.pitch*=mode.recovery*.9f;
@@ -417,17 +418,26 @@ void Roster::act(unsigned slot)
             auto &motion=state.reload[i];
             if (motion.duration) {
                 busy[i]=true;
+                // Capture the last tipped pose at the simulation boundary,
+                // even if multiple simulation ticks precede this display.
+                if (gear.primary==24 && motion.elapsed==300) releaseShells(slot,i);
                 if (!motion.advance(gear.primary)) ++actions.completedReloads;
+                else if (gear.primary==24 && motion.elapsed==1180) foreground.inserted+=2;
                 else if (gear.primary==24 && motion.elapsed==1320) session.effect(197);
                 continue;
             }
             const bool cycle=state.needsCycle && reserve;
-            const bool fill=capacity && (reload || magazine(i)<rule.cost) &&
-                            reserve && magazine(i)<capacity;
+            // gunUpdate checks an empty magazine on trigger release.
+            // While held, gunPlayerFire requests the refill on a firing tick.
+            const bool attempt=state.age[i]>=(pressed ? rule.pressTicks : rule.repeatTicks);
+            const bool automatic=(!held && !pressed) ? !magazine(i) :
+                                 attempt && magazine(i)<rule.cost && reserve>=rule.cost;
+            const bool fill=capacity && (reload || automatic) && reserve && magazine(i)<capacity;
             if (!cycle && !fill) continue;
             busy[i]=true;
             if (state.age[i]<=delay) continue;
             if (fill) refill(i);
+            state.recoil[i].dry=false;
             ++actions.reloads;
             if (i) ++actions.leftReloads;
             if (cycle) ++actions.cycles;
@@ -459,6 +469,23 @@ void Roster::act(unsigned slot)
             for (unsigned i=0;i<flying;++i)
                 if (flights[i].source==slot && flights[i].kind==14 && flights[i].attachment.linked)
                     return;
+        }
+        if (player && (capacity || stock) && (held || pressed || reload)) {
+            // A dry trigger keeps the gun in hand. Never apply a shot
+            // impulse, spend ammo or show a flash for this contact.
+            if ((!held && !pressed) ||
+                state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
+            auto &r=state.recoil[hand];
+            r.dry=true;
+            if (gear.primary!=8 && gear.primary!=11 && gear.primary!=13)
+                r.slide=.4f*view.travel;
+            if (gear.primary==9 || gear.primary==23) r.lever[0]=view.lever[0].limit;
+            if (state.age[hand]>=6) {
+                session.effect(187);
+                ++foreground.dryClicks;
+                state.age[hand]=0;
+            }
+            return;
         }
         if (!player || !inv.keepEmpty) {
             unsigned best = 0;
@@ -521,6 +548,7 @@ void Roster::act(unsigned slot)
     if (player) {
         // playerFireShots applies the impulse only after a successful shot.
         auto &r=state.recoil[hand];
+        r.dry=false;
         r.alternate=alternate;
         r.kick=rule.kick;
         r.slide=view.travel;

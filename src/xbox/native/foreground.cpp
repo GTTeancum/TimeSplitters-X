@@ -32,6 +32,60 @@ Matrix pivotPose(const Matrix &base,Point pivot,unsigned axis,float degrees,floa
     return result;
 }
 
+// Calculate the same hand transform at a simulation event or display time.
+struct GunFrame {
+    float shiftX,shiftY,tilt,c,s,clock;
+    GunFrame(const PlayerView &view,const Movement &motion,unsigned local,
+             int primary,float stride,unsigned levelTick)
+    {
+        const float phase=stride*360*radians;
+        const auto velocity=motion.momentum;
+        const float swing=.1f*std::sqrt(velocity.x*velocity.x+velocity.z*velocity.z);
+        shiftX=swing*std::sin(phase);
+        shiftY=swing*std::sin(2*phase+45*radians);
+        const bool reduced=(primary>=14 && primary<=18) || primary==25;
+        const float gain=(reduced ? .2f : 1.f)*view.fov*.5f*radians;
+        const float turn=180*radians-motion.reticleX*gain*(local==2 ? 2 : 1);
+        tilt=motion.reticleY*gain;
+        c=std::cos(turn);
+        s=std::sin(turn);
+        clock=levelTick/20.f;
+    }
+    Matrix pose(unsigned hand,Point offset,const EquipmentRule &gear,
+                const HandRecoil &r,const ReloadMotion &reload) const
+    {
+        const float angle=tilt+(r.pitch+reload.pitch)*radians;
+        const float u=std::cos(angle),v=std::sin(angle);
+        const float shake=gear.actions[r.alternate].vibration*r.vibration;
+        const float x=(hand ? -offset.x : offset.x)+shiftX+r.displacement.x*r.drift;
+        const float y=offset.y+shiftY+r.displacement.y*r.drift-reload.drop;
+        const float z=offset.z+r.kick+r.displacement.z*r.drift;
+        Matrix result={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},
+                      {x+shake*std::sin(clock*1.1f),y+shake*std::sin(clock),
+                       z+shake*std::sin(clock*1.2f),1}}};
+        if (reload.roll) {
+            const float roll=(hand ? -reload.roll : reload.roll)*radians;
+            const float cr=std::cos(roll),sr=std::sin(roll);
+            result.rows[0]={c*cr+s*v*sr,u*sr,-s*cr+c*v*sr,0};
+            result.rows[1]={s*v*cr-c*sr,u*cr,c*v*cr+s*sr,0};
+        }
+        return result;
+    }
+};
+
+Matrix seatShell(Matrix barrel,Point seat)
+{
+    auto &t=barrel.rows[3];
+    const float xyz[]={seat.x,seat.y,seat.z};
+    for (unsigned i=0;i<3;++i) {
+        const auto axis=barrel.rows[i];
+        t.x+=axis.x*xyz[i];
+        t.y+=axis.y*xyz[i];
+        t.z+=axis.z*xyz[i];
+    }
+    return barrel;
+}
+
 // Bound both hands before drawing either. The foreground lens looks down
 // -Z from the origin. With positive W, the projected box lies inside the
 // projected corner extrema. Keep the entire player window at the near plane.
@@ -140,6 +194,19 @@ bool Roster::drawPunch(Commands &out,const Camera &camera,unsigned slot)
     return true;
 }
 
+void Roster::releaseShells(unsigned slot,unsigned hand)
+{
+    const auto &state=actors[slot].action;
+    auto &game=session.game();
+    const auto &gear=game.map().equipment(state.selected);
+    const auto &weapon=game.map().viewModel(state.selected);
+    const GunFrame frame(game.local().views[slot],session.motion(slot),local,
+                         gear.primary,foreground.phase[slot],time.level);
+    const auto gun=frame.pose(hand,weapon.offset,gear,state.recoil[hand],state.reload[hand]);
+    foreground.release[slot][hand]=pivotPose(gun,weapon.pivots[1].origin,0,45,0);
+    foreground.ejected+=2;
+}
+
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &a=actors[slot];
@@ -169,16 +236,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const float pitch=(view.pitch+view.pitchOffset)*radians;
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     const Matrix basis{{{-cy,0,sy,0},{-sy*sp,cp,-cy*sp,0},{-sy*cp,-sp,-cy*cp,0},{0,0,0,1}}};
-    const float phase=foreground.phase[slot]*360*radians;
-    const auto velocity=motion.momentum;
-    const float swing=.1f*std::sqrt(velocity.x*velocity.x+velocity.z*velocity.z);
-    const float shiftX=swing*std::sin(phase);
-    const float shiftY=swing*std::sin(2*phase+45*radians);
-    const bool reduced=(gear.primary>=14 && gear.primary<=18) || gear.primary==25;
-    const float gain=(reduced ? .2f : 1.f)*view.fov*.5f*radians;
-    const float turn=180*radians-motion.reticleX*gain*(local==2 ? 2 : 1);
-    const float tilt=motion.reticleY*gain;
-    const float c=std::cos(turn),s=std::sin(turn);
+    const GunFrame frame(view,motion,local,gear.primary,foreground.phase[slot],time.level);
     Joint root{};
     root.lightDirections.rows[3]={0,0,0,1};
     DrawSource model{mesh,&root,&objects[slot].object.lightColors,nullptr,nullptr,1,layers,{}};
@@ -204,7 +262,8 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     }
     float slides[2]{};
     auto bounds=mesh->bounds();
-    const float clock=time.level/20.f;
+    Matrix shells[4];
+    unsigned shellCount=0;
     for (unsigned hand=0;hand<hands;++hand) {
         const auto &r=a.action.selected==inv.selected ? a.action.recoil[hand] : HandRecoil{};
         const auto &reload=a.action.selected==inv.selected ? a.action.reload[hand] : ReloadMotion{};
@@ -214,21 +273,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             bounds.minZ=std::min(bounds.minZ,mesh->bounds().minZ+r.slide);
             bounds.maxZ=std::max(bounds.maxZ,mesh->bounds().maxZ+r.slide);
         }
-        const float angle=tilt+(r.pitch+reload.pitch)*radians;
-        const float u=std::cos(angle),v=std::sin(angle);
-        const float shake=gear.actions[r.alternate].vibration*r.vibration;
-        const float x=(hand ? -offset.x : offset.x)+shiftX+r.displacement.x*r.drift;
-        const float y=offset.y+shiftY+r.displacement.y*r.drift-reload.drop;
-        const float z=offset.z+r.kick+r.displacement.z*r.drift;
-        poses[hand]={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},
-                      {x+shake*std::sin(clock*1.1f),y+shake*std::sin(clock),
-                       z+shake*std::sin(clock*1.2f),1}}};
-        if (reload.roll) {
-            const float roll=(hand ? -reload.roll : reload.roll)*radians;
-            const float cr=std::cos(roll),sr=std::sin(roll);
-            poses[hand].rows[0]={c*cr+s*v*sr,u*sr,-s*cr+c*v*sr,0};
-            poses[hand].rows[1]={s*v*cr-c*sr,u*cr,c*v*cr+s*sr,0};
-        }
+        poses[hand]=frame.pose(hand,offset,gear,r,reload);
         for (unsigned k=0;k<3;++k) {
             const auto &pivot=weapon.pivots[k];
             if (!pivot.part) continue;
@@ -253,8 +298,34 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             rotation[hand][k]=poseCount;
             poses[poseCount++]=pivotPose(poses[hand],pivot.origin,axis,degrees,travel);
         }
+        if (gear.primary==24 && reload.duration) {
+            const auto &shell=game.map().shotgunShell();
+            const auto elapsed=reload.elapsed;
+            // State 11 carries the released pair at constant velocity.
+            // State 14 has empty chambers. State 12 creates a new pair.
+            if (elapsed>=940 && elapsed<1180) continue;
+            const bool loose=elapsed>=320 && elapsed<940;
+            const auto &barrel=loose ? foreground.release[slot][hand] :
+                               poses[rotation[hand][1] ? rotation[hand][1] : hand];
+            for (auto seat:shell.seats) {
+                auto &piece=shells[shellCount++];
+                piece=seatShell(barrel,seat);
+                if (loose) {
+                    const float ticks=float((elapsed-320)/20);
+                    piece.rows[3].y+=ticks*shell.velocityY;
+                    piece.rows[3].z+=ticks*shell.velocityZ;
+                }
+            }
+        }
     }
-    const auto region=handRegion(close,bounds,poses,poseCount).raster();
+    auto region=handRegion(close,bounds,poses,poseCount);
+    if (shellCount) {
+        if (!game.shellMesh() || !game.shellLayers()) return false;
+        const auto extra=handRegion(close,game.shellMesh()->bounds(),shells,shellCount);
+        region={std::min(region.left,extra.left),std::min(region.top,extra.top),
+                std::max(region.right,extra.right),std::max(region.bottom,extra.bottom)};
+    }
+    region=region.raster();
     if (hands && !clearDepth(out,region)) return false;
     if (hands) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
     for (unsigned hand=0;hand<hands;++hand) {
@@ -311,6 +382,19 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             ++foreground.flashes;
         }
         if (!scene.replay(out,visit,1)) return false;
+    }
+    if (shellCount) {
+        DrawSource shell{game.shellMesh(),&root,model.colors,nullptr,nullptr,1,game.shellLayers(),{}};
+        if (!shell.select(0)) return false;
+        const Visit cartridge{&shell,close.viewport,0};
+        for (unsigned i=0;i<shellCount;++i) {
+            root.world=shells[i];
+            for (unsigned j=0;j<3;++j)
+                root.lightDirections.rows[j]=projectLights(root.world.rows[j],basis,a.lighting.sources.directions);
+            scene.invalidateState();
+            if (!scene.replay(out,cartridge,0) || !scene.replay(out,cartridge,1)) return false;
+            ++foreground.shellDraws;
+        }
     }
     ++foreground.views;
     foreground.paired+=hands==2;

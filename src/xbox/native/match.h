@@ -83,6 +83,7 @@ class Match {
     std::unique_ptr<ItemState[]> states;
     PickupIndex pickupIndex;
     Inventory inventory[4]{};
+    unsigned shellModel=~0u;
     unsigned viewModels[33]{};
     unsigned carriedModels[33]{};
     unsigned flightModels[10]{};
@@ -127,6 +128,8 @@ public:
     bool tickItems(float gameTicks, uint32_t levelTicks, const Collector *actors, unsigned count,
                    Random &rng, ItemNotify notify, void *context);
     Inventory &equipment(unsigned slot) { return inventory[slot]; }
+    const Mesh *shellMesh() const { return world.model(shellModel); }
+    const MeshLayer *shellLayers() const { return world.modelLayers(shellModel); }
     const Mesh *viewMesh(unsigned choice) const {
         return choice<33 ? world.model(viewModels[choice]) : nullptr;
     }

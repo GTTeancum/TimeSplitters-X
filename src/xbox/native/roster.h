@@ -107,7 +107,7 @@ struct HandRecoil {
     float spin=0, spinSpeed=0, lever[2]{};
     unsigned stage=0;
     Point displacement{}, velocity{};
-    bool alternate=false;
+    bool alternate=false, dry=false;
 };
 struct ReloadMotion {
     // One simulation tick is 20 units. This retains the fractional stage
@@ -238,8 +238,11 @@ class Roster {
         unsigned carried=0, pairedActors=0, clearPixels=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
+        Matrix release[4][2]{};
+        unsigned ejected=0, inserted=0, shellDraws=0, dryClicks=0;
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;
+    void releaseShells(unsigned slot,unsigned hand);
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
     unsigned delayedCues[10]{};
     Display::Overlay extraOverlay = nullptr;

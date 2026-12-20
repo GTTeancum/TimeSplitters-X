@@ -211,11 +211,20 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVH")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVI")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
-                level_file.seek(-33*208, 2)
+                level_file.seek(-33*208-80, 2)
+                shell, *points, vy, vz = struct.unpack("<48s8f", level_file.read(80))
+                shell_key = (shell.rstrip(b"\0"), 0)
+                if (shell_key not in entries or points[:3] == points[3:] or
+                        not all(-2 <= c <= 2 for c in points) or not -1 < vy < 0 < vz < 1):
+                    raise ValueError(f"Invalid shotgun cartridge in {path.name}")
+                src.seek(entries[shell_key])
+                parts, joints, _, draws = struct.unpack("<4I", src.read(16))
+                if parts != 1 or joints != 1 or not draws:
+                    raise ValueError(f"Invalid shotgun cartridge mesh in {path.name}")
                 views = level_file.read()
             for choice, row in enumerate(struct.iter_unpack("<48s12x48siff48s10f", views)):
                 name, carried, part, travel, decay, pivots, *rates = row
@@ -357,7 +366,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-50-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-51-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
