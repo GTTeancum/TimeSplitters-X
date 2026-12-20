@@ -1,4 +1,5 @@
 #include "mapmaker.h"
+#include "map_routes.h"
 #include "controls.h"
 #include "../xbox_log.h"
 #include <algorithm>
@@ -481,6 +482,12 @@ bool MapMaker::update(unsigned keys)
         else if ((keys&Down) && floor>lowest) --floor;
         return true;
     }
+    if (mode==Routes) {
+        if (back || (keys&(B|A))) mode=Edit;
+        else if ((keys&Up) && floor<highest) ++floor;
+        else if ((keys&Down) && floor>lowest) --floor;
+        return true;
+    }
     if (mode==Items || mode==Settings || mode==Light) {
         if (back || (keys&B)) {
             if (mode==Items) {
@@ -516,7 +523,13 @@ bool MapMaker::update(unsigned keys)
             return true;
         }
         mode=Edit;
-        if (option==Configure) {
+        if (option==CheckRoutes) {
+            std::unique_ptr<MapRoutes> graph(new(std::nothrow) MapRoutes);
+            if (graph && graph->build(*this) && graph->inspect(*this)) {
+                floor=std::clamp(floor,lowest,highest);
+                mode=Routes;
+            } else notice=active.info.count ? "Cannot read map routes" : "Place a tile first";
+        } else if (option==Configure) {
             theme=active.info.theme;
             field=0;
             tune=0;

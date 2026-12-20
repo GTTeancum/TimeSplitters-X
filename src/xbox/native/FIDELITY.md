@@ -1026,3 +1026,29 @@ definitions, labels and tune IDs. Installer checks resolved all 362 placed
 items. The editor uses a native overhead diagram and button navigation.
 Lighting animations, item models, live music preview, theme geometry,
 map descriptions, navigation, playable assembly and runtime checks remain.
+
+## Build 78 - MapMaker navigation assembly
+
+maproutes.xmr contains 72 distinct tile waypoint sets with indexed links,
+doorway spans and the waypoint masks used by padAddTilePads. The first
+tile set's tile 17 declares 144 links. There are 143 complete records,
+followed by archive padding. Those records connect all 76 points. The
+converter uses those links only. The identity of any omitted link is unknown.
+
+The native builder rotates and translates each room, assigns distinct
+waypoint groups, resolves item references and matches openings by direction,
+position, floor and span. It joins opposing unsealed waypoints within 3.5
+units, preserves directed links and emits native Waypoint and Connection
+arrays with per-group exits. Start > Check Routes is an editor diagnostic.
+Green indicates at least one reachable point in the tile from the first
+start, or the first waypoint if no start exists. The log includes counts.
+The diagnostic releases the graph before returning to editing.
+
+The manual build compiled. An independent offline reconstruction matched
+all 270 authored seal masks. Comparison covered 2316 points and 4565
+recorded links. From the first start, eight built-in maps reached all
+rooms and items. Commit reached 27/45 rooms and 27/72 items. Drop In
+reached 1/4 rooms and 9/36 items. Preserve disconnected layouts and check
+spawn behavior on each island. This analysis cannot prove runtime routes.
+The game still needs to consume the graph together with assembled room
+geometry, collision, spawn and item setup. No custom match was launched.

@@ -30,6 +30,8 @@ struct MapMaker {
     struct Tune { unsigned id; char name[24]; } tunes[24];
     char themes[5][24];
     unsigned limits[10];
+    bool reached[220]{};
+    unsigned reachedTiles=0,reachedItems=0;
     unsigned marker=0,kind=0,field=0,theme=0,tune=0,color=0;
     bool readItems();
     bool supports(const Layout &layout,unsigned theme) const;
@@ -38,8 +40,8 @@ struct MapMaker {
     void editItem(unsigned keys);
     void settings(unsigned keys);
     void light(unsigned keys);
-    enum Mode { Browse, Edit, Place, Options, Confirm, Items, Light, Settings } mode=Browse;
-    enum Command { Resume, Undo, Clear, Save, Configure, Leave, Commands };
+    enum Mode { Browse, Edit, Place, Options, Confirm, Items, Light, Settings, Routes } mode=Browse;
+    enum Command { Resume, Undo, Clear, Save, Configure, CheckRoutes, Leave, Commands };
     unsigned option=0, slot=0, type=0, rotation=0;
     int cursorX=0, cursorZ=0, source=-1;
     bool moving=false, dirty=false, canUndo=false, occupied[10]{};

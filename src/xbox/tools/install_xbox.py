@@ -104,6 +104,40 @@ def check_install(stage):
                 points[theme, tile] = refs
         if catalog.read(1):
             raise ValueError("Unexpected placement data")
+    routes = (levels / "maproutes.xmr").read_bytes()
+    if routes[:4] != b"XMR1" or len(routes) < 1768:
+        raise ValueError("Missing route catalog")
+    end = 1768
+    for tile in range(21):
+        doors, = struct.unpack_from("<I", routes, 4+44*tile)
+        if not 1 <= doors <= 8:
+            raise ValueError("Invalid tile door count")
+        for i in range(doors):
+            side, x, z, floor, span = struct.unpack_from("<5B", routes, 8+44*tile+5*i)
+            if not 1 <= side <= 4 or max(x, z) > 9 or floor > 2 or span not in (1, 3):
+                raise ValueError("Invalid tile doorway")
+        for theme in range(5):
+            offset, nodes, links = struct.unpack_from("<IHH", routes, 928+8*(theme*21+tile))
+            start = 1768+offset
+            edges = start+24*nodes
+            stop = edges+6*links
+            end = max(end, stop)
+            if not 0 < nodes <= 256 or links > 512 or stop > len(routes):
+                raise ValueError("Truncated MapMaker navigation")
+            refs = set()
+            for ref, flags, group, mask, x, y, z, yaw in struct.iter_unpack(
+                    "<HBBH2x4f", routes[start:edges]):
+                if mask >= 1 << doors or (mask and yaw not in (0, 90, 180, 270)):
+                    raise ValueError("Invalid doorway waypoint")
+                if flags & 16:
+                    refs.add(ref)
+            if refs != points[theme, tile]:
+                raise ValueError("MapMaker item and route tables disagree")
+            for a, b, flags in struct.iter_unpack("<3H", routes[edges:stop]):
+                if max(a, b) >= nodes or flags not in (1, 3):
+                    raise ValueError("Invalid tile navigation link")
+    if end != len(routes):
+        raise ValueError("Unexpected route data")
     with (levels / "maps.xmm").open("rb") as maps:
         if maps.read(12) != struct.pack("<4sII", b"XMM2", 21, 10):
             raise ValueError("Missing MapMaker catalog")
@@ -594,10 +628,10 @@ def main():
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi",
+                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-77-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-78-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

@@ -711,13 +711,16 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     if (m.maker) {
         const auto &map=*m.maker;
         const auto &info=map.active.info;
-        const bool editing=map.mode!=MapMaker::Browse;
+        const bool routes=map.mode==MapMaker::Routes;
+        const bool editing=map.mode!=MapMaker::Browse && !routes;
         const bool placing=map.mode==MapMaker::Place;
         highlight(320,32,320,18);
         selectors(32);
         b.text(0,info.name,320,34,1);
         char line[64];
-        if (placing) std::snprintf(line,sizeof line,"Tile %u    %s    Floor %d    %s",
+        if (routes) std::snprintf(line,sizeof line,"Floor %d    Reachable tiles %u/%u    Items %u/%u",
+            map.floor,map.reachedTiles,info.count,map.reachedItems,info.items);
+        else if (placing) std::snprintf(line,sizeof line,"Tile %u    %s    Floor %d    %s",
             map.type+1,map.moving ? "Move" : map.source>=0 ? "Copy" : "Insert",
             map.floor,map.valid ? "A Place" : "Cannot place");
         else std::snprintf(line,sizeof line,"Floor %d    %u tiles    %u items    %u / 5000%s",
@@ -740,7 +743,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const int floor=map.floor-t.y;
             if (floor<0 || floor>=s.height) continue;
             const auto *cells=s.cells+floor*s.width*s.depth;
-            const unsigned tint=ghost ? (map.valid ? 0x80187f24 : 0x807f1010) :
+            const unsigned tint=routes ? (map.reached[i] ? 0x80107038 : 0x807f1818) :
+                                         ghost ? (map.valid ? 0x80187f24 : 0x807f1010) :
                                          0x80000000|(t.light>>8);
             for (int z=0;z<s.depth;++z) for (int x=0;x<s.width;++x) {
                 const unsigned cell=cells[z*s.width+x];
@@ -758,7 +762,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const float u=ox+map.cursorX*size,v=oy+map.cursorZ*size*.5f;
             b.rect(u-1,v-.5f,size+2,size*.5f+1,0x607f6810,0x607f6810);
         }
-        if (map.mode==MapMaker::Items) {
+        if (routes) {
+            b.text(1,"Green reached    Red unreachable    Up/Down Floor    Y Back",320,194,1);
+        } else if (map.mode==MapMaker::Items) {
             const auto &tile=map.active.tiles[map.source];
             const auto &list=map.points[info.theme][tile.type];
             const auto &shape=map.shapes[tile.type][tile.rotation];
@@ -817,7 +823,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             }
             b.text(1,"Left/Right Change    A Apply    Y Cancel",320,194,1);
         } else if (map.mode==MapMaker::Options || map.mode==MapMaker::Confirm) {
-            b.rect(130,78,380,116,0x80040c18,0x80040c18);
+            b.rect(130,74,380,134,0x80040c18,0x80040c18);
             if (map.mode==MapMaker::Confirm) {
                 b.text(1,map.option==MapMaker::Save ? "Overwrite saved map?" :
                     map.option==MapMaker::Clear ? "Clear the map?" : "Discard unsaved changes?",320,108,1);
@@ -826,7 +832,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 std::snprintf(line,sizeof line,"< Save Map %u   %s >",map.slot+1,
                               map.occupied[map.slot] ? "Used" : "Empty");
                 const char *rows[]={"Resume",map.canUndo ? "Undo last change" : "No change to undo",
-                                    "Clear Map",line,"Map Settings...","Back to maps"};
+                                    "Clear Map",line,"Map Settings...","Check Routes","Back to maps"};
                 highlight(320,82+map.option*18,178,18);
                 for (int j=0;j<MapMaker::Commands;++j) b.text(1,rows[j],320,84+j*18,1);
             }

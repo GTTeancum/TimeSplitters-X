@@ -680,6 +680,66 @@ def attract_clips(archive, files, target):
             out.write(samples)
 
 
+def map_routes(image, archive, files, target):
+    """Index authored local routes and keep the exit masks used by mmMakeSeals."""
+    doors = bytearray()
+    exits = []
+    for tile in range(21):
+        base = 0x357940+116*tile
+        n, = image.read("I", base+28)
+        if not 1 <= n <= 8:
+            raise ValueError("Invalid number of tile openings")
+        plugs, = image.read(f"{5*n}s", base+32)
+        doors.extend(struct.pack("<I40s", n, plugs))
+        offset, = image.read("I", 0x3578e8+4*tile)
+        masks = {}
+        while True:
+            ref, mask = image.read("hH", offset)
+            if ref <= 0:
+                break
+            if mask >= 1 << n or not mask or ref in masks:
+                raise ValueError("Invalid tile doorway mask")
+            masks[ref] = mask
+            offset += 4
+        exits.append(masks)
+
+    records, directory, cache = bytearray(), bytearray(), {}
+    for theme in range(5):
+        for tile in range(21):
+            key = f"pad/data/tile{theme+1}_{tile+1}.raw"
+            if key not in files:
+                key = f"pad/data/tile1_{tile+1}.raw"
+            if key in cache:
+                directory.extend(cache[key])
+                continue
+            pos, length, flags = files[key]
+            archive.seek(pos)
+            raw = archive.read(length)
+            version, count, links = struct.unpack_from("<3I", raw)
+            end = 12+28*count
+            # This disc entry ends on the 143rd complete link. Do not
+            # consume archive alignment bytes as a 144th route.
+            if key == "pad/data/tile1_17.raw" and (count, links, length) == (76, 144, 5000):
+                links = 143
+            if flags or version != 1 or len(raw) != end+20*links:
+                raise ValueError(f"Invalid route data {key}")
+            row = struct.pack("<IHH", len(records), count, links)
+            cache[key] = row
+            directory.extend(row)
+            ids = {}
+            for ref, bits, group, x, y, z, yaw in struct.iter_unpack("<IIh2x4f", raw[12:end]):
+                if ref in ids or not 0 <= group < 256 or not all(map(math.isfinite, (x, y, z, yaw))):
+                    raise ValueError(f"Invalid tile waypoint {key}")
+                ids[ref] = len(ids)
+                records.extend(struct.pack("<HBBH2x4f", ref, bits, group,
+                                           exits[tile].get(ref, 0), x, y, z, yaw))
+            if not exits[tile].keys() <= ids.keys():
+                raise ValueError(f"Unresolved doorway {key}")
+            for bits, a, b, _, _ in struct.iter_unpack("<5I", raw[end:]):
+                records.extend(struct.pack("<3H", ids[a], ids[b], bits))
+    (target / "maproutes.xmr").write_bytes(b"XMR1"+doors+directory+records)
+
+
 def mapmaker(image, archive, files, target):
     """Convert mmLoadTiles, mmMakeTileRotations and the ten revision 114 maps."""
     def string(address):
@@ -873,6 +933,7 @@ def build(source, target):
                  for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size))}
         attract_clips(f, files, target)
         mapmaker(image, f, files, target)
+        map_routes(image, f, files, target)
         for number in range(1, 29):
             for story in (False, True):
                 setup = image.setup(number, story)
