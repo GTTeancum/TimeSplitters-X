@@ -1305,3 +1305,16 @@ covered 120 save, decline and retry sequences across one to four seats.
 [TS:update] records the responding seat, choice, result and generation.
 This does not prove the actual save path, prompt timing, error handling,
 disconnects, dashboard interruptions or subsequent reload on the console.
+
+## Build 90 level entry
+
+The original guiLoadingGfx draws over the last page during a deferred level
+change. The manual build now keeps the character panels and previews through
+the confirmed launch frame and draws the same treatment on the idle title
+before a recording. Both paths drain that frame before releasing menu art.
+Boot artwork remains separate. The log records submission only.
+
+The supplied label 364 and font 4 give LOADING a 117 by 13 extent at
+(261,105) on the 640 by 224 canvas. Offline checks covered the installed
+glyphs and manual XBE. Check actual presentation, sound continuity, demo
+entry and the transition back from gameplay during integrated verification.

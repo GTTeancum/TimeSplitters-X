@@ -749,20 +749,6 @@ struct CharacterSelection {
             if (game.botCount(game.story.bots(),j)) mask|=1u<<j;
         const bool opponents=!teams || (mask&(mask-1));
         confirmed&=opponents;
-        if (canStart && confirmed && (keys[game.ports[0]]&A)) {
-            sound.play(143);
-            if (game.mode==8) return Launch;
-            for (unsigned i=0;i<game.players;++i) {
-                game.character[i]=game.cast[available[seat[i].index]].id;
-                if (teams) game.team[i]=seat[i].team;
-                game.handicap[i]=seat[i].handicap;
-            }
-            if (!game.profiles.rememberCharacters(game.character,game.handicap,game.players))
-                logStage("character preferences unsaved");
-            return Launch;
-        }
-        if (flash) sound.play(146);
-        else sound.input(feedback);
         menu.seats=game.players;
         for (unsigned i=0;i<game.players;++i) {
             auto &p=menu.panels[i];
@@ -799,6 +785,20 @@ struct CharacterSelection {
                 s.stage!=Ready ? "A Select    Y Back" :
                 confirmed && !i ? "A Start Game    Y Back" : "Y Back");
         }
+        if (canStart && confirmed && (keys[game.ports[0]]&A)) {
+            sound.play(143);
+            if (game.mode==8) return Launch;
+            for (unsigned i=0;i<game.players;++i) {
+                game.character[i]=game.cast[available[seat[i].index]].id;
+                if (teams) game.team[i]=seat[i].team;
+                game.handicap[i]=seat[i].handicap;
+            }
+            if (!game.profiles.rememberCharacters(game.character,game.handicap,game.players))
+                logStage("character preferences unsaved");
+            return Launch;
+        }
+        if (flash) sound.play(146);
+        else sound.input(feedback);
         return Choosing;
     }
 };
@@ -1140,16 +1140,15 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             // nplayers_pageTick owns the title. The pad confirming the
             // count owns the first seat, including non-contiguous ports.
             reconnecting=false;
+            menu.available=attached;
+            if (menu.row>=attached) menu.row=attached ? attached-1 : 0;
+            for (unsigned i=0;i<4;++i) std::snprintf(label[i],48,"%uup",i+1);
             // demoplaybackTick resets its 0x1518 timer on input.
             if (menu.ticks-lastInput>5400) {
                 attract=true;
                 logStage("title idle, opening recording");
-                return true;
-            }
-            menu.available=attached;
-            if (menu.row>=attached) menu.row=attached ? attached-1 : 0;
-            for (unsigned i=0;i<4;++i) std::snprintf(label[i],48,"%uup",i+1);
-            if ((!menu.opening || menu.ticks>=138) && attached) for (unsigned i=0;i<4;++i) {
+                menu.loadingLevel=true;
+            } else if ((!menu.opening || menu.ticks>=138) && attached) for (unsigned i=0;i<4;++i) {
                 const auto buttons=keys[i]&(Left|Right|Up|Down|A|StartButton);
                 if (!buttons) continue;
                 sound.input(buttons);
@@ -1331,10 +1330,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
                 } else if (game.mode==8) logStage("challenge character and start confirmed");
                 else logStage("arcade characters and start confirmed");
-                constexpr char line[]="[TS:segment] frontend\n";
-                xboxLogWrite(line,sizeof line-1);
-                video.resetMeasurements();
-                return true;
+                menu.loadingLevel=true;
             }
         } else if (page==AudioVideo) {
             const bool done=avMenu.tick(sound,key,menu);
@@ -1598,8 +1594,16 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             lastHeading=menu.heading;
             if (lastHeading) logStage(lastHeading);
         }
-        setRunPhase("menu",video.nextFrame());
+        setRunPhase(menu.loadingLevel ? "loading" : "menu",video.nextFrame());
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
+        if (menu.loadingLevel) {
+            video.drain();
+            logStage("loading overlay submitted");
+            constexpr char line[]="[TS:segment] frontend\n";
+            xboxLogWrite(line,sizeof line-1);
+            video.resetMeasurements();
+            return true;
+        }
         if (menu.opening && menu.ticks<198) {
             ++sound.openingFrames;
             if (menu.ticks-sound.openingLast>sound.openingGap)
@@ -2375,9 +2379,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-89-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-90-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-89-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-90-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

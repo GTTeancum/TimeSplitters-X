@@ -40,7 +40,7 @@ struct Menu {
     } flares[5];
     uint32_t flareIds[5]{};
     unsigned ticks;
-    bool title, opening=false, calibrating=false;
+    bool title, opening=false, calibrating=false, loadingLevel=false;
     unsigned row, rows;
     char labels[10][48];
     const char *brief=nullptr;

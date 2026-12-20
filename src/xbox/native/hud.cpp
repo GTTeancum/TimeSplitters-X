@@ -555,6 +555,30 @@ static bool paintCredits(Canvas &b,const Menu &m)
     return b.ok;
 }
 
+// guiLoadingGfx composites over the outgoing page. Its outline uses
+// two horizontal pixels for each vertical pixel on the 640 x 224 canvas.
+static bool paintLoading(Canvas &b)
+{
+    Hud::Line<7> line;
+    if (!line.layout(b.hud,b.art,4,"LOADING") || line.count!=7) return false;
+    int height=0;
+    for (unsigned i=0;i<line.count;++i)
+        height=std::max(height,int(line.vertices[4*i+2].y));
+    const int x=(640-(line.width-1))/2,y=(224-height)/2;
+    b.rect(0,0,640,224,0x50000028,0x50000028);
+    constexpr int offsets[][2]={{-2,0},{0,-1},{2,0},{0,1},{0,0}};
+    for (const auto &d:offsets) {
+        const uint32_t tint=d[0] || d[1] ? 0x80000050 : 0x80407878;
+        for (unsigned i=0;i<line.count;++i) {
+            const auto *v=line.vertices+4*i;
+            b.rect(x+d[0]+v[0].x,y+d[1]+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
+                   tint,tint,b.hud.atlas[4],v[0].z,v[0].w,v[2].z,v[2].w);
+        }
+    }
+    b.flush();
+    return b.ok;
+}
+
 bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 {
     Menu &m=*static_cast<Menu *>(context);
@@ -946,7 +970,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*18+1,1);
     }
     b.flush();
-    return b.ok;
+    return b.ok && (!m.loadingLevel || paintLoading(b));
 }
 
 void Hud::Plan::add(Element element)
