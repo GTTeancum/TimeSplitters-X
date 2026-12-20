@@ -12,6 +12,14 @@ struct Pad {
     float lx, ly, rx, ry;
     uint32_t held, pressed, released;
     bool attached;
+    // Only a continuous hold belongs to the menu. Do not suppress other
+    // actions or the next press after the player releases this button.
+    constexpr void consumeMenuHold(unsigned &mask) {
+        released&=~mask;
+        mask&=held;
+        held&=~mask;
+        pressed&=~mask;
+    }
 };
 // frontControlsTick treats a half-deflected stick as a held direction.
 // Keep navigation repeat independent of the gameplay button edges.

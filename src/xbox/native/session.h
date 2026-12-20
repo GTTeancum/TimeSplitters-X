@@ -30,7 +30,11 @@ class Session {
     Display &display;
     Audio &audio;
     Match match;
-    Controllers pads;
+    Controllers &pads;
+    // A button used to confirm launch, retry or resume belongs to the
+    // menu until released, even when the profile binds it to fire.
+    unsigned menuHeld[4]{};
+    void captureMenuButtons();
     Pad sampled[4]{};
     unsigned measurementRead=0;
     const DemoSample *recording=nullptr;
@@ -62,7 +66,7 @@ class Session {
     void closeSegment();
     FrameTime step();
 public:
-    Session(Display &video, Audio &mixer) : display(video), audio(mixer) {}
+    Session(Display &video, Audio &mixer,Controllers &input) : display(video), audio(mixer), pads(input) {}
     ~Session() { end(); }
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify notify, void *context, const ControlProfile *controls = nullptr);

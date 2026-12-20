@@ -312,8 +312,8 @@ struct Arcade {
     }
 };
 
-// Keep the front end's GPU pages alive through its last flip. Destroy its
-// controller handles and textures before allocating the level and sample bank.
+// Retire the front end's GPU pages before allocating the level. The
+// title retains the same physical controllers across that transition.
 struct Fence {
     Display &screen;
     ~Fence() { screen.drain(); }
@@ -935,14 +935,13 @@ struct LifetimeView {
     }
 };
 
-bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *notice,
+bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool title,const char *notice,
                bool boot,bool &attract)
 {
     Textures art;
     Hud fonts{};
     Menu menu{&art,&fonts};
-    Controllers pads;
-    if (!pads.open() || !art.open() || !fonts.open(art)) return false;
+    if (!art.open() || !fonts.open(art)) return false;
     static_assert(sizeof(Menu::Layer)==60 && sizeof(Menu::Flare)==60);
     auto f=std::fopen("D:\\levels\\front.xfe","rb");
     if (!f) return false;
@@ -2015,7 +2014,7 @@ struct TitleDemo {
     }
 };
 
-bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool measure=false,
+bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char *&notice,bool measure=false,
           const TitleDemo *demo=nullptr)
 {
     if (!measure && !demo && game.mode<=6 && !game.custom && !game.available(game.map)) return false;
@@ -2108,7 +2107,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
         actors[0].startReference=c.start;
         setup.local[0]={0,actors[0].team,false,c.start};
     }
-    Session session(video,audio);
+    Session session(video,audio,pads);
     Roster roster(session);
     Events events{&roster};
     Fence fence{video};
@@ -2141,6 +2140,7 @@ bool play(Display &video,Audio &audio,Arcade &game,const char *&notice,bool meas
     }
     if (!roster.start(setup,sound,demo ? 1u : pb_vbl_count(),Events::pickup,&events,
                       controls,actors,size,6u<<20)) {
+        if (pads.dashboardRequested()) { game.dashboard=true; return false; }
         constexpr char failure[]="[TS:load] failed during roster start\n";
         xboxLogWrite(failure,sizeof failure-1);
         return false;
@@ -2308,15 +2308,19 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-86-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-87-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-86-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-87-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
     Display video;
     Audio mixer;
     if (!video.open()) { xboxLogWrite("[TS:boot] video failed\n",23); return 1; }
+    Controllers pads;
+    if (!pads.open()) { logStage("controller initialization failed"); return 1; }
+    pads.poll();
+    if (pads.dashboardRequested()) return 0;
     if (!game.read()) { xboxLogWrite("[TS:boot] catalog failed\n",25); return 1; }
 #ifdef TSX_HARNESS
     if (measure) {
@@ -2325,7 +2329,7 @@ int title()
         for (game.map=0;game.map<game.count;++game.map)
             if (!std::strcmp(game.maps[game.map].name,"Tomb")) break;
         const char *notice=nullptr;
-        const bool ok=game.map<game.count && play(video,mixer,game,notice,true);
+        const bool ok=game.map<game.count && play(video,mixer,pads,game,notice,true);
         if (game.dashboard) return 0;
         logStage(ok ? "match released" : "match failed");
         constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
@@ -2352,7 +2356,7 @@ int title()
     game.profiles.load(storage);
     unsigned nextDemo=1;
     bool title=true,attract=false;
-    while (configure(video,mixer,game,title,notice,first,attract)) {
+    while (configure(video,mixer,pads,game,title,notice,first,attract)) {
         first=false;
         title=attract;
         if (attract) {
@@ -2363,7 +2367,7 @@ int title()
             std::unique_ptr<TitleDemo> clip(new(std::nothrow) TitleDemo{});
             if (idle && clip && idle->read() && clip->load(nextDemo,*idle)) {
                 clip->av=game.story.av();
-                if (!play(video,mixer,*idle,notice,false,clip.get())) {
+                if (!play(video,mixer,pads,*idle,notice,false,clip.get())) {
                     if (idle->dashboard) return 0;
                     logStage("title demo failed");
                 }
@@ -2373,7 +2377,7 @@ int title()
         }
         do {
             game.retry=false;
-            if (!play(video,mixer,game,notice)) {
+            if (!play(video,mixer,pads,game,notice)) {
                 if (game.dashboard) return 0;
                 notice="Match failed - retry";
                 break;

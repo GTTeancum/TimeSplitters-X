@@ -1,8 +1,30 @@
 #include "run_log.h"
 #include "controls.h"
 #include <SDL.h>
+#include <cstdio>
 
 namespace tsx {
+namespace {
+constexpr bool menuHandoff(unsigned confirm,unsigned other)
+{
+    Pad pad{};
+    unsigned mask=confirm;
+    pad.held=confirm|other;
+    pad.pressed=other;
+    pad.consumeMenuHold(mask);
+    if (pad.held!=other || pad.pressed!=other || mask!=confirm) return false;
+    pad={};
+    pad.released=confirm|other;
+    pad.consumeMenuHold(mask);
+    if (pad.released!=other || mask) return false;
+    pad={};
+    pad.held=pad.pressed=confirm;
+    pad.consumeMenuHold(mask);
+    return pad.pressed==confirm && pad.held==confirm;
+}
+static_assert(menuHandoff(A,RightTrigger) && menuHandoff(StartButton|BackButton,LeftTrigger)
+              && menuHandoff(A|RightTrigger,LeftClick));
+}
 Controllers::~Controllers()
 {
     silence();
@@ -49,8 +71,11 @@ void Controllers::poll()
     SDL_PumpEvents();
     SDL_GameControllerUpdate();
     SDL_FlushEvents(SDL_JOYAXISMOTION,SDL_CONTROLLERDEVICEREMAPPED);
-    for (auto &pad : devices) {
+    unsigned detached=0,opened=0;
+    for (unsigned i=0;i<4;++i) {
+        auto &pad=devices[i];
         if (!pad || SDL_GameControllerGetAttached(pad)) continue;
+        detached|=1u<<i;
         SDL_GameControllerClose(pad);
         pad = nullptr;
     }
@@ -68,9 +93,17 @@ void Controllers::poll()
         }
         if (port<4) {
             devices[port] = pad;
+            opened|=1u<<port;
             running[port]=failed[port]=false;
         }
         else SDL_GameControllerClose(pad);
+    }
+    if (opened) SDL_GameControllerUpdate();
+    if (opened || detached) {
+        char line[96];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:ports] opened=%x detached=%x replaced=%x\n",opened,detached,opened&detached);
+        if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     }
     static constexpr SDL_GameControllerButton buttons[]{
         SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,
@@ -84,6 +117,7 @@ void Controllers::poll()
         auto *device = devices[i];
         auto &p = pads[i];
         const unsigned old = p.held;
+        const bool previouslyAttached=p.attached;
         p = {};
         if (!device) { p.released = old; continue; }
         p.attached = true;
@@ -112,8 +146,13 @@ void Controllers::poll()
         p.ly = -stick(SDL_CONTROLLER_AXIS_LEFTY);
         p.rx = stick(SDL_CONTROLLER_AXIS_RIGHTX);
         p.ry = -stick(SDL_CONTROLLER_AXIS_RIGHTY);
-        p.pressed = p.held & ~old;
-        p.released = old & ~p.held;
+        // Even a replacement detected within one poll must pass through
+        // the missing-seat pause. The raw dashboard chord above still wins.
+        if (detached&(1u<<i)) { p={}; p.released=old; continue; }
+        if (!(opened&(1u<<i)) && previouslyAttached) {
+            p.pressed = p.held & ~old;
+            p.released = old & ~p.held;
+        }
     }
 }
 }

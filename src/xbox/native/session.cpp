@@ -87,7 +87,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     stage("audio");
     if (!audio.open()) return false;
     stage("controllers");
-    if (!pads.open()) return false;
+    pads.poll();
+    if (pads.dashboardRequested()) return false;
     display.resetMeasurements();
     // Drop the old sample pool before reserving the next level's GPU pages.
     stage("match");
@@ -178,12 +179,15 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     listener = notify;
     recipient = context;
     pads.poll();
+    captureMenuButtons();
     time = {};
     debt = remaining = 0;
     measuringPause = false;
     active = resume = true;
     lastBlank = pb_vbl_count();
-    return true;
+    // Keep the session active for orderly teardown if the reset chord
+    // arrived while audio and level resources were being loaded.
+    return !pads.dashboardRequested();
 }
 
 void Session::resetMovement(unsigned slot)
@@ -271,11 +275,18 @@ int Session::followItem(unsigned slot, unsigned item, Point &destination)
     return id;
 }
 
+void Session::captureMenuButtons()
+{
+    for (unsigned i=0;i<match.local().count;++i)
+        menuHeld[i]=pads.get(profiles[i].port).held;
+}
+
 void Session::pause(bool enabled)
 {
     if (!active || paused==enabled) return;
     paused = enabled;
     if (enabled) pads.silence();
+    else captureMenuButtons();
     resume = !enabled;
     audio.pause(enabled);
     menuSound(222);
@@ -465,7 +476,11 @@ FrameTime Session::begin(bool playing)
         }
         if (demoDone()) return {};
         sampled[0].attached=true;
-    } else for (unsigned i=0;i<match.local().count;++i) sampled[i]=pads.get(profiles[i].port);
+    } else for (unsigned i=0;i<match.local().count;++i) {
+        auto &p=sampled[i];
+        p=pads.get(profiles[i].port);
+        if (!paused && playing && menuHeld[i]) p.consumeMenuHold(menuHeld[i]);
+    }
 #ifdef TSX_HARNESS
     if (measurementRead) {
         // Same eight 24-read movements as arcade-4p.pad, staggered by

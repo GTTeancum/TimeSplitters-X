@@ -1229,3 +1229,26 @@ ages and 10/5/2/2 quads per layout. Verify the lock position during recoil,
 movement inheritance, depth, brightness, clipping, split-screen isolation,
 shader switching and frame times in play. Exact particle samples and
 subpixel rounding may differ.
+
+## Controller lifetime and gameplay handoff in build 87
+
+The front end and each match previously opened separate controller sets.
+One title-owned set now survives sign-on, loading, gameplay, retries, demo
+playback and results. The physical reset chord is checked before suppressing
+any input, including when a controller is first detected. Loading polls
+before match allocation and after sample loading. This does not sample
+during a single blocking read.
+
+New attachments establish a baseline without generating button presses.
+A device replaced in one poll reports a missing seat for that poll. The
+[TS:ports] masks record attachment, detachment and same-poll replacement.
+Buttons held at the end of loading or when resuming are ignored in play
+until individually released. This includes a held trigger on another seat.
+The player can still press other buttons immediately.
+
+Manual cross-build, compile-time button handoff checks and installer
+checks passed. No controller was exercised. Verify non-contiguous port
+ownership, replacement during confirmation, custom A-to-fire, pause,
+retry, title demo cancellation and dashboard reset in the integrated pass.
+SDL player index fallback still assigns the first free slot when the
+driver does not provide a usable index.
