@@ -420,6 +420,11 @@ void Roster::report() const
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const int recoilLength=std::snprintf(line,sizeof line,
+        "[TS:recoil] rightKickMilli=%u leftKickMilli=%u rightLiftMilliDeg=%u leftLiftMilliDeg=%u\n",
+        unsigned(foreground.peakKick[0]*1000+.5f),unsigned(foreground.peakKick[1]*1000+.5f),
+        unsigned(foreground.peakLift[0]*1000+.5f),unsigned(foreground.peakLift[1]*1000+.5f));
+    if (recoilLength>0 && unsigned(recoilLength)<sizeof line) xboxLogWrite(line,unsigned(recoilLength));
     const int muzzleLength=std::snprintf(line,sizeof line,
         "[TS:muzzle] opaque=%u rotated=%u hiddenChambers=%u\n",
         foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden);
@@ -840,7 +845,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             impacts[i]=std::max(impacts[i],a.impact);
             a.impact*=a.impactDecay;
             float fire=0;
-            for (const auto &hand:a.action.recoil) if (hand.motor>.1f) fire+=hand.motor;
+            for (const auto &hand:foreground.recoil[i]) if (hand.motor>.1f) fire+=hand.motor;
             shots[i]=std::max(shots[i],fire);
         }
         advanced+=time.elapsed;

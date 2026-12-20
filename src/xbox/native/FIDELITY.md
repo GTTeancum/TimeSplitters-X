@@ -1341,3 +1341,27 @@ settings and the vibration mode selector. Offline checks compared the
 thirty menu entries against original IDs and native source, checked the
 custom mapping order and validated the manual build and catalog. Physical
 controls, visible labels, save reload and split-screen behavior await play.
+
+## Build 92 recoil timing
+
+gunUpdate reads barrel pitch at 0x2925d0. In the firing state it calls
+gunUpdateParts at 0x292f1c before gunPlayerFire at 0x2931f4. A delayed
+discharge inside gunUpdateParts at 0x2912f4 precedes translation, rumble
+and decay. The prior renderer read live recoil after all of these steps,
+advancing ordinary shots early and reducing delayed kicks before display.
+
+Each local hand now samples its pitch and translation separately. A normal
+shot feeds the following tick. A delayed release updates translation and
+motor strength on release, with the recovered pitch read next tick. Gun,
+case and spark transforms use the samples available at each event.
+Catch-up still draws the final pose and retains the largest motor pulse.
+Weapon exchange, respawn and bag suppression clear the affected samples.
+[TS:recoil] records peak kick in thousandths of a world unit and upward
+pitch in thousandths of a degree at foreground pose construction.
+
+Xbox compiler assertions checked sampling and recovery. Compared nine
+coefficients per mode across 32 installed choices and both triggers in one
+converted level against the supplied data. Ten of the 64 modes have windup.
+The manual build and installer checks passed. Confirm actual barrel motion,
+flash alignment, delayed shots, paired fire, sound and controller response
+at both resolutions. Pose counters alone cannot verify visible recoil.

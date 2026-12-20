@@ -106,6 +106,16 @@ struct HandRecoil {
     float kick=0, pitch=0, vibration=0, drift=0, motor=0, slide=0;
     float flashAngle=0;
     unsigned drum=0;
+    constexpr void recover(const ActionRule &mode) {
+        kick*=mode.recovery*.9f;
+        pitch*=mode.recovery*.9f;
+        vibration*=mode.vibrationDecay*.9f;
+        motor*=mode.motorDecay*.9f;
+        drift*=mode.driftDecay*.9f;
+        displacement.x+=velocity.x;
+        displacement.y+=velocity.y;
+        displacement.z+=velocity.z;
+    }
     void fillDrum(unsigned rounds) {
         drum=rounds ? 1u<<2 : 0;
         for (unsigned i=1;i<rounds && i<8;++i) drum|=1u<<(10-i);
@@ -115,6 +125,23 @@ struct HandRecoil {
     unsigned stage=0, spent=0;
     Point displacement{}, velocity{};
     bool alternate=false, dry=false, pumpPending=false, pending=false;
+};
+// gunUpdate reads pitch before gunUpdateParts releases a delayed shot.
+// Translation and motor strength are read after release, before recovery.
+// Keep only the local hands' current samples, independent of render rate.
+struct RecoilPose {
+    Point drift{};
+    float pitch=0, kick=0, shake=0, motor=0;
+    constexpr void translation(const HandRecoil &r,const ActionRule &mode) {
+        drift={r.displacement.x*r.drift,r.displacement.y*r.drift,r.displacement.z*r.drift};
+        kick=r.kick;
+        shake=mode.vibration*r.vibration;
+        motor=r.motor;
+    }
+    constexpr void sample(const HandRecoil &r,const ActionRule &mode) {
+        pitch=r.pitch;
+        translation(r,mode);
+    }
 };
 struct ReloadMotion {
     // One simulation tick is 20 units. This retains the fractional stage
@@ -261,6 +288,8 @@ class Roster {
         unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
+        RecoilPose recoil[4][2]{};
+        float peakKick[2]{}, peakLift[2]{};
         Matrix release[4][2]{};
         unsigned ejected=0, inserted=0, shellDraws=0, dryClicks=0;
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;

@@ -4,6 +4,27 @@
 
 namespace tsx {
 namespace {
+// A delayed shot changes translation immediately. Its lift is first
+// read on the following tick. Recovery cannot mutate a sampled pose.
+static_assert([] {
+    ActionRule rule{};
+    rule.recovery=1;
+    rule.vibration=.25f;
+    HandRecoil hand{};
+    RecoilPose pose{};
+    pose.sample(hand,rule);
+    hand.kick=.25f;
+    hand.pitch=-20;
+    hand.vibration=hand.motor=1;
+    if (pose.kick || pose.pitch || pose.shake || pose.motor) return false;
+    pose.translation(hand,rule);
+    hand.recover(rule);
+    if (pose.pitch || pose.kick!=.25f || pose.shake!=.25f || pose.motor!=1) return false;
+    pose.sample(hand,rule);
+    hand.recover(rule);
+    return pose.pitch==-18 && pose.kick==.225f && !pose.shake && !pose.motor;
+}());
+
 constexpr float radians = 0.01745329252f;
 Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
@@ -281,6 +302,7 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
         current=target;
         if (!side) state.needsCycle=false;
         state.recoil[side]={};
+        foreground.recoil[slot][side]={};
         state.age[side]=1000;
         change={};
         if (current) {
@@ -333,6 +355,7 @@ void Roster::act(unsigned slot)
     const bool player = slot<local;
     if (!rules.gunAllowed(inv.bag)) {
         state.flashes=0;
+        if (player) for (auto &pose:foreground.recoil[slot]) pose={};
         for (auto &hand:state.recoil) {
             // Carrying a bag suppresses motion without refilling the drum
             // or discarding the revolver cases still in the cylinder.
@@ -395,6 +418,11 @@ void Roster::act(unsigned slot)
     if (player) {
         for (unsigned side=0;side<2;++side) {
             auto &r=state.recoil[side];
+            auto &pose=foreground.recoil[slot][side];
+            const auto &mode=map.equipment(state.weapon(side)).actions[r.alternate];
+            // An ordinary trigger is accepted after this tick's pose. Its
+            // full impulse must survive until the next simulation tick.
+            pose.sample(r,mode);
             if (!r.pending) {
                 busy[side]=changeWeapon(slot,side,side && hands!=2 ? 0 : inv.selected);
                 continue;
@@ -409,6 +437,7 @@ void Roster::act(unsigned slot)
             ++actions.windupShots[side];
             if (age>wait) ++actions.lateShots;
             discharge(slot,side,p,dir,assisted);
+            pose.translation(r,mode);
         }
         inv.drawn=state.selected;
         if (state.selected && state.leftChoice && state.selected!=state.leftChoice) ++actions.mixedTicks;
@@ -466,12 +495,7 @@ void Roster::act(unsigned slot)
                     }
                 } else if (!hand.dry) angle*=l.decay;
             }
-            hand.kick*=mode.recovery*.9f;
-            hand.pitch*=mode.recovery*.9f;
-            hand.vibration*=mode.vibrationDecay*.9f;
-            hand.motor*=mode.motorDecay*.9f;
-            hand.drift*=mode.driftDecay*.9f;
-            hand.displacement=add(hand.displacement,hand.velocity,1);
+            hand.recover(mode);
         }
     }
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
