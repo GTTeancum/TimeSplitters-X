@@ -63,8 +63,8 @@ struct Hud {
             float right,lower;
         };
         // Five health quads, radar, two four-element panels, notice,
-        // three inventory elements and three pause elements.
-        Element elements[21];
+        // six inventory elements and three pause elements.
+        Element elements[24];
         unsigned count;
         bool ok;
         void add(Element element);
@@ -87,7 +87,7 @@ struct Hud {
         Line<32> challenge,resume;
         Line<6> paused;
         Plan plans[4];
-        Readout readouts[16];
+        Readout readouts[20];
         unsigned valid=0,used=0,players=0;
         Radar radar[4];
         Geometry::SpriteVertex fan[18];

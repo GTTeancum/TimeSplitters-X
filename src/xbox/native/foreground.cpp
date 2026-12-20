@@ -123,7 +123,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const float clock=time.level/20.f;
     for (unsigned hand=0;hand<hands;++hand) {
         const auto &r=a.action.selected==inv.selected ? a.action.recoil[hand] : HandRecoil{};
-        const auto &reload=a.action.selected==inv.selected ? a.action.reload : ReloadMotion{};
+        const auto &reload=a.action.selected==inv.selected ? a.action.reload[hand] : ReloadMotion{};
         const float angle=tilt+(r.pitch+reload.pitch)*radians;
         const float u=std::cos(angle),v=std::sin(angle);
         const float shake=gear.actions[r.alternate].vibration*r.vibration;

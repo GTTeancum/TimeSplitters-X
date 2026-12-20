@@ -114,7 +114,8 @@ struct ReloadMotion {
     bool advance(int weapon);
 };
 struct ActionState {
-    ReloadMotion reload{};
+    ReloadMotion reload[2]{};
+    unsigned hands=0;
     bool needsCycle=false;
     unsigned selected = 0, target = ~0u, reaction = 0;
     unsigned age[2]{}, hand = 0;
@@ -149,7 +150,7 @@ struct Flight {
 struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
-    unsigned cycles, breakActions, completedReloads;
+    unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned contactBlocks, contactPoints;
     unsigned bursts, rebounds, pulses, affected, obstructed;

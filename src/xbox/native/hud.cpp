@@ -119,9 +119,12 @@ Hud::Label *Hud::readout(const Textures &art,Format format,unsigned font,int64_t
             return &entry.line;
         }
     }
-    // At most one score, one rank and two inventory counts per player.
-    const unsigned vacant=0xffffu&~g.valid;
-    const unsigned available=vacant ? vacant : 0xffffu&~g.used;
+    // At most one score, one rank and three inventory counts per player.
+    constexpr unsigned slots=sizeof(g.readouts)/sizeof(g.readouts[0]);
+    static_assert(slots>=4*5 && slots<32);
+    constexpr unsigned mask=(1u<<slots)-1;
+    const unsigned vacant=mask&~g.valid;
+    const unsigned available=vacant ? vacant : mask&~g.used;
     if (!available) return nullptr;
     const unsigned slot=__builtin_ctz(available);
     auto &entry=g.readouts[slot];
@@ -515,17 +518,23 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             Surface icon{};
             if (!art.surface(icons[group],icon)) return false;
             int margin=sx ? 60 : 80;
-            int x=gear.hands==2 && inv.leftAvailable ? win.left+margin : win.right-margin;
-            int y=win.bottom-(sy ? 14 : 20);
-            b.rect(x-16,y-2*sy,icon.width,icon.height/2,white,white,icons[group],
-                   float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
+            const int y=win.bottom-(sy ? 14 : 20);
             auto *reserve=readout(art,Quantity,sy,inv.reserve[group]);
             if (!reserve) return false;
-            b.label(*reserve,x+16,y+2,0);
-            if (gear.capacity>0) {
-                auto *loaded=readout(art,Quantity,sy,inv.loaded[group]);
-                if (!loaded) return false;
-                b.label(*loaded,x-20,y+2,2);
+            const bool paired=gear.hands==2 && inv.leftAvailable;
+            // hudGfx draws a separate ammo panel for each visible gun.
+            // Both panels reference the same reserve label.
+            for (unsigned hand=0;hand<(paired ? 2u : 1u);++hand) {
+                const int x=hand ? win.left+margin : win.right-margin;
+                b.rect(x-16,y-2*sy,icon.width,icon.height/2,white,white,icons[group],
+                       float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
+                b.label(*reserve,x+16,y+2,0);
+                if (gear.capacity>0) {
+                    const unsigned rounds=hand ? inv.leftRounds : inv.loaded[group];
+                    auto *loaded=readout(art,Quantity,sy,rounds);
+                    if (!loaded) return false;
+                    b.label(*loaded,x-20,y+2,2);
+                }
             }
         }
     }

@@ -43,9 +43,22 @@ change, launcher reload and shotgun closing cues. Check their timing by ear.
 The actions log tracks cycles, break-action starts and completed reloads.
 
 The visible barrel hinge, spent shells and cartridge ejection remain open.
-Dual weapons still share a magazine and reload motion. Check independent
-hands, interruption on switch, partial magazines, last shot and pause before
-claiming parity. Existing NPC reload behavior is unchanged.
+Existing NPC reload behavior is unchanged.
 
-Build 31 requires regenerated XLVE level files. XLVC lacks recoil and XLVD
+## Paired weapons in build 32
+
+The original gunTick updates the right gun before the left. gunUpdate
+chooses the hand with the longer time since firing, preferring the right
+on ties, and checks half the primary firing interval against the other
+hand. hudGfx calls hudAmmoGfx for both visible hands. All eight paired
+choices use matching weapon models and consume one round per shot.
+
+Local players now have separate magazines, reload timers, recoil and
+flash flags. Both ammo panels show the shared reserve. Taking a bag
+stows the left gun and returns its rounds to reserve. The actions log
+includes leftShots and leftReloads. Check partial magazines, last rounds,
+weapon switches, bag pickup and delivery, pause and split-screen HUD
+placement during the integrated pass. These behaviors remain unverified.
+
+Build 32 requires regenerated XLVE level files. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

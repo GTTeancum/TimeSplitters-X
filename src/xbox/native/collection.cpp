@@ -6,7 +6,7 @@ namespace {
 void credit(const Level &level, Inventory &inv, unsigned group, unsigned amount)
 {
     const unsigned limit = level.limit(group);
-    const unsigned space = limit-std::min(limit,inv.loaded[group]);
+    const unsigned space = limit-std::min(limit,inv.rounds(group));
     unsigned &reserve = inv.reserve[group];
     reserve = std::min(reserve,space);
     reserve += std::min(amount,space-reserve);
@@ -57,7 +57,7 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
         const auto &current = level.equipment(inv.selected);
         const bool preferred = next.rank<=current.rank;
         const bool allowed = inv.autoSwitch==0 || (inv.autoSwitch==2 && preferred);
-        const bool usable = inv.reserve[p.group] || inv.loaded[p.group] || inv.keepEmpty;
+        const bool usable = inv.reserve[p.group] || inv.rounds(p.group) || inv.keepEmpty;
         if (local ? allowed && usable && (inv.leftAvailable || next.primary!=current.primary)
                   : preferred) inv.selected = p.value;
         event.sound = itemSound(inv.selected);

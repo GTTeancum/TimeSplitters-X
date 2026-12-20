@@ -9,6 +9,16 @@ namespace tsx {
 struct Inventory {
     float health = 1, armour = 0;
     unsigned reserve[15]{}, loaded[15]{};
+    // The left gun shares the reserve, but has its own magazine. Only
+    // one pair can be equipped and both guns always use the same group.
+    unsigned leftRounds=0, leftGroup=0;
+    unsigned rounds(unsigned group) const {
+        return loaded[group]+(leftGroup==group ? leftRounds : 0);
+    }
+    void holsterLeft() {
+        reserve[leftGroup]+=leftRounds;
+        leftRounds=leftGroup=0;
+    }
     bool owned[33]{true};
     unsigned selected = 0, autoSwitch = 0;
     unsigned bag = ~0u, captures = 0;
