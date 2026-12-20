@@ -45,6 +45,28 @@ Lifetime SignOn::totals(unsigned player,unsigned category) const
     return sum;
 }
 
+ChallengeRecord SignOn::challengeRecord(unsigned index) const
+{
+    const auto &s=seat[0];
+    if (s.page!=Ready || s.index>=16 || index>=27) return {};
+    return bank.challenges[s.index][index];
+}
+
+bool SignOn::challengeWin(unsigned index,int score,unsigned comparison)
+{
+    const auto &s=seat[0];
+    if (s.page!=Ready || s.index>=16 || index>=27 || comparison>4) return false;
+    auto &record=bank.challenges[s.index][index];
+    // challengeIsBestScore compares only successful attempts. A score
+    // of zero is meaningful in Heist, so track the win count separately.
+    const bool improved=!record.wins || (comparison<2 ? score<record.best :
+                        comparison==2 ? score==record.best : score>record.best);
+    if (improved) record.best=score;
+    if (record.wins!=UINT32_MAX) ++record.wins;
+    dirty=true; // Saved with the rest of this round by record().
+    return improved;
+}
+
 unsigned SignOn::soloBest(unsigned mission,unsigned difficulty) const
 {
     const auto &s=seat[0];

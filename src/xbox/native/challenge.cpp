@@ -9,12 +9,12 @@ bool Challenge::read(unsigned index)
     auto file=std::fopen("D:\\levels\\challenges.xch","rb");
     if (!file) return false;
     struct Header { char magic[4]; uint32_t entries,stride; } h;
-    const bool ok=std::fread(&h,sizeof h,1,file)==1 && !std::memcmp(h.magic,"XCH1",4) &&
+    const bool ok=std::fread(&h,sizeof h,1,file)==1 && !std::memcmp(h.magic,"XCH2",4) &&
         h.entries==27 && h.stride==sizeof *this &&
         !std::fseek(file,sizeof h+index*sizeof *this,SEEK_SET) &&
         std::fread(this,sizeof *this,1,file)==1;
     std::fclose(file);
-    if (!ok || !level || level>28 || !mode || mode>6 || !count || count>11 ||
+    if (!ok || displayRank>1 || counter>BagsLost || !level || level>28 || !mode || mode>6 || !count || count>11 ||
         !checks || checks>5 || !(flags&32) || choice>32 || title[39] || brief[255]) return false;
     for (unsigned char c:title) if (c && (c<32 || c>126)) return false;
     for (unsigned char c:brief) if (c && c!=10 && (c<32 || c>126)) return false;
@@ -24,14 +24,15 @@ bool Challenge::read(unsigned index)
         if (m.character>=80 || m.team>4 || !(m.incoming>0 && m.incoming<=5 &&
             m.outgoing>0 && m.outgoing<=5)) return false;
     }
-    unsigned scores=0;
+    unsigned scores=0,heads=0;
     for (unsigned i=0;i<checks;++i) {
         const auto &c=conditions[i];
         if (c.metric>11 || c.compare>4 || (c.metric<=6 && c.subject>=count) ||
             (c.metric==7 && c.subject!=23)) return false;
         scores+=bool(c.role&8);
+        if (c.metric==7 && c.target>0) ++heads;
     }
-    return scores==1;
+    return scores==1 && (counter!=Heads || heads==1);
 }
 
 const Challenge::Condition &Challenge::score() const
@@ -49,11 +50,30 @@ unsigned Challenge::deadline() const
     return 0;
 }
 
+// gameFormatTime displays tenths from the 60 Hz simulation clock.
+void formatGameTime(char (&duration)[32],unsigned t)
+{
+    if (t>=216000) std::snprintf(duration,sizeof duration,"%uh %um %u.%us",
+        t/216000>99 ? 99 : t/216000,t/3600%60,t/60%60,t%60/6);
+    else if (t>=3600) std::snprintf(duration,sizeof duration,"%um %u.%us",t/3600,t/60%60,t%60/6);
+    else std::snprintf(duration,sizeof duration,"%u.%us",t/60,t%60/6);
+}
+
 void Challenge::format(char *out,unsigned length,int value) const
 {
     switch (score().role>>4) {
-    case 1: std::snprintf(out,length,"%d:%02d.%02d",value/3600,value/60%60,value%60*100/60); break;
-    case 3: std::snprintf(out,length,"%d%%",int(int64_t(value)*100/65536)); break;
+    case 1: {
+        char duration[32];
+        formatGameTime(duration,value>0 ? unsigned(value) : 0);
+        std::snprintf(out,length,"%s",duration);
+        break;
+    }
+    case 2: std::snprintf(out,length,"%d Kills",value); break;
+    case 3: {
+        const unsigned tenths=value>0 ? unsigned((int64_t(value)*1000+32768)/65536) : 0;
+        std::snprintf(out,length,"Health Remaining %u.%u%%",tenths/10,tenths%10);
+        break;
+    }
     case 4: std::snprintf(out,length,"%d",value/65536); break;
     default: std::snprintf(out,length,"%d",value); break;
     }

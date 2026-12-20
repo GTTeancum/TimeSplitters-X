@@ -537,7 +537,7 @@ def challenges(image, target):
         return value
 
     with (target / "challenges.xch").open("xb") as out:
-        out.write(struct.pack("<4sII", b"XCH1", 27, 488))
+        out.write(struct.pack("<4sII", b"XCH2", 27, 488))
         for i in range(27):
             row = image.read("16i", 0x32dae0+64*i)
             title, level, mode, flags, conditions, count, preset = row[:7]
@@ -559,9 +559,16 @@ def challenges(image, target):
                 if metric == 7 and subject != 23:
                     raise ValueError("Unknown challenge statistic")
                 checks.extend(struct.pack("<4Bi", role | (units << 4), metric, subject, compare, goal))
-            out.write(struct.pack("<40s256s4BIi6B2x", text(title, 40), text(description, 256),
+            # Resolve gameModeDisplayRank and challengeGetDisplayScore at install time.
+            rank_case, = image.read("I", 0x3a07a0+4*i)
+            ranks = {0x21cc88: False, 0x21cc90: True, 0x21cc98: len(members) > 12}
+            counter_case = image.read("I", 0x3a0940+4*i)[0] if i < 18 else 0x21f524
+            counters = {0x21f524: 0, 0x21f3d0: 1, 0x21f478: 2, 0x21f4ac: 3, 0x21f4e0: 4}
+            if rank_case not in ranks or counter_case not in counters:
+                raise ValueError("Unknown Challenge HUD rule")
+            out.write(struct.pack("<40s256s4BIi8B", text(title, 40), text(description, 256),
                                   level, mode, len(members)//12, count, flags | 32, start,
-                                  *items, choice))
+                                  *items, choice, ranks[rank_case], counters[counter_case]))
             out.write(members.ljust(132, b"\0"))
             out.write(checks.ljust(40, b"\0"))
 

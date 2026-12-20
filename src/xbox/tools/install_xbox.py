@@ -275,9 +275,12 @@ def check_install(stage):
         if max(bots[96:]) >= 27:
             raise ValueError("Unknown bonus bot challenge")
         scenarios = (levels / "challenges.xch").read_bytes()
-        if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH1", 27, 488):
+        if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH2", 27, 488):
             raise ValueError("Invalid challenge catalog")
         for i in range(27):
+            rank, counter = struct.unpack_from("<BB", scenarios, 12+488*i+314)
+            if rank > 1 or counter > 4:
+                raise ValueError("Invalid Challenge HUD rule")
             if scenarios[12+488*i+316] not in seen:
                 raise ValueError("Missing challenge preview character")
             entry = (scenarios[12+488*i+296], False)
@@ -454,7 +457,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-57-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-58-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

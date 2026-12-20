@@ -610,3 +610,28 @@ sync, repeated confirmation, simultaneous voices, transition playback and
 cancellation. Accessory props, special animation branches, exact staging
 and original Challenge list presentation remain open. The current voice
 trigger approximates the original animation event with readiness.
+
+## TSX-NATIVE-58 - Challenge selection, records and HUD
+
+The selector shows the original briefing and signed-in player's best before
+character confirmation. Left and right cycle available challenges. Passed
+attempts update personal wins and the best value using the challenge's
+comparison rule. Shared campaign progress continues to drive unlocks.
+TSN9 keeps TSN8 profile data and starts personal Challenge records empty
+because the old shared records cannot identify the player.
+
+Reconvert challenges.xch with the installer for XCH2. It supplies rank
+visibility and the objective counter for each challenge. The native HUD
+uses the simulation clock and current heads, glass, barrels or bags lost.
+Challenge results and Story times use the game's time units.
+
+Cross-built the manual Xbox executable. Checked all 27 titles and briefings
+against the original strings, text widths against converted font metrics,
+rank and counter choices, and timed conditions. Only challenges.xch changed
+in the converted level directory. Checked the TSN8 prefix and checksum
+layout with synthetic bytes. This does not exercise actual save I/O.
+
+Still unverified in play are navigation, original page appearance, HUD
+placement and updates, outcomes, profile isolation, migration, reload and
+unlock behavior. The selector still cycles entries instead of presenting
+the full original list. No performance claim or console run.

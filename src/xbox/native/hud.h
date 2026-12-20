@@ -108,7 +108,7 @@ struct Hud {
     struct Gameplay {
         Line<5> rank,score;
         Line<16> notice,deadline;
-        Line<32> challenge;
+        Line<16> challenge,challengeTitle,timeTitle;
         Menu::Panel pause[4]{};
         int pauseX[4],pauseY[4];
         bool paused=false;

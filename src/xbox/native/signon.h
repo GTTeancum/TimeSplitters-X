@@ -14,6 +14,11 @@ struct Lifetime {
     void merge(const Lifetime &other);
 };
 
+struct ChallengeRecord {
+    uint32_t wins=0;
+    int32_t best=0;
+};
+
 class SignOn {
     struct LegacyProfile {
         char name[16]{};
@@ -44,11 +49,12 @@ public:
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x384e5354, generation=0;
+        uint32_t format=0x394e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
         uint32_t solo[16][9][3]{};
+        ChallengeRecord challenges[16][27]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -67,6 +73,8 @@ private:
 public:
     const char *name(unsigned player) const;
     unsigned character(unsigned player) const;
+    ChallengeRecord challengeRecord(unsigned index) const;
+    bool challengeWin(unsigned index,int score,unsigned comparison);
     unsigned soloBest(unsigned mission,unsigned difficulty) const;
     bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty);
     Lifetime totals(unsigned player,unsigned category) const;

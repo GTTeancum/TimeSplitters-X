@@ -172,15 +172,36 @@ void Hud::prepare(Roster &r)
     }
     if (r.scenario) {
         char buf[32];
-        if (r.rules.barrelBlast()) std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
-        else if (r.rules.glassChallenge()) std::snprintf(buf,sizeof buf,"%u",game.environment().glassLeft());
-        else r.scenario->format(buf,sizeof buf,r.challengeValue);
-        if (!gameplay->challenge.layout(*this,art,0,buf)) return;
+        const auto &c=*r.scenario;
+        const char *heading=nullptr;
+        switch (c.counter) {
+        case Challenge::Heads:
+            heading="HEADS";
+            for (unsigned i=0;i<c.checks;++i) if (c.conditions[i].metric==7)
+                std::snprintf(buf,sizeof buf,"%u/%d",r.headCount,c.conditions[i].target/65536);
+            break;
+        case Challenge::Glass:
+            heading="GLASS LEFT";
+            std::snprintf(buf,sizeof buf,"%u",game.environment().glassLeft());
+            break;
+        case Challenge::Barrels:
+            heading="BARRELS LEFT";
+            std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
+            break;
+        case Challenge::BagsLost:
+            heading="BAGS LOST";
+            std::snprintf(buf,sizeof buf,"%d",r.challengeValue);
+            break;
+        case Challenge::None: break;
+        }
+        if (heading && (!gameplay->challengeTitle.layout(*this,art,2,heading) ||
+                        !gameplay->challenge.layout(*this,art,3,buf))) return;
         if (r.objective.deadline) {
-            // Challenge deadlines expire on the first tick past the limit.
+            // The condition expires one tick past its target.
             const unsigned seconds=(r.standings.remainingTicks+58)/60;
-            std::snprintf(buf,sizeof buf,"%u:%02u",seconds/60,seconds%60);
-            if (!gameplay->deadline.layout(*this,art,0,buf)) return;
+            std::snprintf(buf,sizeof buf,"%02u:%02u",seconds/60%60,seconds%60);
+            if (!gameplay->timeTitle.layout(*this,art,2,"TIME LEFT") ||
+                !gameplay->deadline.layout(*this,art,3,buf)) return;
         }
     }
     for (unsigned v=0;v<r.local;++v)
@@ -654,16 +675,23 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (!m.available) b.text(0,"Connect Controller",320,156,1);
         }
     } else if (m.brief) {
-        b.rect(12,12,616,200,0x70102038,0x70000814);
-        b.text(0,m.labels[1],320,22,1);
+        b.rect(56,32,528,182,0x70102038,0x70000814);
+        b.rect(60,36,520,22,0x683080c0,0x680c3050);
+        b.text(0,"<",78,40,1);
+        b.text(0,m.labels[1],320,40,1);
+        b.text(0,">",562,40,1);
         const char *p=m.brief;
-        for (int y=52;*p && y<200;y+=18) {
+        for (int y=66;*p && y<146;y+=16) {
             char line[65]{};
             unsigned n=0;
             while (*p && *p!='\n' && n<64) line[n++]=*p++;
             if (*p=='\n') ++p;
-            b.text(0,line,320,y,1);
+            if (n) b.text(1,line,320,y,1);
         }
+        b.text(0,"Best:",100,151,0);
+        b.text(0,m.labels[2],540,151,2);
+        if (m.labels[3][0]) b.text(1,m.labels[3],320,173,1);
+        b.text(1,"A Select     Y Back",320,194,1);
     } else {
         int top=112-int(m.rows)*10;
         b.rect(112,top-8,416,m.rows*20+16,0x70102038,0x70000814);
@@ -749,16 +777,19 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     }
     if (r.rules.mode==6)
         b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
-    if (r.scenario) {
-        b.label(gameplay->challenge,hudX(320),8);
-        if (r.objective.deadline) b.label(gameplay->deadline,hudX(320),24);
-    } else if (r.rules.mode!=7 && a.teamRank<r.standings.teamCount) {
+    int panelY=win.top+(sy ? 14 : 26);
+    if (r.scenario && r.objective.deadline) {
+        b.panel(left,panelY,112,0x505080,gameplay->timeTitle,gameplay->deadline);
+        panelY+=24;
+    }
+    if (r.rules.mode!=7 && (!r.scenario || r.scenario->displayRank) && a.teamRank<r.standings.teamCount) {
         // Independent players have a slot color even when all team IDs
         // are zero. Explicit character colors and team assignments win.
         constexpr uint32_t slots[]={0x207f20,0x20207f,0x602020,0x60207f};
         const uint32_t rgb=(r.rules.flags&1) || a.settings.hudColor ?
                            playerColor(a.settings) : slots[slot];
-        int y=win.top+(sy ? 14 : 26);
+        const int y=panelY;
+        panelY+=24;
         int score=r.standings.teams[a.teamRank].score;
         if (st.score!=score) { st.score=score; st.scoreTicks=304; }
         bool last=r.rules.mode==6, timed=r.rules.mode==1;
@@ -775,6 +806,8 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             b.panel(left+slide,y,54,rgb,gameplay->rank,*line);
         }
     }
+    if (r.scenario && r.scenario->counter!=Challenge::None)
+        b.panel(left,panelY,112,0x505080,gameplay->challengeTitle,gameplay->challenge);
     if (a.active && inv.selected) {
         const auto &gear=game.map().equipment(inv.selected);
         unsigned group=gear.group;
