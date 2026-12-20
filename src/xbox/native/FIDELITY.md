@@ -9,7 +9,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
-| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. The name keyboard and setup lists are interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Build 54 adds View Credits. Build 55 separates Story difficulty and character selection. Attract mode, full transitions and animated previews remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
+| Startup and menus | Build 30 implements player count, individual sign-on and game type before setup. Build 34 adds original front-end textures, animated logo layers and music. Build 59 restores the name keyboard. Setup lists remain interim. Build 35 adds the original loading artwork and goes directly to player count on the title. Build 46 adds View Statistics. Build 47 adds Audio / Video Options. Build 54 adds View Credits. Build 55 separates Story difficulty and character selection. Attract mode, full transitions and animated previews remain open. | Follow original boot, profile selection, player join, mode selection and setup through launch and return, including cancellation, backgrounds and sound. |
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Build 36 adds custom mappings, lookahead and pickup policy. Controller and save validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
@@ -633,5 +633,27 @@ layout with synthetic bytes. This does not exercise actual save I/O.
 
 Still unverified in play are navigation, original page appearance, HUD
 placement and updates, outcomes, profile isolation, migration, reload and
-unlock behavior. The selector still cycles entries instead of presenting
-the full original list. No performance claim or console run.
+unlock behavior. The original challenge_pageTick at 0x23c808 cycles
+available entries with wraparound. It does not require a full-screen list.
+No performance claim or console run.
+
+## TSX-NATIVE-59 - Player name entry
+
+The original signonplr_pageTick calls stringeditStart with a 30-character
+limit, one line and a width of 174. The native editor uses the corresponding
+font metrics, both 44-character layouts from the supplied game, and the
+four wide bottom keys. Horizontal movement skips repeated cells. Vertical
+movement retains the column. X erases and Y returns to the sign-on list.
+The secondary atlas loads on menu re-entry as well as on the initial boot.
+
+TSNA appends full names to the TSN9 save layout. Older names are copied
+after validation. The 15-character legacy prefix remains in the control
+profile. Selection and uniqueness use full names, and pause preference
+edits are bound to a profile slot. Existing short scoreboard fields still
+abbreviate long names.
+
+Cross-built the manual Xbox executable. Compared the keyboard tables and
+glyph bounds, modeled row wrapping and checked save offsets, checksum
+coverage and two long names sharing a prefix with synthetic data. No
+runtime checks yet. Verify cursor feedback, error text, audio, multi-seat
+entry, persistence, deletion and returning from play on the ordinary path.

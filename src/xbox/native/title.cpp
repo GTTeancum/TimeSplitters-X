@@ -877,8 +877,9 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         id=art.find(name);
         if (id==Textures::None || !art.select(id)) return false;
     }
+    // Briefings and name entry are also reachable after a match.
+    if (!art.select(fonts.atlas[1])) return false;
     if (title) {
-        if (!art.select(fonts.atlas[1])) return false;
         for (unsigned i=0;i<3;++i) {
             char name[48];
             std::snprintf(name,sizeof name,"textures/misc/loading%ub.qpm",i+1);
@@ -1061,7 +1062,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             }
         } else if (page==SignIn) {
             bool cancel=false;
-            if (game.profiles.tick(keys,game.ports,game.players,cancel)) {
+            if (game.profiles.tick(keys,game.ports,game.players,cancel,menu)) {
                 page=Type;
                 choice=game.players>2 ? 1 : 0;
                 error=nullptr;
@@ -1952,9 +1953,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-58-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-59-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-58-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-59-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

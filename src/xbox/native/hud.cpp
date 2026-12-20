@@ -653,14 +653,22 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (p.highlight>=0) b.rect(x-152,y+2+17*p.highlight,304,17,0x683080c0,0x680c3050);
             for (int j=0;j<6;++j) {
                 if (p.key>=0 && j>=1 && j<=4) {
-                    for (int k=0;k<10;++k) {
-                        const int n=(j-1)*10+k;
-                        const int cx=x-135+30*k;
-                        if (p.key==n) b.rect(cx-14,y+2+17*j,28,17,0x683080c0,0x680c3050);
+                    for (int k=0;k<11;++k) {
+                        const int n=(j-1)*11+k;
+                        const int cx=x-135+27*k;
+                        if (p.key==n) b.rect(cx-13,y+2+17*j,26,17,0x683080c0,0x680c3050);
                         char c[]={p.lines[j][k],0};
-                        b.text(0,n==39 ? "OK" : n==36 ? "_" : c,cx,y+4+17*j,1);
+                        b.text(1,c,cx,y+4+17*j,1);
                     }
-                } else if (p.lines[j][0]) b.text(0,p.lines[j],x,y+4+17*j,1);
+                } else if (p.key>=0 && j==5) {
+                    constexpr int boundaries[]={0,3,7,9,11};
+                    const char *actions[]={p.lines[5],"Space","Del","OK"};
+                    for (int k=0;k<4;++k) {
+                        int left=x-148+27*boundaries[k],w=27*(boundaries[k+1]-boundaries[k]);
+                        if (p.key==44+boundaries[k]) b.rect(left,y+87,w-1,17,0x683080c0,0x680c3050);
+                        b.text(1,actions[k],left+w/2,y+89,1);
+                    }
+                } else if (p.lines[j][0]) b.text(p.key>=0 ? 1 : 0,p.lines[j],x,y+4+17*j,1);
             }
         }
     } else if (m.title) {

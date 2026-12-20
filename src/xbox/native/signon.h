@@ -43,18 +43,21 @@ public:
     private:
         friend class SignOn;
         Profile draft{};
-        unsigned row=0;
+        unsigned row=0, profile=16;
     };
     Editor edit(unsigned player) const;
     bool apply(unsigned player,const Editor &editor);
 private:
     struct Bank {
-        uint32_t format=0x394e5354, generation=0;
+        uint32_t format=0x414e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
         uint32_t solo[16][9][3]{};
         ChallengeRecord challenges[16][27]{};
+        // Preserve the TSN9 prefix for migration. Profiles retain the
+        // first 15 bytes for old editors, but identity uses the whole name.
+        char names[16][31]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -62,14 +65,15 @@ private:
     struct Seat {
         Page page=List;
         unsigned index=0, key=0;
-        char name[16]{};
+        char name[31]{};
+        bool lower=false;
         const char *error=nullptr;
         Editor editor{};
     } seat[4];
     bool writable=false, dirty=false;
     bool taken(unsigned index) const;
     bool save();
-    void input(Seat &s,unsigned buttons);
+    void input(Seat &s,unsigned buttons,const Menu &menu);
 public:
     const char *name(unsigned player) const;
     unsigned character(unsigned player) const;
@@ -82,7 +86,7 @@ public:
     bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count);
     void load(bool mounted);
     void reset();
-    bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel);
+    bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu);
     void draw(Menu &menu,unsigned count) const;
     ControlProfile controls(unsigned player) const;
 };

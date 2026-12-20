@@ -13,8 +13,17 @@ constexpr const char *paths[]={
     "E:\\UDATA\\54530001\\players0.dat",
     "E:\\UDATA\\54530001\\players1.dat"
 };
-constexpr char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.";
-constexpr unsigned done=sizeof(keys)-1;
+// stringeditStart / stringeditTick. The bottom row has four wide keys.
+constexpr char keys[][45]={"ABCDEFGHIJKLMNOPQRSTUVWXYZ+-.()&?1234567890!",
+                           "abcdefghijklmnopqrstuvwxyz+-.()&?1234567890!"};
+constexpr unsigned command(unsigned key)
+{
+    return key<44 ? key : key<47 ? 44 : key<51 ? 47 : key<53 ? 51 : 53;
+}
+bool validCharacter(char c)
+{
+    return c==' ' || std::strchr(keys[0],c) || std::strchr(keys[1],c);
+}
 constexpr unsigned create=16;
 struct Binding { uint32_t button; const char *label; };
 constexpr Binding bindings[]={
@@ -82,12 +91,19 @@ void SignOn::load(bool mounted)
                       sizeof(Profile)==44 && offsetof(Bank,history)==712 &&
                       sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 &&
                       offsetof(Bank,solo)==25880 && offsetof(Bank,challenges)==27608 &&
-                      sizeof(Bank)==31068);
+                      offsetof(Bank,names)==31064 && sizeof(Bank)==31564);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (exact && size==offsetof(Bank,names)+4 && b.format==0x394e5354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,b.names,4);
+            valid=checksum==checksumOf(&b,offsetof(Bank,names));
+            std::memset(b.names,0,sizeof b.names);
+            b.format=bank.format;
+        }
         // TSN8 only saved shared Challenge records. Leave personal wins
         // empty until that profile actually completes the challenge.
         if (exact && size==offsetof(Bank,challenges)+4 && b.format==0x384e5354) {
@@ -150,7 +166,18 @@ void SignOn::load(bool mounted)
         }
         for (auto h:b.handicaps) if (h>6) valid=false;
         for (const auto &p:b.entries) if (!p.valid()) valid=false;
-        if (valid && b.generation>bank.generation) bank=b;
+        if (!valid) continue;
+        for (unsigned i=0;i<16;++i) {
+            auto &name=b.names[i];
+            const auto &prefix=b.entries[i].base.name;
+            if (size!=sizeof b) std::memcpy(name,prefix,sizeof prefix);
+            if (name[30] || std::strncmp(name,prefix,15)) valid=false;
+            for (char c:name) if (c && !validCharacter(c)) valid=false;
+        }
+        if (valid && b.generation>bank.generation) {
+            b.checksum=b.digest();
+            bank=b;
+        }
     }
     writable=!found || bank.generation;
     logStage(writable ? "sign on storage ready" : "invalid sign on storage preserved");
@@ -192,7 +219,7 @@ bool SignOn::taken(unsigned index) const
     return false;
 }
 
-void SignOn::input(Seat &s,unsigned k)
+void SignOn::input(Seat &s,unsigned k,const Menu &menu)
 {
     if (!k) return;
     s.error=nullptr;
@@ -202,6 +229,7 @@ void SignOn::input(Seat &s,unsigned k)
     if (s.page==Remove) {
         if (k&A) {
             bank.entries[s.index]=Profile{};
+            std::memset(bank.names[s.index],0,sizeof bank.names[s.index]);
             bank.handicaps[s.index]=3;
             for (auto &stats:bank.history[s.index]) stats={};
             for (auto &entry:bank.challenges[s.index]) entry={};
@@ -221,27 +249,43 @@ void SignOn::input(Seat &s,unsigned k)
         return;
     }
     if (s.page==Edit) {
-        if (k&Up) s.key=(s.key+30)%40;
-        if (k&Down) s.key=(s.key+10)%40;
-        if (k&Left) s.key=(s.key+39)%40;
-        if (k&Right) s.key=(s.key+1)%40;
+        const unsigned selected=command(s.key);
+        if (k&(Left|Right)) {
+            const unsigned row=s.key/11*11;
+            do { s.key=row+(s.key+(k&Left ? 10 : 1))%11; }
+            while (command(s.key)==selected);
+            return;
+        }
+        if (k&(Up|Down)) { s.key=(s.key+(k&Up ? 44 : 11))%55; return; }
         unsigned n=std::strlen(s.name);
-        if ((k&X) && n) { s.name[n-1]=0; return; }
+        if ((k&X) || ((k&A) && selected==51)) {
+            if (n) s.name[n-1]=0;
+            return;
+        }
         if (!(k&A)) return;
-        if (s.key!=done) {
-            if (n<15 && (n || keys[s.key]!=' ')) s.name[n]=keys[s.key];
+        if (selected==44) { s.lower=!s.lower; return; }
+        if (selected!=53) {
+            if (n==30) { s.error="Name too long"; return; }
+            s.name[n]=selected==47 ? ' ' : keys[s.lower][selected];
+            s.name[n+1]=0;
+            Hud::Line<30> line;
+            if (!line.layout(*menu.fonts,*menu.art,1,s.name) || line.width>174) {
+                s.name[n]=0;
+                s.error="Name too long";
+            }
             return;
         }
         while (n && s.name[n-1]==' ') s.name[--n]=0;
         if (!n) { s.error="Enter a name"; return; }
         unsigned free=create;
         for (unsigned i=0;i<create;++i) {
-            if (!std::strcmp(bank.entries[i].base.name,s.name)) { s.error="Name already used"; return; }
+            if (!std::strcmp(bank.names[i],s.name)) { s.error="Name already used"; return; }
             if (!bank.entries[i].base.name[0] && free==create) free=i;
         }
         if (free==create) { s.error="16 Sign Ons reached"; return; }
         s.index=free;
-        std::memcpy(bank.entries[free].base.name,s.name,sizeof s.name);
+        std::memcpy(bank.names[free],s.name,sizeof s.name);
+        std::memcpy(bank.entries[free].base.name,s.name,15);
         save();
         s.page=Ready;
         return;
@@ -254,6 +298,8 @@ void SignOn::input(Seat &s,unsigned k)
     if (s.index==create) {
         if (k&A) {
             s.page=Edit;
+            s.lower=false;
+            logStage("sign on keyboard opened");
             s.key=0;
             std::memset(s.name,0,sizeof s.name);
         }
@@ -267,7 +313,7 @@ void SignOn::input(Seat &s,unsigned k)
     } else if (k&A) s.page=Ready;
 }
 
-bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel)
+bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu)
 {
     unsigned ready=0;
     for (unsigned i=0;i<count;++i) {
@@ -275,7 +321,7 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
         const auto k=keys[ports[i]];
         if (s.page==List && (k&(Y|B|BackButton))) { cancel=true; return false; }
         if (s.index<create && !bank.entries[s.index].base.name[0]) s.index=create;
-        input(s,k);
+        input(s,k,menu);
         if (s.page==Ready) ++ready;
     }
     return ready==count;
@@ -284,7 +330,7 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
 const char *SignOn::name(unsigned player) const
 {
     const auto &s=seat[player];
-    return s.page==Ready ? bank.entries[s.index].base.name : "";
+    return s.page==Ready ? bank.names[s.index] : "";
 }
 
 unsigned SignOn::character(unsigned player) const
@@ -315,14 +361,17 @@ bool SignOn::rememberCharacters(const unsigned *choices,const unsigned *handicap
 SignOn::Editor SignOn::edit(unsigned player) const
 {
     Editor editor{};
-    if (seat[player].page==Ready) editor.draft=bank.entries[seat[player].index];
+    if (seat[player].page==Ready) {
+        editor.profile=seat[player].index;
+        editor.draft=bank.entries[editor.profile];
+    }
     return editor;
 }
 
 bool SignOn::apply(unsigned player,const Editor &editor)
 {
     const auto &s=seat[player];
-    if (s.page!=Ready || !editor.draft.valid()) return false;
+    if (s.page!=Ready || s.index!=editor.profile || !editor.draft.valid()) return false;
     auto &p=bank.entries[s.index];
     if (std::strcmp(p.base.name,editor.draft.base.name)) return false;
     p=editor.draft;
@@ -334,7 +383,7 @@ bool SignOn::Profile::valid() const
     if (character!=255 && character>=80) return false;
     if (base.name[15] || base.preset>3 || base.invert>1 || base.toggleAim>1 ||
         base.toggleCrouch>1 || centre>1 || autoSwitch>2 || motors>1 || vibration>3 || autoAim>1) return false;
-    for (char c:base.name) if (c && !std::strchr(keys,c)) return false;
+    for (char c:base.name) if (c && !validCharacter(c)) return false;
     for (auto axis:axes) if (axis>1) return false;
     for (auto button:buttons) if (button>=bindingCount) return false;
     return true;
@@ -461,7 +510,7 @@ void SignOn::draw(Menu &menu,unsigned count) const
             std::snprintf(p.lines[row],sizeof p.lines[row],"%s",text);
         };
         std::snprintf(p.lines[0],40,"Player %u",i+1);
-        const auto name=s.index==create ? "New Player..." : bank.entries[s.index].base.name;
+        const auto name=s.index==create ? "New Player..." : bank.names[s.index];
         if (s.page==Ready) {
             line(2,name);
             line(3,"Awaiting other players");
@@ -473,11 +522,10 @@ void SignOn::draw(Menu &menu,unsigned count) const
         } else if (s.page==Settings) {
             s.editor.draw(p.lines,p.highlight);
         } else if (s.page==Edit) {
-            static_assert(done==39);
-            p.key=s.key;
+            p.key=command(s.key);
             if (s.name[0]) line(0,s.name);
-            for (unsigned j=0;j<4;++j) std::memcpy(p.lines[j+1],keys+j*10,10);
-            line(5,"A Select   X Erase   Y Back");
+            for (unsigned j=0;j<4;++j) std::memcpy(p.lines[j+1],keys[s.lower]+j*11,11);
+            line(5,s.lower ? "ABC" : "abc");
         } else {
             unsigned items[17],n=0,pos=0;
             for (unsigned j=0;j<=create;++j) {
@@ -487,13 +535,17 @@ void SignOn::draw(Menu &menu,unsigned count) const
             }
             const unsigned start=pos/3*3;
             for (unsigned j=start;j<n && j<start+3;++j)
-                line(1+j-start,items[j]==create ? "New Player..." : bank.entries[items[j]].base.name);
+                line(1+j-start,items[j]==create ? "New Player..." : bank.names[items[j]]);
             p.highlight=1+pos-start;
             if (s.index!=create) line(4,"White Controls  X Delete");
             line(5,"A Select   Y Back");
         }
-        if (dirty) line(0,"Changes unsaved");
-        if (s.error) line(5,s.error);
+        if (s.page==Edit) {
+            if (s.error) line(0,s.error);
+        } else {
+            if (dirty) line(0,"Changes unsaved");
+            if (s.error) line(5,s.error);
+        }
     }
 }
 }
