@@ -85,6 +85,48 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
     else session.effectAt(rule.cue,origin);
 }
 
+bool ReloadMotion::advance(int weapon)
+{
+    elapsed+=20;
+    if (elapsed>=duration) { *this={}; return false; }
+    if (weapon!=24) {
+        // gunUpdate states 7 and 8. Each half takes .35 s (.32 s for
+        // the launcher, rounded up separately on transition).
+        const unsigned half=duration/2;
+        const float t=float(elapsed%half)/(weapon==8 ? 384.f : 420.f);
+        const float depth=elapsed<half ? t : 1-t;
+        drop=.2f*depth;
+        pitch=60*depth;
+        return true;
+    }
+    // Break, tip, eject, insert, lift and close. State 14 clears its
+    // timer before state 12, so the small overshoot is discarded there.
+    unsigned clock=elapsed;
+    drop=pitch=roll=0;
+    if (clock<117) {
+        pitch=-20*(clock/117.f);
+    } else if (clock<312) {
+        const float t=(clock-117)/195.f;
+        pitch=-20-70*t;
+        roll=35*t;
+    } else if (clock<936) {
+        const float t=(clock-312)/624.f;
+        pitch=-90+140*t*t;
+        roll=35*(1-t);
+        drop=.15f*t*t*t;
+    } else if (clock<1180) {
+        pitch=50;
+        drop=.15f;
+    } else if (clock<1260) {
+        const float t=(clock-1180)/78.f;
+        pitch=50-70*t;
+        drop=.15f*(1-t);
+    } else {
+        pitch=-20*(1-(clock-1260)/117.f);
+    }
+    return true;
+}
+
 void Roster::act(unsigned slot)
 {
     auto &a = actors[slot];
@@ -144,9 +186,12 @@ void Roster::act(unsigned slot)
     }
     if (inv.selected>32) return;
     const auto &gear = map.equipment(inv.selected);
-    if (state.selected!=inv.selected) {
+    const bool equipped=state.selected!=inv.selected;
+    if (equipped) {
         state.selected = inv.selected;
         state.hand = 0;
+        state.reload={};
+        state.needsCycle=false;
         for (auto &hand:state.recoil) hand={};
         state.flashes=0;
         state.age[0] = state.age[1] = 65535;
@@ -168,8 +213,25 @@ void Roster::act(unsigned slot)
     unsigned &loaded = inv.loaded[group], &reserve = inv.reserve[group];
     const unsigned hands = inv.leftAvailable ? gear.hands : 1;
     const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity)*hands : 0;
+    // gunCreatePlayerGun fills a newly equipped magazine without entering
+    // the manual reload sequence. Shared ammo may already be loaded.
+    if (player && equipped && loaded<capacity) {
+        const unsigned transfer=std::min(capacity-loaded,reserve);
+        loaded+=transfer;
+        reserve-=transfer;
+    }
     const auto &rule = gear.actions[alternate];
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
+    if (state.reload.duration) {
+        if (state.reload.advance(gear.primary)) {
+            // soundDelayStartEx schedules the closing click three ticks
+            // after entering the final break-action stage.
+            if (gear.primary==24 && state.reload.elapsed==1320) session.effect(197);
+            return;
+        }
+        ++actions.completedReloads;
+        return;
+    }
     if (rule.kind==14 && alternate) {
         if (pressed && state.age[0]>=rule.pressTicks) {
             unsigned selected=0;
@@ -187,11 +249,26 @@ void Roster::act(unsigned slot)
         }
         return;
     }
-    if (capacity && (reload || loaded<rule.cost) && reserve && loaded<capacity) {
-        const unsigned transfer = std::min(capacity-loaded,reserve);
+    // gunReload checks the last shot age before allowing the transfer.
+    // A capacity of -1 draws from reserve directly and cycles after firing.
+    const unsigned delay=(gear.primary==8 || gear.primary==22) ? 20 :
+                         (gear.primary==11 || gear.primary==13) ? 15 : 0;
+    const unsigned sinceShot=std::min(state.age[0],state.age[1]);
+    const bool cycle=player && state.needsCycle && reserve;
+    const bool fill=capacity && (reload || loaded<rule.cost) && reserve && loaded<capacity;
+    if (cycle || fill) {
+        if (player && sinceShot<=delay) return;
+        const unsigned transfer = fill ? std::min(capacity-loaded,reserve) : 0;
         loaded += transfer;
         reserve -= transfer;
         ++actions.reloads;
+        if (player) {
+            state.needsCycle=false;
+            if (cycle) ++actions.cycles;
+            if (gear.primary==24) ++actions.breakActions;
+            state.reload.duration=gear.primary==24 ? 1380 : gear.primary==8 ? 800 : 840;
+            session.effect(gear.primary==8 ? 215 : 138);
+        }
         state.age[0] = state.age[1] = 0;
         return;
     }
@@ -257,6 +334,7 @@ void Roster::act(unsigned slot)
     state.age[hand] = 0;
     if (!rule.supported()) { ++actions.specialRequests; return; }
     stock -= rule.cost;
+    if (player && gear.capacity==-1) state.needsCycle=true;
     if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
     state.hand = (hand+1)%hands;
     if (player) {

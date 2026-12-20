@@ -13,7 +13,7 @@ sign-in and setup. The previous 59.94 FPS results cover that match on build
 | Accidental launch | The setup loop accepted Start on any row. Build 27 removed that shortcut. The exact sequence encountered on hardware is unknown. | Repeated Start presses and controller reconnects must never bypass setup. |
 | Dashboard reset | Build 27 checks both triggers, Back and Black on one physical controller before remapping. The title unwinds before requesting the dashboard. | Check from title, setup, gameplay and pause, including split inputs across controllers. Verify dashboard arrival and retained progress. |
 | Controls | Build 29 uses the playerprefsNew defaults, independent sight axes, original analog quantization, weapon ordering and per-weapon zoom. Build 30 adds named profiles, three control layouts, inversion and aim/crouch toggles. Full rebinding and validation remain open. | Compare every action, stick direction, dead zone, inversion, toggle, controller assignment and persisted profile with the original. |
-| Weapon motion | Build 28 imports seven coefficients per fire mode and applies per-hand motion from playerFireShots and gunUpdateParts. No runtime verification yet. `actions.cpp` still transfers reload ammunition immediately. | Compare shot onset, return, alternating hands, muzzle timing, reload parts and sounds, aiming and switching at the same simulation ticks. |
+| Weapon motion | Build 28 imports seven coefficients per fire mode and applies per-hand motion from playerFireShots and gunUpdateParts. Build 31 separates the silent equip fill from reload motion and firing lockout. The original also transfers ammunition at reload start. Runtime verification remains open. | Compare shot onset, return, alternating hands, muzzle timing, reload parts and sounds, aiming and switching at the same simulation ticks. |
 | Pause and progression | Start currently toggles a pause state and Back can leave a match. The original pause menu and results flow require review. | Verify each mode, pause actions, score, unlocks, save and reload, mission transitions and return to menus. |
 | Rendering and sound | Earlier captures and DirectSound counters cover a short scripted match. External audio, ordinary controller use and full scene fidelity remain unverified. | Check actual pictures and sound through normal play. Measure displayed intervals at 480p and 720p in busy four-player Tomb with six bots. |
 
@@ -32,5 +32,20 @@ a limited keyboard. Story and challenge progress remain shared. Per-player
 statistics and the original save prompts are outstanding. None of this flow
 has been exercised in a running game yet.
 
-Build 30 requires regenerated XLVE level files. XLVC lacks recoil and XLVD
+## Reload scope in build 31
+
+The original gunCreatePlayerGun calls gunReloadCore on equip. During play,
+gunReload transfers ammunition before gunUpdate lowers and raises the gun.
+The native player path now uses the same order, a 0.35 second motion each
+way (0.32 for the launcher), and separate six-stage break-action motion.
+Reserve-fed weapons cycle after a shot. The effects bank contains the
+change, launcher reload and shotgun closing cues. Check their timing by ear.
+The actions log tracks cycles, break-action starts and completed reloads.
+
+The visible barrel hinge, spent shells and cartridge ejection remain open.
+Dual weapons still share a magazine and reload motion. Check independent
+hands, interruption on switch, partial magazines, last shot and pause before
+claiming parity. Existing NPC reload behavior is unchanged.
+
+Build 31 requires regenerated XLVE level files. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

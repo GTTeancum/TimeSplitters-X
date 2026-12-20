@@ -357,8 +357,9 @@ void Roster::report() const
     if (lives>0 && unsigned(lives)<sizeof line) xboxLogWrite(line,unsigned(lives));
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
-        "specialRequests=%u reloads=%u\n",actions.emitted,actions.peak,actions.exhausted,
-        actions.stopped,actions.expired,actions.specialRequests,actions.reloads);
+        "specialRequests=%u reloads=%u cycles=%u breakActions=%u completed=%u\n",actions.emitted,actions.peak,actions.exhausted,
+        actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
+        actions.cycles,actions.breakActions,actions.completedReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
     const int burstsLength=std::snprintf(line,sizeof line,
         "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u\n",

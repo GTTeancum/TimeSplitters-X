@@ -123,15 +123,22 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const float clock=time.level/20.f;
     for (unsigned hand=0;hand<hands;++hand) {
         const auto &r=a.action.selected==inv.selected ? a.action.recoil[hand] : HandRecoil{};
-        const float angle=tilt+r.pitch*radians;
+        const auto &reload=a.action.selected==inv.selected ? a.action.reload : ReloadMotion{};
+        const float angle=tilt+(r.pitch+reload.pitch)*radians;
         const float u=std::cos(angle),v=std::sin(angle);
         const float shake=gear.actions[r.alternate].vibration*r.vibration;
         const float x=(hand ? -offset.x : offset.x)+shiftX+r.displacement.x*r.drift;
-        const float y=offset.y+shiftY+r.displacement.y*r.drift;
+        const float y=offset.y+shiftY+r.displacement.y*r.drift-reload.drop;
         const float z=offset.z+r.kick+r.displacement.z*r.drift;
         poses[hand]={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},
                       {x+shake*std::sin(clock*1.1f),y+shake*std::sin(clock),
                        z+shake*std::sin(clock*1.2f),1}}};
+        if (reload.roll) {
+            const float roll=(hand ? -reload.roll : reload.roll)*radians;
+            const float cr=std::cos(roll),sr=std::sin(roll);
+            poses[hand].rows[0]={c*cr+s*v*sr,u*sr,-s*cr+c*v*sr,0};
+            poses[hand].rows[1]={s*v*cr-c*sr,u*cr,c*v*cr+s*sr,0};
+        }
     }
     const auto region=handRegion(close,mesh->bounds(),poses,hands).raster();
     if (hands && !clearDepth(out,region)) return false;

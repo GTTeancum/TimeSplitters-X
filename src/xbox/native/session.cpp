@@ -109,7 +109,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5+Audio::sourceLimit;
+    constexpr unsigned extraCues=32*2+2+4+4+4+6+5+5+2+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -124,7 +124,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
     if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
     if (setup.rules.mode==7 && setup.number==8 && setup.rules.difficulty) cues[total++]=43;
-    if (setup.rules.mode==7) cues[total++]=138;
+    cues[total++]=138;
     if (setup.rules.mode==6) {
         cues[total++]=220;
         cues[total++]=221;
@@ -136,6 +136,14 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // NPCs need the same sound bank even when their equipment never
     // appears in local hands. Pickups are already in the foreground set.
     const uint32_t audible=match.foregroundChoices()|setup.npcStarts;
+    bool launcher=false, breakAction=false;
+    for (unsigned i=1;i<=32;++i) if (match.foregroundChoices()&(1u<<(i-1))) {
+        const auto weapon=match.map().equipment(i).primary;
+        launcher|=weapon==8;
+        breakAction|=weapon==24;
+    }
+    if (launcher) cues[total++]=215;
+    if (breakAction) cues[total++]=197;
     bool burst=match.defenseCount()!=0, rebound=false, thrown=false, attached=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {

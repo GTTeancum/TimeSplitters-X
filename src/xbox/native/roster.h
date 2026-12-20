@@ -106,7 +106,16 @@ struct HandRecoil {
     Point displacement{}, velocity{};
     bool alternate=false;
 };
+struct ReloadMotion {
+    // One simulation tick is 20 units. This retains the fractional stage
+    // boundaries of the break-action sequence without frame-rate rounding.
+    unsigned elapsed=0, duration=0;
+    float drop=0, pitch=0, roll=0;
+    bool advance(int weapon);
+};
 struct ActionState {
+    ReloadMotion reload{};
+    bool needsCycle=false;
     unsigned selected = 0, target = ~0u, reaction = 0;
     unsigned age[2]{}, hand = 0;
     HandRecoil recoil[2]{};
@@ -140,6 +149,7 @@ struct Flight {
 struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
+    unsigned cycles, breakActions, completedReloads;
     unsigned candidates, samples, reused, parts, triangles, contacts;
     unsigned contactBlocks, contactPoints;
     unsigned bursts, rebounds, pulses, affected, obstructed;
