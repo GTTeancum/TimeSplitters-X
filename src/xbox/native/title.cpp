@@ -265,11 +265,11 @@ struct Fence {
 struct FrontSound {
     Audio &audio;
     AVSettings settings;
-    unsigned cues=0, failed=0;
+    unsigned cues=0, failed=0, voices=0;
     bool start(unsigned tune)
     {
-        constexpr uint16_t ids[]={140,141,142};
-        if (!audio.open() || !audio.preload(ids,3,512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
+        constexpr uint16_t ids[]={140,141,142,143,146};
+        if (!audio.open() || !audio.preload(ids,5,512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
             logStage("front audio failed");
             return false;
         }
@@ -280,9 +280,18 @@ struct FrontSound {
         const unsigned cue=buttons&(BackButton|B|Y) ? 142 :
                            buttons&(StartButton|A|X|White) ? 141 :
                            buttons&(Up|Down|Left|Right) ? 140 : 0;
+        play(cue);
+    }
+    void play(unsigned cue)
+    {
         if (!cue) return;
         ++cues;
         if (!audio.menuCue(cue,settings.effectsGain())) ++failed;
+    }
+    void acting(unsigned seat,unsigned cue)
+    {
+        if (cue) ++voices;
+        if (!audio.selectionVoice(seat,cue,settings.effectsGain())) ++failed;
     }
     ~FrontSound()
     {
@@ -290,8 +299,8 @@ struct FrontSound {
         const auto stats=audio.service();
         char line[192];
         const int n=std::snprintf(line,sizeof line,
-            "[TS:front] cues=%u failed=%u packets=%u returned=%u dry=%u errors=%u peaks=%u,%u\n",
-            cues,failed,stats.packets,stats.completions,stats.starved,
+            "[TS:front] cues=%u failed=%u voices=%u packets=%u returned=%u dry=%u errors=%u peaks=%u,%u\n",
+            cues,failed,voices,stats.packets,stats.completions,stats.starved,
             stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
         audio.preload(nullptr,0,0);
@@ -570,13 +579,19 @@ struct CharacterSelection {
     enum Stage { Character, Team, Handicap, Ready };
     struct Seat { unsigned index=0,team=1,handicap=3; Stage stage=Character; } seat[4];
     unsigned available[64]{}, count=0;
+    unsigned flashStart[4]{};
+    bool flashing[4]{}, acted[4][80]{};
     bool teams=false, handicaps=false, confirmed=false;
     void open(const Arcade &game)
     {
         *this=CharacterSelection{};
         teams=game.selectTeams();
-        handicaps=game.mode!=7 && game.handicaps;
-        if (game.mode==7) {
+        handicaps=game.mode<=6 && game.handicaps;
+        if (game.mode==8) {
+            // challengechr_pageTick displays the challenge's first cast member.
+            for (unsigned j=0;j<64;++j)
+                if (game.cast[j].id==game.scenario.cast[0].character) available[count++]=j;
+        } else if (game.mode==7) {
             // storychr_pageTick uses the mission pair in authored order,
             // independently of Arcade character unlocks and other seats.
             for (auto id:game.story.missions[game.story.index].character)
@@ -598,18 +613,22 @@ struct CharacterSelection {
         }
     }
     enum Result { Choosing, Cancel, Launch };
-    Result tick(Arcade &game,const unsigned *keys,Menu &menu)
+    Result tick(Arcade &game,const unsigned *keys,Menu &menu,FrontSound &sound)
     {
         // A fresh host press after the last player is ready starts play.
         const bool canStart=confirmed;
+        bool flash=false;
+        unsigned feedback=0;
         confirmed=true;
         unsigned mask=0;
         for (unsigned i=0;i<game.players;++i) {
             auto &s=seat[i];
             const auto k=keys[game.ports[i]];
+            const bool wasReady=s.stage==Ready;
+            feedback|=k;
             if (k&(B|BackButton|Y)) {
                 if (s.stage==Character) {
-                    if (game.mode!=7 || i==0) return Cancel;
+                    if (game.mode!=7 || i==0) { sound.input(k); return Cancel; }
                 } else if (s.stage==Ready && handicaps) s.stage=Handicap;
                 else s.stage=s.stage!=Team && teams ? Team : Character;
             } else if (s.stage==Character) {
@@ -622,6 +641,17 @@ struct CharacterSelection {
                 if (k&(Left|Right)) s.handicap=(s.handicap+((k&Left) ? 6 : 1))%7;
                 else if (k&A) s.stage=Ready;
             }
+            if (wasReady!=(s.stage==Ready)) {
+                flash=true;
+                flashing[i]=true;
+                flashStart[i]=menu.ticks;
+                const auto id=game.cast[available[s.index]].id;
+                if (wasReady) sound.acting(i,0);
+                else if (menu.previews && !acted[i][id]) {
+                    sound.acting(i,menu.previews->voice(id));
+                    acted[i][id]=true;
+                }
+            }
             confirmed&=s.stage==Ready;
             mask|=1u<<s.team;
         }
@@ -631,6 +661,8 @@ struct CharacterSelection {
         const bool opponents=!teams || (mask&(mask-1));
         confirmed&=opponents;
         if (canStart && confirmed && (keys[game.ports[0]]&A)) {
+            sound.play(143);
+            if (game.mode==8) return Launch;
             for (unsigned i=0;i<game.players;++i) {
                 game.character[i]=game.cast[available[seat[i].index]].id;
                 if (teams) game.team[i]=seat[i].team;
@@ -640,10 +672,17 @@ struct CharacterSelection {
                 logStage("character preferences unsaved");
             return Launch;
         }
+        if (flash) sound.play(146);
+        else sound.input(feedback);
         menu.seats=game.players;
         for (unsigned i=0;i<game.players;++i) {
             auto &p=menu.panels[i];
             const auto &s=seat[i];
+            // fxSelectCharTick advances by 4.8 per second. The shutter
+            // closes at the midpoint and opens over the second half.
+            float t=(menu.ticks-flashStart[i])*(4.8f/60.f);
+            if (t>=1) flashing[i]=false;
+            menu.flash[i]=!flashing[i] ? 0 : t<.5f ? 2*t : 2-2*t;
             const auto &c=game.cast[available[s.index]];
             menu.character[i]=c.id;
             menu.ready[i]=s.stage==Ready;
@@ -651,7 +690,7 @@ struct CharacterSelection {
             p.key=-1;
             p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : s.stage==Handicap ? 4 : -1;
             std::snprintf(p.lines[0],40,"P%u   %s",i+1,game.profiles.name(i));
-            std::snprintf(p.lines[1],40,s.stage==Character ? "< %s >" : "%s",c.name);
+            std::snprintf(p.lines[1],40,s.stage==Character && count>1 ? "< %s >" : "%s",c.name);
             constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
             if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< %s Team >" : "%s Team",colors[s.team-1]);
             else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Red Team");
@@ -663,7 +702,8 @@ struct CharacterSelection {
             }
             if (game.mode==7)
                 std::snprintf(p.lines[2],40,"%s",game.story.missions[game.story.index].name);
-            if (s.stage==Character) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
+            if (game.mode==8) std::snprintf(p.lines[2],40,"%s",game.scenario.title);
+            if (s.stage==Character && count>1) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
             else if (s.stage==Ready) std::snprintf(p.lines[3],40,"%s",
                 !opponents ? "Need opposing teams" : confirmed ? "Ready" : "Waiting for players");
             std::snprintf(p.lines[5],40,"%s",game.mode==7 && i && s.stage==Character ? "A Select" :
@@ -889,7 +929,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     CharacterSelection selection{};
     auto openCharacters=[&]() {
         selection.open(game);
-        if (!selection.count || (game.mode==7 && selection.count!=2)) return false;
+        if (!selection.count || (game.mode==7 && selection.count!=2) || (game.mode==8 && selection.count!=1)) return false;
         unsigned ids[64];
         for (unsigned i=0;i<selection.count;++i) ids[i]=game.cast[selection.available[i]].id;
         previews.reset(new(std::nothrow) Previews);
@@ -923,6 +963,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         // Selection can also end via controller loss. Retire the last
         // GPU read before freeing its mesh packets or texture pages.
         if (previews && page!=Characters) {
+            for (unsigned i=0;i<4;++i) sound.acting(i,0);
             video.drain();
             previews.reset();
         }
@@ -943,9 +984,9 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         for (unsigned i=0;i<game.players;++i) connected&=pads.get(game.ports[i]).attached;
         unsigned key=keys[owner];
         const bool back=key&(BackButton|B|Y);
-        if (page!=Count && page!=AudioVideo && connected && !reconnecting) {
+        if (page!=Count && page!=AudioVideo && page!=Characters && connected && !reconnecting) {
             unsigned feedback=key;
-            if (page==SignIn || page==Characters || page==Statistics)
+            if (page==SignIn || page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
             sound.input(feedback);
         }
@@ -1059,7 +1100,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             }
         } else if (page==Characters) {
             menu.previews=previews.get();
-            const auto result=selection.tick(game,keys,menu);
+            const auto result=selection.tick(game,keys,menu,sound);
             if (result==CharacterSelection::Cancel) {
                 page=Setup;
                 menu.row=game.mode==7 ? game.story.difficulty+2 : 7;
@@ -1073,7 +1114,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                         unsigned(game.story.missions[game.story.index].number),game.story.difficulty,
                         game.players,game.character[0],game.players==2 ? game.character[1] : 255u);
                     if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
-                } else logStage("arcade characters and start confirmed");
+                } else if (game.mode==8) logStage("challenge character and start confirmed");
+                else logStage("arcade characters and start confirmed");
                 constexpr char line[]="[TS:segment] frontend\n";
                 xboxLogWrite(line,sizeof line-1);
                 video.resetMeasurements();
@@ -1231,16 +1273,11 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 } else if (game.selectTeams() && game.players+game.botCount(bots)<2) {
                     menu.row=3;
                     error="Add a bot or another player";
-                } else if (game.mode<=6) {
+                } else {
                     if (!openCharacters()) return false;
                     page=Characters;
-                    logStage("arcade character selection");
+                    logStage(game.mode==8 ? "challenge character confirmation" : "arcade character selection");
                     continue;
-                } else {
-                    constexpr char line[]="[TS:segment] frontend\n";
-                    xboxLogWrite(line,sizeof line-1);
-                    video.resetMeasurements();
-                    return true;
                 }
             }
             menu.rows=8;
@@ -1272,7 +1309,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                 menu.brief=(pads.get(owner).held&Y) ? c.brief : nullptr;
             }
             if (game.mode!=8) menu.brief=nullptr;
-            std::snprintf(label[7],48,"%s",game.mode<=6 ? "Select Characters" : "Start Game");
+            std::snprintf(label[7],48,"%s",game.mode<=6 ? "Select Characters" : "View Character");
             if (error || std::strcmp(notice,"Start Game")) {
                 menu.rows=9;
                 std::snprintf(label[8],48,"%s",error ? error : notice);
@@ -1913,9 +1950,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-56-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-57-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-56-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-57-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

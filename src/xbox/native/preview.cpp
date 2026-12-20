@@ -9,24 +9,27 @@
 namespace tsx {
 Previews::~Previews()
 {
+    if (stage) MmFreeContiguousMemory(stage);
     for (auto &m:models) if (m.mesh) MmFreeContiguousMemory(m.mesh);
 }
 
 bool Previews::load(const unsigned *ids,unsigned count)
 {
-    struct Row { uint16_t id,clips[3]; } rows[64];
+    struct Row { uint16_t id,clips[3],voice; } rows[64];
     struct Definition { char name[48]; uint32_t female; float scale; };
-    static_assert(sizeof(Row)==8 && sizeof(Definition)==56);
+    static_assert(sizeof(Row)==10 && sizeof(Definition)==56);
     if (!count || count>64 || !art.open() || !motion.open()) return false;
     char magic[4];
     auto f=std::fopen("D:\\levels\\preview.xpv","rb");
     if (!f) return false;
-    bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XPV1",4) &&
+    bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XPV2",4) &&
                std::fread(rows,sizeof rows,1,f)==1 && std::fgetc(f)==EOF;
     std::fclose(f);
     if (!valid) return false;
     for (const auto &r:rows) {
         if (r.id>=80 || !r.clips[0] || models[r.id].clips[0]) return false;
+        if (r.voice>=1215) return false;
+        models[r.id].voice=r.voice;
         std::memcpy(models[r.id].clips,r.clips,sizeof r.clips);
     }
     std::unique_ptr<std::FILE,decltype(&std::fclose)> roster(
@@ -36,7 +39,14 @@ bool Previews::load(const unsigned *ids,unsigned count)
     if (!roster || !archive.open() || std::fread(magic,4,1,roster.get())!=1 ||
         std::memcmp(magic,"XRC1",4) || std::fread(&total,4,1,roster.get())!=1 || total!=80)
         return false;
-    unsigned bytes=0,n=0;
+    MeshLocation location{};
+    if (!archive.find("ob/props/frontend_stage.raw",0,location) || location.size>8192) return false;
+    stage=static_cast<Mesh *>(MmAllocateContiguousMemoryEx(8192,0,0x03ffafffu,4096,PAGE_READWRITE));
+    if (!stage || !archive.load(location,stage,8192,false) || stage->jointCount!=1 ||
+        stage->drawCount!=16 || !Geometry::linkDraws(*stage) || !art.select(*stage)) return false;
+    for (unsigned i=0;i<stage->drawCount;++i)
+        if (stage->draws()[i].shader!=Shader::Lit || stage->draws()[i].layer) return false;
+    unsigned bytes=8192,n=0;
     uint16_t clips[64*3];
     for (unsigned i=0;i<count;++i) {
         const unsigned id=ids[i];
@@ -74,6 +84,9 @@ bool Previews::draw(Commands &out,const Menu &menu)
 {
     const Matrix directions{{{.45f,-.65f,0,0},{.55f,.35f,0,0},{.70f,-.67f,0,0},{0,0,0,1}}};
     const Matrix colors{{{.65f,.61f,.56f,0},{.26f,.32f,.44f,0},{0,0,0,0},{.48f,.48f,.5f,0}}};
+    // The local camera looks down -Z. The stage rear wall is at z=-.98
+    // and the floor shares the character root at the same camera depth.
+    const Joint floor{{{{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}},directions};
     MaterialState state{};
     for (unsigned i=0;i<menu.seats;++i) {
         auto &seat=seats[i];
@@ -108,17 +121,20 @@ bool Previews::draw(Commands &out,const Menu &menu)
         Camera camera{};
         const float z=menu.seats==2 ? 2.9f : 2.3f;
         if (!Lens{}.project(camera,{left,top,left+w,top+h},{0,1,z},{0,1,0},{0,1,0}) ||
-            !out.reserve(30+Geometry::actorWords) || !Geometry::setView(out,camera.view) ||
-            !Geometry::setActor(out,palette,colors)) return false;
-        for (unsigned layer=0;layer<2;++layer) {
-            for (unsigned j=0;j<m.mesh->drawCount;++j) {
-                const auto &d=m.mesh->draws()[j];
+            !out.reserve(30+Geometry::modelWords(true)) || !Geometry::setView(out,camera.view) ||
+            !Geometry::setModel(out,floor,&colors,nullptr)) return false;
+        auto draw=[&](const Mesh &mesh,unsigned layer) {
+            for (unsigned j=0;j<mesh.drawCount;++j) {
+                const auto &d=mesh.draws()[j];
                 if (d.layer!=layer) continue;
                 if (!out.reserve(129) || !state.bind(out,art,d,levelPass(layer),camera.viewport)) return false;
-                const uintptr_t address=reinterpret_cast<uintptr_t>(m.mesh->packet(d));
+                const uintptr_t address=reinterpret_cast<uintptr_t>(mesh.packet(d));
                 *out.cursor++=(uint32_t(address)&0x03ffffffu)|2u;
             }
-        }
+            return true;
+        };
+        if (!draw(*stage,0) || !out.reserve(Geometry::actorWords) ||
+            !Geometry::setActor(out,palette,colors) || !draw(*m.mesh,0) || !draw(*m.mesh,1)) return false;
     }
     return Geometry::overlay(out);
 }

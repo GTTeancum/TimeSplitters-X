@@ -597,6 +597,15 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         b.state={};
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];
+            if (m.flash[i]>0) {
+                const auto window=GameWindow::menu(i,m.seats,m.seats<=2);
+                const float h=window.bottom-window.top,w=window.right-window.left;
+                const float bar=h*.5f*m.flash[i];
+                const uint32_t whiteFlash=(unsigned(127*m.flash[i])<<24)|0x007f7f7f;
+                b.rect(window.left,window.top,w,h,whiteFlash,whiteFlash);
+                b.rect(window.left,window.top,w,bar,0x7f000000,0x7f000000);
+                b.rect(window.left,window.bottom-bar,w,bar,0x7f000000,0x7f000000);
+            }
             const int x=m.seats==1 ? 460 : 226+int(i%2)*320;
             const int y=m.seats<=2 ? 70 : (i<2 ? 2 : 114);
             const int half=m.seats==1 ? 156 : 90;

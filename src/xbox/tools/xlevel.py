@@ -744,14 +744,20 @@ def build(source, target):
             raise ValueError("Invalid character order")
         # selectChar and animTick index this table by character, not menu position.
         with (target / "preview.xpv").open("xb") as preview:
-            preview.write(b"XPV1")
+            if image.model(497)[2] != b"ob/props/frontend_stage.raw":
+                raise ValueError("Unexpected character selection stage")
+            preview.write(b"XPV2")
             for character in roster:
                 idle, action, end = image.read("3I", 0x352fe0+20*character)
                 if end == 0xffffffff:
                     end = idle
                 if not min(idle, action, end) or max(idle, action, end) > 65535:
                     raise ValueError("Invalid character selection animation")
-                preview.write(struct.pack("<4H", character, idle, action, end))
+                profile, = image.read("I", 0x3650e4+44*character)
+                voice, = image.read("h", profile+0x30)
+                if not 0 <= voice < 1215:
+                    raise ValueError("Invalid character selection voice")
+                preview.write(struct.pack("<5H", character, idle, action, end, voice))
         for character in roster:
             title, = image.read("H", 0x3650e0+44*character)
             pointer, = image.read("I", 0x313750+4*title)

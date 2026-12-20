@@ -223,6 +223,14 @@ struct Audio::Mixer {
     std::unique_ptr<unsigned char[]> storage;
     std::unique_ptr<Music> song;
     Voice voices[VoiceCount], menu;
+    struct Acting {
+        Voice voice;
+        std::unique_ptr<unsigned char[]> samples;
+        void clear() {
+            voice.release();
+            samples.reset();
+        }
+    } acting[4], transition;
     struct Emitter {
         Handle voice;
         Point source;
@@ -246,6 +254,7 @@ struct Audio::Mixer {
     {
         logStage("releasing mixer");
         song.reset();
+        transition.clear();
         reset();
         if (bank) std::fclose(bank);
         logStage("releasing DirectSound");
@@ -261,6 +270,7 @@ struct Audio::Mixer {
         // Destroy all external PCM bindings before returning the sample pool.
         firstDue=nullptr;
         menu.release();
+        for (auto &a:acting) a.clear();
         for (auto &v : voices) v.release();
         std::memset(data,0,sizeof data);
         storage.reset();
@@ -583,20 +593,59 @@ void Audio::stop(Handle sound)
 
 // Menu sounds use their own one-shot buffer. They keep running while
 // the game voices, their retirement deadlines and the music are paused.
-bool Audio::menuCue(unsigned cue,float gain)
+static bool playMenuSample(Voice &v,Cue &c,unsigned char *data,float gain,AudioStats &stats)
 {
-    if (!mixer || cue>=CueCount || !mixer->data[cue]) return false;
-    auto &v=mixer->menu;
-    auto &c=mixer->table[cue];
     if ((!v.buffer && !v.reserve()) || (v.handle && !v.stop())) return false;
     v.cue=&c;
-    if (IDirectSoundBuffer_SetBufferData(v.buffer,mixer->data[cue],c.samples*2)<0 ||
+    if (IDirectSoundBuffer_SetBufferData(v.buffer,data,c.samples*2)<0 ||
         !v.apply({gain,gain,1}) || IDirectSoundBuffer_SetCurrentPosition(v.buffer,0)<0 ||
         IDirectSoundBuffer_Play(v.buffer,0,0,0)<0) {
-        ++mixer->stats.deviceErrors;
+        ++stats.deviceErrors;
         return false;
     }
     v.handle=1;
+    return true;
+}
+
+bool Audio::menuCue(unsigned cue,float gain)
+{
+    if (!mixer || cue>=CueCount || !mixer->data[cue]) return false;
+    if (cue==143) {
+        // The front end retires its entire sample pool as soon as the
+        // host confirms. Keep this final one-shot alive through level load.
+        auto &tail=mixer->transition;
+        tail.clear();
+        auto &c=mixer->table[cue];
+        const unsigned bytes=c.samples*2;
+        tail.samples.reset(new(std::nothrow) unsigned char[bytes+127]);
+        if (!tail.samples) return false;
+        auto *data=reinterpret_cast<unsigned char *>((uintptr_t(tail.samples.get())+127)&~uintptr_t(127));
+        std::memcpy(data,mixer->data[cue],bytes);
+        if (playMenuSample(tail.voice,c,data,gain,mixer->stats)) return true;
+        tail.clear();
+        return false;
+    }
+    return playMenuSample(mixer->menu,mixer->table[cue],mixer->data[cue],gain,mixer->stats);
+}
+
+bool Audio::selectionVoice(unsigned seat,unsigned cue,float gain)
+{
+    if (!mixer || seat>=4 || cue>=CueCount) return false;
+    auto &a=mixer->acting[seat];
+    // Release the DirectSound binding before reusing its backing memory.
+    a.clear();
+    if (!cue) return true;
+    auto &c=mixer->table[cue];
+    if (c.samples>327680 || c.loop!=NoLoop) return false;
+    a.samples.reset(new(std::nothrow) unsigned char[c.samples*2+127]);
+    if (!a.samples) return false;
+    auto *data=reinterpret_cast<unsigned char *>((uintptr_t(a.samples.get())+127)&~uintptr_t(127));
+    if (std::fseek(mixer->bank,c.offset,SEEK_SET) ||
+        std::fread(data,2,c.samples,mixer->bank)!=c.samples ||
+        !playMenuSample(a.voice,c,data,gain,mixer->stats)) {
+        a.clear();
+        return false;
+    }
     return true;
 }
 
@@ -654,6 +703,11 @@ AudioStats Audio::service()
     const auto start=__builtin_ia32_rdtsc();
     DirectSoundDoWork();
     mixer->retire();
+    auto &tail=mixer->transition;
+    if (tail.voice.handle) {
+        unsigned state=0;
+        if (IDirectSoundBuffer_GetStatus(tail.voice.buffer,&state)>=0 && !(state&3)) tail.clear();
+    }
     const uint64_t cycles=__builtin_ia32_rdtsc()-start;
     auto &stats=mixer->stats;
     stats.serviceCycles+=cycles;

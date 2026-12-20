@@ -216,14 +216,34 @@ def check_install(stage):
                 raise ValueError("Invalid playable character directory")
             seen.add(character)
         previews = (levels / "preview.xpv").read_bytes()
-        if len(previews) != 516 or previews[:4] != b"XPV1":
+        if len(previews) != 644 or previews[:4] != b"XPV2":
             raise ValueError("Invalid preview directory")
         with (stage / "motion.xan").open("rb") as motions:
             motions.seek(16)
             offsets = {key: pos for key, pos in struct.iter_unpack("<II56x", motions.read(64*clips))}
             definitions = roster.read_bytes()
             remaining = seen.copy()
-            for character, *sequence in struct.iter_unpack("<4H", previews[4:]):
+            stage_key = (b"ob/props/frontend_stage.raw", 0)
+            if stage_key not in entries:
+                raise ValueError("Missing selection stage")
+            src.seek(entries[stage_key])
+            parts, joints, lit, draws = struct.unpack("<4I", src.read(16))
+            if (parts, joints, lit, draws) != (1, 1, 1, 16):
+                raise ValueError("Invalid selection stage")
+            src.seek(16+16*parts, 1)
+            for shader, layer in struct.iter_unpack("<28xBB2x", src.read(32*draws)):
+                if shader != 3 or layer:
+                    raise ValueError("Invalid selection stage draw")
+            with (stage / "effects.xsb").open("rb") as fx:
+                fx.seek(16)
+                cues = list(struct.iter_unpack("<III20x", fx.read(32*1215)))
+            for character, *sequence, voice in struct.iter_unpack("<5H", previews[4:]):
+                if voice:
+                    if voice >= len(cues):
+                        raise ValueError("Missing preview voice")
+                    _, samples, loop = cues[voice]
+                    if not 0 < samples <= 327680 or loop != 0xffffffff:
+                        raise ValueError("Invalid preview voice")
                 if character not in remaining:
                     raise ValueError("Unknown or duplicate preview character")
                 remaining.remove(character)
@@ -258,6 +278,8 @@ def check_install(stage):
         if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH1", 27, 488):
             raise ValueError("Invalid challenge catalog")
         for i in range(27):
+            if scenarios[12+488*i+316] not in seen:
+                raise ValueError("Missing challenge preview character")
             entry = (scenarios[12+488*i+296], False)
             if entry not in maps:
                 maps.append(entry)
@@ -432,7 +454,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-56-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-57-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

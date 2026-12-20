@@ -7,13 +7,14 @@ struct Menu;
 class Previews {
     struct Model {
         Mesh *mesh=nullptr;
-        uint16_t clips[3]{};
+        uint16_t clips[3]{}, voice=0;
         float scale=1;
     } models[80]{};
     struct Seat {
         unsigned id=80, changed=0, started=0;
         bool ready=false;
     } seats[4];
+    Mesh *stage=nullptr;
     Textures art;
     MotionBank motion;
     Joint joints[32];
@@ -21,6 +22,7 @@ class Previews {
 public:
     ~Previews();
     bool load(const unsigned *ids,unsigned count);
+    unsigned voice(unsigned id) const { return id<80 ? models[id].voice : 0; }
     bool draw(Commands &out,const Menu &menu);
 };
 }

@@ -577,3 +577,36 @@ turn-in motion and panel layout are approximations. Check facing, feet,
 framing, transparency, poses, sound, selection latency and repeated menu
 entry for one through four players at both resolutions. Xbox cross-build
 and installer checks passed. No runtime evidence yet.
+
+## Character stage, selection sound and Challenge confirmation in build 57
+
+The old Challenge start row went straight into the level. The new page
+uses the first actor from the selected challenge, as challengechr_pageTick
+does. It displays that character without cycling or saving a new profile
+preference. A confirms the assignment. A fresh host press starts the match.
+Back reverses confirmation before leaving the page.
+
+All three modes now share the original frontend_stage mesh and its 16
+textured draws. The camera looks toward the rear wall with the character
+on the floor. Ready and unready trigger the per-seat white flash and black
+shutter from fxSelectCharGfx, driven at 4.8 cycles per second. The title
+uses cue 146 for this transition and 143 for match start. The start sample
+has separate storage so level loading can release menu audio immediately.
+
+Reconvert levels for XPV2. The converter reads the acting sound from each
+character definition. A first confirmation per seat and character in a
+selection visit starts its voice, when present. Each seat has an independent
+one-shot buffer. Undoing readiness releases the binding and PCM. The front
+log counts voice requests and audio failures.
+
+Offline checks found all 27 assigned Challenge leads in the preview set,
+47 distinct nonzero acting cues and a largest voice payload of 577,864 bytes.
+Mesh, texture and clip allocation for the full cast including the stage is
+12,785,456 bytes before voices, other menu allocations and system overhead.
+The Xbox build and installer checks passed. No runtime verification yet.
+
+Check stage facing and lighting, shutter coverage, action timing and audio
+sync, repeated confirmation, simultaneous voices, transition playback and
+cancellation. Accessory props, special animation branches, exact staging
+and original Challenge list presentation remain open. The current voice
+trigger approximates the original animation event with readiness.
