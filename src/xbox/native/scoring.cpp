@@ -29,6 +29,8 @@ void Roster::fall(unsigned victim, const Hit &hit)
         objective.outcome!=ObjectiveState::Playing) return;
     auto &a = actors[victim];
     ++a.deaths;
+    a.stats.lost();
+    if (source==victim) ++a.stats.suicides;
     if (source<count && victim>=local) {
         if (rules.mode==6 && source<local) actors[source].objectivePoints += 10;
         if (rules.mode==4 && victim==objective.escort) ++actors[source].objectivePoints;
@@ -36,6 +38,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     if (source<count && source!=victim &&
         (!(rules.flags&1) || actors[source].settings.team!=a.settings.team)) {
         ++actors[source].kills;
+        actors[source].stats.killed(time.level);
         if (scenario && !source && hit.part==2) ++headCount;
         if (standings.firstPoint==~0u) standings.firstPoint = source;
     }

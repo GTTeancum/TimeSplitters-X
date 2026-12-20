@@ -285,5 +285,31 @@ end-of-match audio, transitions and exact layout remain open. Verify
 unplugging, simultaneous input, split-screen legibility, score ordering,
 save failures, repeat attempts and level teardown in the integrated pass.
 
-Build 44 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+## Match statistics and awards in build 45
+
+The previous pause and results statistics showed kills and losses only.
+Both now share three pages. Up and Down cycle the pages. StatsKillMade
+uses a twenty-entry history per life with a three-second window and a
+separate spree based on gaps under two seconds. The native counters
+advance on simulation events, including individual pellets. The alternate
+rocket attack previously emitted one projectile. The original
+playerFireShots emits three for kind 9 and six for kind 4.
+
+Accuracy counts direct character hits up to the number fired. Body regions
+follow StatsBodyPartHit. Favorite weapon uses active time, including
+unarmed time during a swing. Results include the award page. The current
+StatsCalcMedals implementation covers 13 of 48 candidate indices
+(0 through 7, 9 through 11, 33 and 43). It uses a one-minute gate, three
+slots, 24 attempts per slot and no repeated awards across players.
+Unimplemented candidates remain in the draw and cannot win. See the
+stats and awards log entries for each local player.
+
+The other 35 candidates, lifetime totals, certain special hit sources,
+friendly fire and suicide accounting, exact spree behavior after long
+gaps, original formatting and random sequence parity still need review.
+Check timing, rocket spread and damage, aim, sound, awards, statistics
+after death and restart, and the cost of multiple flying rockets during
+integrated play. No gameplay verification has taken place for this build.
+
+Build 45 requires the XFE2 version of front.xfe, an XAR6 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

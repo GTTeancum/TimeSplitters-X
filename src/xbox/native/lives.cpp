@@ -15,6 +15,23 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     }
     auto &inv = equipment(victim);
     ++a.hits;
+    // propDamage records direct contacts before armor absorbs the hit.
+    // Splash and falls have no body-part intersection.
+    if (hit.source<count && hit.source!=victim) {
+        auto &stats=actors[hit.source].stats;
+        if (hit.animationClass==1) {
+            ++stats.punches;
+            ++a.stats.punched;
+        } else if (hit.part && !hit.blast) {
+            if (stats.connected<stats.fired) ++stats.connected;
+            switch (hit.part) {
+            case 1: ++stats.body; break;
+            case 2: ++stats.head; break;
+            case 3: case 4: ++stats.arms; break;
+            case 5: case 6: ++stats.legs; break;
+            }
+        }
+    }
     a.lastSource = hit.source;
     float amount=hit.amount;
     if (scenario) {

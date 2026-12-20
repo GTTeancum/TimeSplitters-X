@@ -161,7 +161,28 @@ struct ActionStats {
     unsigned mounted, released, manual, proximity;
 };
 
+struct RoundStats {
+    unsigned fired=0, connected=0, head=0, body=0, arms=0, legs=0;
+    unsigned punches=0, punched=0, suicides=0;
+    unsigned life=0, bestLife=0, bestThree=0, spree=0, bestSpree=0;
+    unsigned recent[20]{};
+    void killed(unsigned tick);
+    void lost() { life=spree=0; }
+    float accuracy() const { return fired ? float(connected)/fired : 0; }
+};
+
+struct PlayerStats {
+    unsigned held[33]{};
+    const char *awards[3]{};
+    unsigned favorite() const {
+        unsigned best=0;
+        for (unsigned i=1;i<33;++i) if (held[i]>held[best]) best=i;
+        return best;
+    }
+};
+
 struct Character {
+    RoundStats stats{};
     enum class Entrance { Waiting, Moving, Exposed, Returning, Mobile };
     Entrance entrance=Entrance::Waiting;
     float coverDelay=0, postYaw=0;
@@ -327,6 +348,8 @@ public:
     uint32_t levelTicks() const { return time.level; }
     uint32_t completionTick() const { return roundEndTick; }
     int challengeScore() const { return challengeValue; }
+    PlayerStats playerStats[4]{};
+    void assignAwards();
     void report() const;
     bool submit(const Placement *extra, unsigned extraCount, uint32_t clearColor,
                 Display::Overlay hud, void *context);

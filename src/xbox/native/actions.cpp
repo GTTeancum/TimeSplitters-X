@@ -36,7 +36,9 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 
 void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted)
 {
-    const unsigned n = rule.kind==4 ? 6 : 1;
+    // playerFireShots counts projectiles, including the three-rocket salvo.
+    const unsigned n = rule.kind==4 ? 6 : rule.kind==9 ? 3 : 1;
+    actors[slot].stats.fired+=n;
     const float spread = rule.scatter*(actors[slot].action.aiming && n==1 ? 0.1f : 1.f);
     const auto *view=slot<local ? &session.game().local().views[slot] : nullptr;
     const float yaw = (view ? view->yaw+view->yawOffset : actors[slot].yaw)*radians;
@@ -633,6 +635,11 @@ bool Roster::updateActions()
             ++actions.punches;
             session.effect((session.sequence().next()&1) ? 171 : 172);
         }
+    }
+    for (unsigned i=0;i<local;++i) {
+        const unsigned choice=equipment(i).selected;
+        if (actors[i].active && choice<=32 && (choice || actors[i].pose.strike.clip))
+            playerStats[i].held[choice]+=time.elapsed;
     }
     checkAimVisibility();
     for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);

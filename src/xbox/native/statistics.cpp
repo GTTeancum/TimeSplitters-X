@@ -1,0 +1,101 @@
+#include "roster.h"
+#include "../xbox_log.h"
+#include <algorithm>
+#include <cstdio>
+
+namespace tsx {
+void RoundStats::killed(unsigned tick)
+{
+    // StatsKillMade retains the latest twenty kills of the current life.
+    // The last three seconds and a chain of gaps under two seconds are
+    // separate records. A kill on the boundary is outside either window.
+    spree=life && tick-recent[(life-1)%20]<120 ? spree+1 : 1;
+    recent[life%20]=tick;
+    bestLife=std::max(bestLife,++life);
+    bestSpree=std::max(bestSpree,spree);
+    unsigned rapid=0;
+    for (unsigned j=0;j<std::min(life,20u);++j)
+        rapid+=tick-recent[j]<180;
+    bestThree=std::max(bestThree,rapid);
+}
+
+void Roster::assignAwards()
+{
+    // Indices follow StatsCalcMedals. Keep all 48 positions so draws
+    // landing on an ineligible award consume an attempt.
+    constexpr const char *names[]={
+        "Most Lethal","Most Losses","Lemming Award","Most Professional",
+        "Multi Kill","Longest Spree","Most Effective","Pathetic Shot",
+        nullptr,"Brain Surgeon","Fists of Fury","Glass Jaw"
+    };
+    const unsigned entrants=rules.mode>=6 || (rules.flags&32) ? local : count;
+    unsigned eligible[4]{};
+    auto mark=[&](unsigned i,unsigned id) {
+        if (i<local) eligible[i]|=1u<<id;
+    };
+    auto leader=[&](auto metric,unsigned limit) {
+        unsigned first=0;
+        for (unsigned i=1;i<limit;++i)
+            if (metric(actors[first])<metric(actors[i])) first=i;
+        return first;
+    };
+    unsigned i=leader([](const Character &a){return a.kills;},entrants);
+    if (actors[i].kills>15) mark(i,0);
+    i=leader([](const Character &a){return a.deaths;},entrants);
+    if (actors[i].deaths>10) mark(i,1);
+    i=leader([](const Character &a){return a.stats.suicides;},entrants);
+    if (actors[i].stats.suicides>4) mark(i,2);
+    for (unsigned j=0;j<local;++j) {
+        const auto &s=actors[j].stats;
+        if (s.bestLife>=7) mark(j,3);
+        if (s.bestThree>=4) mark(j,4);
+        if (s.bestSpree>10) mark(j,5);
+    }
+    i=leader([](const Character &a){return a.stats.accuracy();},local);
+    if (actors[i].stats.fired>20 && actors[i].stats.accuracy()>.7f) mark(i,6);
+    auto misses=[](const Character &a) {
+        const auto &s=a.stats;
+        return s.fired ? float(s.fired-s.connected)/s.fired : 1.f;
+    };
+    i=leader(misses,local);
+    if (actors[i].stats.fired>20 && misses(actors[i])>.7f) mark(i,7);
+    i=leader([](const Character &a){return a.stats.head;},local);
+    const auto &s=actors[i].stats;
+    if (s.fired>15 && s.connected && float(s.head)/s.connected>.1f) mark(i,9);
+    i=leader([](const Character &a){return a.stats.punches;},entrants);
+    if (actors[i].stats.punches>6) mark(i,10);
+    i=leader([](const Character &a){return a.stats.punched;},entrants);
+    if (actors[i].stats.punched>6) mark(i,11);
+    unsigned carrier=0;
+    for (unsigned j=1;j<entrants;++j)
+        if (equipment(j).captures>equipment(carrier).captures) carrier=j;
+    bool taken[48]{};
+    auto &random=session.sequence();
+    for (unsigned slot=0;slot<3;++slot) {
+        for (unsigned j=0;j<local;++j) {
+            auto &awards=playerStats[j].awards;
+            if (roundEndTick<=3600 || (slot && !awards[slot-1])) continue;
+            if (count==1) {
+                if (!slot && random.next()%10==0) awards[slot]="Cartographer?";
+                continue;
+            }
+            for (unsigned attempt=0;attempt<24;++attempt) {
+                const unsigned id=random.next()%48;
+                if (taken[id]) continue;
+                if (id==33 && j==carrier && equipment(j).captures>=4) awards[slot]="Porter";
+                else if (id<sizeof(names)/sizeof(*names) && (eligible[j]&(1u<<id)))
+                    awards[slot]=names[id];
+                if (awards[slot]) { taken[id]=true; break; }
+            }
+        }
+    }
+    for (unsigned j=0;j<local;++j) {
+        char line[160];
+        const auto &awards=playerStats[j].awards;
+        const int n=std::snprintf(line,sizeof line,"[TS:awards] player=%u eligible=%x selected=%s,%s,%s\n",
+            j+1,eligible[j],awards[0] ? awards[0] : "-",awards[1] ? awards[1] : "-",
+            awards[2] ? awards[2] : "-");
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
+}
+}

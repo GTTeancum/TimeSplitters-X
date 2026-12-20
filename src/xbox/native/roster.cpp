@@ -46,6 +46,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.dynamic.instances>65535-size || setup.dynamic.links>65535-size ||
         setup.dynamic.joints>65535-32*size) return false;
     end();
+    for (auto &player:playerStats) player={};
     scenario=setup.scenario;
     challengeValue=0;
     headCount=0;
@@ -379,6 +380,13 @@ void Roster::report() const
         "[TS:contactIndex] queries=%u rosterSlots=%u spatialCandidates=%u\n",
         actions.bodyQueries,actions.bodySlots,actions.bodyCandidates);
     if (broad>0 && unsigned(broad)<sizeof line) xboxLogWrite(line,unsigned(broad));
+    for (unsigned i=0;i<local;++i) {
+        const auto &s=actors[i].stats;
+        const int stats=std::snprintf(line,sizeof line,
+            "[TS:stats] player=%u shots=%u contacts=%u head=%u life=%u three=%u spree=%u favorite=%u\n",
+            i+1,s.fired,s.connected,s.head,s.bestLife,s.bestThree,s.bestSpree,playerStats[i].favorite());
+        if (stats>0 && unsigned(stats)<sizeof line) xboxLogWrite(line,unsigned(stats));
+    }
     const int melee=std::snprintf(line,sizeof line,
         "[TS:punch] swings=%u hits=%u\n",actions.punches,actions.punchHits);
     if (melee>0 && unsigned(melee)<sizeof line) xboxLogWrite(line,unsigned(melee));
