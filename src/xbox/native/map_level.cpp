@@ -23,7 +23,7 @@ bool Level::assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
     data.reset(new(std::nothrow) uint8_t[size]{});
     if (!data) return false;
     auto *h=reinterpret_cast<Header *>(data.get());
-    std::memcpy(h->magic,"XLVK",4);
+    std::memcpy(h->magic,"XLVL",4);
     h->level=100;
     h->track=m.info.tune;
     h->nodes=routes.count;
@@ -47,7 +47,7 @@ bool Level::assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
     std::unique_ptr<std::FILE,decltype(&std::fclose)> file(
         std::fopen("D:\\levels\\mapplay.xmp","rb"),std::fclose);
     if (!file || std::fread(&theme,sizeof theme,1,file.get())!=1 ||
-        std::memcmp(theme.magic,"XMP1",4) || std::fread(table,sizeof *table,1,file.get())!=1 ||
+        std::memcmp(theme.magic,"XMP2",4) || std::fread(table,sizeof *table,1,file.get())!=1 ||
         std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
     const unsigned t=m.info.theme;
     if (theme.restore[0]!=.5f || theme.restore[1]!=1.f || theme.bag[t]<320 ||

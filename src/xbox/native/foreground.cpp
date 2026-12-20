@@ -322,19 +322,18 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
     root.lightDirections.rows[3]={0,0,0,1};
     DrawSource model{mesh,&root,&objects[slot].object.lightColors,nullptr,nullptr,1,layers,{}};
     if (!model.select(0)) return false;
-    // Installed first-person guns put the flash alone on a transparent
-    // leaf. The body can span several opaque parts, including moving pieces.
-    // Leave ordinary translucent geometry alone if this layout changes.
-    const auto &alpha=layers[1].whole;
-    bool flashLayer=false;
-    if (alpha.count && !alpha.summary.draws) {
-        const auto &draw=mesh->draws()[alpha.summary.first];
-        const auto &part=mesh->parts()[draw.part];
-        flashLayer=part.parent==0 && part.child<0 && part.count==1;
-    }
+    // A muzzle can be opaque. Its authored part, not its blend mode,
+    // determines whether it disappears between shots.
+    const unsigned flash=weapon.flashPart;
+    if (flash>=mesh->partCount || (flash && (mesh->parts()[flash].count!=1 ||
+        mesh->parts()[flash].first>=mesh->drawCount))) return false;
+    const bool opaque=flash && !mesh->draws()[mesh->parts()[flash].first].layer;
+    const bool drum=gear.primary==11;
+    if ((opaque || drum) && !layers[0].parts) return false;
     const Visit visit{&model,close.viewport,0};
     if (hands>2) return false;
-    Matrix poses[8]; // Two hand roots plus up to three rotations each.
+    Matrix poses[10]; // Two roots, each with three pivots and one flash.
+    unsigned muzzle[2]{};
     unsigned poseCount=hands, rotation[2][3]{};
     if (weapon.articulated()) {
         if (!layers[0].parts) return false;
@@ -358,6 +357,16 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
             bounds.maxZ=std::max(bounds.maxZ,mesh->bounds().maxZ+r.slide);
         }
         poses[hand]=frame.pose(hand,offset,gear,r,reload);
+        if (flash) {
+            if (a.action.flashes&(1u<<hand)) {
+                muzzle[hand]=poseCount;
+                poses[poseCount++]=pivotPose(poses[hand],weapon.muzzle,2,r.flashAngle,0);
+                foreground.flashedViews|=1u<<slot;
+                ++foreground.flashes;
+                foreground.rotatedFlashes+=r.flashAngle!=0;
+                foreground.opaqueFlashes+=opaque;
+            } else ++foreground.hidden;
+        }
         for (unsigned k=0;k<3;++k) {
             const auto &pivot=weapon.pivots[k];
             if (!pivot.part) continue;
@@ -419,7 +428,9 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
         scene.invalidateState();
         const auto &indices=rotation[hand];
         const bool rotating=indices[0] || indices[1] || indices[2];
-        if (!slides[hand] && !rotating) {
+        Joint burst=root;
+        if (muzzle[hand]) burst.world=poses[muzzle[hand]];
+        if (!slides[hand] && !rotating && !opaque && !drum) {
             if (!scene.replay(out,visit,0)) return false;
         } else {
             // A separate joint address makes the model constant change
@@ -441,6 +452,11 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
             for (unsigned i=0;i<mesh->partCount;++i) {
                 const auto &range=layers[0].parts[i];
                 if (!range.count) continue;
+                if (drum && i>=2 && i<=9 && !(a.action.recoil[hand].drum&(1u<<i))) {
+                    ++foreground.drumHidden;
+                    continue;
+                }
+                if (opaque && i==flash && !muzzle[hand]) continue;
                 model.pose=i==unsigned(weapon.slidePart) ? &moving : &root;
                 // Barrel children inherit the spindle transform. Reuse its
                 // joint so successive parts share the same GPU constants.
@@ -448,6 +464,7 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
                     const auto part=weapon.pivots[k].part;
                     if (i==part || mesh->parts()[i].parent==int(part)) model.pose=&rotated[k];
                 }
+                if (opaque && i==flash) model.pose=&burst;
                 model.ranges[0]=&range;
                 if (!scene.replay(out,visit,0)) return false;
             }
@@ -457,15 +474,12 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
             foreground.rotatingHands+=rotating;
             foreground.openBarrels+=rotating && gear.primary==24;
         }
-        if (flashLayer) {
-            if (!(a.action.flashes&(1u<<hand))) {
-                ++foreground.hidden;
-                continue;
-            }
-            foreground.flashedViews|=1u<<slot;
-            ++foreground.flashes;
+        if (flash && !opaque) {
+            if (!muzzle[hand]) continue;
+            model.pose=&burst;
         }
         if (!scene.replay(out,visit,1)) return false;
+        model.pose=&root;
     }
     if (shellCount) {
         DrawSource shell{game.shellMesh(),&root,model.colors,nullptr,nullptr,1,game.shellLayers(),{}};

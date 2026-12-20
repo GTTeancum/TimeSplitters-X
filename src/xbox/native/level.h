@@ -129,6 +129,8 @@ struct ViewModel {
     struct Pivot { unsigned part; Point origin; } pivots[3];
     struct Spin { float speed, decay; } spin[2];
     struct Lever { float speed, limit, decay; } lever[2];
+    uint8_t flashPart, windup, stages, reloadGuard;
+    Point muzzle;
     bool articulated() const { return pivots[0].part || pivots[1].part || pivots[2].part; }
 };
 struct EquipmentRule {
@@ -138,13 +140,6 @@ struct EquipmentRule {
     int16_t capacity;
     float zoom,minFov;
     ActionRule actions[2];
-    // Gun definition timings in simulation ticks, shared by both modes.
-    unsigned windup() const {
-        return primary==9 ? 5 : (primary==22 || primary==23) ? 4 : 0;
-    }
-    unsigned reloadGuard() const {
-        return (primary==8 || primary==22) ? 20 : (primary==11 || primary==13) ? 15 : 0;
-    }
 };
 struct SpawnRequest {
     unsigned slot, team;

@@ -118,8 +118,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
         if (!data || std::fread(data.get(),1,size,f.get())!=size) return false;
     }
     auto *h = reinterpret_cast<Header *>(data.get());
-    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==208 && sizeof(ShotgunShell)==80 && sizeof(CartridgeRule)==40 && sizeof(Catalog)==17276);
-    if (std::memcmp(h->magic,"XLVK",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==224 && sizeof(ShotgunShell)==80 && sizeof(CartridgeRule)==40 && sizeof(Catalog)==17804);
+    if (std::memcmp(h->magic,"XLVL",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
@@ -175,6 +175,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
         if (!(e.minFov>0 && e.minFov<=e.zoom && e.zoom<=60)) return false;
         if (e.primary<0) continue;
         const auto &v=table->views[i];
+        if (v.flashPart>=16 || v.windup>60 || v.reloadGuard>60 || v.stages>2) return false;
+        for (float c:{v.muzzle.x,v.muzzle.y,v.muzzle.z}) if (!(c>=-2 && c<=2)) return false;
         if (v.slidePart!=-1 && (v.slidePart<1 || v.slidePart>=16 ||
             !(v.travel>=-1 && v.travel<0 && v.decay>=0 && v.decay<=1))) return false;
         for (const auto &p:v.pivots) {

@@ -150,8 +150,8 @@ def check_install(stage):
     levels = stage / "levels"
     music = stage / "music"
     play = (levels / "mapplay.xmp").read_bytes()
-    if (len(play) != 17444 or struct.unpack_from("<4s2f15I", play) !=
-            (b"XMP1", .5, 1., 324, 333, 335, 334, 337, 240, 356, 354, 358, 358, 241, 357, 355, 359, 359)):
+    if (len(play) != 17972 or struct.unpack_from("<4s2f15I", play) !=
+            (b"XMP2", .5, 1., 324, 333, 335, 334, 337, 240, 356, 354, 358, 358, 241, 357, 355, 359, 359)):
         raise ValueError("Invalid MapMaker pickup rules")
     points = {}
     with (levels / "mapitems.xmi").open("rb") as catalog:
@@ -460,7 +460,7 @@ def check_install(stage):
                 raise ValueError("Missing team starts")
             maps.append((n, False))
         # All arenas share the equipment catalog after its armour model word.
-        if play[172:] != (levels / f"a{maps[0][0]}.xlv").read_bytes()[-17272:]:
+        if play[172:] != (levels / f"a{maps[0][0]}.xlv").read_bytes()[-17800:]:
             raise ValueError("MapMaker equipment catalog differs from Arcade")
         for n in (5, 8, 9, 12):
             waves = levels / f"a{n}.xld"
@@ -558,11 +558,11 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVK")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVL")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
-                level_file.seek(-33*208-80-33*40-4*48, 2)
+                level_file.seek(-33*224-80-33*40-4*48, 2)
                 for _ in range(4):
                     key = (level_file.read(48).rstrip(b"\0"), 0)
                     if key not in entries:
@@ -585,13 +585,24 @@ def check_install(stage):
                 if parts != 1 or joints != 1 or not draws:
                     raise ValueError(f"Invalid shotgun cartridge mesh in {path.name}")
                 views = level_file.read()
-            for choice, row in enumerate(struct.iter_unpack("<48s12x48siff48s10f", views)):
-                name, carried, part, travel, decay, pivots, *rates = row
+            for choice, row in enumerate(struct.iter_unpack("<48s12x48siff48s10f4B3f", views)):
+                name, carried, part, travel, decay, pivots, *rates, flash, wait, stages, guard, x, y, z = row
                 if not choice:
                     continue
                 key = (name.rstrip(b"\0"), 0)
                 if key not in entries or not all(-360 <= r <= 360 for r in rates):
                     raise ValueError(f"Invalid view model for choice {choice}")
+                if wait > 60 or stages > 2 or guard > 60 or not all(-2 <= c <= 2 for c in (x, y, z)):
+                    raise ValueError(f"Invalid shot timing or pivot for choice {choice}")
+                src.seek(entries[key])
+                parts, _, _, draws = struct.unpack("<4I", src.read(16))
+                if flash >= parts:
+                    raise ValueError(f"Missing flash part for choice {choice}")
+                src.seek(entries[key]+32+16*parts)
+                layers = list(struct.iter_unpack("<29xBH", src.read(32*draws)))
+                if (any(layer and index != flash for layer, index in layers) or
+                        (flash and sum(index == flash for _, index in layers) != 1)):
+                    raise ValueError(f"Unexpected flash layout for choice {choice}")
                 for piece, x, y, z in struct.iter_unpack("<I3f", pivots):
                     if not piece:
                         continue
@@ -726,7 +737,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-84-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-85-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

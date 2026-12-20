@@ -1187,3 +1187,27 @@ counts accepted triggers, releases by side and late releases. Check tap,
 hold, alternating hands, last round, weapon change during windup and
 pause in play. Shot alignment, actual sound, recoil strength, flash duration
 and performance remain unverified. Bot firing remains separate.
+
+## Per-shot muzzle pose and launcher rounds in build 85
+
+The transparency heuristic missed gun23 part 1. This opaque muzzle disc
+was submitted with the weapon body even between shots. XLVL and XMP2
+now include flash parts, rotation pivots, firing delays, mechanism stages
+and reload guards. Regenerate all levels and mapplay.xmp together.
+playerFireShots uses a random roll around the muzzle, with six sectors
+and five degrees of jitter for definitions 1 and 19. Gun5 has no rotation
+marker. Its fixed part 2 is inferred from the geometry. Carried models
+retain their own child visibility in the other players' views.
+
+The launcher drum used to draw all eight rounds. resetPlayerGunReload and
+playerFireShots give chamber order 2,9,8,7,6,5,4,3. Restore loaded rounds
+at the reload midpoint and hide each spent round independently of spin.
+[TS:muzzle] counts opaque and rotated flashes and hidden chambers.
+
+Offline checks covered all 32 armed choices, 24 alpha flashes, one opaque
+flash, chamber masks for loads zero through eight and the previous level
+bytes outside the changed fields. Manual Xbox build and installer checks
+passed. Confirm muzzle visibility and rotation, drum timing, split-screen
+views, effect blending and frame cost in play. The separate spark particle
+effect is still missing. This does not establish the cause of every flash
+seen in the earlier four-player capture.

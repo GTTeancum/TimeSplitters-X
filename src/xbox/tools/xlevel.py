@@ -205,7 +205,7 @@ def pickup_catalog(image, number):
     for i in range(33):
         left, right = image.read("hh", 0x3690f8+8*i+2)
         if right < 0:
-            catalog.extend(bytes(208))
+            catalog.extend(bytes(224))
             continue
         if left >= 0 and left != right:
             raise ValueError("Mismatched paired view models")
@@ -242,6 +242,16 @@ def pickup_catalog(image, number):
         if levers != image.read("6f", base+188+104):
             raise ValueError("Inconsistent weapon lever timing")
         catalog.extend(struct.pack("<6f", *levers))
+        marker, = image.read("i", base+0x16c)
+        flash, wait, stages, guard = image.read("4i", base+0x180)
+        if ((marker < 0) != (flash < 0) or marker >= len(points) or
+                flash not in (-1, 1, 2) or not 0 <= stages <= 2 or
+                not 0 <= wait <= 60 or not 0 <= guard <= 60):
+            raise ValueError("Invalid gun timing or muzzle marker")
+        # The fixed flash on gun5 has no random rotation marker.
+        pivot = points[marker] if marker >= 0 else (0., 0., 0.)
+        piece = 2 if right == 4 else max(0, flash)
+        catalog.extend(struct.pack("<4B3f", piece, wait, stages, guard, *pivot))
     return catalog
 
 
@@ -506,7 +516,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVK", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVL", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)
@@ -936,7 +946,7 @@ def build(source, target):
         # lvCreateTileSetSetup and lvGetPropNum use the custom level ID
         # and choose bag and armour models by tile theme.
         with (target / "mapplay.xmp").open("wb") as out:
-            out.write(struct.pack("<4s2f", b"XMP1", *image.read("2f", 0x3ae770)))
+            out.write(struct.pack("<4s2f", b"XMP2", *image.read("2f", 0x3ae770)))
             for table in (0x3a1470, 0x3a1490, 0x3a14b0):
                 for pc in image.read("5I", table):
                     inst, = image.read("I", pc+4)

@@ -245,6 +245,8 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
     const int weapon=map.equipment(current).primary;
     if (motion.duration) {
         if (weapon==24 && motion.elapsed==300) releaseShells(slot,side);
+        if (weapon==11 && motion.elapsed==400)
+            state.recoil[side].fillDrum(inv.loaded[map.equipment(current).group]);
         if (weapon==23 && motion.elapsed==400) {
             auto &r=state.recoil[side];
             for (unsigned n=0;n<r.spent;++n) ejectCase(slot,side,true);
@@ -289,6 +291,7 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
                 auto &rounds=side ? inv.leftRounds : inv.loaded[group];
                 const unsigned n=std::min(inv.reserve[group],unsigned(next.capacity));
                 rounds=n;
+                if (next.primary==11) state.recoil[side].fillDrum(n);
                 inv.reserve[group]-=n;
             }
             change={WeaponChange::Draw,0,1};
@@ -330,7 +333,14 @@ void Roster::act(unsigned slot)
     const bool player = slot<local;
     if (!rules.gunAllowed(inv.bag)) {
         state.flashes=0;
-        for (auto &hand:state.recoil) hand={};
+        for (auto &hand:state.recoil) {
+            // Carrying a bag suppresses motion without refilling the drum
+            // or discarding the revolver cases still in the cylinder.
+            const unsigned drum=hand.drum, spent=hand.spent;
+            hand={};
+            hand.drum=drum;
+            hand.spent=spent;
+        }
         return;
     }
     bool assisted=false;
@@ -392,7 +402,7 @@ void Roster::act(unsigned slot)
             // Hold the firing weapon through the release tick even if
             // selection changed. The other hand still advances normally.
             busy[side]=true;
-            const unsigned wait=map.equipment(state.weapon(side)).windup();
+            const unsigned wait=map.viewModel(state.weapon(side)).windup;
             const unsigned age=state.age[side]+time.elapsed;
             if (age<wait) continue;
             r.pending=false;
@@ -452,7 +462,7 @@ void Roster::act(unsigned slot)
                     angle+=l.speed;
                     if (l.speed<0 ? angle<l.limit : angle>l.limit) {
                         angle=l.limit;
-                        hand.stage=!i && view.lever[1].speed ? 2 : 0;
+                        hand.stage=!i && view.stages==2 ? 2 : 0;
                     }
                 } else if (!hand.dry) angle*=l.decay;
             }
@@ -507,7 +517,7 @@ void Roster::act(unsigned slot)
     }
     // gunReload checks the last shot age before allowing the transfer.
     // A capacity of -1 draws from reserve directly and cycles after firing.
-    const unsigned delay=gear.reloadGuard();
+    const unsigned delay=view.reloadGuard;
     unsigned hand=state.hand%hands;
     if (player) {
         for (unsigned i=0;i<hands;++i) {
@@ -641,8 +651,8 @@ void Roster::act(unsigned slot)
     r.dry=false;
     r.alternate=alternate;
     r.spinSpeed=view.spin[alternate].speed;
-    if (view.lever[0].speed) r.stage=1;
-    if (gear.windup()) {
+    if (view.stages) r.stage=1;
+    if (view.windup) {
         r.pending=true;
         ++actions.windups;
         return;
@@ -662,6 +672,22 @@ void Roster::discharge(unsigned slot,unsigned hand,Point p,Point dir,bool assist
     if (hand) ++actions.leftShots;
     if (gear.capacity==-1) state.needsCycle=true;
     if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
+    const auto &view=map.viewModel(choice);
+    if (view.flashPart && gear.primary!=4) {
+        auto &random=session.sequence();
+        r.flashAngle=360.f*unit(random);
+        if (gear.primary==1 || gear.primary==19) {
+            const unsigned sector=random.next()%6;
+            r.flashAngle=60.f*sector+5.f*(unit(random)-.5f);
+        }
+    }
+    // playerFireShots clears the first chamber, then the remaining
+    // chambers in descending order. Partial loads use the same order.
+    if (gear.primary==11 && r.drum) {
+        if (r.drum&4) r.drum&=~4u;
+        else for (unsigned bit=1u<<9;bit>=8;bit>>=1)
+            if (r.drum&bit) { r.drum&=~bit; break; }
+    }
     r.kick=rule.kick;
     r.slide=map.viewModel(choice).travel;
     r.pitch=-200.f*rule.kick*rule.lift;

@@ -104,6 +104,13 @@ struct Hit {
 
 struct HandRecoil {
     float kick=0, pitch=0, vibration=0, drift=0, motor=0, slide=0;
+    float flashAngle=0;
+    unsigned drum=0;
+    void fillDrum(unsigned rounds) {
+        drum=rounds ? 1u<<2 : 0;
+        for (unsigned i=1;i<rounds && i<8;++i) drum|=1u<<(10-i);
+        spin=spinSpeed=0;
+    }
     float spin=0, spinSpeed=0, lever[2]{};
     unsigned stage=0, spent=0;
     Point displacement{}, velocity{};
@@ -251,6 +258,7 @@ class Roster {
     Effects effects;
     struct Foreground {
         unsigned carried=0, pairedActors=0, clearPixels=0;
+        unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
         Matrix release[4][2]{};
