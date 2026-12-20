@@ -130,7 +130,25 @@ toggles. The next save writes the new format to the alternate slot.
 The controls log records axis selectors in Run, Turn, Side step, Look
 order and button masks in hexadecimal. Check split-screen editing, save
 and reload, pickup policy and actual input response in the integrated run.
-Auto aim and full preferences presentation remain open.
+Full preferences presentation remains open.
+
+## Auto aim in build 38
+
+The original playerAutoAimTick advances a shared player and target cursor
+every fourth tick. The native version makes at most one background sight
+query on that schedule, using mask 120. It skips teammates in team games.
+As in playerTick, the highest eligible alignment above 0.98 wins. Manual
+aim and weapon choices 6 and 17 bypass assistance. Shots retain weapon
+spread and collision. Respawning clears the old visibility entries.
+
+The native sight ranks from the shooter's posed head to the target's
+head (channel 11) minus 0.2 world units. Visibility and shot direction use
+the view eye. Verify the joint mapping and the difference between eye and
+muzzle origins at close range and while crouched. Check the sight motion,
+team exclusions, weapon switching, occlusion and manual aim on all views.
+The autoAim log counts visibility checks, blocks, tracking ticks and shots.
+Profiles default to Auto Aim on. The 700-byte bank reads all three older
+layouts. Verify preference changes and save migration in the player path.
 
 ## Controller feedback in build 37
 
@@ -146,5 +164,5 @@ frame. Check pause, end of match, death, reset, unplug and reconnect
 with real pads. Landing and special weapon pulses remain unverified.
 The emulator alone cannot establish physical motor response.
 
-Build 37 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
+Build 38 requires the XFE2 version of front.xfe, an XAR3 arcade directory and XLVF level files. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.

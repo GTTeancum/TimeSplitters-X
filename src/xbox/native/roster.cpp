@@ -203,6 +203,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     objective.deadline = setup.timeLimitTicks;
     standings = {};
     actions = {};
+    aimPair=0;
     foreground = {};
     bursts.reset(new(std::nothrow) BurstTick[burstHistory]{});
     if (!bursts) { session.end(); return false; }
@@ -294,6 +295,10 @@ void Roster::report() const
         bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     const auto &scenery=session.game().environment();
+    const int assistBytes=std::snprintf(line,sizeof line,
+        "[TS:autoAim] sightChecks=%u blocked=%u trackingTicks=%u shots=%u\n",
+        actions.aimChecks,actions.aimBlocks,actions.aimTicks,actions.assistedShots);
+    if (assistBytes>0 && unsigned(assistBytes)<sizeof line) xboxLogWrite(line,unsigned(assistBytes));
     const auto &marks=scenery.decalReport();
     const int decals=std::snprintf(line,sizeof line,
         "[TS:decals] contacts=%u missed=%u candidates=%u fragments=%u replaced=%u packets=%u replays=%u culled=%u\n",

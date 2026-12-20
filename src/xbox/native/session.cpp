@@ -402,7 +402,7 @@ void Session::closeSegment()
         const auto &p=profiles[i];
         const int settings=std::snprintf(line,sizeof line,
             "[TS:controls] slot=%u port=%u normal=%u%u%u%u sight=%u%u%u%u "
-            "invert=%u toggleAim=%u toggleCrouch=%u lookahead=%u pickup=%u motors=%u mode=%u "
+            "invert=%u toggleAim=%u toggleCrouch=%u lookahead=%u pickup=%u motors=%u mode=%u autoAim=%u "
             "aim=%x zoomIn=%x zoomOut=%x fire=%x alt=%x reload=%x crouch=%x "
             "activate=%x prev=%x next=%x\n",
             i,p.port,unsigned(p.normal.forward),unsigned(p.normal.yaw),
@@ -410,7 +410,7 @@ void Session::closeSegment()
             unsigned(p.sight.forward),unsigned(p.sight.yaw),
             unsigned(p.sight.strafe),unsigned(p.sight.pitch),
             unsigned(p.invert),unsigned(p.toggleAim),unsigned(p.toggleCrouch),
-            unsigned(p.centre),unsigned(p.autoSwitch),unsigned(p.motors),unsigned(p.vibration),
+            unsigned(p.centre),unsigned(p.autoSwitch),unsigned(p.motors),unsigned(p.vibration),unsigned(p.autoAim),
             p.aim,p.zoomIn,p.zoomOut,
             p.primary,p.secondary,p.reload,p.crouch,p.interact,p.previous,p.next);
         if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));

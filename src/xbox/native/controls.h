@@ -49,7 +49,7 @@ struct ControlProfile {
     bool invert = false, toggleAim = false, toggleCrouch = true;
     bool centre = true;
     uint8_t autoSwitch=2, vibration=3;
-    bool motors=true;
+    bool motors=true, autoAim=true;
     StickLayout normal{}, sight{};
     uint32_t zoomIn=Up, zoomOut=Down;
     uint32_t primary = RightTrigger, secondary = Black, reload = Y;

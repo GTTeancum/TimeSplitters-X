@@ -148,6 +148,7 @@ struct Flight {
 };
 
 struct ActionStats {
+    unsigned aimChecks, aimBlocks, aimTicks, assistedShots;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
@@ -174,6 +175,7 @@ struct Character {
     Clip actorClips[4]{};
     ActorLighting lighting{};
     Inventory inventory{};
+    float alignment[4]{};
     float impact=0, impactDecay=0;
     ActionState action{};
     Destination goal{};
@@ -279,6 +281,10 @@ class Roster {
     bool followAttachment(Flight &f);
     bool moveZombie(unsigned slot,Point destination);
     void swipeZombie(unsigned slot);
+    unsigned aimPair=0;
+    bool aimPoint(unsigned slot,Point &point);
+    void checkAimVisibility();
+    bool assist(unsigned slot,Point origin,Point &direction);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,bool crossing=false);

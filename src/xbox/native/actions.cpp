@@ -127,6 +127,97 @@ bool ReloadMotion::advance(int weapon)
     return true;
 }
 
+bool Roster::aimPoint(unsigned slot,Point &point)
+{
+    const auto *mesh=actors[slot].contactMesh;
+    // Channel 11 is the head in the character hit-region hierarchy.
+    if (!mesh || *mesh->rigCount()<=11 || mesh->rig()[11].channel!=11) return false;
+    const auto *pose=contactPose(slot);
+    if (!pose) return false;
+    const auto &head=pose[mesh->rig()[11].output].world.rows[3];
+    point={head.x,head.y-.2f,head.z};
+    return true;
+}
+
+void Roster::checkAimVisibility()
+{
+    // playerAutoAimTick rotates through all player/character pairs, stopping
+    // after one background query every fourth tick across the entire match.
+    if (time.level%4 || count<2) return;
+    const unsigned pairs=local*count;
+    const auto &views=session.game().local().views;
+    for (unsigned n=0;n<pairs;++n) {
+        aimPair=(aimPair+1)%pairs;
+        const unsigned slot=aimPair/count, other=aimPair%count;
+        auto &target=actors[other];
+        auto &score=target.alignment[slot];
+        score=0;
+        if (other==slot || !actors[slot].active || !target.active ||
+            !session.profile(slot).autoAim) continue;
+        if (((rules.flags&1) || rules.mode==7 || rules.mode==6) &&
+            target.settings.team==actors[slot].settings.team) continue;
+        Point point{};
+        if (!aimPoint(other,point)) continue;
+        const auto &view=views[slot];
+        const auto d=minus(point,view.eye);
+        const auto f=view.direction();
+        const float size=length2(d);
+        if (!(size>0)) continue;
+        const float dot=(d.x*f.x+d.y*f.y+d.z*f.z)/std::sqrt(size);
+        if (!(dot>.5f)) continue;
+        ++actions.aimChecks;
+        if (session.game().environment().collision().blocked(view.eye,point,120))
+            ++actions.aimBlocks;
+        else score=dot;
+        break;
+    }
+}
+
+bool Roster::assist(unsigned slot,Point origin,Point &direction)
+{
+    const auto &view=session.game().local().views[slot];
+    float best=.98f;
+    Point selected{},head{};
+    bool sampledHead=false;
+    for (unsigned i=0;i<count;++i) {
+        auto &score=actors[i].alignment[slot];
+        if (!(score>best) || !actors[i].active) continue;
+        Point point{};
+        if (!aimPoint(i,point)) continue;
+        if (!sampledHead) {
+            if (!aimPoint(slot,head)) return false;
+            head.y+=.2f; // Only the target is offset below the head.
+            sampledHead=true;
+        }
+        const auto delta=minus(point,head);
+        const float size=length2(delta);
+        if (!(size>0)) continue;
+        const auto unitRay=add({},delta,1/std::sqrt(size));
+        score=unitRay.x*direction.x+unitRay.y*direction.y+unitRay.z*direction.z;
+        if (score>best) {
+            best=score;
+            selected=point;
+        }
+    }
+    if (!(best>.98f)) return false;
+    // Project the target onto the sight plane for gun motion. The actual
+    // shot uses the unsmoothed ray and still goes through spread and collision.
+    const auto sight=minus(selected,head);
+    const auto shot=minus(selected,origin);
+    const float distance2=length2(shot);
+    if (!(distance2>0)) return false;
+    const float yaw=(view.yaw+view.yawOffset)*radians;
+    const float tilt=(view.pitch+view.pitchOffset)*radians;
+    const float sy=std::sin(yaw),cy=std::cos(yaw);
+    const float right=sight.z*sy-sight.x*cy;
+    const float up=sight.y*std::cos(tilt)-(sight.x*sy+sight.z*cy)*std::sin(tilt);
+    const float scale=std::sqrt(length2(sight))*best*.8f*std::tan(view.fov*.5f*radians);
+    session.assistSight(slot,right/(scale*(local==2 ? 8.f/3 : 4.f/3)),-up/scale);
+    direction=add({},shot,1/std::sqrt(distance2));
+    ++actions.aimTicks;
+    return true;
+}
+
 void Roster::act(unsigned slot)
 {
     auto &a = actors[slot];
@@ -139,6 +230,7 @@ void Roster::act(unsigned slot)
     auto &game = session.game();
     const auto &map = game.map();
     const bool player = slot<local;
+    bool assisted=false;
     bool pressed = false, held = false, alternate = false, reload = false;
     Point p{}, dir{};
     if (player) {
@@ -183,7 +275,8 @@ void Roster::act(unsigned slot)
             eye.yawOffset -= m.reticleX*view.fov*0.5f;
             eye.pitchOffset -= m.reticleY*view.fov*0.5f;
             dir = eye.direction();
-        }
+        } else if (buttons.autoAim && inv.selected!=6 && inv.selected!=17 && inv.selected)
+            assisted=assist(slot,p,dir);
     }
     if (inv.selected>32) return;
     const auto &gear = map.equipment(inv.selected);
@@ -373,6 +466,7 @@ void Roster::act(unsigned slot)
     state.age[hand] = 0;
     if (!rule.supported()) { ++actions.specialRequests; return; }
     stock -= rule.cost;
+    if (assisted) ++actions.assistedShots;
     if (player && hand) ++actions.leftShots;
     if (player && gear.capacity==-1) state.needsCycle=true;
     if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
@@ -508,6 +602,7 @@ bool Roster::advanceFlight(Flight &f)
 bool Roster::updateActions()
 {
     sampleFailed = false;
+    checkAimVisibility();
     for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
     unsigned out = 0;
     for (unsigned i=0; i<flying; ++i) {

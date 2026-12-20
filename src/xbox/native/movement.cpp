@@ -140,6 +140,8 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
         yaw = -axis(crossX,0.5f);
         pitch = -axis(crossY,0.5f);
     }
+    desiredX=crossX;
+    desiredY=crossY;
     reticleX += (crossX-reticleX)*0.2f*ticks;
     reticleY += (crossY-reticleY)*0.2f*ticks;
     const float zoom = view.fov/60.f;

@@ -93,6 +93,8 @@ bool Roster::respawn(unsigned slot)
     a.stationaryTicks = a.deathClip = 0;
     a.lastSource = ~0u;
     a.falling = a.respawnPending = false;
+    for (auto &dot:a.alignment) dot=0;
+    if (player) for (unsigned j=0;j<count;++j) actors[j].alignment[slot]=0;
     a.impact=0;
     a.action = {};
     a.pose = {};

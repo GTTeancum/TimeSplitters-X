@@ -82,6 +82,12 @@ public:
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue);
     void effectAt(unsigned cue,Point position);
+    void assistSight(unsigned slot,float x,float y) {
+        // Replace the stick contribution to this tick's smoothing exactly once.
+        auto &m=movement[slot];
+        m.reticleX+=(x-m.desiredX)*.2f;
+        m.reticleY+=(y-m.desiredY)*.2f;
+    }
     const Movement &motion(unsigned slot) const { return movement[slot]; }
     bool reserveRoster(unsigned capacity);
     bool spawnBody(unsigned slot,Point feet);

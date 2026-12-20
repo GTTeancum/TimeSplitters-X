@@ -14,6 +14,7 @@ struct Movement {
     SlidePath path{};
     float forward = 0, strafe = 0, eyeHeight = 1.7f, eyeOffset = 0;
     float vertical = 0, reticleX = 0, reticleY = 0;
+    float desiredX=0, desiredY=0;
     XZ momentum{};
     Ground floor{};
     bool crouching = false, aiming = false, falling = false, centring = false;
