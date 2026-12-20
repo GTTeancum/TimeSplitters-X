@@ -96,9 +96,9 @@ struct Hud {
             uint32_t top,bottom,texture;
             float right,lower;
         };
-        // Five health quads, radar, two four-element panels, notice,
-        // six inventory elements, four sight bars and one pause backdrop, plus three message lines.
-        Element elements[32];
+        // Health, radar, four panels (time, score, rank, challenge),
+        // notice, both guns, sight, pause, bag and both message channels.
+        Element elements[5+1+4*4+1+6+4+1+1+3];
         unsigned count;
         bool ok;
         void add(Element element);
@@ -134,7 +134,8 @@ struct Hud {
     std::unique_ptr<Gameplay> gameplay;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
     unsigned radarBatches=0, radarEdge=0, radarObjectives=0;
-    unsigned sightViews=0;
+    unsigned sightViews=0, bagViews=0;
+    uint32_t bagTexture=Textures::None;
     unsigned readoutLayouts=0,sharedReadouts=0,retainedReadouts=0,plannedElements=0;
     bool ready=false;
     Status status[4]{};
@@ -142,7 +143,7 @@ struct Hud {
     unsigned views = 0, quads = 0, batches = 0, glyphs = 0, textWords = 0, materialCalls = 0;
     static const char *const assets[20];
     bool open(const Textures &textures);
-    bool openGameplay(const Textures &textures);
+    bool openGameplay(const Textures &textures,const char *bag);
     void prepare(Roster &roster);
     bool draw(Commands &out,const Camera &camera,unsigned slot,const World &world);
 private:

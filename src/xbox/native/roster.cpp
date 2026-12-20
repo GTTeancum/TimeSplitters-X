@@ -228,7 +228,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art()) || !effects.open(world,setup.players)) {
+    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !effects.open(world,setup.players)) {
         session.end();
         return false;
     }
@@ -455,9 +455,9 @@ void Roster::report() const
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int plans=std::snprintf(line,sizeof line,
-        "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u gameplayBytes=%u\n",
+        "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u bagViews=%u gameplayBytes=%u\n",
         hudState.plannedElements,hudState.readoutLayouts,hudState.sharedReadouts,
-        hudState.retainedReadouts,unsigned(sizeof(Hud::Gameplay)));
+        hudState.retainedReadouts,hudState.bagViews,unsigned(sizeof(Hud::Gameplay)));
     if (plans>0 && unsigned(plans)<sizeof line) xboxLogWrite(line,unsigned(plans));
     const int radar=std::snprintf(line,sizeof line,
         "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",

@@ -373,6 +373,47 @@ const PickupLocation *Level::pickup(unsigned i) const
     return i<pickupCount() && (pickups[i].modes&rules.creationMask()) ? pickups+i : nullptr;
 }
 
+const char *Level::bagIcon() const
+{
+    // hudPreload chooses one image per match. Story uses the mission
+    // number even when its pickup shares a model with another objective.
+    constexpr const char *icons[]={
+        "textures/misc/bag_icon.qpm", "textures/misc/bag_artifact.qpm",
+        "textures/misc/bag_cashbag.qpm", "textures/misc/bag_bones.qpm",
+        "textures/misc/bag_eyeofra.qpm", "textures/misc/bag_lobster.qpm",
+        "textures/misc/bag_spaceways.qpm", "textures/misc/bag_minidisc.qpm",
+        "textures/misc/bag_cyberbrain.qpm"
+    };
+    if (mode()==7) {
+        switch (number()) {
+        case 2: return icons[1];
+        case 8: return icons[3];
+        case 9: return icons[8];
+        case 14: return icons[7];
+        case 23: return icons[4];
+        case 27: return icons[6];
+        default: return icons[0];
+        }
+    }
+    if (mode()!=1 && mode()!=2 && mode()!=5) return nullptr;
+    unsigned index=0;
+    for (unsigned i=0;i<pickupCount();++i) {
+        const auto *p=pickup(i);
+        if (!p || p->category!=1) continue;
+        switch (p->model) {
+        case 324: index=0; break;
+        case 325: index=5; break;
+        case 326: index=4; break;
+        case 327: index=2; break;
+        case 331: index=7; break;
+        case 334: index=8; break;
+        case 335: index=3; break;
+        case 337: index=6; break;
+        }
+    }
+    return icons[index];
+}
+
 bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
                         unsigned &count, Random &rng)
 {

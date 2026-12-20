@@ -9,9 +9,9 @@
 
 namespace tsx {
 namespace {
+constexpr uint32_t palette[]={0x107f10,0x7f1010,0x203f7f,0x7f7f00,0x107f10};
 uint32_t playerColor(const Participant &p)
 {
-    constexpr uint32_t palette[]={0x107f10,0x7f1010,0x203f7f,0x7f7f00,0x107f10};
     return p.hudColor ? p.hudColor&0xffffff : palette[p.team<=4 ? p.team : 0];
 }
 }
@@ -56,11 +56,14 @@ bool Hud::open(const Textures &textures)
     return spot!=Textures::None;
 }
 
-bool Hud::openGameplay(const Textures &textures)
+bool Hud::openGameplay(const Textures &textures,const char *bag)
 {
     // The menu opens its font directory before loading any texture pages.
     // Only gameplay has all four atlas surfaces resident at this point.
     if (!open(textures)) return false;
+    bagViews=0;
+    bagTexture=bag ? textures.find(bag) : Textures::None;
+    if (bag && bagTexture==Textures::None) return false;
     gameplay.reset(new (std::nothrow) Gameplay);
     if (!gameplay) return false;
     auto &g=*gameplay;
@@ -849,9 +852,10 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     if (r.rules.mode==6)
         b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     int panelY=win.top+(sy ? 14 : 26);
+    const int panelStep=22+(2>>sy);
     if (r.scenario && r.objective.deadline) {
         b.panel(left,panelY,112,0x505080,gameplay->timeTitle,gameplay->deadline);
-        panelY+=24;
+        panelY+=panelStep;
     }
     if (r.rules.mode!=7 && (!r.scenario || r.scenario->displayRank) && a.teamRank<r.standings.teamCount) {
         // Independent players have a slot color even when all team IDs
@@ -860,7 +864,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         const uint32_t rgb=(r.rules.flags&1) || a.settings.hudColor ?
                            playerColor(a.settings) : slots[slot];
         const int y=panelY;
-        panelY+=24;
+        panelY+=panelStep;
         int score=r.standings.teams[a.teamRank].score;
         if (st.score!=score) { st.score=score; st.scoreTicks=304; }
         bool last=r.rules.mode==6, timed=r.rules.mode==1;
@@ -877,8 +881,20 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             b.panel(left+slide,y,54,rgb,gameplay->rank,*line);
         }
     }
-    if (r.scenario && r.scenario->counter!=Challenge::None)
+    if (r.scenario && r.scenario->counter!=Challenge::None) {
         b.panel(left,panelY,112,0x505080,gameplay->challengeTitle,gameplay->challenge);
+        panelY+=panelStep;
+    }
+    if (a.active && inv.bag<game.itemCount() && bagTexture!=plain) {
+        Surface icon{};
+        if (!art.surface(bagTexture,icon)) return false;
+        const unsigned team=game.item(inv.bag).group;
+        const bool colored=(r.rules.flags&1) && team>=1 && team<=4;
+        const uint32_t color=0x80000000|(colored ? palette[team] : 0x7f7f7f);
+        b.rect(left+27-int(icon.width)/2,panelY,icon.width,icon.height/2,color,color,
+               bagTexture,float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
+        ++bagViews;
+    }
     if (a.active && r.rules.gunAllowed(inv.bag)) for (unsigned hand=0;hand<2;++hand) {
         const unsigned choice=a.action.weapon(hand);
         if (!choice) continue;

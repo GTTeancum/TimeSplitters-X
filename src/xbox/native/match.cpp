@@ -339,8 +339,20 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     limits.geometryAndTextures-=solidBytes;
     constexpr char loadWorld[]="[TS:load] stage=world\n";
     xboxLogWrite(loadWorld,sizeof loadWorld-1);
-    if (!world.loadAfterFence(level.background(),list.get(),models,setup.effects,
-                              setup.effectCount,limits,level.sky(),setup.players,setup.rules.cheats&Rules::Paintball)) return false;
+    auto art=setup.effects;
+    unsigned artCount=setup.effectCount;
+    std::unique_ptr<const char *[]> withIcon;
+    if (const char *icon=level.bagIcon()) {
+        if (artCount>=65535 || (artCount && !art)) return false;
+        withIcon.reset(new(std::nothrow) const char *[artCount+1]);
+        if (!withIcon) return false;
+        if (artCount) std::copy_n(art,artCount,withIcon.get());
+        withIcon[artCount++]=icon;
+        art=withIcon.get();
+    }
+    if (!world.loadAfterFence(level.background(),list.get(),models,art,
+                              artCount,limits,level.sky(),setup.players,setup.rules.cheats&Rules::Paintball)) return false;
+    withIcon.reset();
     list.reset();
     constexpr char loadObjects[]="[TS:load] stage=placements\n";
     xboxLogWrite(loadObjects,sizeof loadObjects-1);

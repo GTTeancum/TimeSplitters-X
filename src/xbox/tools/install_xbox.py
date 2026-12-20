@@ -93,6 +93,10 @@ def check_install(stage):
         raise ValueError("Truncated texture directory")
     textures = {key.rstrip(b"\0"): struct.unpack_from("<4H", entries, i*20+8)
                 for i, (key,) in enumerate(struct.iter_unpack("<48s", names))}
+    for icon in ("icon", "artifact", "cashbag", "bones", "eyeofra", "lobster",
+                 "spaceways", "minidisc", "cyberbrain"):
+        if textures.get(f"textures/misc/bag_{icon}.qpm".encode()) != (64, 64, 64, 64):
+            raise ValueError(f"Missing or malformed objective icon {icon}")
     for asset in ("font07", "font09", "logoglow", "logoback", "logo10", "logotop1",
                   "itckabelfont", "newsfont", "mm_cursor21", "mm_cursor22", "tunnel", "tunnel2", "tunnel3",
                   "logotop2", "clouds", "back1", "loading1b", "loading2b", "loading3b"):
@@ -508,7 +512,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-72-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-73-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

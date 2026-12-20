@@ -921,3 +921,17 @@ conditions, cue, labels, stat IDs and medal thresholds. Bot target selection
 uses the native objective distance rule. Exact bot strategy, drop physics,
 simultaneous touches, delivery while defending, sound and medal presentation
 still need verification. Neither the console nor XEMU was launched.
+
+## Build 73 - carried objective HUD
+
+hudPreload selects one icon by Story mission or by the active multiplayer
+pickup models. The native level adds only that image to the resident overlay
+list. hudBagIconGfx uses the carrier's view, bag team tint, panel stack and
+half-height sprite. The HUD reserves room for all four panels and the icon.
+Timesplitters.log counts planned bag views. This count cannot prove visibility.
+
+The manual XBE compiled. Offline checks compared the icon names and both
+selection tables to the original disc. The installer validates all nine
+64 by 64 images in the texture pack. Native rendering uses fixed opacity
+and neutral tint for unassigned teams. Verify fading, color, positioning,
+split-screen clipping and memory use during actual play at both resolutions.

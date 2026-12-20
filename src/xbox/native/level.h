@@ -225,6 +225,7 @@ public:
     const PropLocation *prop(unsigned i) const;
     unsigned pickupCount() const { return header ? header->pickups : 0; }
     const PickupLocation *pickup(unsigned i) const;
+    const char *bagIcon() const;
     unsigned limit(unsigned group) const { return catalog->capacity[group]; }
     unsigned startingChoice() const { return startChoice; }
     unsigned weaponAt(unsigned position) const { return catalog->weaponOrder[position]; }
