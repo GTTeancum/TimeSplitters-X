@@ -94,6 +94,7 @@ def check_install(stage):
     textures = {key.rstrip(b"\0"): struct.unpack_from("<4H", entries, i*20+8)
                 for i, (key,) in enumerate(struct.iter_unpack("<48s", names))}
     for asset in ("font07", "font09", "logoglow", "logoback", "logo10", "logotop1",
+                  "itckabelfont", "newsfont", "tunnel", "tunnel2", "tunnel3",
                   "logotop2", "clouds", "back1", "loading1b", "loading2b", "loading3b"):
         key = f"textures/misc/{asset}.qpm".encode()
         if key not in textures or not all(textures[key]):
@@ -110,9 +111,27 @@ def check_install(stage):
         text, _, padding = line.partition(b"\0")
         if len(text) == 128 or any(padding) or any(c < 32 or c > 126 for c in text):
             raise ValueError("Invalid loading notice")
+    credits = (levels / "credits.xcr").read_bytes()
+    if len(credits) != 68+106*36 or credits[:4] != b"XCR1":
+        raise ValueError("Invalid credit catalog")
+    song, = struct.unpack_from("<I", credits, 4)
+    if not 1001 <= song <= 1027 or not (music / f"{song}.xmu").is_file():
+        raise ValueError("Missing credits music")
+    offset = 0
+    for start, count, ticks in struct.iter_unpack("<BBH", credits[8:68]):
+        if start != offset or not 480 <= ticks <= 780:
+            raise ValueError("Invalid credit page")
+        offset += count
+    if offset != 106:
+        raise ValueError("Incomplete credits")
+    for y, align, font, tint, raw in struct.iter_unpack("<4B32s", credits[68:]):
+        line, end, padding = raw.partition(b"\0")
+        if (y > 224 or align > 2 or font not in (2, 4) or tint > 1 or not line
+                or not end or any(padding) or any(c < 32 or c > 126 for c in line)):
+            raise ValueError("Invalid credit line")
     fonts = levels / "hud.xhf"
-    header(fonts, "<4s", b"XHF1")
-    if fonts.stat().st_size != 4+4*889:
+    header(fonts, "<4s", b"XHF2")
+    if fonts.stat().st_size != 4+5*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
     count, offset, stride = header(geometry, "<4sIII", b"XMS3")
@@ -382,7 +401,7 @@ def main():
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc",
-                                                b"D:\\levels\\front.xfe", b"TSX-NATIVE-53-MANUAL")):
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr", b"TSX-NATIVE-54-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

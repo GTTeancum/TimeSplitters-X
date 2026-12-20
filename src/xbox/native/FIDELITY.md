@@ -494,3 +494,24 @@ XLVH lacks the shotgun shell record.
 XLVG lacks rotation pivots.
 XLVF lacks moving parts. XLVE lacks motor coefficients. XLVC lacks recoil and XLVD
 lacks the weapon cycle and zoom limits. Keep the executable and its converted levels together.
+
+## View Credits in build 54
+
+Game Type now offers View Credits before View Statistics after all three
+final solo missions have clear records. The installer converts the original
+creditsTextTick table into credits.xcr with 15 timed pages, 106 localized
+lines, alignment, font, tint and vertical spacing. The blank opening page
+runs over the animated tunnel. The credits use scene 105's music selection
+and restore front-end music when leaving. The Xbox renderer uses the three
+original textures on a native moving tube and applies the original timed
+text wave. It uses an approximation for the tunnel motion, lighting and
+texture transitions. Back, B, Y or Start returns to Game Type. Verify those
+buttons, timing, tunnel appearance, text color, music, reconnect and return
+behavior during the integrated playthrough. Automatic end-of-story credits
+have not been established by this menu path.
+
+XHF2 adds ITC Kabel metrics to the four earlier fonts. Reconvert levels
+with this build for XHF2 and XCR1. Offline checks matched all credit text
+against the supplied source data, checked resting line bounds and column
+separation, and confirmed unchanged earlier font data. The manual Xbox
+build and installer catalog checks passed. No runtime verification yet.

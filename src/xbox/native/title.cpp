@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <hal/xbox.h>
 #include <cstring>
+#include <new>
 
 #include "../pbkit/ts_scan.h"
 
@@ -795,6 +796,16 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             if (menu.loading[i]==Textures::None || !art.select(menu.loading[i])) return false;
         }
     }
+    const bool creditsOpen=game.story.playable({0,5,0,0,0,{}});
+    if (creditsOpen) {
+        constexpr const char *tunnels[]={"textures/misc/tunnel.qpm","textures/misc/tunnel3.qpm",
+                                         "textures/misc/tunnel2.qpm"};
+        for (unsigned i=0;i<3;++i) {
+            menu.tunnels[i]=art.find(tunnels[i]);
+            if (menu.tunnels[i]==Textures::None || !art.select(menu.tunnels[i])) return false;
+        }
+        if (!art.select(fonts.atlas[2]) || !art.select(fonts.atlas[4])) return false;
+    }
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     Fence fence{video};
     if (title) {
@@ -820,7 +831,9 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     WeaponEditor weapons{};
     RuleEditor rules{};
     LifetimeView history{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies };
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies, ViewCredits };
+    std::unique_ptr<Credits> credits;
+    unsigned creditsOpened=0;
     unsigned reward=game.pending.next(),since=0;
     Page page=title ? Count : reward<Arcade::RewardCount ? Goodies : Setup;
     bool reconnecting=false;
@@ -840,6 +853,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         menu.calibrating=false;
         menu.seats=menu.available=menu.rows=0;
         menu.brief=nullptr;
+        menu.credits=nullptr;
         auto &label=menu.labels;
         unsigned attached=0,keys[4]{};
         for (unsigned i=0;i<4;++i) {
@@ -889,10 +903,15 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             menu.row=0;
             std::snprintf(label[0],48,"Reconnect Controller");
             const bool adjusting=page==AudioVideo;
+            const bool viewing=page==ViewCredits;
             if (!connected && back) page=Count;
             if (!pads.get(owner).attached)
                 for (unsigned i=0;i<4;++i)
                     if (keys[i]&StartButton) { page=Count; break; }
+            if (viewing && page==Count) {
+                menu.creditTicks=0;
+                if (!audio.music(tune,.5f*sound.settings.musicGain())) return false;
+            }
             if (adjusting && page==Count) {
                 sound.settings=game.story.av();
                 outputMode.screenX=sound.settings.screenX;
@@ -986,23 +1005,55 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         } else if (page==Statistics) {
             if (back) { page=Type; continue; }
             history.draw(menu,game,keys);
+        } else if (page==ViewCredits) {
+            if (back || (key&StartButton)) {
+                page=Type;
+                menu.creditTicks=0;
+                if (!audio.music(tune,.5f*sound.settings.musicGain())) return false;
+                logStage("credits exit");
+                continue;
+            }
+            menu.credits=credits.get();
+            menu.creditTicks=menu.ticks-creditsOpened;
         } else if (page==Type) {
             const bool challengeOpen=game.story.challengeUnlocked(0);
             if (key&(Up|Down)) {
-                do choice=(choice+((key&Up)?4:1))%5; while (choice==2 && !challengeOpen);
+                do choice=(choice+((key&Up)?5:1))%6;
+                while ((choice==2 && !challengeOpen) || (choice==3 && !creditsOpen));
                 error=nullptr;
             }
             if (back) {
                 game.profiles.reset();
                 page=SignIn;
             } else if (key&A) {
-                if (choice==4) {
+                if (choice==5) {
                     avMenu={};
                     page=AudioVideo;
                     error=nullptr;
                     continue;
                 }
                 if (choice==3) {
+                    if (!credits) {
+                        credits.reset(new(std::nothrow) Credits);
+                        if (!credits || !credits->load()) {
+                            credits.reset();
+                            error="Credits unavailable";
+                            logStage("credits load failed");
+                            continue;
+                        }
+                    }
+                    if (!audio.music(credits->tune,.5f*sound.settings.musicGain())) {
+                        error="Credits music unavailable";
+                        if (!audio.music(tune,.5f*sound.settings.musicGain())) return false;
+                        continue;
+                    }
+                    creditsOpened=menu.ticks;
+                    page=ViewCredits;
+                    error=nullptr;
+                    logStage("credits start");
+                    continue;
+                }
+                if (choice==4) {
                     history={};
                     page=Statistics;
                     error=nullptr;
@@ -1028,11 +1079,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                     logStage("game type confirmed");
                 }
             }
-            menu.row=choice-(!challengeOpen && choice>2);
+            menu.row=choice-(!challengeOpen && choice>2)-(!creditsOpen && choice>3);
             menu.rows=2;
             std::snprintf(label[0],48,"STORY");
             std::snprintf(label[1],48,"ARCADE");
             if (challengeOpen) std::snprintf(label[menu.rows++],48,"CHALLENGE");
+            if (creditsOpen) std::snprintf(label[menu.rows++],48,"View Credits");
             std::snprintf(label[menu.rows++],48,"View Statistics");
             std::snprintf(label[menu.rows++],48,"Audio / Video Options");
             if (error) std::snprintf(label[menu.rows++],48,"%s",error);
@@ -1769,9 +1821,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-53-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-54-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-53-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-54-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -5,9 +5,18 @@
 namespace tsx {
 class Roster;
 struct Hud;
+struct Credits {
+    uint32_t tune;
+    struct Page { uint8_t first,count; uint16_t ticks; } pages[15];
+    struct Line { uint8_t y,align,font,tint; char text[32]; } lines[106];
+    bool load();
+};
 struct Menu {
     const Textures *art;
     Hud *fonts;
+    const Credits *credits=nullptr;
+    unsigned creditTicks=0;
+    uint32_t tunnels[3]{};
     struct Layer {
         uint32_t texture;
         float start,end,fromX,fromY,toX,toY;
@@ -37,7 +46,7 @@ struct Hud {
         unsigned scoreTicks = 0, damageTicks = 0;
         int score = 0;
     };
-    Font fonts[4];
+    Font fonts[5];
     struct Label {
         Float4 *vertices;
         ConstantPacket packet{};
@@ -112,7 +121,7 @@ struct Hud {
     unsigned readoutLayouts=0,sharedReadouts=0,retainedReadouts=0,plannedElements=0;
     bool ready=false;
     Status status[4]{};
-    uint32_t atlas[4]{}, icons[15]{}, spot = Textures::None;
+    uint32_t atlas[5]{}, icons[15]{}, spot = Textures::None;
     unsigned views = 0, quads = 0, batches = 0, glyphs = 0, textWords = 0, materialCalls = 0;
     static const char *const assets[20];
     bool open(const Textures &textures);

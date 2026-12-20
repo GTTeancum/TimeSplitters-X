@@ -513,8 +513,8 @@ def level_file(image, number, story, setup, data, path, boxes):
 
 def hud_fonts(image, path):
     with path.open("xb") as out:
-        out.write(b"XHF1")
-        for index in range(4):
+        out.write(b"XHF2")
+        for index in range(5):
             atlas, metrics, pairs = image.read("3I", 0x3198a8+24*index)
             for glyph in range(96):
                 x, y, right, bottom, top = image.read("4Hb", atlas+10*glyph)
@@ -564,6 +564,45 @@ def challenges(image, target):
                                   *items, choice))
             out.write(members.ljust(132, b"\0"))
             out.write(checks.ljust(40, b"\0"))
+
+
+def credits(image, target):
+    # creditsTextTick centres the sum of the vertical spacers on each page.
+    pages, lines, pending = [], [], []
+    y = 0
+    for i in range(183):
+        size, color, alpha, kind, key, reserved, delay, hold = image.read("3IiHHff", 0x36d850+28*i)
+        if kind == -1:
+            break
+        if kind == 0:
+            y += size
+        elif kind == 4:
+            if not 0 <= y <= 224 or delay or not 0 <= hold <= 5:
+                raise ValueError("Invalid credit page")
+            pages.append(struct.pack("<BBH", len(lines), len(pending), round(60*(8+hold))))
+            for row, align, font, tint, text in pending:
+                lines.append(struct.pack("<4B32s", 112-y//2+row, align, font, tint, text))
+            pending.clear()
+            y = 0
+        else:
+            if (kind not in (1, 2, 3) or size not in (2, 4) or alpha != 128
+                    or color not in (0x40648080, 0x80808080) or reserved):
+                raise ValueError("Invalid credit style")
+            pointer, = image.read("I", 0x313750+4*key)
+            pos = image.offset(pointer)
+            text = image.data[pos:image.data.index(b"\0", pos)]
+            if not 0 < len(text) < 32 or any(c < 32 or c > 126 for c in text):
+                raise ValueError("Invalid credit text")
+            pending.append((y, kind-1, size, int(color == 0x40648080), text))
+    if kind != -1 or pending or len(pages) != 15 or len(lines) != 106:
+        raise ValueError("Incomplete credits")
+    with (target / "credits.xcr").open("xb") as out:
+        scene, tune = image.read("II", 0x333920+24*35+4)
+        if scene != 105 or not 1 <= tune <= 27:
+            raise ValueError("Invalid credits tune")
+        out.write(struct.pack("<4sI", b"XCR1", 1000+tune))
+        out.writelines(pages)
+        out.writelines(lines)
 
 
 def arcade_directory(image, arenas):
@@ -623,6 +662,7 @@ def build(source, target):
             raise ValueError("Invalid loading notice")
         for line in notice:
             out.write(struct.pack("<128s", line))
+    credits(image, target)
     arenas = {}
     missions = set()
     boxes = volumes(source / "PAK/BG.PAK")

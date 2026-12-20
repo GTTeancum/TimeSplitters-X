@@ -32,14 +32,14 @@ bool Hud::open(const Textures &textures)
     auto file = std::fopen("D:\\levels\\hud.xhf","rb");
     if (!file) return false;
     char magic[4];
-    bool valid = std::fread(magic,4,1,file)==1 && !std::memcmp(magic,"XHF1",4) &&
+    bool valid = std::fread(magic,4,1,file)==1 && !std::memcmp(magic,"XHF2",4) &&
                  std::fread(fonts,sizeof fonts,1,file)==1;
     std::fclose(file);
     if (!valid) return false;
     views = quads = batches = glyphs = textWords = materialCalls = 0;
-    for (unsigned i=0;i<4;++i) {
-        status[i] = {};
-        atlas[i] = textures.find(assets[i]);
+    for (unsigned i=0;i<5;++i) {
+        if (i<4) status[i] = {};
+        atlas[i] = textures.find(i==4 ? "textures/misc/itckabelfont.qpm" : assets[i]);
         if (atlas[i]==Textures::None) return false;
         for (const auto &g : fonts[i].glyphs)
             if (g.left<0 || g.left>10 || g.right<0 || g.right>10) return false;
@@ -397,10 +397,114 @@ bool Menu::boot(Commands &out,const Camera &camera,unsigned,void *context)
     return b.ok;
 }
 
+bool Credits::load()
+{
+    static_assert(sizeof(Page)==4 && sizeof(Line)==36);
+    auto f=std::fopen("D:\\levels\\credits.xcr","rb");
+    if (!f) return false;
+    char header[4];
+    bool ok=std::fread(header,4,1,f)==1 && !std::memcmp(header,"XCR1",4) &&
+            std::fread(&tune,4,1,f)==1 && tune>=1001 && tune<=1027 &&
+            std::fread(pages,sizeof pages,1,f)==1 && std::fread(lines,sizeof lines,1,f)==1 &&
+            std::fgetc(f)==EOF;
+    std::fclose(f);
+    if (!ok) return false;
+    unsigned start=0;
+    for (auto &p:pages) {
+        if (p.first!=start || p.ticks<480 || p.ticks>780) return false;
+        start+=p.count;
+    }
+    for (auto &l:lines) {
+        if (l.y>224 || l.align>2 || (l.font!=2 && l.font!=4) ||
+            l.tint>1 || !l.text[0] || l.text[31]) return false;
+        for (unsigned char ch:l.text) if (ch && (ch<32 || ch>126)) return false;
+    }
+    return start==106;
+}
+
+static float creditWave(float t,float hold)
+{
+    // creditsCalcTextWave uses a damped entrance followed by a quarter sine exit.
+    constexpr float at[]={-2,.5f,1,1.2f,1.5f,10};
+    constexpr float scale[]={1000,-150,15,-5,0};
+    if (t<0) return 700;
+    if (t>=4+hold) {
+        float exit=t-4-hold;
+        return exit>=1 ? -700 : -1200*std::sin(exit*1.57079633f);
+    }
+    for (unsigned i=0;i<5;++i) if (t<at[i+1])
+        return scale[i]*std::sin(3.14159265f*(t-at[i])/(at[i+1]-at[i]));
+    return 0;
+}
+
+static bool paintCredits(Canvas &b,const Menu &m)
+{
+    // A moving tube projected into the menu's 640 by 224 coordinate space.
+    const float seconds=m.creditTicks/60.f;
+    b.repeat=true;
+    Vertex ring[2][13];
+    float dx[13],dy[13];
+    for (unsigned j=0;j<=12;++j) {
+        float angle=(j%12)*.523598776f+seconds*.21f;
+        dx[j]=std::cos(angle);
+        dy[j]=.5f*std::sin(angle);
+    }
+    const unsigned segment=m.creditTicks/10;
+    const float phase=(m.creditTicks%10)*.1f;
+    for (int i=48;i>=0;--i) {
+        float z=i+2-phase,r=1160/z;
+        float x=320+64*std::sin(.14f*z+seconds);
+        float y=112+24*std::cos(.19f*z+seconds*.7f);
+        uint32_t color=0x80000000u+unsigned(48-i)*0x010101u;
+        auto &row=ring[i&1];
+        auto &next=ring[(i+1)&1];
+        for (unsigned j=0;j<=12;++j) {
+            row[j]={x+r*dx[j],y+r*dy[j],1,color,j/4.f,((segment%8)+i)/8.f,1};
+            if (i<48 && j) b.push(m.tunnels[((segment+i)/8)%3],row[j-1],row[j],next[j],next[j-1]);
+        }
+    }
+    b.flush();
+    b.repeat=false;
+    unsigned cycle=0;
+    for (const auto &p:m.credits->pages) cycle+=p.ticks;
+    unsigned time=m.creditTicks%cycle;
+    for (const auto &p:m.credits->pages) {
+        if (time>=p.ticks) { time-=p.ticks; continue; }
+        for (unsigned i=p.first;i<p.first+p.count;++i) {
+            const auto &l=m.credits->lines[i];
+            const auto &font=b.hud.fonts[l.font];
+            const unsigned atlas=b.hud.atlas[l.font];
+            Surface a{};
+            if (!b.art.surface(atlas,a)) return false;
+            const float du=1.f/a.pitchWidth,dv=1.f/a.pitchHeight;
+            const uint32_t color=l.tint ? 0x40648080 : white;
+            int width=0,offset[32];
+            for (unsigned k=0;l.text[k];++k) {
+                const auto &g=font.glyphs[l.text[k]-32];
+                offset[k]=width;
+                width+=g.w+g.spacing;
+                if (l.text[k+1]) width+=font.pairs[g.right*11+font.glyphs[l.text[k+1]-32].left];
+            }
+            int left=l.align==0 ? 64 : l.align==1 ? 320-width/2 : 580-width;
+            float y=l.y+(l.font==4 ? 6 : 10);
+            left+=int(std::round(creditWave(time/60.f-y/112.f,p.ticks/60.f-8)));
+            for (unsigned k=0;l.text[k];++k) {
+                const auto &g=font.glyphs[l.text[k]-32];
+                b.rect(left+offset[k],l.y+g.top,g.w,g.h,color,color,atlas,
+                       g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
+            }
+        }
+        break;
+    }
+    b.flush();
+    return b.ok;
+}
+
 bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 {
     Menu &m=*static_cast<Menu *>(context);
     Canvas b{out,*m.art,*m.fonts,camera.viewport};
+    if (m.credits) return paintCredits(b,m);
     // frontfxBgGfx uses the same 16 by 8 control points for both
     // layers. The two wave fields separate into row and column terms.
     b.repeat=true;
