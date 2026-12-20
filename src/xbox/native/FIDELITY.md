@@ -804,3 +804,19 @@ The port uses a fixed initial seed, first Story actor and default bot skill.
 Check routes for drift, stalls or early deaths, audio, the DEMO overlay,
 physical dismissal, automatic return, seven-clip rotation and unchanged
 records before accepting playback. No runtime verification yet.
+
+## TSX-NATIVE-67 - Opening logo light effects
+
+frontfxReset selects five flare textures. frontfxTick drives their positions
+and opacity over the first 18, next 60 and final 120 ticks. frontfxGfx adds
+these images over the logo. The previous title drew only the background and
+logo. XFE3 now carries the five selected texture names, offsets, radii and
+tints. Install the updated front.xfe with the executable. The menu stops the
+opening when entering sign-on and keeps the settled logo on return.
+frontfxPageIn and frontfxPageOut themselves contain no transition work.
+
+Offline checks matched all five entries, the existing twenty logo layers
+and the loading notice. The opening diagnostic records menu submissions
+and timing gaps. Displayed light intensity, placement, timing relative to
+music and menu transitions remain unverified. Compare the opening through
+player count and return from sign-on at both resolutions.

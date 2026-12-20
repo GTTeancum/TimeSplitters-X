@@ -691,7 +691,7 @@ def build(source, target):
     if scene != 102 or not 1 <= tune <= 27:
         raise ValueError("Invalid front-end music")
     with (target / "front.xfe").open("xb") as out:
-        out.write(struct.pack("<4sI", b"XFE2", 1000+tune))
+        out.write(struct.pack("<4sI", b"XFE3", 1000+tune))
         for i in range(20):
             row = image.read("I14f", 0x3525c8+60*i)
             if (row[0] not in (1, 2) or not 0 <= row[1] < row[2] <= 6
@@ -707,6 +707,25 @@ def build(source, target):
             raise ValueError("Invalid loading notice")
         for line in notice:
             out.write(struct.pack("<128s", line))
+        # frontfxReset loads five images. frontfxGfx selects them in draw
+        # order from parallel arrays with space for six elements each.
+        if image.read("I", 0x352a90) != (5,):
+            raise ValueError("Unexpected title flare count")
+        for i in range(5):
+            slot, = image.read("I", 0x352ac4+4*i)
+            if slot >= 5:
+                raise ValueError("Invalid title flare index")
+            ptr, = image.read("I", 0x352a78+4*slot)
+            name = image.read("48s", ptr)[0].partition(b"\0")[0].removeprefix(b"host0:")
+            if name not in {f"textures/misc/flare{k}.qpm".encode() for k in (1,4,5,6,7)}:
+                raise ValueError("Invalid title flare texture")
+            scale, = image.read("f", 0x352a94+4*i)
+            radius, = image.read("f", 0x352aac+4*i)
+            rgb = image.read("3f", 0x352adc+12*i)
+            if not -2 <= scale <= 2 or not 0 < radius <= 1 or not all(0 <= v <= 1 for v in rgb):
+                raise ValueError("Invalid title flare parameters")
+            tint = sum(round(127*v) << shift for v, shift in zip(rgb, (16, 8, 0)))
+            out.write(struct.pack("<48sffI", name, scale, radius*256, tint))
     # cheatsUpdate resolves a single solo time or Challenge win per entry.
     missions = [image.read("H", 0x32c33a+8*i)[0] for i in range(9)]
     with (target / "cheats.xct").open("xb") as out:

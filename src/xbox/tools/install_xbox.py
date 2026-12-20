@@ -126,13 +126,18 @@ def check_install(stage):
                      kind == 6 and key < 27 and not diff and not ticks)):
             raise ValueError("Invalid cheat gate")
     front = levels / "front.xfe"
-    tune, = header(front, "<4sI", b"XFE2")
-    if front.stat().st_size != 1848 or not (music / f"{tune}.xmu").is_file():
+    tune, = header(front, "<4sI", b"XFE3")
+    if front.stat().st_size != 2148 or not (music / f"{tune}.xmu").is_file():
         raise ValueError("Invalid front-end catalog")
-    for line, in struct.iter_unpack("<128s", front.read_bytes()[1208:]):
+    for line, in struct.iter_unpack("<128s", front.read_bytes()[1208:1848]):
         text, _, padding = line.partition(b"\0")
         if len(text) == 128 or any(padding) or any(c < 32 or c > 126 for c in text):
             raise ValueError("Invalid loading notice")
+    for raw, scale, radius, tint in struct.iter_unpack("<48sffI", front.read_bytes()[1848:]):
+        key = raw.rstrip(b"\0")
+        if (textures.get(key) != (64, 64, 64, 64) or not -2 <= scale <= 2 or
+                not 0 < radius <= 256 or tint & 0xff808080):
+            raise ValueError("Invalid opening flare")
     credits = (levels / "credits.xcr").read_bytes()
     if len(credits) != 68+106*36 or credits[:4] != b"XCR1":
         raise ValueError("Invalid credit catalog")
@@ -503,7 +508,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-66-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-67-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

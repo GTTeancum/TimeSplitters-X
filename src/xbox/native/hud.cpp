@@ -562,7 +562,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     float sx=m.title ? 1.5f : .5f,sy=m.title ? .8f : .2f;
     // The opening starts with a vertical streak. The title expands
     // horizontally over the following second as its height settles.
-    if (m.title && m.ticks<78) {
+    if (m.opening && m.ticks<78) {
         const float t=std::max(0.f,seconds-.3f);
         sx=3*t*(1-.5f*t);
         sy=1.8f-t;
@@ -604,6 +604,43 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     image(3,cx-128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
     image(4,cx+128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
     b.flush();
+    // frontfxTick and frontfxGfx. The central flare peaks as the
+    // logo starts to expand. The four satellites then arc away.
+    if (m.opening && m.ticks<198) {
+        auto wave=[](float quarters) {
+            const int index=int(quarters*512.f+.5f)&2047;
+            return std::sin(index*(6.28318530718f/2048));
+        };
+        float x,y,core,outer;
+        if (m.ticks<18) {
+            x=wave(3.f+m.ticks/18.f);
+            y=.2f;
+            core=1+x;
+            outer=1;
+        } else if (m.ticks<78) {
+            const float age=(m.ticks-18)/60.f;
+            x=1.2f*wave(age);
+            y=.2f*(1+wave(2+age));
+            core=wave(1+age);
+            outer=1;
+        } else {
+            const float age=(m.ticks-78)/60.f;
+            x=1.2f*wave(1+age);
+            y=.1f*wave(2+age);
+            core=0;
+            outer=1-age*.5f;
+        }
+        b.blend=Blend::Add;
+        for (unsigned i=0;i<5;++i) {
+            const auto &f=m.flares[i];
+            const auto alpha=unsigned(std::clamp(i==2 ? core : outer,0.f,1.f)*127+.5f);
+            if (!alpha) continue;
+            const auto color=(alpha<<24)|f.tint;
+            b.rect(cx+640*x*f.offset-f.radius,cy-224*y*f.offset-f.radius*.5f,
+                   f.radius*2,f.radius,color,color,m.flareIds[i]);
+        }
+        b.flush();
+    }
     b.blend=Blend::Alpha;
     // pagebackgroundGfx uses horizontal alpha ramps under the page name
     // and on both sides of the current selection.
@@ -700,7 +737,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         }
     } else if (m.title) {
         constexpr int x[]={75,225,365,515};
-        if (m.ticks>=138) {
+        if (!m.opening || m.ticks>=138) {
             for (unsigned i=0;i<4;++i) {
                 if (m.row==i && i<m.available)
                     b.rect(x[i]-46,181,92,22,0x683080c0,0x680c3050);

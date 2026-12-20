@@ -31,8 +31,14 @@ struct Menu {
     char notice[5][128];
     static bool boot(Commands &out,const Camera &camera,unsigned,void *context);
     Layer layers[20];
+    struct Flare {
+        char name[48];
+        float offset,radius;
+        uint32_t tint;
+    } flares[5];
+    uint32_t flareIds[5]{};
     unsigned ticks;
-    bool title, calibrating=false;
+    bool title, opening=false, calibrating=false;
     unsigned row, rows;
     char labels[10][48];
     const char *brief=nullptr;
