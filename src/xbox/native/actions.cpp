@@ -232,86 +232,88 @@ bool Roster::assist(unsigned slot,Point origin,Point &direction)
     return true;
 }
 
-void Roster::changeWeapon(unsigned slot)
+// gunTick updates the right gun first. A hand can be reloading the old
+// weapon while its partner exchanges magazines and raises the next gun.
+bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
 {
     auto &state=actors[slot].action;
     auto &inv=equipment(slot);
     const auto &map=session.game().map();
-    const auto &target=map.equipment(inv.selected);
-    const unsigned count=!inv.selected ? 0 : inv.leftAvailable ? target.hands : 1;
-    const bool replace=map.equipment(state.selected).primary!=target.primary;
-    auto &right=state.change[0];
-    auto &left=state.change[1];
-    // A second selection during lowering changes the destination. Exchange
-    // both magazines at the same boundary before filling the right one.
-    if (right.phase==WeaponChange::Exchange ||
-        (!state.hands && count)) {
-        if (state.hands) {
-            const unsigned group=map.equipment(state.selected).group;
-            inv.reserve[group]+=inv.loaded[group];
-            inv.loaded[group]=0;
-            inv.holsterLeft();
+    auto &current=side ? state.leftChoice : state.selected;
+    auto &change=state.change[side];
+    auto &motion=state.reload[side];
+    const int weapon=map.equipment(current).primary;
+    if (motion.duration) {
+        if (weapon==24 && motion.elapsed==300) releaseShells(slot,side);
+        if (weapon==23 && motion.elapsed==400) {
+            auto &r=state.recoil[side];
+            for (unsigned n=0;n<r.spent;++n) ejectCase(slot,side,true);
+            r.spent=0;
         }
-        state.hands=0;
-        state.selected=inv.drawn=inv.selected;
-        state.needsCycle=false;
-        state.hand=state.flashes=0;
-        for (unsigned i=0;i<2;++i) {
-            state.recoil[i]={};
-            state.reload[i]={};
-            state.age[i]=1000;
-            state.change[i]={};
-            if (i<count) state.change[i]={WeaponChange::Draw,0,1};
-        }
-        return;
+        if (!motion.advance(weapon)) ++actions.completedReloads;
+        else if (weapon==24 && motion.elapsed==1180) foreground.inserted+=2;
+        else if (weapon==24 && motion.elapsed==1320) session.effect(197);
+        return true;
     }
-    if (left.phase==WeaponChange::Exchange) {
-        inv.holsterLeft();
-        state.hands=1;
-        state.flashes&=1;
-        state.recoil[1]={};
-        state.reload[1]={};
-        left={};
-    }
-    if (!right.busy() && !left.busy()) {
-        if (replace && !state.reload[0].duration && !state.reload[1].duration) {
-            for (unsigned i=0;i<state.hands;++i)
-                state.change[i]={WeaponChange::Lower};
-            state.flashes=0;
-            return;
+    switch (change.phase) {
+    case WeaponChange::Ready:
+        if (weapon==map.equipment(target).primary) {
+            current=target;
+            return !current;
         }
-        if (!replace && count!=state.hands && !state.reload[1].duration) {
-            if (count==1) {
-                left={WeaponChange::Lower};
-                state.flashes&=1;
-                return;
-            }
-            left={WeaponChange::Draw,0,1};
-            state.selected=inv.drawn=inv.selected;
-            return;
+        state.flashes&=~(1u<<side);
+        if (current) {
+            change={WeaponChange::Lower};
+            return true;
         }
-        if (!replace) state.selected=inv.drawn=inv.selected;
-    }
-    for (unsigned i=0;i<2;++i) {
-        auto &change=state.change[i];
-        if (change.phase==WeaponChange::Draw) {
-            change.phase=WeaponChange::Raise;
-        } else if (change.phase==WeaponChange::Lower) {
-            change.depth=change.tick/21.f;
-            if (++change.tick==21) {
-                change.phase=WeaponChange::Exchange;
-                ++actions.lowered;
-            }
-        } else if (change.phase==WeaponChange::Raise) {
-            change.depth=1-change.tick/21.f;
-            if (++change.tick==21) {
-                change={};
-                ++actions.raised;
-                const int weapon=map.equipment(state.selected).primary;
-                if (weapon!=18) session.effect(weapon==25 ? 135 : 137);
+        [[fallthrough]];
+    case WeaponChange::Exchange:
+        if (current) {
+            if (side) inv.holsterLeft();
+            else {
+                const unsigned group=map.equipment(current).group;
+                inv.reserve[group]+=inv.loaded[group];
+                inv.loaded[group]=0;
             }
         }
+        current=target;
+        if (!side) state.needsCycle=false;
+        state.recoil[side]={};
+        state.age[side]=1000;
+        change={};
+        if (current) {
+            const auto &next=map.equipment(current);
+            const unsigned group=next.group;
+            if (side) inv.leftGroup=group;
+            if (next.capacity>0) {
+                auto &rounds=side ? inv.leftRounds : inv.loaded[group];
+                const unsigned n=std::min(inv.reserve[group],unsigned(next.capacity));
+                rounds=n;
+                inv.reserve[group]-=n;
+            }
+            change={WeaponChange::Draw,0,1};
+        }
+        break;
+    case WeaponChange::Draw:
+        change.phase=WeaponChange::Raise;
+        break;
+    case WeaponChange::Lower:
+        change.depth=change.tick/21.f;
+        if (++change.tick==21) {
+            change.phase=WeaponChange::Exchange;
+            ++actions.lowered;
+        }
+        break;
+    case WeaponChange::Raise:
+        change.depth=1-change.tick/21.f;
+        if (++change.tick==21) {
+            change={};
+            ++actions.raised;
+            if (weapon!=18) session.effect(weapon==25 ? 135 : 137);
+        }
+        break;
     }
+    return true;
 }
 
 void Roster::act(unsigned slot)
@@ -375,12 +377,17 @@ void Roster::act(unsigned slot)
             assisted=assist(slot,p,dir);
     }
     if (inv.selected>32) return;
-    const bool finishing[2]={state.change[0].busy(),state.change[1].busy()};
-    if (player) changeWeapon(slot);
-    const unsigned choice=player ? state.selected : inv.selected;
-    const auto &gear=map.equipment(choice);
-    if (!player && state.selected!=inv.selected) {
-        state.hands=0;
+    const auto &gear=map.equipment(inv.selected);
+    const unsigned hands=inv.leftAvailable ? gear.hands : 1;
+    bool busy[2]{};
+    if (player) {
+        busy[0]=changeWeapon(slot,0,inv.selected);
+        busy[1]=changeWeapon(slot,1,hands==2 ? inv.selected : 0);
+        inv.drawn=state.selected;
+        if (state.selected && state.leftChoice && state.selected!=state.leftChoice) ++actions.mixedTicks;
+        if ((state.reload[0].duration && state.change[1].busy()) ||
+            (state.reload[1].duration && state.change[0].busy())) ++actions.staggeredTicks;
+    } else if (state.selected!=inv.selected) {
         state.selected = inv.selected;
         state.hand = 0;
         for (auto &motion:state.reload) motion={};
@@ -390,14 +397,17 @@ void Roster::act(unsigned slot)
         state.age[0] = state.age[1] = 65535;
     }
     if (gear.primary<0) {
-        if (player && a.pose.strike.clip) swipePlayer(slot);
+        if (player && !state.armed() && a.pose.strike.clip) swipePlayer(slot);
         return;
     }
     a.pose.strike={};
     // gunUpdateParts decays each hand using the mode that fired it, even
     // if the player releases or changes triggers during recovery.
-    const auto &view=map.viewModel(choice);
     if (player) for (unsigned side=0;side<2;++side) {
+        const auto id=state.weapon(side);
+        if (!id) continue;
+        const auto &gear=map.equipment(id);
+        const auto &view=map.viewModel(id);
         auto &hand=state.recoil[side];
         const auto &mode=gear.actions[hand.alternate];
         if ((!held && !pressed) || reload) hand.dry=false;
@@ -443,8 +453,7 @@ void Roster::act(unsigned slot)
     }
     const unsigned group = gear.group;
     unsigned &loaded = inv.loaded[group], &reserve = inv.reserve[group];
-    const unsigned hands=player && state.hands ? (state.change[1].phase==WeaponChange::Draw ? 2 : state.hands)
-                                               : inv.leftAvailable ? gear.hands : 1;
+    const auto &view=map.viewModel(inv.selected);
     const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity)*(player ? 1 : hands) : 0;
     auto magazine=[&](unsigned side) -> unsigned & { return side ? inv.leftRounds : loaded; };
     auto refill=[&](unsigned side) {
@@ -455,26 +464,11 @@ void Roster::act(unsigned slot)
         reserve-=transfer;
         return true;
     };
-    if (player && state.hands!=hands) {
-        // gunTick creates the right gun first. A bag occupies only the
-        // left hand and must not refill or reset the remaining gun.
-        if (!state.hands) refill(0);
-        if (hands==2) {
-            inv.leftGroup=group;
-            refill(1);
-        } else inv.holsterLeft();
-        state.reload[1]={};
-        state.recoil[1]={};
-        state.age[1]=65535;
-        state.flashes&=1;
-        state.hands=hands;
-    }
     const auto &rule = gear.actions[alternate];
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
-    const bool changing[2]={finishing[0] || state.change[0].busy(),
-                            finishing[1] || state.change[1].busy()};
-    if (player && changing[0]) {
-        if (held || pressed) ++actions.triggerDuringChange;
+    if (player && busy[0] && (hands!=2 || busy[1])) {
+        if ((held || pressed) && (state.change[0].busy() || state.change[1].busy()))
+            ++actions.triggerDuringChange;
         return;
     }
     if (rule.kind==14 && alternate) {
@@ -500,26 +494,9 @@ void Roster::act(unsigned slot)
                          (gear.primary==11 || gear.primary==13) ? 15 : 0;
     unsigned hand=state.hand%hands;
     if (player) {
-        bool busy[2]{};
         for (unsigned i=0;i<hands;++i) {
-            if (changing[i]) { busy[i]=true; continue; }
+            if (busy[i]) continue;
             auto &motion=state.reload[i];
-            if (motion.duration) {
-                busy[i]=true;
-                // Capture the last tipped pose at the simulation boundary,
-                // even if multiple simulation ticks precede this display.
-                if (gear.primary==24 && motion.elapsed==300) releaseShells(slot,i);
-                if (gear.primary==23 && motion.elapsed==400) {
-                    auto &r=state.recoil[i];
-                    for (unsigned n=0;n<r.spent;++n) ejectCase(slot,i,true);
-                    r.spent=0;
-                }
-                if (!motion.advance(gear.primary)) ++actions.completedReloads;
-                else if (gear.primary==24 && motion.elapsed==1180) foreground.inserted+=2;
-                else if (gear.primary==24 && motion.elapsed==1320) session.effect(197);
-                continue;
-            }
-            if (map.equipment(inv.selected).primary!=gear.primary) { busy[i]=true; continue; }
             const bool cycle=state.needsCycle && reserve;
             // gunUpdate checks an empty magazine on trigger release.
             // While held, gunPlayerFire requests the refill on a firing tick.
@@ -650,7 +627,7 @@ void Roster::act(unsigned slot)
         r.slide=view.travel;
         r.spinSpeed=view.spin[alternate].speed;
         if (gear.primary==20) r.pumpPending=true;
-        else if (map.cartridge(choice).model[alternate]) ejectCase(slot,hand);
+        else if (map.cartridge(inv.selected).model[alternate]) ejectCase(slot,hand);
         if (view.lever[0].speed) r.stage=1;
         r.pitch=-200.f*rule.kick*rule.lift;
         r.vibration=1;
@@ -786,7 +763,7 @@ bool Roster::updateActions()
     for (unsigned i=0;i<local;++i) {
         auto &a=actors[i];
         auto &strike=a.pose.strike;
-        if (!a.active || a.action.selected || equipment(i).selected || !rules.gunAllowed(equipment(i).bag)) { strike={}; continue; }
+        if (!a.active || a.action.armed() || equipment(i).selected || !rules.gunAllowed(equipment(i).bag)) { strike={}; continue; }
         if (strike.clip) {
             strike.advance(time.elapsed/60.f,1.1f,false);
             if (strike.seconds>=strike.clip->duration()) strike={};
@@ -803,7 +780,8 @@ bool Roster::updateActions()
         }
     }
     for (unsigned i=0;i<local;++i) {
-        const unsigned choice=actors[i].action.selected;
+        const auto &guns=actors[i].action;
+        const unsigned choice=guns.selected ? guns.selected : guns.leftChoice;
         if (actors[i].active && rules.gunAllowed(equipment(i).bag) && choice<=32 && (choice || actors[i].pose.strike.clip))
             playerStats[i].held[choice]+=time.elapsed;
     }

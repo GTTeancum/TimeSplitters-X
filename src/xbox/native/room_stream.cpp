@@ -326,7 +326,7 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
     for (unsigned hand=0;held && hand<held->count;++hand) {
         auto &pose=held->hands[hand];
         auto &child=held->sources[hand];
-        child={held->mesh,&pose.root,source.colors,nullptr,&pose.packet,1,held->layers,{}};
+        child={held->mesh[hand],&pose.root,source.colors,nullptr,&pose.packet,1,held->layers[hand],{}};
         if (!child.select(held->flashes&(1u<<hand) ? 0 : Instance::rootOnly)) return false;
         for (unsigned layer=0;layer<2;++layer)
             if (child.ranges[layer]->count) passes[layer]|=2u<<hand;

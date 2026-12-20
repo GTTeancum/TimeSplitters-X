@@ -408,8 +408,8 @@ void Roster::report() const
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
     const int switchLength=std::snprintf(line,sizeof line,
-        "[TS:draw] lowered=%u raised=%u triggerDuringChange=%u\n",
-        actions.lowered,actions.raised,actions.triggerDuringChange);
+        "[TS:draw] lowered=%u raised=%u triggerDuringChange=%u staggeredTicks=%u mixedTicks=%u\n",
+        actions.lowered,actions.raised,actions.triggerDuringChange,actions.staggeredTicks,actions.mixedTicks);
     if (switchLength>0 && unsigned(switchLength)<sizeof line) xboxLogWrite(line,unsigned(switchLength));
     const int burstsLength=std::snprintf(line,sizeof line,
         "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u\n",
@@ -845,7 +845,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         objects[i]={instance,a.model,&a.room,1,&a.lighting};
         auto &body=objects[i].object;
         const auto &inv=equipment(i);
-        const unsigned visible=i<local ? a.action.selected : inv.selected;
+        const unsigned visible=i<local ? (a.action.selected ? a.action.selected : a.action.leftChoice) : inv.selected;
         if (i<local && a.active && (visible || a.pose.strike.clip)) {
             // A first-person model needs lighting even if no other player
             // sees the body. World preparation inherits this palette.
@@ -853,13 +853,18 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             objects[i].lighting=nullptr;
         }
         if (!a.active || !visible || !rules.gunAllowed(inv.bag) || !(body.playerMask&((1u<<local)-1))) continue;
-        const unsigned id=session.game().carriedModel(visible);
         auto &item=a.carried;
-        item.mesh=world.model(id);
-        item.layers=world.modelLayers(id);
-        if (!item.mesh || !item.layers || *item.mesh->shapeCount()) return false;
-        item.count=i<local ? a.action.hands : inv.leftAvailable ? session.game().map().equipment(inv.selected).hands : 1;
-        item.flashes=a.action.selected==visible ? a.action.flashes : 0;
+        item.first=i<local && !a.action.selected ? 1 : 0;
+        item.count=i<local ? unsigned(bool(a.action.selected))+unsigned(bool(a.action.leftChoice))
+                           : inv.leftAvailable ? session.game().map().equipment(inv.selected).hands : 1;
+        for (unsigned h=0;h<item.count;++h) {
+            const unsigned choice=i<local ? a.action.weapon(h+item.first) : visible;
+            const unsigned id=session.game().carriedModel(choice);
+            item.mesh[h]=world.model(id);
+            item.layers[h]=world.modelLayers(id);
+            if (!item.mesh[h] || !item.layers[h] || *item.mesh[h]->shapeCount()) return false;
+        }
+        item.flashes=(i<local || a.action.selected==visible) ? a.action.flashes>>item.first : 0;
         body.carried=&item;
         ++foreground.carried;
         foreground.pairedActors+=item.count==2;

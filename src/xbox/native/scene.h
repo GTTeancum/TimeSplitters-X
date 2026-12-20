@@ -139,9 +139,9 @@ struct DrawSource {
     bool select(unsigned part);
 };
 struct Carried {
-    const Mesh *mesh;
-    const MeshLayer *layers;
-    unsigned count, flashes;
+    const Mesh *mesh[2];
+    const MeshLayer *layers[2];
+    unsigned count, flashes, first;
     RigidPose hands[2];
     DrawSource sources[2];
 };

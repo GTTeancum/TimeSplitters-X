@@ -207,13 +207,13 @@ void Roster::ejectCase(unsigned slot,unsigned hand,bool unloading)
     auto &game=session.game();
     auto &state=actors[slot].action;
     auto &r=state.recoil[hand];
-    const auto &rule=game.map().cartridge(state.selected);
+    const auto &rule=game.map().cartridge(state.weapon(hand));
     const auto model=rule.model[r.alternate];
     if (!model) return;
-    const auto &gear=game.map().equipment(state.selected);
+    const auto &gear=game.map().equipment(state.weapon(hand));
     const auto &view=game.local().views[slot];
     const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],time.level);
-    const auto gun=frame.pose(hand,game.map().viewModel(state.selected).offset,gear,r,state.reload[hand]);
+    const auto gun=frame.pose(hand,game.map().viewModel(state.weapon(hand)).offset,gear,r,state.reload[hand]);
     const Matrix world=viewBasis(view);
     auto rotate=[&](Float4 v) {
         const auto *b=world.rows;
@@ -264,8 +264,8 @@ void Roster::releaseShells(unsigned slot,unsigned hand)
 {
     const auto &state=actors[slot].action;
     auto &game=session.game();
-    const auto &gear=game.map().equipment(state.selected);
-    const auto &weapon=game.map().viewModel(state.selected);
+    const auto &gear=game.map().equipment(state.weapon(hand));
+    const auto &weapon=game.map().viewModel(state.weapon(hand));
     const GunFrame frame(game.local().views[slot],session.motion(slot),local,
                          gear.primary,foreground.phase[slot],time.level);
     const auto gun=frame.pose(hand,weapon.offset,gear,state.recoil[hand],state.reload[hand]);
@@ -278,8 +278,26 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     const auto &a=actors[slot];
     const auto &inv=equipment(slot);
     if (!a.active || !rules.gunAllowed(inv.bag)) return true;
-    const unsigned visible=a.action.selected;
-    if (!visible) return !a.pose.strike.clip || drawPunch(out,camera,slot);
+    const auto &state=a.action;
+    if (!state.armed()) return !a.pose.strike.clip || drawPunch(out,camera,slot);
+    ++foreground.views;
+    foreground.paired+=state.selected && state.leftChoice;
+    if (state.selected && state.leftChoice && state.selected!=state.leftChoice) {
+        // The hands may exchange at different ticks. Clear depth once so
+        // the two different meshes can still occlude one another.
+        const auto region=camera.viewport.raster();
+        if (!clearDepth(out,region)) return false;
+        foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
+        return drawGuns(out,camera,slot,0,1,true) && drawGuns(out,camera,slot,1,2,true);
+    }
+    return drawGuns(out,camera,slot,state.selected ? 0 : 1,state.leftChoice ? 2 : 1,false);
+}
+
+bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
+                      unsigned first,unsigned hands,bool mixed)
+{
+    const auto &a=actors[slot];
+    const unsigned visible=a.action.weapon(first);
     auto &game=session.game();
     const Mesh *mesh=game.viewMesh(visible);
     const MeshLayer *layers=game.viewLayers(visible);
@@ -291,7 +309,6 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         !layers[0].parts || !layers[0].parts[weapon.slidePart].count)) return false;
     const auto &view=game.local().views[slot];
     const auto &motion=session.motion(slot);
-    const unsigned hands=a.action.hands;
     Camera close{};
     if (!Lens{60,.015f,8}.project(close,GameWindow::player(slot,local),
                                  {},{0,0,-1},{0,1,0})) return false;
@@ -328,7 +345,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
     auto bounds=mesh->bounds();
     Matrix shells[4];
     unsigned shellCount=0;
-    for (unsigned hand=0;hand<hands;++hand) {
+    for (unsigned hand=first;hand<hands;++hand) {
         const auto &r=a.action.recoil[hand];
         auto reload=a.action.reload[hand];
         const float depth=a.action.change[hand].depth;
@@ -385,7 +402,7 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             }
         }
     }
-    auto region=handRegion(close,bounds,poses,poseCount);
+    auto region=handRegion(close,bounds,poses+first,poseCount-first);
     if (shellCount) {
         if (!game.shellMesh() || !game.shellLayers()) return false;
         const auto extra=handRegion(close,game.shellMesh()->bounds(),shells,shellCount);
@@ -393,9 +410,9 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
                 std::max(region.right,extra.right),std::max(region.bottom,extra.bottom)};
     }
     region=region.raster();
-    if (hands && !clearDepth(out,region)) return false;
-    if (hands) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
-    for (unsigned hand=0;hand<hands;++hand) {
+    if (!mixed && !clearDepth(out,region)) return false;
+    if (!mixed) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
+    for (unsigned hand=first;hand<hands;++hand) {
         root.world=poses[hand];
         for (unsigned i=0;i<3;++i)
             root.lightDirections.rows[i]=projectLights(root.world.rows[i],basis,a.lighting.sources.directions);
@@ -463,8 +480,6 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
             ++foreground.shellDraws;
         }
     }
-    ++foreground.views;
-    foreground.paired+=hands==2;
     foreground.draws+=scene.stats.draws;
     foreground.triangles+=scene.stats.triangles;
     return true;

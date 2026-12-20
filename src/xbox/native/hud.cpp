@@ -119,9 +119,10 @@ Hud::Label *Hud::readout(const Textures &art,Format format,unsigned font,int64_t
             return &entry.line;
         }
     }
-    // At most one score, one rank and three inventory counts per player.
+    // During staggered changes each gun can have a separate reserve.
+    // Four counts, one score and one rank per player.
     constexpr unsigned slots=sizeof(g.readouts)/sizeof(g.readouts[0]);
-    static_assert(slots>=4*5 && slots<32);
+    static_assert(slots>=4*6 && slots<32);
     constexpr unsigned mask=(1u<<slots)-1;
     const unsigned vacant=mask&~g.valid;
     const unsigned available=vacant ? vacant : mask&~g.used;
@@ -878,31 +879,27 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     }
     if (r.scenario && r.scenario->counter!=Challenge::None)
         b.panel(left,panelY,112,0x505080,gameplay->challengeTitle,gameplay->challenge);
-    if (a.active && a.action.selected && r.rules.gunAllowed(inv.bag)) {
-        const auto &gear=game.map().equipment(a.action.selected);
-        unsigned group=gear.group;
-        if (group<15 && icons[group]!=plain) {
-            Surface icon{};
-            if (!art.surface(icons[group],icon)) return false;
-            int margin=sx ? 60 : 80;
-            const int y=win.bottom-(sy ? 14 : 20);
-            auto *reserve=readout(art,Quantity,sy,inv.reserve[group]);
-            if (!reserve) return false;
-            const bool paired=a.action.hands==2;
-            // hudGfx draws a separate ammo panel for each visible gun.
-            // Both panels reference the same reserve label.
-            for (unsigned hand=0;hand<(paired ? 2u : 1u);++hand) {
-                const int x=hand ? win.left+margin : win.right-margin;
-                b.rect(x-16,y-2*sy,icon.width,icon.height/2,white,white,icons[group],
-                       float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
-                b.label(*reserve,x+16,y+2,0);
-                if (gear.capacity>0) {
-                    const unsigned rounds=hand ? inv.leftRounds : inv.loaded[group];
-                    auto *loaded=readout(art,Quantity,sy,rounds);
-                    if (!loaded) return false;
-                    b.label(*loaded,x-20,y+2,2);
-                }
-            }
+    if (a.active && r.rules.gunAllowed(inv.bag)) for (unsigned hand=0;hand<2;++hand) {
+        const unsigned choice=a.action.weapon(hand);
+        if (!choice) continue;
+        const auto &gear=game.map().equipment(choice);
+        const unsigned group=gear.group;
+        if (group>=15 || icons[group]==plain) continue;
+        Surface icon{};
+        if (!art.surface(icons[group],icon)) return false;
+        const int margin=sx ? 60 : 80;
+        const int x=hand ? win.left+margin : win.right-margin;
+        const int y=win.bottom-(sy ? 14 : 20);
+        auto *reserve=readout(art,Quantity,sy,inv.reserve[group]);
+        if (!reserve) return false;
+        b.rect(x-16,y-2*sy,icon.width,icon.height/2,white,white,icons[group],
+               float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
+        b.label(*reserve,x+16,y+2,0);
+        if (gear.capacity>0) {
+            const unsigned rounds=hand ? inv.leftRounds : inv.loaded[group];
+            auto *loaded=readout(art,Quantity,sy,rounds);
+            if (!loaded) return false;
+            b.label(*loaded,x-20,y+2,2);
         }
     }
     const auto &motion=r.session.motion(slot);

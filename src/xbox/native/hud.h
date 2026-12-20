@@ -123,7 +123,7 @@ struct Hud {
         int pauseX[4],pauseY[4];
         bool paused=false, demo=false;
         Plan plans[4];
-        Readout readouts[20];
+        Readout readouts[24];
         unsigned valid=0,used=0,players=0;
         Radar radar[4];
         Geometry::SpriteVertex fan[18];

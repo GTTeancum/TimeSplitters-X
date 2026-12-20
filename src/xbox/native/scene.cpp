@@ -51,16 +51,16 @@ void applyAppearance(ActorPalette &palette,unsigned bits)
 void placeCarried(Instance &body,Bounds &bounds)
 {
     auto &item=*body.carried;
-    const auto &b=item.mesh->bounds();
     for (unsigned i=0;i<item.count;++i) {
+        const auto &b=item.mesh[i]->bounds();
         auto &pose=item.hands[i];
         pose.packet={};
-        const auto &hand=body.sampled[body.mesh->rig()[i ? 6 : 10].output].world.rows;
+        const auto &hand=body.sampled[body.mesh->rig()[(i+item.first) ? 6 : 10].output].world.rows;
         auto &r=pose.root.world.rows;
         r[0]=hand[2];
         r[1]={-hand[1].x,-hand[1].y,-hand[1].z,0};
         r[2]=hand[0];
-        const float side=i ? -.00251f : .00251f;
+        const float side=(i+item.first) ? -.00251f : .00251f;
         auto origin=[&](float x,float y,float z,float w) {
             return w+.115f*x-.0431f*y+side*z;
         };
@@ -327,15 +327,19 @@ bool Scene::boundDynamic(unsigned id,unsigned &views)
         return true;
     }
     if (!object.motion || !object.actorClips || !*mesh.shapeCount() ||
-        (object.carried && (!object.carried->mesh || object.carried->count>2)) ||
+        (object.carried && (!object.carried->mesh[0] || object.carried->count>2 ||
+         (object.carried->count==2 && !object.carried->mesh[1]))) ||
         object.jointCount!=mesh.jointCount) return false;
     if (!object.sampled) {
         Bounds coarse;
         if (!object.appearance && envelope(*object.motion,mesh,coarse)) {
             if (object.carried) {
-                const auto &b=object.carried->mesh->bounds();
-                const float reach=.13f+std::max(std::abs(b.minX),std::abs(b.maxX))+
-                    std::max(std::abs(b.minY),std::abs(b.maxY))+std::max(std::abs(b.minZ),std::abs(b.maxZ));
+                float reach=0;
+                for (unsigned i=0;i<object.carried->count;++i) {
+                    const auto &b=object.carried->mesh[i]->bounds();
+                    reach=std::max(reach,.13f+std::max(std::abs(b.minX),std::abs(b.maxX))+
+                        std::max(std::abs(b.minY),std::abs(b.maxY))+std::max(std::abs(b.minZ),std::abs(b.maxZ)));
+                }
                 coarse.lower.x-=reach; coarse.lower.y-=reach; coarse.lower.z-=reach;
                 coarse.upper.x+=reach; coarse.upper.y+=reach; coarse.upper.z+=reach;
             }

@@ -128,7 +128,9 @@ struct WeaponChange {
 struct ActionState {
     WeaponChange change[2]{};
     ReloadMotion reload[2]{};
-    unsigned hands=0;
+    unsigned leftChoice=0;
+    unsigned weapon(unsigned side) const { return side ? leftChoice : selected; }
+    bool armed() const { return selected || leftChoice; }
     bool needsCycle=false;
     unsigned selected = 0, target = ~0u, reaction = 0;
     unsigned age[2]{}, hand = 0;
@@ -162,7 +164,7 @@ struct Flight {
 
 struct ActionStats {
     unsigned punches=0,punchHits=0;
-    unsigned lowered=0,raised=0,triggerDuringChange=0;
+    unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
@@ -256,6 +258,7 @@ class Roster {
     } foreground;
     void releaseShells(unsigned slot,unsigned hand);
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
+    bool drawGuns(Commands &out,const Camera &camera,unsigned slot,unsigned first,unsigned hands,bool mixed);
     unsigned delayedCues[10]{};
     Display::Overlay extraOverlay = nullptr;
     void *overlayContext = nullptr;
@@ -364,7 +367,7 @@ class Roster {
     bool aimPoint(unsigned slot,Point &point);
     void checkAimVisibility();
     bool assist(unsigned slot,Point origin,Point &direction);
-    void changeWeapon(unsigned slot);
+    bool changeWeapon(unsigned slot,unsigned side,unsigned target);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);

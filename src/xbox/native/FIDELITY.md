@@ -841,3 +841,22 @@ bag handling, shared ammo, aim and unequip to fists at both resolutions.
 A full replacement waits for both reloads to finish together. Independent
 timing with staggered paired reloads still needs comparison. Player-driven
 weapon changes and their impact on demo routes remain unverified.
+
+## TSX-NATIVE-69 - Independent hands during weapon changes
+
+gunTick calls gunUpdate for the right hand and then the left. The original
+compares each ready hand's current weapon with its own target. Build 68
+waited for both reloads before lowering either gun. Each hand now finishes
+its own reload, lowers, returns its magazine, exchanges and raises separately.
+This includes a single remaining left gun when switching to fists and the
+old and new guns overlapping during a staggered change. Shells, spent
+cases, the ammo panels and other players' carried models use the individual
+weapon IDs. The HUD has capacity for four distinct ammo values per player
+plus score and rank. The [TS:draw] log adds staggeredTicks and mixedTicks.
+
+The manual Xbox build compiled. Offline inspection confirmed all eight
+paired choices have matching weapon IDs and magazine capacity. Verify
+staggered reloads, pickup and bag changes, firing with the free hand,
+round conservation, mixed-model occlusion and the two equip sounds. Only
+mixed models clear the full player depth region before drawing both guns.
+Measure that case at both resolutions. Runtime behavior is unverified.
