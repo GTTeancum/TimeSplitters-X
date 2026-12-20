@@ -122,7 +122,7 @@ struct Geometry {
     static bool outlined(Commands &out,const Float4 *vertices,unsigned count,int x,int y,
                          ConstantPacket &packet,bool switchLayout);
     static void spriteLayout(Commands &out);
-    static bool install(Commands &out);
+    static bool install(Commands &out,bool variableLight);
     static bool linkDraws(Mesh &mesh);
     // A program selection (2 words) and the complete vertex format (17).
     static constexpr unsigned layoutWords=19;
@@ -131,6 +131,7 @@ struct Geometry {
     }
     static bool linkNext(Mesh &mesh,const Draw &previous,Draw &next,
                          const uint32_t *material,unsigned words);
+    static bool roomIntensity(Commands &out,unsigned value);
     static bool setView(Commands &out, const View &view);
     static constexpr unsigned actorWords = 54*4 + 7*3 + 2*19;
     static bool setActor(Commands &out,ActorPalette &actor,const Matrix &colors);

@@ -64,7 +64,9 @@ bool Rooms::install(std::unique_ptr<uint8_t[]> &block,unsigned bytes)
     state.swap(seen);
     openings.swap(windows);
     tileStarts.reset();
-    tiles=0;
+    tiles=changing=0;
+    variableLight=false;
+    pulses.reset();
     storage.swap(block);
     room = r;
     links = edge;

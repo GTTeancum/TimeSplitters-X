@@ -39,6 +39,7 @@ struct VisibilityStats {
     uint64_t cycles;
 };
 
+class Random;
 struct MapMaker;
 struct MapRoutes;
 class Rooms {
@@ -79,6 +80,13 @@ class Rooms {
     std::unique_ptr<Opening[]> openings;
     std::unique_ptr<uint16_t[]> tileStarts;
     unsigned tiles=0;
+    struct Pulse {
+        float phase;
+        uint8_t effect, intensity;
+    };
+    std::unique_ptr<Pulse[]> pulses;
+    unsigned changing=0;
+    bool variableLight=false;
     unsigned count = 0, portals = 0, views = 0, lengths[4]{}, activeCount=0;
     bool install(std::unique_ptr<uint8_t[]> &block,unsigned bytes);
     void walk(const Projection &projection,unsigned origin,unsigned mask);
@@ -86,6 +94,11 @@ class Rooms {
 public:
     bool load(MeshArchive &archive, const char *asset);
     bool assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &routes);
+    bool usesRoomLight() const { return variableLight; }
+    void advanceLights(Random &random);
+    unsigned intensity(unsigned id) const {
+        return pulses && id && id<=count ? pulses[id-1].intensity : 255;
+    }
     unsigned tileCount() const { return tiles; }
     // Zero-based room offsets including an end sentinel.
     unsigned tileStart(unsigned i) const { return tileStarts[i]; }

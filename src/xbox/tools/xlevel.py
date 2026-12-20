@@ -818,12 +818,12 @@ def mapmaker(image, archive, files, target):
             tiles, items = [], []
             cursor = 196
             for _ in range(count):
-                tile, n, light, pulse, rate, x, y, z, rotation = struct.unpack_from(
+                tile, n, light, pulse, phase, x, y, z, rotation = struct.unpack_from(
                     "<I6xHI2B2x4i", raw, cursor)
                 cursor += 36
                 if tile >= 21 or not 0 <= rotation < 4 or cursor+4*n > length-8:
                     raise ValueError(f"Invalid tile in {key}")
-                tiles.append(struct.pack("<3b5BHHI", x, y, z, tile, rotation, pulse, rate,
+                tiles.append(struct.pack("<3b5BHHI", x, y, z, tile, rotation, pulse, phase,
                                          0, len(items), n, ((light >> 1) & 0x7f7f7f00) | 128))
                 for _ in range(n):
                     items.append(raw[cursor:cursor+4])

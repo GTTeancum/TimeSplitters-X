@@ -6,7 +6,7 @@ namespace tsx {
 // Storage has the same layout used by the fixed-level navigation system.
 struct TileTransform {
     Point origin;
-    unsigned rotation;
+    unsigned rotation,tint;
     TileTransform(const MapMaker &map,unsigned index);
     Point direction(Point p) const;
     Point point(Point p) const;

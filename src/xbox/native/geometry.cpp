@@ -20,6 +20,9 @@ constexpr uint32_t actor[] = {
 constexpr uint32_t room[] = {
 #include "room.inl"
 };
+constexpr uint32_t tile[] = {
+#include "tile.inl"
+};
 constexpr uint32_t billboard[] = {
 #include "billboard.inl"
 };
@@ -37,7 +40,8 @@ constexpr uint32_t particle[] = {
 };
 constexpr unsigned actorStart = (sizeof plain + sizeof reflection + sizeof lit)/16;
 constexpr unsigned roomStart = actorStart+sizeof actor/16;
-constexpr unsigned billboardStart = roomStart+sizeof room/16;
+static_assert(sizeof tile>=sizeof room);
+constexpr unsigned billboardStart = roomStart+sizeof tile/16;
 constexpr unsigned glyphStart = billboardStart+sizeof billboard/16;
 constexpr unsigned words = glyphStart*4+sizeof glyph/4;
 static_assert(words <= 136 * 4 && sizeof(Matrix) == 64);
@@ -88,28 +92,47 @@ constexpr unsigned overlayBytes=sizeof streak>effectBytes ? sizeof streak : effe
 constexpr unsigned restoreSlots=overlayBytes<=roomStart*16 ? roomStart :
     overlayBytes<=billboardStart*16 ? billboardStart :
     overlayBytes<=glyphStart*16 ? glyphStart : words/4;
-template<unsigned slots> void uploadWorld(Commands &out)
+// Temporary effects only overwrite the model prefix. A restore must
+// leave the selected room variant intact for the rest of the match.
+static_assert(overlayBytes<=roomStart*16);
+template<unsigned slots> void uploadWorld(Commands &out,bool variableLight=false)
 {
     set(out, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
     upload(out, plain);
     upload(out, reflection);
     upload(out, lit);
     upload(out, actor);
-    if constexpr (slots>roomStart) upload(out, room);
+    if constexpr (slots>roomStart) {
+        if (variableLight) upload(out,tile);
+        else {
+            upload(out,room);
+            set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,billboardStart);
+        }
+    }
     if constexpr (slots>billboardStart) upload(out, billboard);
     if constexpr (slots>glyphStart) upload(out, glyph);
 }
 }
 
-bool Geometry::install(Commands &out)
+bool Geometry::install(Commands &out,bool variableLight)
 {
-    if (!out.fits(6 + words / 4 * 5 + 11)) return false;
+    if (!out.fits(8 + words / 4 * 5 + 11 + 7)) return false;
     set(out, NV097_SET_TRANSFORM_EXECUTION_MODE, NV097_SET_TRANSFORM_EXECUTION_MODE_MODE_PROGRAM |
         (NV097_SET_TRANSFORM_EXECUTION_MODE_RANGE_MODE_PRIV << 2));
     set(out, NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN, 0);
-    uploadWorld<words/4>(out);
+    uploadWorld<words/4>(out,variableLight);
     const Float4 literals[] = {{127.f / 255.f,0,0.5f,0}, {0,1,0.5f,outputMode.y}};
     constants(out, 33, literals, 2);
+    return !variableLight || roomIntensity(out,255);
+}
+
+bool Geometry::roomIntensity(Commands &out,unsigned value)
+{
+    if (!out.reserve(7)) return false;
+    const float scale=value/256.f;
+    const Float4 row=value==255 ? Float4{256,.5f,256,1.f/255} :
+        Float4{255*scale,15*(1-scale),255*255.f/256,1.f/255};
+    constants(out,93,&row,1);
     return true;
 }
 

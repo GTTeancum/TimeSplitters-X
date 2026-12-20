@@ -1,7 +1,26 @@
 #include "world.h"
 #include <cstring>
+#include <algorithm>
 
 namespace tsx {
+namespace {
+Float4 modulate(Float4 c,unsigned intensity)
+{
+    if (intensity==255) return c;
+    const float gain=intensity/256.f;
+    auto channel=[&](float v) {
+        constexpr float base=15.f/255;
+        return std::min(v,base+(v-base)*gain);
+    };
+    return {channel(c.x),channel(c.y),channel(c.z),c.w};
+}
+}
+void World::shadeRoom(Instance &object,unsigned id) const
+{
+    auto &color=object.lightColors.rows[3];
+    color=modulate(color,rooms.intensity(id));
+}
+
 bool World::sampleRoom(unsigned id, Point origin, Float4 &color)
 {
     const auto &mesh=*assets[id-1].mesh;
@@ -67,7 +86,7 @@ void World::shadeActor(Instance &object,ActorLighting &lighting,unsigned home)
     }
     object.lightDirections=&lighting.sources.directions;
     object.lightColors=rooms.lightPalette(lighting.sources);
-    object.lightColors.rows[3]=lighting.ambientColor;
+    object.lightColors.rows[3]=modulate(lighting.ambientColor,rooms.intensity(home));
 }
 
 Float4 World::ambient(Point anchor, unsigned id)

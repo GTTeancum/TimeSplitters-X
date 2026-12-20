@@ -640,6 +640,8 @@ bool World::prepareProp(unsigned member)
     if (!p.object.playerMask) return true;
     objects[id]=p.object;
     objects[id].mesh=assets[n+p.model].mesh;
+    if (rooms.tileCount() && p.roomCount && objects[id].mesh->lighting)
+        shadeRoom(objects[id],p.rooms[0]);
     item.source.layers=modelLayers(p.model);
     if (p.roomCount==1) {
         members[member].views=15;
@@ -952,8 +954,12 @@ bool World::draw(Commands &out, unsigned camera)
     if (!n) return false;
     scene.invalidateState();
     if (sky && !drawSky(out,camera)) return false;
+    unsigned intensity=255;
     for (unsigned i = 0; i < n; ++i) {
         const unsigned id = rooms.at(camera, i);
+        const unsigned value=rooms.intensity(id);
+        if (value!=intensity && !Geometry::roomIntensity(out,value)) return false;
+        intensity=value;
         const auto &list=lists[id-1];
         // Rooms::walk starts at the viewport and only intersects or unions
         // clips within it. Actor windows inherit that same invariant.
@@ -986,6 +992,6 @@ bool World::draw(Commands &out, unsigned camera)
             }
         }
     }
-    return true;
+    return intensity==255 || Geometry::roomIntensity(out,255);
 }
 }

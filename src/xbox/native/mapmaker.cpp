@@ -146,19 +146,37 @@ void MapMaker::settings(unsigned keys)
     mode=Edit;
 }
 
+const char *MapMaker::lightName() const
+{
+    constexpr const char *names[]={
+        "Steady","Dim","Steady","Steady","Flicker 4%","Flicker 20%","Flicker 70%",
+        "Steady","Flash Slow","Flash Medium","Flash Fast","Steady",
+        "Pulse Slow","Pulse Medium","Pulse Fast"
+    };
+    return names[pulse];
+}
+
 void MapMaker::light(unsigned keys)
 {
-    if (keys&(Up|Down)) field=(field+(keys&Up ? 2 : 1))%3;
-    if (keys&(Left|Right)) {
+    if (keys&(Up|Down)) field=(field+(keys&Up ? 4 : 1))%5;
+    if ((keys&(Left|Right)) && field==3) {
+        do pulse=(pulse+(keys&Left ? 14 : 1))%15;
+        while (pulse==2 || pulse==3 || pulse==7 || pulse==11);
+    } else if ((keys&(Left|Right)) && field==4) {
+        phase=(phase+(keys&Left ? 11 : 1))%12;
+    } else if (keys&(Left|Right)) {
         const unsigned shift=24-field*8;
         const int component=(color>>shift)&127;
         const int value=std::clamp(component+(keys&Left ? -8 : 8),0,127);
         color=(color&~(255u<<shift))|(unsigned(value)<<shift);
     }
     if (!(keys&A)) return;
-    if (active.tiles[source].light!=color) {
+    auto &tile=active.tiles[source];
+    if (tile.light!=color || tile.pulse!=pulse || tile.phase!=phase) {
         backup();
-        active.tiles[source].light=color;
+        tile.light=color;
+        tile.pulse=pulse;
+        tile.phase=phase;
     }
     mode=Edit;
 }
@@ -314,7 +332,7 @@ bool MapMaker::validate(const Layout &m) const
     unsigned seen=0;
     for (unsigned i=0;i<info.count;++i) {
         const auto &t=m.tiles[i];
-        if (t.type>=21 || t.rotation>=4 || t.start!=seen) return false;
+        if (t.type>=21 || t.rotation>=4 || t.pulse>14 || t.phase>11 || t.start!=seen) return false;
         seen+=t.count;
     }
     if (seen!=info.items || cost(m)>5000 || info.modes!=modes(m) || !supports(m,info.theme)) return false;
@@ -579,6 +597,8 @@ bool MapMaker::update(unsigned keys)
         const auto &t=active.tiles[source];
         if (keys&RightClick) {
             color=t.light;
+            pulse=t.pulse;
+            phase=t.phase;
             field=0;
             mode=Light;
         } else {

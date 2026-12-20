@@ -13,7 +13,7 @@ struct MapMaker {
     } maps[10];
     struct Tile {
         int8_t x, y, z;
-        uint8_t type, rotation, pulse, rate, reserved;
+        uint8_t type, rotation, pulse, phase, reserved;
         uint16_t start, count;
         uint32_t light;
     };
@@ -33,6 +33,8 @@ struct MapMaker {
     bool reached[220]{};
     unsigned reachedTiles=0,reachedItems=0;
     unsigned marker=0,kind=0,field=0,theme=0,tune=0,color=0;
+    unsigned pulse=0,phase=0;
+    const char *lightName() const;
     bool readItems();
     bool supports(const Layout &layout,unsigned theme) const;
     bool groupSpace(unsigned group,int exclude,const Tile *copy) const;

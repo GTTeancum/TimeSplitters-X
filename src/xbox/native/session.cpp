@@ -537,6 +537,7 @@ FrameTime Session::step()
     if (!paused) {
         if (match.advanceDoors(time.elapsed)) effect(45);
         match.advanceVehicles();
+        match.environment().graph().advanceLights(random);
         auto &players = match.local();
         Sweep intent[4]{};
         unsigned moving=0;

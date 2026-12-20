@@ -15,6 +15,12 @@ bool TileTransform::place(Mesh &mesh,unsigned seals) const
             p=point(p);
             std::memcpy(v,&p,sizeof p);
             if (!reflect) continue;
+            // Tile RGB is stored at half scale. The disc multiplies each
+            // channel by its expanded byte and keeps the high byte.
+            v[24]=(unsigned(v[24])*((tint>>8)&255))>>8;
+            v[25]=(unsigned(v[25])*((tint>>16)&255))>>8;
+            v[26]=(unsigned(v[26])*(tint>>24))>>8;
+            v[27]=(unsigned(v[27])*255)>>8;
             Point uv;
             std::memcpy(&uv,v+12,sizeof uv);
             if (uv.z==0) {

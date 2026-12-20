@@ -57,7 +57,11 @@ $(SHADERS)/model_%.inl: $(XBOX)/native/model.vs.cg
 	@echo "[ CG      ] $(notdir $@)"
 	@$(CGC) -profile vp20 $(MODEL_$*) -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
 
-VERTEX := $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX)
+$(SHADERS)/tile.inl: $(XBOX)/native/room.vs.cg
+	@mkdir -p $(dir $@)
+	@$(CGC) -profile vp20 -DMAP_LIGHTS -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
+
+VERTEX := $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX) $(SHADERS)/tile.inl
 $(VERTEX): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)
 $(OUT)/main.exe: $(OBJECTS)

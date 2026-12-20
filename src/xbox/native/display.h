@@ -44,7 +44,7 @@ class Display {
     void *corners = nullptr;
     const void *submittedPixels=nullptr;
     uint32_t generation = 1;
-    bool active = false, installed = false;
+    bool active = false, installed = false, roomLighting = false;
     unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;
     uint64_t lastCycles = 0;
     ScanStats scans{};
@@ -56,7 +56,7 @@ class Display {
     void collect();
     void flush();
     bool acquire(unsigned words);
-    bool begin(uint32_t clearColor);
+    bool begin(uint32_t clearColor,bool variableLight=false);
     bool finish(uint32_t gameFrame, uint32_t tick);
 public:
     Display() = default;

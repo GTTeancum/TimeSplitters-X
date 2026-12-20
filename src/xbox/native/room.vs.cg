@@ -9,13 +9,20 @@ struct Output {
     float4 color : COLOR0;
     float4 tex : TEXCOORD0;
 };
-Output main(Input v, uniform float4 k[93] : C0)
+Output main(Input v, uniform float4 k[94] : C0)
 {
     Output o;
     float4 p=v.position.x*k[89]+v.position.y*k[90]+v.position.z*k[91]+k[92];
     o.position.xyz=p.xyz*(1.0/p.w)*k[28].xyz+k[29].xyz;
     o.position.w=p.w;
+#ifdef MAP_LIGHTS
+    // Preserve dark texels below the room floor. Full light is an
+    // identity operation for the normalized vertex color bytes.
+    float4 shade=v.color*k[93].xxxz+float4(k[93].yyy,k[34].x);
+    o.color=min(v.color,floor(shade)*k[93].w);
+#else
     o.color=v.color;
+#endif
     o.tex=float4(v.tex.xy,k[34].x,v.tex.z);
     return o;
 }

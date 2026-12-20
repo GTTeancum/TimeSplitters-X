@@ -805,7 +805,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         } else if (map.mode==MapMaker::Light || map.mode==MapMaker::Settings) {
             const bool light=map.mode==MapMaker::Light;
             b.rect(106,72,428,110,0x80041020,0x80041020);
-            highlight(320,80+map.field*21,185,18);
+            highlight(320,80+map.field*21,light ? 256 : 185,18);
             if (light) {
                 constexpr const char *channels[]={"Red","Green","Blue"};
                 for (unsigned j=0;j<3;++j) {
@@ -813,7 +813,11 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                     b.text(1,line,320,82+j*21,1);
                 }
                 const unsigned tint=0x80000000|(map.color>>8);
-                b.rect(250,150,140,18,tint,tint);
+                b.rect(136,77,40,52,tint,tint);
+                std::snprintf(line,sizeof line,"Effect   < %s >",map.lightName());
+                b.text(1,line,320,145,1);
+                std::snprintf(line,sizeof line,"Phase   < %u / 12 >",map.phase+1);
+                b.text(1,line,320,166,1);
             } else {
                 std::snprintf(line,sizeof line,"Tile Set   < %s >",map.themes[map.theme]);
                 b.text(1,line,320,82,1);

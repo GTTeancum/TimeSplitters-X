@@ -11,6 +11,7 @@ TileTransform::TileTransform(const MapMaker &map,unsigned index)
 {
     const auto &t=map.active.tiles[index];
     rotation=t.rotation;
+    tint=((t.light<<1)&0xfefefe00u)|255;
     const auto &s=map.shapes[t.type][rotation];
     origin={5.f*t.x,4.f*t.y,5.f*t.z};
     if (rotation==1 || rotation==2) origin.x+=5*s.width;
@@ -52,6 +53,28 @@ int cell(Point p,unsigned axis)
     const float coord=axis==0?p.x:axis==1?p.y:p.z;
     return int(std::floor(coord*.25f));
 }
+}
+
+// bgTileLoadLevel stores the reversed twelfth-cycle phase in every room.
+// Advance only on a simulation tick. Flicker consumes one roll per room,
+// independent of visibility, camera count and presentation frequency.
+void Rooms::advanceLights(Random &random)
+{
+    if (!changing) return;
+    constexpr float odds[]={.04f,.20f,.70f};
+    constexpr float hz[]={.33f,1.f,3.f};
+    for (unsigned i=0;i<count;++i) {
+        auto &p=pulses[i];
+        const unsigned type=p.effect;
+        if (type>=4 && type<=6) {
+            p.intensity=float(random.next())*0x1p-32f<odds[type-4] ? 255 : 16;
+        } else if ((type>=8 && type<=10) || (type>=12 && type<=14)) {
+            p.phase+=hz[type&3]/60.f;
+            if (p.phase>=1.f) p.phase-=1.f;
+            float f=type<12 ? float(p.phase>=.5f) : .5f+.5f*std::sin(p.phase*6.28318548f);
+            p.intensity=16+unsigned(239*f);
+        }
+    }
 }
 
 // Compile once per layout into the same room, aperture and light tables used
@@ -178,13 +201,30 @@ bool Rooms::assemble(MeshArchive &archive,const MapMaker &map,const MapRoutes &r
     }
     if (nf!=h.portals || np!=h.points || ne!=h.links || nl!=h.lights ||
         !install(block,bytes)) return false;
+    std::unique_ptr<Pulse[]> effects(new(std::nothrow) Pulse[h.rooms]);
+    if (!effects) return false;
     starts[m.info.count]=h.rooms;
+    unsigned dark=0;
+    for (unsigned i=0;i<m.info.count;++i) {
+        const auto &tile=m.tiles[i];
+        for (unsigned j=starts[i];j<starts[i+1];++j) {
+            auto &p=effects[j];
+            p.phase=(11-tile.phase)/12.f;
+            p.effect=tile.pulse;
+            p.intensity=p.effect==1 ? 16 : 255;
+            dark+=p.effect==1;
+            changing+=(p.effect>=4 && p.effect<=6) || (p.effect>=8 && p.effect<=10) ||
+                      (p.effect>=12 && p.effect<=14);
+        }
+    }
+    variableLight=changing || dark;
+    pulses.swap(effects);
     tileStarts.swap(starts);
     tiles=m.info.count;
     char line[180];
     int n=std::snprintf(line,sizeof line,
-        "[TS:maprooms] rooms=%u portals=%u joins=%u sealed=%u lights=%u bytes=%u\n",
-        count,portals,pairs,closed,lightCount,bytes);
+        "[TS:maprooms] rooms=%u portals=%u joins=%u sealed=%u lights=%u bytes=%u animated=%u dark=%u\n",
+        count,portals,pairs,closed,lightCount,bytes,changing,dark);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     return true;
 }

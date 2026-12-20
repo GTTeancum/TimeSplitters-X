@@ -1146,3 +1146,24 @@ Check that start and disconnected layouts in play. The Xbox cross-build
 and installer checks passed. Map selection, team behavior, placement,
 audio, lighting, memory use and frame rate await runtime verification.
 Edited room lighting and pulses are still outstanding.
+
+### Build 83 - MapMaker lighting
+
+The editor now edits the effect and phase alongside RGB. The byte formerly
+named rate is the reversed phase in twelfths of a cycle. Its on-disk layout
+is unchanged. The native loader applies the mmSaveMapFile and partColour
+channel scaling to placed vertices. bgTileLoadLevel and roomlightTick
+supply the dim level, flicker probabilities, flash and sine periods and
+phase. Room state advances once per unpaused game tick for all views.
+The maprooms log includes animated and dim room counts. The room shader
+uses the interpolated intensity with a floor of 15 capped by source color.
+The cached ambient term for actors and lit pickups follows room intensity.
+This approximates the original per-vertex rounding for interpolated light.
+
+The ordinary room program remains 12 instructions. Maps with variable or
+dim light select a 24-instruction variant at load. The longest combination
+uses 134 of 136 instruction slots. Offline checks counted 239 steady and
+31 pulsing tiles in ten templates and compared 61440 channel/intensity
+pairs in a mathematical model. The Xbox build and installer checks passed.
+No shader execution, appearance, menu layout, pulse timing, random sequence,
+glass, decal brightness or frame cost has been verified in play.

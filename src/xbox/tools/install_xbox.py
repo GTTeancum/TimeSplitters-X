@@ -244,8 +244,8 @@ def check_install(stage):
             total = 0
             spans = []
             for _ in range(count):
-                x, y, z, tile, rot, _, _, _, start, n, _ = struct.unpack("<3b5BHHI", maps.read(16))
-                if tile >= 21 or rot >= 4 or start != total:
+                x, y, z, tile, rot, pulse, phase, _, start, n, _ = struct.unpack("<3b5BHHI", maps.read(16))
+                if tile >= 21 or rot >= 4 or pulse > 14 or phase > 11 or start != total:
                     raise ValueError("Invalid MapMaker placement")
                 spans.append((tile, start, n))
                 total += n
@@ -726,7 +726,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-82-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-83-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

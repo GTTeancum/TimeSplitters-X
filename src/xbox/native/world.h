@@ -160,6 +160,7 @@ class World {
                     const char *skyName, unsigned budget,const MapMaker *map,const MapRoutes *routes);
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
+    void shadeRoom(Instance &object,unsigned id) const;
     bool prepareProp(unsigned member);
     bool prepareLists(unsigned memberships);
     bool drawSky(Commands &out, unsigned camera);

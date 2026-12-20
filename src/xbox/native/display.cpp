@@ -513,7 +513,7 @@ void Display::drain()
     }
 }
 
-bool Display::begin(uint32_t color)
+bool Display::begin(uint32_t color,bool variableLight)
 {
     const auto before = cycles();
     // Three buffers. The other two can be in flight, but the next target
@@ -527,8 +527,9 @@ bool Display::begin(uint32_t color)
     submits.ownershipCycles += cycles()-before;
     if (tracing && flashCount) retireFlash();
     if (!acquire(1024)) return false;
-    if (!installed) {
-        if (!Geometry::install(commands)) return false;
+    if (!installed || roomLighting!=variableLight) {
+        if (!Geometry::install(commands,variableLight)) return false;
+        roomLighting=variableLight;
         installed = true;
     }
     if (!MaterialState::beginFrame(commands)) return false;
@@ -643,7 +644,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.prepareCycles += cycles()-before;
     const auto beforeWait = submits.ownershipCycles;
     before = cycles();
-    if (!begin(clearColor)) {
+    if (!begin(clearColor,world.graph().usesRoomLight())) {
         flush();
         ++submits.errors;
         return false;
