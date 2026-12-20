@@ -157,7 +157,7 @@ class World {
     unsigned meshGroups = 0, meshSavings = 0, meshSplits = 0;
     MeshLayer::LinkStats streamStats{};
     bool loadMeshes(const char *level, const ModelRequest *models, unsigned count,
-                    const char *skyName, unsigned budget);
+                    const char *skyName, unsigned budget,const MapMaker *map,const MapRoutes *routes);
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
     bool prepareProp(unsigned member);
@@ -169,7 +169,8 @@ public:
     };
     bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                         const char *const *effects, unsigned effectCount, Limits limits,
-                        const char *skyName,unsigned players,bool paint);
+                        const char *skyName,unsigned players,bool paint,
+                        const MapMaker *map=nullptr,const MapRoutes *routes=nullptr);
     void markSurface(Point center,Point normal,unsigned kind,Random &random);
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);

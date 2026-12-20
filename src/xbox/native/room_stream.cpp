@@ -10,6 +10,16 @@ bool MeshLayer::link(Mesh &mesh, const Textures &textures, unsigned layer, unsig
     bank=&materials;
     raster=materials.raster[layer+2*unsigned(sky)];
     whole={};
+    // An entirely hidden opaque section has no executable boundary.
+    // In that case keep portal clipping and submit the visible runs together.
+    if (partition==Partition::RoomSections) {
+        for (unsigned i=0;i+1<mesh.partCount;++i) {
+            const auto &p=mesh.parts()[i];
+            unsigned j=0;
+            while (j<p.count && mesh.draws()[p.first+j].layer==Draw::hidden) ++j;
+            if (j==p.count) { partition=Partition::Whole; break; }
+        }
+    }
     const bool separateParts=partition!=Partition::Whole;
     if (partition==Partition::RoomSections) {
         // The final transparent part doubles as the end boundary.

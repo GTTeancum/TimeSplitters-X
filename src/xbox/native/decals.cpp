@@ -278,6 +278,7 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
                 ++decalStats.candidates;
                 const auto &ref=tree.refs()[node.first+j];
                 const auto &draw=mesh.draws()[ref.draw];
+                if (draw.layer==Draw::hidden) continue;
                 Corner polygon[8];
                 for (unsigned k=0;k<3;++k) {
                     Point position;

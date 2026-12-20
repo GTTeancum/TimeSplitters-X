@@ -19,6 +19,7 @@ bool World::sampleRoom(unsigned id, Point origin, Float4 &color)
         for (unsigned j=0;j<node.size();++j) {
             const auto &ref=tree.refs()[node.first+j];
             const auto &draw=mesh.draws()[ref.draw];
+            if (draw.layer==Draw::hidden) continue;
             const auto *base=mesh.vertices(draw);
             const unsigned stride=draw.stride();
             const auto *a=base+stride*mesh.index(draw,ref.index);

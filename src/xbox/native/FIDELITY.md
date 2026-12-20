@@ -1096,3 +1096,26 @@ masks excluded 9734 segments. Installer validation and the Xbox cross-build
 passed. Timesplitters.log has a mapcollision entry for counts and bytes.
 The editor currently frees the trees after inspection. Custom match loading,
 rendering, player movement and shot contacts remain unverified.
+
+### Build 81 - Native MapMaker room rendering
+
+Regenerate geometry.xms with this installer for custom play. The old archive
+lacks native tile sections and seal tags. The installer checks all room
+pools, glass groups and door mask coverage. The world loader accepts a map
+and its routes, retains the assembled visibility and collision trees, and
+places one native buffer per room at load time. Each placement rotates the
+room, reflection coordinates, panes, section bounds and ambient lookup.
+Open doors suppress corresponding seal draws during linking, ambient
+queries and decal projection. If an entire opaque section disappears,
+the room keeps portal clipping and submits its remaining runs together.
+This trades section culling for simpler linking in those rooms. Memory and
+frame costs on large layouts need measurement. The mapmesh log reports
+room and hidden draw counts, geometry allocation and pane count.
+
+The manual Xbox cross-build and installer validation passed offline. The
+new geometry archive changed 228 tile rooms. The other 1892 entries were
+byte-identical to the previous installation. Checks found 1018 conditional
+draws, 2615 regular draws, 1080 reflection vertices and seven panes.
+The previous archive failed the new tile check as expected. Match setup
+still needs to supply the layout, routes, starts and pickups. Edited light
+colors and pulses remain outstanding. No gameplay, visuals or FPS verified.

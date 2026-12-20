@@ -436,7 +436,7 @@ def append_glass(data, textures, room, part, vertices, indices, draws, low, high
     return group
 
 
-def mesh(data, textures, obj, character=None, room=0, world_space=False):
+def mesh(data, textures, obj, character=None, room=0, world_space=False, tile=False):
     parts, joints, lighting = struct.unpack_from("<3I", data, obj)
     if world_space and (joints or lighting):
         raise ValueError("Room requires a model transform or dynamic lighting")
@@ -487,7 +487,13 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
                 shader = 1 if world_space else 5 if pose and mode in (3, 4) else mode
                 if world_space:
                     # The last native room material word indexes mutable glass groups.
-                    texture = (*texture[:3], 0)
+                    tag = 0
+                    if tile:
+                        seal, = struct.unpack_from("<H", data, p+68)
+                        if seal > 255:
+                            raise ValueError("Invalid tile seal")
+                        tag = 0x80000000 | seal << 16
+                    texture = (*texture[:3], tag)
                 key = (texture, mode)
                 added = 3 * (sum(lengths) - 2 * len(lengths))
                 if added > 65535:
@@ -504,6 +510,10 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False):
                     strip = []
                     for i in range(start, start + length):
                         row = vertex(data, streams, i, mode, palette, world_space)
+                        if tile and mode == 2:
+                            # A zero divisor is reserved for reflection coordinates.
+                            # Restore one after rotating the vector at map load.
+                            row = row[:20] + bytes(4) + row[24:]
                         if shader==5 and mode==3:
                             row += bytes(4)
                         if len(row) != stride:
@@ -772,8 +782,9 @@ def build(folder, output):
                         character = roster.get(name)
                         # Tiles have room graphs too, but their placement
                         # and orientation belong to the map that uses them.
-                        blob = mesh(data, textures, obj, character, room,
-                                    world_space=room != 0 and archive == "BG.PAK")
+                        tile = bool(room and name.startswith("ob/tile") and "/tile" in name[4:])
+                        blob = mesh(data, textures, obj, character, room, tile=tile,
+                                    world_space=room != 0 and (archive == "BG.PAK" or tile))
                         if character:
                             index, female, scale, _ = character
                             selected[index] = (name.encode("ascii"), female, scale)

@@ -129,6 +129,7 @@ bool Textures::select(uint32_t id)
 bool Textures::select(const Mesh &mesh)
 {
     for (unsigned i = 0; i < mesh.drawCount; ++i) {
+        if (mesh.draws()[i].layer==Draw::hidden) continue;
         uint32_t id = mesh.draws()[i].texture;
         if (id != None && (id >= numbered || !select(id))) return false;
     }

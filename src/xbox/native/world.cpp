@@ -1,4 +1,6 @@
 #include "world.h"
+#include "map_routes.h"
+#include "../xbox_log.h"
 #include "level.h"
 #include <cstring>
 #include <xboxkrnl/xboxkrnl.h>
@@ -17,18 +19,28 @@ World::Resident::~Resident()
 }
 
 bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned count,
-                       const char *skyName, unsigned budget)
+                       const char *skyName, unsigned budget,const MapMaker *map,const MapRoutes *routes)
 {
     const unsigned n=rooms.size(), total=n+count+(skyName ? 1 : 0);
-    struct Entry { MeshLocation loc; unsigned slot, offset; };
+    struct Entry { MeshLocation loc; unsigned slot, offset, tile; };
     std::unique_ptr<Entry[]> plan(new(std::nothrow) Entry[total]);
     assets.reset(new(std::nothrow) Resident[total]);
     if (!plan || !assets) return false;
     meshGroups=meshSavings=meshSplits=0;
+    unsigned tile=0,hidden=0;
     for (unsigned i=0;i<total;++i) {
-        const ModelRequest request=i<n ? ModelRequest{level,i+1} :
+        ModelRequest request=i<n ? ModelRequest{level,i+1} :
                                    i==n+count ? ModelRequest{skyName,0} : models[i-n];
         auto &entry=plan[i];
+        char name[48];
+        if (map && i<n) {
+            while (tile<rooms.tileCount() && i>=rooms.tileStart(tile+1)) ++tile;
+            if (tile==rooms.tileCount()) return false;
+            const unsigned a=map->active.info.theme+1,b=map->active.tiles[tile].type+1;
+            std::snprintf(name,sizeof name,"ob/tile%u_%u/tile%u_%u.raw",a,b,a,b);
+            request={name,i-rooms.tileStart(tile)+1};
+        }
+        entry.tile=tile;
         entry.slot=i;
         entry.offset=0;
         if (!archive.find(request.name,request.room,entry.loc) ||
@@ -71,12 +83,16 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
             auto *data=static_cast<uint8_t *>(owner.allocation)+entry.offset;
             auto &slot=assets[entry.slot];
             slot.mesh=archive.load(entry.loc,data,entry.loc.size,entry.slot<n);
-            if (!slot.mesh || !Geometry::linkDraws(*slot.mesh) ||
+            if (!slot.mesh) return false;
+            if (map && entry.slot<n && !TileTransform(*map,entry.tile).place(
+                    *slot.mesh,routes->seals[entry.tile])) return false;
+            if (!Geometry::linkDraws(*slot.mesh) ||
                 !textures.select(*slot.mesh)) return false;
             meshSavings+=(entry.loc.size+4095u)&~4095u;
             packetBytes+=slot.mesh->indexBytes;
             for (unsigned j=0;j<slot.mesh->drawCount;++j) {
                 const auto &d=slot.mesh->draws()[j];
+                if (d.layer==Draw::hidden) ++hidden;
                 indexPayload+=2u*d.indexCount;
                 if (d.glassGroup()) {
                     ++glassGroups;
@@ -86,12 +102,20 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
         }
         meshSavings-=groupBytes;
     }
+    if (map) {
+        char line[128];
+        int len=std::snprintf(line,sizeof line,
+            "[TS:mapmesh] rooms=%u skipped=%u geometryBytes=%u panes=%u\n",
+            n,hidden,geometryBytes,paneCount);
+        if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+    }
     return true;
 }
 
 bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
                            const char *const *effects, unsigned effectCount, Limits limits,
-                           const char *skyName,unsigned players,bool paint)
+                           const char *skyName,unsigned players,bool paint,
+                           const MapMaker *map,const MapRoutes *routes)
 {
     paintball=paint;
     loaded = frameReady = false;
@@ -103,7 +127,8 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     scene.clearLights();
     sampled = 0;
     if ((count && !models) || (effectCount && !effects) || !archive.open() ||
-        !textures.open() || !rooms.load(archive, level)) return false;
+        !textures.open() || bool(map)!=bool(routes)) return false;
+    if (map ? !rooms.assemble(archive,*map,*routes) : !rooms.load(archive,level)) return false;
     const unsigned n = rooms.size();
     if (count > 65535 || limits.instances > 65535 || limits.joints > 65535 ||
         limits.links > 65535 || !limits.geometryAndTextures) return false;
@@ -136,7 +161,8 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     geometryBytes = packetBytes = indexPayload = 0;
     unsigned remaining=limits.geometryAndTextures;
     if (!materialBank.beginAfterFence(remaining)) return false;
-    if (!surfaces.load(archive,level,n,remaining)) return false;
+    if (map ? !surfaces.assemble(archive,*map,*routes,rooms,remaining)
+            : !surfaces.load(archive,level,n,remaining)) return false;
     geometryBytes = surfaces.residentBytes()+(limits.geometryAndTextures-remaining);
     modelCount = count;
     objectLimit = n + limits.instances;
@@ -151,7 +177,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     geometryBytes+=unsigned(arena);
     textures.beginSelection();
     if (!textures.loadAfterFence(0)) return false;
-    if (!loadMeshes(level,models,count,skyName,limits.geometryAndTextures)) return false;
+    if (!loadMeshes(level,models,count,skyName,limits.geometryAndTextures,map,routes)) return false;
     if (skyName) {
         sky=assets[n+count].mesh;
         if (!sky->jointCount || sky->jointCount>2 || sky->lighting) return false;

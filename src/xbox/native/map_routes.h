@@ -11,6 +11,7 @@ struct TileTransform {
     Point direction(Point p) const;
     Point point(Point p) const;
     void bounds(Point &low,Point &high) const;
+    bool place(Mesh &mesh,unsigned seals) const;
 };
 struct MapRoutes {
     std::unique_ptr<Waypoint[]> nodes;

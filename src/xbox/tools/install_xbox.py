@@ -85,6 +85,34 @@ def check_tile_graphs(src, entries, sizes, routes):
                     or start+52*portals > len(graph)
                     or any((name, r+1) not in entries for r in range(rooms))):
                 raise ValueError(f"Invalid room data for {name}")
+            seals = 0
+            for room in range(1, rooms+1):
+                src.seek(entries[name, room])
+                parts, joints, lit, draws, vb, size, ib, length = struct.unpack("<8I", src.read(32))
+                if (not 1 <= parts <= 65535 or joints or lit or draws > 65535
+                        or 32+16*parts+32*draws > vb or vb+size > ib
+                        or ib+length != sizes[name, room]):
+                    raise ValueError(f"Invalid tile room {room} for {name}")
+                src.seek(16*parts, 1)
+                pool = end = glass = 0
+                for _ in range(draws):
+                    tag, offset, n, shader, layer = struct.unpack("<12xII4xH2xBB2x", src.read(32))
+                    if shader != 1 or not n or layer > 1:
+                        raise ValueError(f"Expected native tile geometry for {name}")
+                    if tag & 0x80000000:
+                        if tag & 0xff00ffff != 0x80000000 or offset or pool not in (0, n) or glass:
+                            raise ValueError(f"Invalid tile vertex pool for {name}")
+                        pool = n
+                        seals |= (tag >> 16) & 255
+                    else:
+                        glass += 1
+                        if tag != glass or offset < end or n % 4 or layer != 1:
+                            raise ValueError(f"Invalid tile glass for {name}")
+                    end = offset+28*n
+                if end != size:
+                    raise ValueError(f"Invalid tile vertex extent for {name}")
+            if seals != (1 << count)-1:
+                raise ValueError(f"Incomplete tile seals for {name}")
             pending = doors.copy()
             for index in range(portals):
                 a, b, nx, ny, nz, _, n, _, *bounds = struct.unpack_from(
@@ -351,7 +379,7 @@ def check_install(stage):
             if key in entries or not size or pos % 2048 or pos+size > offset:
                 raise ValueError(f"Invalid geometry entry {key}")
             entries[key] = pos
-            if room in (0, 0xffffffff):
+            if room in (0, 0xffffffff) or name.startswith(b"ob/tile"):
                 graph_sizes[key] = size
         check_tile_graphs(src, entries, graph_sizes, routes)
         heads = (levels / "heads.xhd").read_bytes()
@@ -687,7 +715,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-80-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-81-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
