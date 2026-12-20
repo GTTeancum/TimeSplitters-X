@@ -66,6 +66,27 @@ def check_install(stage):
     """Check the cross-file references the title needs before publishing."""
     levels = stage / "levels"
     music = stage / "music"
+    with (levels / "maps.xmm").open("rb") as maps:
+        if maps.read(12) != struct.pack("<4sII", b"XMM1", 21, 10):
+            raise ValueError("Missing MapMaker catalog")
+        for _ in range(84):
+            w, d, h, cells = struct.unpack("<3B243s", maps.read(246))
+            if not (1 <= w <= 9 and 1 <= d <= 9 and 1 <= h <= 3) or any(cells[w*d*h:]):
+                raise ValueError("Invalid rotated tile")
+        for _ in range(10):
+            name, _, _, _, _, count, items = struct.unpack("<32s128sI4H", maps.read(172))
+            if not name[0] or name[-1] or not 0 < count <= 220 or items > 2048:
+                raise ValueError("Invalid built-in map")
+            total = 0
+            for _ in range(count):
+                x, y, z, tile, rot, _, _, _, start, n, _ = struct.unpack("<3b5BHHI", maps.read(16))
+                if tile >= 21 or rot >= 4 or start != total:
+                    raise ValueError("Invalid MapMaker placement")
+                total += n
+            if total != items or len(maps.read(4*items)) != 4*items:
+                raise ValueError("Incomplete MapMaker item list")
+        if maps.read(1):
+            raise ValueError("Unexpected MapMaker data")
     for path in music.glob("*.xmu"):
         rate, samples, channels = header(path, "<4sIII", b"XMU1")
         if (rate, channels) != (44100, 2) or not samples or path.stat().st_size != 16+4*samples:
@@ -511,10 +532,10 @@ def main():
     executable = xbe.read_bytes()
     if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
                                                 b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar",
+                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-74-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-75-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

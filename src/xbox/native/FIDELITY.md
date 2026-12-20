@@ -952,3 +952,22 @@ The native phase uses the simulation clock, avoiding accumulated float drift.
 The dead state uses inactive local actors. Verify timing around transitions,
 texture wrap, ring size, blending, health trails, controller feel and frame
 cost with simultaneous hits at both output resolutions. No runtime check yet.
+
+## Build 75 - MapMaker catalog and floor browser
+
+The installer reads the ten revision 114 built-in maps from MISC.PAK,
+the original title directory and all 21 tile definitions. maps.xmm contains
+four rotations per tile, per-floor occupancy and exits, authored placement
+coordinates, light colors and settings, item records, themes and music IDs.
+The Xbox loads the shared shapes and one map at a time while browsing.
+Select Game Type now includes MapMaker. Left and right select a map, up and
+down switch floors and Back returns to game type selection. The menu uses
+a native floor diagram with lighting colors and doorway markers. The log
+records the selected map, tile and item counts, theme, music and floor range.
+
+Offline comparison covered all ten names, 84 rotated shapes, 270 placements
+and 362 item records. No occupied cells overlapped in any built-in layout.
+The manual XBE compiled. Use the matching maps.xmm with this build.
+The browser is read-only. Editing, item display, custom save and load,
+theme geometry, navigation, collision, interactive preview and custom match
+selection remain open. Menu position, artwork and input need runtime review.

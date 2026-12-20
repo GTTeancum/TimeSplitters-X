@@ -1,5 +1,6 @@
 #include "roster.h"
 #include "preview.h"
+#include "mapmaker.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -707,7 +708,40 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (int y:{4,202}) b.rect(318,y,4,18,gold,gold);
         for (int x:{6,598}) b.rect(x,111,36,2,gold,gold);
     }
-    if (m.previews) {
+    if (m.maker) {
+        const auto &map=*m.maker;
+        const auto &info=map.maps[map.selected];
+        highlight(320,32,320,18);
+        selectors(32);
+        b.text(0,info.name,320,34,1);
+        char line[64];
+        std::snprintf(line,sizeof line,"Floor %d    %u tiles    %u items",map.floor,info.count,info.items);
+        b.text(1,line,320,52,1);
+        b.rect(48,68,544,120,0x68000818,0x68000818);
+        const float size=std::min(32.f,std::min(528.f/(map.right-map.left),224.f/(map.bottom-map.top)));
+        const float ox=320-(map.left+map.right)*size*.5f;
+        const float oy=128-(map.top+map.bottom)*size*.25f;
+        for (unsigned i=0;i<info.count;++i) {
+            const auto &t=map.tiles[i];
+            const auto &s=map.shapes[t.type][t.rotation];
+            const int floor=map.floor-t.y;
+            if (floor<0 || floor>=s.height) continue;
+            const auto *cells=s.cells+floor*s.width*s.depth;
+            const unsigned tint=0x80000000|(t.light>>8);
+            for (int z=0;z<s.depth;++z) for (int x=0;x<s.width;++x) {
+                const unsigned cell=cells[z*s.width+x];
+                if (!cell) continue;
+                const float u=ox+(x+t.x)*size,v=oy+(z+t.z)*size*.5f;
+                b.rect(u+1,v+.5f,size-2,size*.5f-1,tint,tint);
+                constexpr unsigned exitColor=0x807f7f7f;
+                if (cell&1) b.rect(u+size*.3f,v-1,size*.4f,2,exitColor,exitColor);
+                if (cell&2) b.rect(u+size-2,v+size*.15f,4,size*.2f,exitColor,exitColor);
+                if (cell&4) b.rect(u+size*.3f,v+size*.5f-1,size*.4f,2,exitColor,exitColor);
+                if (cell&8) b.rect(u-2,v+size*.15f,4,size*.2f,exitColor,exitColor);
+            }
+        }
+        b.text(1,"Left/Right Map    Up/Down Floor    Y Back",320,194,1);
+    } else if (m.previews) {
         if (!b.ok || !m.previews->draw(out,m)) return false;
         // Preview materials use a different directory and a per-seat clip.
         b.state={};

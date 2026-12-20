@@ -2,6 +2,7 @@
 #ifdef TSX_TITLE
 #include "roster.h"
 #include "campaign.h"
+#include "mapmaker.h"
 #include "signon.h"
 #include "preview.h"
 #include "../xbox_log.h"
@@ -1035,7 +1036,8 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
     WeaponEditor weapons{};
     RuleEditor rules{};
     LifetimeView history{};
-    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies, ViewCredits, Cheats };
+    enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies, ViewCredits, Cheats, Maps };
+    std::unique_ptr<MapMaker> maker;
     std::unique_ptr<Credits> credits;
     unsigned creditsOpened=0;
     unsigned reward=game.pending.next(),since=0;
@@ -1072,6 +1074,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         menu.heading=nullptr;
         switch (page) {
         case SignIn: menu.heading="Sign On"; break;
+        case Maps: menu.heading="MapMaker"; break;
         case Type: menu.heading="Select Game Type"; break;
         case Setup: menu.heading=game.mode==8 ? "Select Challenge" : "Select Level"; break;
         case Cheats: menu.heading="CHEATS"; break;
@@ -1082,6 +1085,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
         case AudioVideo: menu.heading="Audio / Video Options"; break;
         default: break;
         }
+        menu.maker=nullptr;
         menu.credits=nullptr;
         menu.previews=nullptr;
         auto &label=menu.labels;
@@ -1274,24 +1278,54 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
             }
             menu.credits=credits.get();
             menu.creditTicks=menu.ticks-creditsOpened;
+        } else if (page==Maps) {
+            if (back) {
+                maker.reset();
+                page=Type;
+                continue;
+            }
+            if (key&(Left|Right)) {
+                if (!maker->load((maker->selected+(key&Left ? 9 : 1))%10)) {
+                    maker.reset();
+                    error="Map load failed";
+                    page=Type;
+                    continue;
+                }
+            }
+            if ((key&Up) && maker->floor<maker->highest) ++maker->floor;
+            if ((key&Down) && maker->floor>maker->lowest) --maker->floor;
+            menu.maker=maker.get();
+            menu.previous=menu.next=true;
         } else if (page==Type) {
             const bool challengeOpen=game.story.challengeUnlocked(0);
             if (key&(Up|Down)) {
-                do choice=(choice+((key&Up)?5:1))%6;
-                while ((choice==2 && !challengeOpen) || (choice==3 && !creditsOpen));
+                do choice=(choice+((key&Up)?6:1))%7;
+                while ((choice==2 && !challengeOpen) || (choice==4 && !creditsOpen));
                 error=nullptr;
             }
             if (back) {
                 game.profiles.reset();
                 page=SignIn;
             } else if (key&A) {
-                if (choice==5) {
+                if (choice==3) {
+                    maker.reset(new(std::nothrow) MapMaker);
+                    if (maker && maker->open()) {
+                        page=Maps;
+                        error=nullptr;
+                    } else {
+                        maker.reset();
+                        error="Map load failed";
+                        logStage("MapMaker catalog failed");
+                    }
+                    continue;
+                }
+                if (choice==6) {
                     avMenu={};
                     page=AudioVideo;
                     error=nullptr;
                     continue;
                 }
-                if (choice==3) {
+                if (choice==4) {
                     if (!credits) {
                         credits.reset(new(std::nothrow) Credits);
                         if (!credits || !credits->load()) {
@@ -1312,7 +1346,7 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                     logStage("credits start");
                     continue;
                 }
-                if (choice==4) {
+                if (choice==5) {
                     history={};
                     page=Statistics;
                     error=nullptr;
@@ -1338,11 +1372,12 @@ bool configure(Display &video,Audio &audio,Arcade &game,bool title,const char *n
                     logStage("game type confirmed");
                 }
             }
-            menu.row=choice-(!challengeOpen && choice>2)-(!creditsOpen && choice>3);
+            menu.row=choice-(!challengeOpen && choice>2)-(!creditsOpen && choice>4);
             menu.rows=2;
             std::snprintf(label[0],48,"STORY");
             std::snprintf(label[1],48,"ARCADE");
             if (challengeOpen) std::snprintf(label[menu.rows++],48,"CHALLENGE");
+            std::snprintf(label[menu.rows++],48,"MapMaker");
             if (creditsOpen) std::snprintf(label[menu.rows++],48,"View Credits");
             std::snprintf(label[menu.rows++],48,"View Statistics");
             std::snprintf(label[menu.rows++],48,"Audio / Video Options");
@@ -2243,9 +2278,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-74-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-75-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-74-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-75-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

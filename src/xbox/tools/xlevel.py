@@ -680,6 +680,63 @@ def attract_clips(archive, files, target):
             out.write(samples)
 
 
+def mapmaker(image, archive, files, target):
+    """Convert mmLoadTiles, mmMakeTileRotations and the ten revision 114 maps."""
+    def string(address):
+        pos = image.offset(address)
+        return image.data[pos:image.data.index(b"\0", pos)]
+
+    with (target / "maps.xmm").open("wb") as out:
+        out.write(struct.pack("<4sII", b"XMM1", 21, 10))
+        for tile in range(21):
+            w, d, h, pointer = image.read("4I", 0x357940+116*tile)
+            if not (1 <= w <= 9 and 1 <= d <= 9 and 1 <= h <= 3):
+                raise ValueError("Invalid MapMaker dimensions")
+            cells, = image.read(f"{w*d*h}s", pointer)
+            for rotation in range(4):
+                out.write(struct.pack("<3B243s", w, d, h, cells))
+                # Rotate each floor clockwise along with its four exit bits.
+                cells = bytes((v & 240) | ((v << 1) & 15) | ((v >> 3) & 1)
+                              for floor in range(h) for x in range(w)
+                              for z in reversed(range(d))
+                              for v in [cells[floor*w*d+z*w+x]])
+                w, d = d, w
+        for index in range(10):
+            title, path = image.read("II", 0x3572d8+index*8)
+            name = string(image.read("I", 0x313750+4*title)[0])
+            key = string(path).removeprefix(b"host0:").decode("ascii")
+            pos, length, flags = files[key]
+            if flags or not 204 <= length <= 8188 or not 0 < len(name) < 32:
+                raise ValueError(f"Invalid MapMaker entry {key}")
+            archive.seek(pos)
+            raw = archive.read(length)
+            if (struct.unpack_from("<4I", raw) != (0x1324626, 114, 0x1324627, 172) or
+                    struct.unpack_from("<2I", raw, 188) != (0x1324628, length-204) or
+                    struct.unpack_from("<2I", raw, length-8) != (0x1324629, length-8)):
+                raise ValueError(f"Invalid MapMaker chunks in {key}")
+            cost, count, theme, tune = struct.unpack_from("<IIHH", raw, 16)
+            description = raw[60:188].partition(b"\0")[0]
+            tiles, items = [], []
+            cursor = 196
+            for _ in range(count):
+                tile, n, light, pulse, rate, x, y, z, rotation = struct.unpack_from(
+                    "<I6xHI2B2x4i", raw, cursor)
+                cursor += 36
+                if tile >= 21 or not 0 <= rotation < 4 or cursor+4*n > length-8:
+                    raise ValueError(f"Invalid tile in {key}")
+                tiles.append(struct.pack("<3b5BHHI", x, y, z, tile, rotation, pulse, rate,
+                                         0, len(items), n, ((light >> 1) & 0x7f7f7f00) | 128))
+                for _ in range(n):
+                    items.append(raw[cursor:cursor+4])
+                    cursor += 4
+            if cursor != length-8 or not 0 < count <= 220 or len(items) > 2048:
+                raise ValueError(f"Invalid MapMaker counts in {key}")
+            out.write(struct.pack("<32s128sI4H", name, description, cost, theme, tune,
+                                  count, len(items)))
+            out.writelines(tiles)
+            out.writelines(items)
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
@@ -776,6 +833,7 @@ def build(source, target):
         files = {raw.partition(b"\0")[0].decode("ascii"): (start, length, flags)
                  for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size))}
         attract_clips(f, files, target)
+        mapmaker(image, f, files, target)
         for number in range(1, 29):
             for story in (False, True):
                 setup = image.setup(number, story)

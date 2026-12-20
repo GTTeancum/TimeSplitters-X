@@ -12,9 +12,11 @@ struct Credits {
     struct Line { uint8_t y,align,font,tint; char text[32]; } lines[106];
     bool load();
 };
+struct MapMaker;
 struct Menu {
     const Textures *art;
     Hud *fonts;
+    const MapMaker *maker=nullptr;
     Previews *previews=nullptr;
     unsigned character[4]{};
     bool ready[4]{};
