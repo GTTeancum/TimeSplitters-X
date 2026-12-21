@@ -19,6 +19,23 @@ void RoundStats::killed(unsigned tick)
     bestThree=std::max(bestThree,rapid);
 }
 
+namespace {
+constexpr unsigned pickupMedals(unsigned id,unsigned pickups,unsigned maximum,bool first,unsigned ticks)
+{
+    // StatsCalcMedals only considers a missed pickup after a leader qualifies.
+    if (maximum< (id==16 ? 4u : 3u)) return 0;
+    if (first) return 1u<<id;
+    return !pickups && ticks>7200 ? 1u<<(id+2) : 0;
+}
+static_assert(!pickupMedals(16,0,3,false,7201) && !pickupMedals(17,0,2,false,7201) &&
+              !pickupMedals(16,0,4,false,7200) && !pickupMedals(17,1,3,false,7201) &&
+              pickupMedals(16,0,4,false,7201)==(1u<<18) &&
+              pickupMedals(17,0,3,false,7201)==(1u<<19) &&
+              pickupMedals(16,4,4,true,3601)==(1u<<16) &&
+              pickupMedals(17,3,3,true,3601)==(1u<<17) &&
+              !pickupMedals(16,4,4,false,7201));
+}
+
 void Roster::assignAwards()
 {
     // Indices follow StatsCalcMedals. Keep all 48 positions so draws
@@ -27,7 +44,8 @@ void Roster::assignAwards()
         "Most Lethal","Most Losses","Lemming Award","Most Professional",
         "Multi Kill","Longest Spree","Most Effective","Pathetic Shot",
         nullptr,"Brain Surgeon","Fists of Fury","Glass Jaw",
-        nullptr,nullptr,nullptr,"Vandalism Award"
+        "Decapitator","Fists of Steel","Betrayer","Vandalism Award",
+        "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?"
     };
     const unsigned entrants=rules.mode>=6 || (rules.flags&32) ? local : count;
     unsigned eligible[4]{};
@@ -70,6 +88,24 @@ void Roster::assignAwards()
     if (actors[i].stats.punches>6) mark(i,10);
     i=leader([](const Character &a){return a.stats.punched;},entrants);
     if (actors[i].stats.punched>6) mark(i,11);
+    // Only human attackers can detach heads. Stat 23 includes punches.
+    unsigned heads=0, fists=0;
+    for (unsigned j=1;j<local;++j) {
+        if (playerStats[j].heads>playerStats[heads].heads) heads=j;
+        if (playerStats[j].punchedOff>playerStats[fists].punchedOff) fists=j;
+    }
+    if (playerStats[heads].heads>5) mark(heads,12);
+    if (playerStats[fists].punchedOff>3) mark(fists,13);
+    const auto health=leader([](const Character &a){return a.stats.healthPickups;},entrants);
+    const auto armour=leader([](const Character &a){return a.stats.armourPickups;},entrants);
+    for (unsigned j=0;j<local;++j) {
+        const auto &stats=actors[j].stats;
+        if (stats.friendlyHits>=20) mark(j,14);
+        eligible[j]|=pickupMedals(16,stats.healthPickups,actors[health].stats.healthPickups,
+                                  j==health,roundEndTick);
+        eligible[j]|=pickupMedals(17,stats.armourPickups,actors[armour].stats.armourPickups,
+                                  j==armour,roundEndTick);
+    }
     // StatsCalcMedals uses the first maximum for recoveries (stat 38)
     // and the last tied scorer for deliveries (stat 39).
     const unsigned defender=leader([](const Character &a){return a.stats.secured;},entrants);
@@ -108,10 +144,11 @@ void Roster::assignAwards()
         }
     }
     for (unsigned j=0;j<local;++j) {
-        char line[224];
+        char line[320];
         const auto &awards=playerStats[j].awards;
-        const int n=std::snprintf(line,sizeof line,"[TS:awards] player=%u eligible=%x secured=%u captures=%u selected=%s,%s,%s\n",
+        const int n=std::snprintf(line,sizeof line,"[TS:awards] player=%u eligible=%x secured=%u captures=%u friendlyHits=%u health=%u armour=%u selected=%s,%s,%s\n",
             j+1,eligible[j],actors[j].stats.secured,equipment(j).captures,
+            actors[j].stats.friendlyHits,actors[j].stats.healthPickups,actors[j].stats.armourPickups,
             awards[0] ? awards[0] : "-",awards[1] ? awards[1] : "-",
             awards[2] ? awards[2] : "-");
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));

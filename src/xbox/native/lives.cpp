@@ -20,8 +20,11 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     auto &a = actors[victim];
     if (hit.hasContact && hit.animationClass>0)
         recordNoise(hit.source,unsigned(hit.animationClass),hit.contact);
-    if (hit.source<count && hit.source!=victim && (rules.flags&9)==1 &&
-        actors[hit.source].settings.team==a.settings.team) {
+    const bool friendly=hit.source<count && hit.source!=victim && (rules.flags&1) &&
+                        actors[hit.source].settings.team==a.settings.team;
+    // propDamage adds stat 25 even when team damage is suppressed.
+    if (friendly && !a.protectionTicks) ++actors[hit.source].stats.friendlyHits;
+    if (friendly && !(rules.flags&8)) {
         ++a.blockedHits;
         return false;
     }

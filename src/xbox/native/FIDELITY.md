@@ -2597,3 +2597,25 @@ The Xbox build compiled with static checks for direction, ordering, empty
 rows and mode visibility. Offline checks compared all 27 original entries
 and the 12 ranked scenarios with the converted catalog. No launch or
 performance measurement.
+
+## Build 151 - Seven combat and pickup awards
+
+StatsCalcMedals selects the first leader above five head removals or
+three unarmed removals. Both totals include punches. Betrayer requires
+20 friendly contacts. Count same-team attacks even with team damage
+disabled, as in propDamage at 0x272228. Keep spawn protection and the
+existing damage decision independent of the tally.
+
+Successful health and armor pickups now count for humans and bots.
+The first leader needs four health or three armor pickups. Only after
+that threshold and more than two minutes can players who collected
+none qualify for the corresponding missed-pickup award. Existing award
+draws, lifetime bits and profile writes consume the additional entries.
+The awards log includes friendly hits and both pickup totals.
+
+Manual Xbox compilation checked threshold boundaries, ties and timing.
+Offline checks compared the seven names in the executable with the
+original strings and checked the threshold constants. Verify actual
+contact attribution, award draws and persistence in play. Other award
+rules including Maniac (hits on bodies after death) remain incomplete.
+No runtime or performance claim.

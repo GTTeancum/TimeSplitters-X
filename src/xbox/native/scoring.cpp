@@ -114,8 +114,12 @@ void Roster::itemNotice(const ItemEvent &e,const char (*weaponNames)[24])
         return;
     }
     if (e.kind==ItemEvent::Taken) {
-        if (e.actor>=local || e.item>=session.game().itemCount()) return;
+        if (e.actor>=count || e.item>=session.game().itemCount()) return;
         const auto &item=session.game().item(e.item);
+        auto &stats=actors[e.actor].stats;
+        if (item.category==4) ++stats.healthPickups;
+        if (item.category==8) ++stats.armourPickups;
+        if (e.actor>=local) return;
         if (item.category==32 && e.variant) ++ammoSwitches;
         // pickupPropTick sends playerMessage only when the combination
         // becomes owned, even when Weapon Change is set to Never.
