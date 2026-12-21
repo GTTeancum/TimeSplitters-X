@@ -721,7 +721,8 @@ void Roster::animateLocals()
         const auto &m = session.motion(i);
         const float dx=view.feet.x-a.feet.x, dz=view.feet.z-a.feet.z;
         const float dy=view.feet.y-a.feet.y;
-        playerStats[i].metres+=std::sqrt(dx*dx+dy*dy+dz*dz);
+        a.stats.metres+=std::sqrt(dx*dx+dy*dy+dz*dz);
+        playerStats[i].travel(m.forward,m.strafe,m.falling);
         cases.movement[i]={dx,dy,dz};
         a.feet = view.feet;
         a.yaw = view.yaw;
@@ -815,6 +816,10 @@ bool Roster::applyTravel(unsigned slot,Float4 move)
         a.falling = true;
         a.room = uint16_t(world.graph().follow(a.room,a.feet,
             {next.x-a.feet.x,next.y-a.feet.y,next.z-a.feet.z}));
+    }
+    if (rules.mode<=5 && !(rules.flags&32)) {
+        const float dx=next.x-a.feet.x,dy=next.y-a.feet.y,dz=next.z-a.feet.z;
+        a.stats.metres+=std::sqrt(dx*dx+dy*dy+dz*dz);
     }
     a.feet = next;
     session.moveBody(slot,next);

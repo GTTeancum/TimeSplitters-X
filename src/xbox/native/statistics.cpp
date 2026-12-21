@@ -36,6 +36,36 @@ static_assert([] {
     return s.connected==30 && s.legs==20 && s.fallenHits==2;
 }());
 
+// StatsCalcMedals uses signed movement before collision for direction
+// ratios, but actual prop displacement for the distance awards.
+constexpr unsigned movementMedals(const PlayerStats &p,float metres,float average,unsigned ticks)
+{
+    unsigned mask=0;
+    if (average>0 && metres>0 && .5f/(metres/average)>=1) mask|=1u<<21;
+    if (p.forwardMetres>0) {
+        if (p.backMetres/p.forwardMetres*2.7f>=1) mask|=1u<<23;
+        if (p.sideMetres/p.forwardMetres*1.2f>=1) mask|=1u<<24;
+    }
+    if (ticks && p.airSeconds/(ticks*(1.f/60))>.1f) mask|=1u<<25;
+    return mask;
+}
+constexpr bool frantic(float metres,float average)
+{
+    return average>0 && metres/average*.8f>=1;
+}
+static_assert([] {
+    PlayerStats p{};
+    p.travel(-1,-1,false);
+    if (movementMedals(p,0,0,60)) return false;
+    p.travel(1,0,false);
+    if (movementMedals(p,1,2,60)!=((1u<<21)|(1u<<23)|(1u<<24))) return false;
+    p.airSeconds=.1f;
+    if (movementMedals(p,1,1,60)&(1u<<25)) return false;
+    p.travel(0,0,true);
+    return (movementMedals(p,1,1,60)&(1u<<25)) && !frantic(1,0) &&
+           !frantic(4.99f,4) && frantic(5,4);
+}());
+
 constexpr unsigned pickupMedals(unsigned id,unsigned pickups,unsigned maximum,bool first,unsigned ticks)
 {
     // StatsCalcMedals only considers a missed pickup after a leader qualifies.
@@ -54,6 +84,7 @@ static_assert(!pickupMedals(16,0,3,false,7201) && !pickupMedals(17,0,2,false,720
 
 void Roster::assignAwards()
 {
+    if (rules.mode>=6 || (rules.flags&32)) return;
     // Indices follow StatsCalcMedals. Keep all 48 positions so draws
     // landing on an ineligible award consume an attempt.
     constexpr const char *names[]={
@@ -61,9 +92,18 @@ void Roster::assignAwards()
         "Multi Kill","Longest Spree","Most Effective","Pathetic Shot",
         "Maniac","Brain Surgeon","Fists of Fury","Glass Jaw",
         "Decapitator","Fists of Steel","Betrayer","Vandalism Award",
-        "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?"
+        "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?",
+        nullptr,"Sloth","Most Frantic","Backpeddler","Sidestepper","Ledgehopper"
     };
-    const unsigned entrants=rules.mode>=6 || (rules.flags&32) ? local : count;
+    const unsigned entrants=count;
+    float sum=0;
+    for (unsigned j=0;j<entrants;++j) sum+=actors[j].stats.metres;
+    const float average=entrants ? sum/entrants : 0;
+    // At 222b2c the second accumulator starts with StatsGetAverage.
+    // It traverses the entrants a second time before normalizing.
+    float distance=average;
+    for (unsigned j=0;j<entrants;++j) distance+=actors[j].stats.metres;
+    if (entrants) distance/=entrants;
     unsigned eligible[4]{};
     auto mark=[&](unsigned i,unsigned id) {
         if (i<local) eligible[i]|=1u<<id;
@@ -82,6 +122,8 @@ void Roster::assignAwards()
     if (actors[i].stats.suicides>4) mark(i,2);
     for (unsigned j=0;j<local;++j) {
         const auto &s=actors[j].stats;
+        eligible[j]|=movementMedals(playerStats[j],s.metres,average,roundEndTick);
+        if (frantic(s.metres,distance)) mark(j,22);
         if (s.bestLife>=7) mark(j,3);
         if (s.bestThree>=4) mark(j,4);
         if (s.bestSpree>10) mark(j,5);
@@ -152,6 +194,7 @@ void Roster::assignAwards()
                 else if (id==34 && (rules.mode==2 || rules.mode==5) &&
                          j==carrier && equipment(j).captures>=4)
                     awards[slot]="Bag Man";
+                else if (id==42 && (eligible[j]&(1u<<22))) awards[slot]="Most Manic";
                 else if (id<sizeof(names)/sizeof(*names) && (eligible[j]&(1u<<id)))
                     awards[slot]=names[id];
                 if (awards[slot]) {
@@ -165,6 +208,12 @@ void Roster::assignAwards()
     for (unsigned j=0;j<local;++j) {
         char line[320];
         const auto &awards=playerStats[j].awards;
+        const auto &p=playerStats[j];
+        const int travel=std::snprintf(line,sizeof line,
+            "[TS:travel] player=%u metres=%u mean=%u franticMean=%u forward=%u back=%u side=%u airTicks=%u\n",
+            j+1,unsigned(actors[j].stats.metres),unsigned(average),unsigned(distance),
+            unsigned(p.forwardMetres),unsigned(p.backMetres),unsigned(p.sideMetres),unsigned(p.airSeconds*60+.5f));
+        if (travel>0 && unsigned(travel)<sizeof line) xboxLogWrite(line,unsigned(travel));
         const int n=std::snprintf(line,sizeof line,"[TS:awards] player=%u eligible=%x secured=%u captures=%u friendlyHits=%u health=%u armour=%u selected=%s,%s,%s\n",
             j+1,eligible[j],actors[j].stats.secured,equipment(j).captures,
             actors[j].stats.friendlyHits,actors[j].stats.healthPickups,actors[j].stats.armourPickups,

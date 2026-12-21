@@ -159,7 +159,7 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
         round.arms=s.arms;
         round.legs=s.legs;
         round.glass=p.glass;
-        round.centimetres=uint32_t(std::clamp(p.metres*100.0+.5,0.0,double(UINT32_MAX)));
+        round.centimetres=uint32_t(std::clamp(s.metres*100.0+.5,0.0,double(UINT32_MAX)));
         if (a.settings.character<80) round.character[a.settings.character]=1;
         std::copy_n(p.held,33,round.held);
         if (category==1 && mode!=6) std::copy_n(p.earned,2,round.earned);

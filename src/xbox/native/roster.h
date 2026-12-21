@@ -344,6 +344,7 @@ struct ActionStats {
 };
 
 struct RoundStats {
+    float metres=0;
     unsigned fired=0, connected=0, head=0, body=0, arms=0, legs=0;
     unsigned fallenHits=0;
     constexpr void shotContact(unsigned part,bool fallen) {
@@ -370,7 +371,13 @@ struct RoundStats {
 struct PlayerStats {
     unsigned held[33]{}, earned[2]{}, glass=0;
     unsigned heads=0, punchedOff=0, dispatched=0;
-    float metres=0;
+    float forwardMetres=0,backMetres=0,sideMetres=0,airSeconds=0;
+    constexpr void travel(float forward,float strafe,bool airborne) {
+        if (forward>0) forwardMetres+=forward*(8.f/60);
+        else backMetres-=forward*(8.f/60);
+        sideMetres+=(strafe<0 ? -strafe : strafe)*(7.f/60);
+        if (airborne) airSeconds+=1.f/60;
+    }
     const char *awards[3]{};
     unsigned favorite() const {
         unsigned best=0;

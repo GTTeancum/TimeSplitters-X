@@ -2756,3 +2756,24 @@ players, quit while another seat is absent, reconnect with A down and a
 fresh restart. Offline checks found all three prompts and the diagnostic.
 Check real pad replacement, result tabs, prompts and save transitions on
 the console. This reconnect guard is an Xbox input decision.
+
+## Build 159 - Movement medals
+
+playerTick at 282938, 282948 and 282970 separates forward, backward
+and absolute strafe movement before collision. Keep actual distance
+(stat 46 in propUpdate at 269ea4) separate for Sloth, Most Frantic,
+Most Manic and existing lifetime mileage. Include bots in the distance
+average. StatsCalcMedals at 222b2c seeds a second sum with the first
+average. Both slots 22 and 42 use that second result at 222c4c.
+Use the original zero-forward rule for Backpeddler and Sidestepper.
+Ledgehopper uses native falling seconds divided by round duration.
+Skip award selection for Story, Last Stand and Challenge as at 221988.
+The travel log reports each seat's movement and both distance means.
+
+The Xbox compiler checked threshold and zero-denominator examples.
+Offline checks matched six names, movement scales, award multipliers
+and the two stores using the same result. The first check used the
+base offset as the first store displacement. Checking the base setup
+and both relative displacements separately passed. Verify walking
+against walls, fall timing at ledges, bot paths, selection and saved
+awards in play. Other medals remain incomplete. No runtime timing.
