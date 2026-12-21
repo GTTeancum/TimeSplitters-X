@@ -1823,3 +1823,23 @@ across 31 catalogs, original dispatch targets and the installed cue.
 [TS:attachments] adds heldDetonations, deathMines and emptyDetonators.
 Throw transitions, blast timing, sound and switching remain unverified
 in play. No performance measurement was taken.
+
+## Build 113 character confirmation playback
+
+The earlier per-visit voice suppression missed the per-seat character
+reset at 0x242288. Returning to browsing now cancels a pending cue or
+stops the voice. Confirming again starts a fresh performance. The call
+at 0x2428d0 requests a delay of one tick. Each seat now requests its
+cue on the first menu update after the animation starts. [TS:acting]
+records character, seat, cue and elapsed display ticks.
+
+Clips 524 and 525 hold their starting pose while browsing, following
+animTick at 0x242008. Character 29 retains the 0.55 rate for idle and
+action only. The subsequent clip starts at normal speed (0x243144).
+
+The manual XBE compiled. Static checks cover cancellation, repeated
+updates, reconfirmation, tick rollover and pose rates. All 64 installed
+preview records matched the original animation and voice tables, with
+the existing idle substitution for missing end clips. Accessory props,
+missing end clip behavior, audible sync, stage transitions and simultaneous
+confirmations still require review. No runtime measurements were taken.

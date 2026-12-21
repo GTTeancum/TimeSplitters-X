@@ -910,7 +910,20 @@ struct CharacterSelection {
     unsigned teamChoices=0;
     unsigned available[64]{}, count=0;
     unsigned flashStart[4]{};
-    bool flashing[4]{}, acted[4][80]{};
+    bool flashing[4]{};
+    // animTick starts one performance on leaving character browsing.
+    // soundDelayStartEx schedules its cue one tick later. Going back
+    // to browsing clears the latch, even for the same character.
+    struct Performance {
+        unsigned started=0;
+        bool pending=false;
+        constexpr bool cue(unsigned now,bool entering,bool browsing) {
+            if (browsing) pending=false;
+            else if (entering) { started=now; pending=true; }
+            else if (pending && now!=started) { pending=false; return true; }
+            return false;
+        }
+    } performance[4];
     bool teams=false, handicaps=false, confirmed=false;
     void open(const Arcade &game)
     {
@@ -976,12 +989,17 @@ struct CharacterSelection {
                 flash=true;
                 flashing[i]=true;
                 flashStart[i]=menu.ticks;
-                const auto id=game.cast[available[s.index]].id;
                 if (s.stage==Character) sound.acting(i,0);
-                else if (menu.previews && !acted[i][id]) {
-                    sound.acting(i,menu.previews->voice(id));
-                    acted[i][id]=true;
-                }
+            }
+            if (performance[i].cue(menu.ticks,before==Character,s.stage==Character) && menu.previews) {
+                const auto id=game.cast[available[s.index]].id;
+                const unsigned cue=menu.previews->voice(id);
+                if (cue) sound.acting(i,cue);
+                char line[112];
+                const int n=std::snprintf(line,sizeof line,
+                    "[TS:acting] seat=%u char=%u voice=%u delay=%u\n",
+                    i+1,id,cue,menu.ticks-performance[i].started);
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             }
             confirmed&=s.stage==Ready;
             if (s.stage==Ready) readyMask|=1u<<i;
@@ -1055,6 +1073,11 @@ struct CharacterSelection {
 
 static_assert([] {
     using C=CharacterSelection;
+    C::Performance p{};
+    if (p.cue(0,true,true) || p.cue(1,true,false) || p.cue(1,false,false) ||
+        !p.cue(2,false,false) || p.cue(3,false,false) || p.cue(4,false,true) ||
+        p.cue(5,true,false) || p.cue(6,false,true) || p.cue(7,false,false) ||
+        p.cue(~0u,true,false) || !p.cue(0,false,false)) return false;
     for (unsigned i=0;i<4;++i) {
         const bool prior=i&1, now=i&2;
         if (C::launch(prior,now,A)!=(prior && now) ||
@@ -2975,9 +2998,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-112-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-113-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-112-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-113-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

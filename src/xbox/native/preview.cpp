@@ -80,6 +80,16 @@ bool Previews::load(const unsigned *ids,unsigned count)
     return true;
 }
 
+// animTick holds 524/525 at the first frame until confirmation.
+// Character 29 uses a slower idle and action, then a normal exit loop.
+static constexpr float previewRate(unsigned id,unsigned idle,bool confirmed)
+{
+    if (!confirmed && (idle==524 || idle==525)) return 0.f;
+    return id==29 ? .55f : 1.f;
+}
+static_assert(previewRate(41,524,false)==0 && previewRate(42,525,true)==1 &&
+              previewRate(29,655,true)==.55f && previewRate(25,617,false)==1);
+
 bool Previews::draw(Commands &out,const Menu &menu)
 {
     const Matrix directions{{{.45f,-.65f,0,0},{.55f,.35f,0,0},{.70f,-.67f,0,0},{0,0,0,1}}};
@@ -99,10 +109,11 @@ bool Previews::draw(Commands &out,const Menu &menu)
             seat.started=menu.ticks;
         }
         const auto *clip=motion.get(m.clips[seat.ready ? 1 : 0]);
-        float elapsed=(menu.ticks-seat.started)/60.f;
-        if (id==29) elapsed*=.55f;
-        if (seat.ready && elapsed>=clip->duration()) {
-            elapsed-=clip->duration();
+        const float seconds=(menu.ticks-seat.started)/60.f;
+        const float rate=previewRate(id,m.clips[0],seat.ready);
+        float elapsed=seconds*rate;
+        if (seat.ready && seconds>=clip->duration()/rate) {
+            elapsed=seconds-clip->duration()/rate;
             clip=motion.get(m.clips[2]);
         }
         MotionPose pose{};
