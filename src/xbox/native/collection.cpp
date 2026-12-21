@@ -133,6 +133,11 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 }
 }
 
+unsigned Match::objectiveCue() const
+{
+    return story ? objectiveSound(number) : 232;
+}
+
 void Match::moveBag(unsigned i, const Point *drop, const PickupLocation *pad)
 {
     if (placementFailed) return;
@@ -269,7 +274,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
                 items[first+i].object.playerMask = 0;
                 event.kind = ItemEvent::BagTaken;
                 event.first = !state.dropped;
-                event.sound = story ? objectiveSound(number) : 232;
+                event.sound = objectiveCue();
                 notify(event,context);
                 break;
             }

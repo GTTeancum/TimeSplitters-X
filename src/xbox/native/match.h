@@ -151,6 +151,7 @@ public:
     const LocalPlayers &local() const { return players; }
     const Level &map() const { return level; }
     Navigation &navigation() { return routes; }
+    unsigned objectiveCue() const;
     unsigned itemCount() const { return pickupCount; }
     unsigned radarBagCount() const { return bagCount; }
     unsigned radarBag(unsigned i) const { return bagItems[i]; }

@@ -62,6 +62,15 @@ class Session {
     struct LookStats { unsigned aimEntries, sightTicks, splitTurnTicks, manualTicks, returnTicks, idleCrouch, movingCrouch; } look[4]{};
     unsigned frozen = 0;
     Random random;
+    struct Impact {
+        Point position;
+        unsigned cue, ticks;
+        constexpr bool due() { return ticks && !--ticks; }
+    };
+    struct {
+        Impact pending[10];
+        unsigned immediate, queued, dispatched, dropped;
+    } impacts{};
     struct VoiceSet { uint16_t pain[18],death[6]; };
     VoiceSet lines[80]{};
     uint32_t lastPain=0;
@@ -117,6 +126,7 @@ public:
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue);
     void guardCall(unsigned character,bool ordinary,Point position);
+    void shotImpact(unsigned kind,bool actor,Point position);
     void damageSound(unsigned character,bool fatal,int kind,Point position);
     void effectAt(unsigned cue,Point position);
     void assistSight(unsigned slot,float x,float y) {

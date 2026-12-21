@@ -2862,3 +2862,23 @@ cover reflection, speed, segment reset and award boundaries. Offline
 checks matched 48 labels and 1,984 probability fields across 31 catalogs.
 Verify the sampling phase, weapon pickup variants, eligibility, random
 draws and persisted results in play. No live timing or fidelity claim.
+
+## Build 163 weapon contact audio
+
+Use bulletTick's immediate positional 404 for character contacts and
+queue default ricochets 121 through 132 or pulse impacts 174 through
+177 at the collision point. The ten pending slots count down 15 or 20
+simulation ticks respectively. The impact log separates immediate,
+queued, dispatched and rejected contacts. A dispatch is a playback
+request and can still be culled or deduplicated by the mixer.
+
+Offline checks found all 17 one-shots and the original default list.
+Their padded PCM costs at most 416,000 bytes. Collection and preload
+now share the active objective cue. Dropping unrelated objectives saves
+at least 429,952 bytes in the ordinary match bank. Cue 223 shares data
+with reward cue 145, which loads separately in the frontend.
+
+Special surface tags are absent from native collision results. Tagged
+contacts still use default audio instead of the original five-tick
+material variants. Verify sound timing, pause behavior, slot reuse,
+blocked muzzles and simultaneous shots in play. No runtime results.

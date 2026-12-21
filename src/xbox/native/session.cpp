@@ -100,6 +100,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     recording=nullptr;
     cancelled=false;
     counters = {};
+    impacts = {};
     random.seed(seed);
     auto stage=[](const char *name) {
         char line[80];
@@ -130,19 +131,19 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         look[i]={};
         resetMovement(i);
     }
-    constexpr uint16_t pickupCues[]{217,207,208,209,210,213,214,140,222,133,134,135,183,184,185,223,224,225,226,227,
-                                    228,229,230,231,232,233,171,172,187,137};
+    constexpr uint16_t pickupCues[]{217,207,208,209,210,213,214,140,222,133,134,135,183,184,185,232,233,171,172,187,137};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=5+32*2+2+4+4+4+6+5+5+2+Audio::sourceLimit;
+    constexpr unsigned extraCues=5+32*2+2+4+4+4+6+5+5+2+1+17+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
     for (unsigned i=0; i<3; ++i) cues[sound.count+n+i] = uint16_t(198+i);
+    if (const auto cue=match.objectiveCue();cue && cue!=232) cues[total++]=uint16_t(cue);
     if (match.defenseCount()) {
         cues[total++]=24;
         cues[total++]=25;
@@ -175,16 +176,22 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (tnt) { cues[total++]=186; cues[total++]=178; }
     if (launcher) cues[total++]=215;
     if (breakAction) cues[total++]=197;
+    bool lineShots=false,pulses=false;
     bool burst=match.defenseCount()!=0, rebound=false, thrown=false, attached=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {
             if (!a.supported()) continue;
             cues[total++]=a.sound(setup.rules);
+            lineShots|=a.kind>=2 && a.kind<=4;
+            pulses|=a.kind>=5 && a.kind<=7;
             thrown|=a.kind==19;
             attached|=ActionRule::attached(a.kind);
             burst|=(a.kind>=8 && a.kind<=12) || ActionRule::timedThrow(a.kind);
             rebound|=a.kind==10 || ActionRule::timedThrow(a.kind);
         }
+    if (lineShots || pulses) cues[total++]=404;
+    if (lineShots) for (unsigned id=121;id<=132;++id) cues[total++]=uint16_t(id);
+    if (pulses) for (unsigned id=174;id<=177;++id) cues[total++]=uint16_t(id);
     if (thrown) cues[total++]=136;
     if (attached) for (unsigned id=191;id<=195;++id) cues[total++]=uint16_t(id);
     if (burst || attached) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
@@ -358,6 +365,10 @@ void Session::closeSegment()
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const int impact=std::snprintf(line,sizeof line,
+        "[TS:impact] immediate=%u queued=%u dispatched=%u queueFull=%u\n",
+        impacts.immediate,impacts.queued,impacts.dispatched,impacts.dropped);
+    if (impact>0 && unsigned(impact)<sizeof line) xboxLogWrite(line,unsigned(impact));
     const int clock = std::snprintf(line,sizeof line,
         "[TS:clock] simulationTicks=%u catchupTicks=%u pendingTicks=%u peakPending=%u\n",
         time.level,counters.catchupTicks,debt+remaining,counters.peakDebt);
@@ -628,6 +639,10 @@ FrameTime Session::step()
     }
     time.level += time.elapsed;
     if (!paused) {
+        for (auto &hit:impacts.pending) if (hit.due()) {
+            effectAt(hit.cue,hit.position);
+            ++impacts.dispatched;
+        }
         audio.advanceDialogue(time.level,gain,match.local());
         if (match.advanceDoors(time.elapsed)) effect(45);
         match.advanceVehicles();
@@ -705,6 +720,31 @@ void Session::damageSound(unsigned character,bool fatal,int kind,Point position)
     if (!count) return;
     const unsigned cue=list[random.next()%count];
     if (gain>0) audio.queueLine(cue,position,time.level);
+}
+
+void Session::shotImpact(unsigned kind,bool actor,Point position)
+{
+    static_assert([] {
+        Impact hit{{},121,15};
+        for (unsigned i=1;i<15;++i) if (hit.due()) return false;
+        return hit.due() && !hit.due();
+    }());
+    if (kind<2 || kind>7) return;
+    if (actor) {
+        ++impacts.immediate;
+        effectAt(404,position);
+        return;
+    }
+    // bulletTick selects the cue before soundDelayStartEx tries to reserve
+    // a slot. Preserve that draw even with muted effects or a full queue.
+    const unsigned draw=random.next();
+    const unsigned cue=kind<=4 ? 121+draw%12 : 174+(draw&3);
+    for (auto &hit:impacts.pending) if (!hit.ticks) {
+        hit={position,cue,kind<=4 ? 15u : 20u};
+        ++impacts.queued;
+        return;
+    }
+    ++impacts.dropped;
 }
 
 void Session::effectAt(unsigned cue,Point position)

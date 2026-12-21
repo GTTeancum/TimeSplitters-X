@@ -1265,6 +1265,7 @@ bool Roster::advanceFlight(Flight &f)
     if (ActionRule::thrown(f.kind)) return advanceThrown(f,block);
     if (f.kind>=8) return advanceBurstFlight(f,block);
     if (block) {
+        session.shotImpact(f.kind,false,f.origin);
         if (f.kind<=4) effects.impactSmoke(f.origin,session.sequence());
         if (block->roomSurface)
             session.game().environment().markSurface(f.origin,block->normal,f.kind,session.sequence());
@@ -1296,6 +1297,7 @@ bool Roster::advanceFlight(Flight &f)
         }
     }
     if (blocked && (wall.fraction<1 || target==~0u)) {
+        session.shotImpact(f.kind,false,contactPoint);
         if (smoke) effects.impactSmoke(contactPoint,session.sequence());
         if (wall.roomSurface) world.markSurface(contactPoint,wall.normal,f.kind,session.sequence());
         f.age+=ticks;
@@ -1317,12 +1319,14 @@ bool Roster::advanceFlight(Flight &f)
             constexpr float cap[]{0.1f,0.2f,0.4f};
             power = std::min(power,cap[rules.difficulty]);
         }
+        session.shotImpact(f.kind,true,contactPoint);
         // Only the conventional projectile branch sets stat 61's flag.
         if (smoke && f.rebounds && f.source<count) ++actors[f.source].stats.ricochetHits;
         damage(target,{f.source,power,int(f.kind),region,false,rear,d,contactPoint,true});
         return false;
     }
     if (target!=~0u) {
+        session.shotImpact(f.kind,false,contactPoint);
         hitBase(target-count,f.power);
         return false;
     }
