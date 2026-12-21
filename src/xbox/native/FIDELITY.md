@@ -2739,3 +2739,20 @@ choices, weapon 8 secondary at three rounds per shot. Verify one and
 two rounds remaining, trigger release, click audio, no reload, and a
 subsequent primary shot in play. This change makes no claim about
 visible recoil or the reported persistent flashes.
+
+## Build 158 - Controller loss at restart
+
+Setup already checks every assigned port. Results formerly accepted
+player one's restart before sampling the other seats. A missing second
+pad could therefore send both players into a fresh match and immediately
+pause it. Keep tickRetryQuit's player-one ownership. Apply the native
+setup connection requirement to restart and leave Quit available to the
+connected host. A held A or an A edge on reconnection cannot restart.
+Log restartReady alongside missingSeats. Ordinary Start readiness and
+profile save ownership are unchanged.
+
+The Xbox build compiled checks for missing seat masks across one to four
+players, quit while another seat is absent, reconnect with A down and a
+fresh restart. Offline checks found all three prompts and the diagnostic.
+Check real pad replacement, result tabs, prompts and save transitions on
+the console. This reconnect guard is an Xbox input decision.

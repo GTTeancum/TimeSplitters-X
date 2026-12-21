@@ -2410,7 +2410,16 @@ struct StatPages {
 // independently. tickRetryQuit instead belongs to player one's outcome page.
 struct ResultInput {
     unsigned ready=0, armed=0;
+    bool restartReady=false;
     enum Action { Stay, Leave, Retry };
+
+    // Check the whole group before reading player one. A press on the
+    // reconnect frame still belongs to the reconnect screen.
+    constexpr void group(unsigned missing,const Pad &host)
+    {
+        if (missing) restartReady=false;
+        else if (!((host.held|host.pressed)&A)) restartReady=true;
+    }
     static constexpr bool retryPage(unsigned mode,ObjectiveState::Outcome result)
     {
         return mode==4 || mode==6 || mode==8 || (mode==7 && result==ObjectiveState::PlayersLost);
@@ -2432,7 +2441,7 @@ struct ResultInput {
             if (pad.pressed&StartButton) ready^=bit;
         } else if (!i && outcome) {
             if (pad.pressed&(Y|B|BackButton)) return Leave;
-            if (pad.pressed&A) return Retry;
+            if (restartReady && (pad.pressed&A)) return Retry;
         }
         return Stay;
     }
@@ -2467,12 +2476,31 @@ constexpr bool resultChecks()
         if (input.read(0,p,true,true)!=ResultInput::Stay) return false;
         p.held=p.pressed=0;
         input.read(0,p,true,true);
+        input.group(0,p);
         p.held=p.pressed=A;
         if (input.read(0,p,true,false)!=ResultInput::Stay ||
             input.read(1,p,true,true)!=ResultInput::Stay ||
             input.read(0,p,true,true)!=ResultInput::Retry) return false;
         p.held=p.pressed=Y;
         if (input.read(0,p,true,true)!=ResultInput::Leave) return false;
+        for (unsigned missing=1;missing<(1u<<count);++missing) {
+            p.held=p.pressed=A;
+            input.group(missing,p);
+            if (input.read(0,p,true,true)!=ResultInput::Stay) return false;
+            if (!(missing&1)) {
+                p.held=p.pressed=Y;
+                input.group(missing,p);
+                if (input.read(0,p,true,true)!=ResultInput::Leave) return false;
+            }
+            p.held=p.pressed=A;
+            input.group(0,p);
+            if (input.read(0,p,true,true)!=ResultInput::Stay) return false;
+            p.held=p.pressed=0;
+            input.group(0,p);
+            p.held=p.pressed=A;
+            input.group(0,p);
+            if (input.read(0,p,true,true)!=ResultInput::Retry) return false;
+        }
     }
     return true;
 }
@@ -2498,7 +2526,7 @@ struct Results {
     } seats[4];
 
     void draw(const Arcade &game,Roster &roster,unsigned i,unsigned key,
-              bool retry,unsigned ready,unsigned missing)
+              bool retry,unsigned ready,unsigned missing,bool restartReady)
     {
         auto &seat=seats[i];
         auto &panel=roster.pausePanel(i);
@@ -2574,7 +2602,9 @@ struct Results {
         }
         if (profileFailed) std::snprintf(lines[4],40,"Statistics unsaved");
         std::snprintf(lines[5],40,"%s",!retry ? (game.players==1 ? "Start   Continue" : "Start   Ready") :
-            i ? "Awaiting other players" : seat.tab==Outcome ? "A Restart    Y Quit" : "Return to result for options");
+            i ? "Awaiting other players" : seat.tab!=Outcome ? "Return to result for options" :
+            missing ? "Reconnect controllers    Y Quit" :
+            !restartReady ? "Release A    Y Quit" : "A Restart    Y Quit");
     }
 
     bool run(Display &video,Arcade &game,Session &session,Roster &roster)
@@ -2603,11 +2633,14 @@ struct Results {
             if (!time.interfaceTicks) return false;
             const unsigned before=input.ready, absent=missing;
             missing=0;
+            for (unsigned i=0;i<game.players;++i)
+                if (!session.input(i).attached) missing|=1u<<i;
+            const bool wasReady=input.restartReady;
+            if (retry) input.group(missing,session.input(0));
             ResultInput::Action action=ResultInput::Stay;
             const auto tick=pb_vbl_count();
             for (unsigned i=0;i<game.players;++i) {
                 const auto &pad=session.input(i);
-                if (!pad.attached) missing|=1u<<i;
                 unsigned key=seats[i].input.read(pad,tick);
                 const auto choice=input.read(i,pad,retry,seats[i].tab==Outcome && !(key&(Left|Right)));
                 if (choice!=ResultInput::Stay) action=choice;
@@ -2616,13 +2649,14 @@ struct Results {
                     key=0;
                 }
                 if (!(input.ready&(1u<<i)) && (key&(Left|Right|Up|Down))) session.menuSound(140);
-                draw(game,roster,i,key,retry,input.ready,missing);
+                draw(game,roster,i,key,retry,input.ready,missing,input.restartReady);
             }
             if (before!=input.ready) session.menuSound(222);
-            if (before!=input.ready || absent!=missing) {
+            if (before!=input.ready || absent!=missing || wasReady!=input.restartReady) {
                 char line[96];
                 const int n=std::snprintf(line,sizeof line,
-                    "[TS:results] readySeats=%x missingSeats=%x players=%u\n",input.ready,missing,game.players);
+                    "[TS:results] readySeats=%x missingSeats=%x players=%u restartReady=%u\n",
+                    input.ready,missing,game.players,unsigned(input.restartReady));
                 if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             }
             if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr))
@@ -3409,9 +3443,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-157-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-158-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-157-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-158-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
