@@ -12,6 +12,56 @@ void credit(const Level &level, Inventory &inv, unsigned group, unsigned amount)
     reserve += std::min(amount,space-reserve);
 }
 
+// gunPickedUpAmmo scans combination IDs, not the manual cycling order.
+// Both Always and Best compare ranks here. All paired choices in the
+// catalog use the same group for both hands, so the right magazine is
+// the last match checked by the original routine.
+template<class Catalog>
+constexpr unsigned ammoChoice(const Catalog &level,const Inventory &inv,unsigned group,
+                              unsigned previous,bool local)
+{
+    unsigned selected=inv.selected;
+    if (!local || previous || (inv.autoSwitch!=0 && inv.autoSwitch!=2) ||
+        selected>32 || group>=15 || inv.loaded[group]) return selected;
+    for (unsigned id=1;id<=32;++id) {
+        if (!inv.owned[id]) continue;
+        const auto &candidate=level.equipment(id);
+        if (candidate.group==group && candidate.rank<=level.equipment(selected).rank)
+            selected=id;
+    }
+    return selected;
+}
+
+static_assert([] {
+    struct Catalog {
+        struct Rule { unsigned group,rank; };
+        constexpr Rule equipment(unsigned id) const {
+            return id==0 ? Rule{0,99} : id==1 ? Rule{1,90} :
+                   id==2 ? Rule{1,80} : id==3 ? Rule{2,50} :
+                   id==4 ? Rule{1,80} : Rule{1,5};
+        }
+    } catalog;
+    Inventory inv{};
+    inv.owned[1]=inv.owned[2]=inv.owned[3]=true;
+    inv.reserve[1]=10;
+    if (ammoChoice(catalog,inv,1,0,true)!=2 || ammoChoice(catalog,inv,1,1,true) ||
+        ammoChoice(catalog,inv,1,0,false)) return false;
+    inv.autoSwitch=1;
+    if (ammoChoice(catalog,inv,1,0,true)) return false;
+    inv.autoSwitch=2;
+    inv.loaded[1]=1;
+    if (ammoChoice(catalog,inv,1,0,true)) return false;
+    inv.loaded[1]=0;
+    inv.leftGroup=1;
+    inv.leftRounds=3;
+    inv.leftAvailable=false;
+    inv.owned[4]=true;
+    if (ammoChoice(catalog,inv,1,0,true)!=4) return false;
+    inv.selected=3;
+    inv.autoSwitch=0;
+    return ammoChoice(catalog,inv,1,0,true)==3;
+}());
+
 unsigned itemSound(unsigned selected)
 {
     if ((selected>=7 && selected<=10) || selected==17) return 134;
@@ -63,11 +113,18 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
         event.sound = itemSound(inv.selected);
         break;
     }
-    case 32:
+    case 32: {
         if (p.group>=15) return false;
+        const unsigned previous=inv.reserve[p.group];
         credit(level,inv,p.group,p.value);
+        const unsigned choice=ammoChoice(level,inv,p.group,previous,local);
+        if (choice!=inv.selected) {
+            inv.selected=choice;
+            event.variant=choice;
+        }
         event.sound = 183;
         break;
+    }
     default:
         return false;
     }

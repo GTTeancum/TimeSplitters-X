@@ -512,7 +512,7 @@ class Roster {
         char line[2][48]{};
         unsigned started=0, revision=0;
     } messages[4][2]{};
-    unsigned notices[2]{};
+    unsigned notices[2]{}, weaponNotices=0, ammoSwitches=0;
     void notify(unsigned seat,const char *text,bool sliding=true,const char *second="");
     const char *actorName(unsigned slot) const;
     const char *playerNames[4]{}, *characterNames[80]{};
@@ -541,7 +541,7 @@ public:
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify listener, void *context, const ControlProfile *profiles,
                const Participant *members, unsigned size, unsigned motionBudget);
-    void bagNotice(const ItemEvent &event);
+    void itemNotice(const ItemEvent &event,const char (*weaponNames)[24]);
     void namePlayer(unsigned i,const char *name) { if (i<4) playerNames[i]=name; }
     void nameCharacter(unsigned id,const char *name) { if (id<80) characterNames[id]=name; }
     FrameTime begin();

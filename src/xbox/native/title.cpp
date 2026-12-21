@@ -2333,11 +2333,12 @@ struct PauseMenu {
 
 struct Events {
     Roster *roster;
+    const char (*weaponNames)[24];
     unsigned lastActor=0,lastItem=0,deliveries=0;
     static void pickup(const ItemEvent &e,void *context)
     {
         auto &s=*static_cast<Events *>(context);
-        s.roster->bagNotice(e);
+        s.roster->itemNotice(e,s.weaponNames);
         s.lastActor=e.actor;
         s.lastItem=e.item;
         if (e.kind==ItemEvent::BagDelivered) ++s.deliveries;
@@ -2479,7 +2480,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     }
     Session session(video,audio,pads);
     Roster roster(session);
-    Events events{&roster};
+    Events events{&roster,game.weaponNames};
     Fence fence{video};
     const auto &av=demo ? demo->av : game.story.av();
     SessionSound sound{nullptr,0,4u<<20,av.effectsGain(),av.musicGain()};
@@ -2684,9 +2685,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-105-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-106-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-105-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-106-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -1669,3 +1669,26 @@ both trigger intervals, ammunition costs and guards for 64 modes in each
 of 31 catalogs. Visual timing, reload sounds, switching under fire, limited
 reserve, dual wield and auto-switch behavior still need live comparison.
 No emulator or console session ran.
+
+## Build 106 ammunition pickups and first weapon notices
+
+pickupPropTick passes the reserve count from before gunAddAmmo to
+gunPickedUpAmmo (0x26af08 and 0x26af3c). The native ammo pickup only
+credited inventory. A local player with no prior reserve and no rounds
+in that group's right magazine now reconsiders owned weapons in that
+group. Always and Best compare ranks, Never skips the scan, and the
+later combination ID wins an equal rank. The original checks the right
+magazine last for all eight matching pairs. Bag restrictions still
+control which hands are drawn.
+
+The first acquisition of a weapon combination now sends the original
+Got the message to the collecting player's fixed HUD channel, even
+when the weapon stays holstered. The message log counts first notices
+and ammo-driven selection changes. The pickup sound table already
+matches the game's selection-based dispatch at 0x3a7f20.
+
+Compile-time checks exercised preference modes, loaded and empty
+magazines, previous reserve, rank ties and bots. Offline checks matched
+all 32 weapon names to the supplied image and verified the paired IDs
+and manual XBE. Live switching, HUD placement, sound and split-screen
+ownership remain unverified. No emulator or console session ran.

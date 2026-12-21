@@ -49,7 +49,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (auto &player:playerStats) player={};
     for (auto &view:deathViews) view={};
     for (auto &seat:messages) for (auto &message:seat) message={};
-    notices[0]=notices[1]=0;
+    notices[0]=notices[1]=weaponNotices=ammoSwitches=0;
     deathTracks=deathSearches=deathNotices=respawnRequests=0;
     scenario=setup.scenario;
     challengeValue=0;
@@ -408,7 +408,8 @@ void Roster::report() const
         hits,absorbed,friendly,deaths,returns);
     if (lives>0 && unsigned(lives)<sizeof line) xboxLogWrite(line,unsigned(lives));
     const int messageLength=std::snprintf(line,sizeof line,
-        "[TS:messages] fixed=%u sliding=%u\n",notices[0],notices[1]);
+        "[TS:messages] fixed=%u sliding=%u weaponNotices=%u ammoSwitches=%u\n",
+        notices[0],notices[1],weaponNotices,ammoSwitches);
     if (messageLength>0 && unsigned(messageLength)<sizeof line) xboxLogWrite(line,unsigned(messageLength));
     const int deathLength=std::snprintf(line,sizeof line,
         "[TS:death] trackingTicks=%u searches=%u messages=%u respawnRequests=%u\n",

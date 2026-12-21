@@ -39,8 +39,22 @@ void Roster::notify(unsigned seat,const char *text,bool sliding,const char *seco
     }
 }
 
-void Roster::bagNotice(const ItemEvent &e)
+void Roster::itemNotice(const ItemEvent &e,const char (*weaponNames)[24])
 {
+    if (e.kind==ItemEvent::Taken) {
+        if (e.actor>=local || e.item>=session.game().itemCount()) return;
+        const auto &item=session.game().item(e.item);
+        if (item.category==32 && e.variant) ++ammoSwitches;
+        // pickupPropTick sends playerMessage only when the combination
+        // becomes owned, even when Weapon Change is set to Never.
+        if (item.category==2 && e.first && item.value && item.value<=32) {
+            char message[48];
+            std::snprintf(message,sizeof message,"Got the %s",weaponNames[item.value-1]);
+            notify(e.actor,message,false);
+            ++weaponNotices;
+        }
+        return;
+    }
     if (e.actor>=count || (rules.mode!=2 && rules.mode!=5)) return;
     if (e.kind==ItemEvent::BagSecured) {
         auto &actor=actors[e.actor];
