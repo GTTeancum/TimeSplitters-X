@@ -12,7 +12,7 @@ struct ActorLighting {
     LightPair sources{};
     Point ambientPosition{};
     unsigned ambientRoom=0;
-    Float4 ambientColor{};
+    Float4 ambientColor{},spawnColor{};
 };
 struct Placement {
     static constexpr unsigned roomLimit=10;

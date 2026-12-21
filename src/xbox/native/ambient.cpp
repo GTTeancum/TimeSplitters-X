@@ -86,7 +86,14 @@ void World::shadeActor(Instance &object,ActorLighting &lighting,unsigned home)
     }
     object.lightDirections=&lighting.sources.directions;
     object.lightColors=rooms.lightPalette(lighting.sources);
-    object.lightColors.rows[3]=modulate(lighting.ambientColor,rooms.intensity(home));
+    auto &ambient=object.lightColors.rows[3];
+    ambient=modulate(lighting.ambientColor,rooms.intensity(home));
+    const auto c=lighting.spawnColor;
+    if (c.w>0) {
+        ambient.x+=(c.x-ambient.x)*c.w;
+        ambient.y+=(c.y-ambient.y)*c.w;
+        ambient.z+=(c.z-ambient.z)*c.w;
+    }
 }
 
 Float4 World::ambient(Point anchor, unsigned id)

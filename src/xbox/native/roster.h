@@ -342,11 +342,13 @@ struct Character {
     unsigned kills = 0, deaths = 0, choices = 0, routeFailures = 0;
     unsigned possessionTicks = 0, rank = 0, teamRank = 0;
     unsigned objectivePoints = 0, respawns = 0, deathClip = 0, lastSource = ~0u;
-    unsigned hits = 0, absorbedHits = 0, blockedHits = 0;
+    unsigned hits = 0, absorbedHits = 0, blockedHits = 0, protectedHits = 0;
+    static constexpr unsigned spawnTicks(unsigned mode) { return mode==6 || mode==7 ? 0 : 150; }
+    unsigned protectionTicks=0;
     bool respawnPending = false;
     unsigned spawnWait=0;
     int score = 0;
-    float recoveryThreshold = 0, protectionSeconds = 0;
+    float recoveryThreshold = 0;
     int nextWaypoint = -1;
     uint16_t room = 0;
     bool active = true, falling = false, detached=false;

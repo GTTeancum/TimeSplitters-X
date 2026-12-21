@@ -7,6 +7,8 @@
 
 namespace tsx {
 namespace {
+static_assert(Character::spawnTicks(0)==150 && Character::spawnTicks(5)==150 &&
+              !Character::spawnTicks(6) && !Character::spawnTicks(7));
 constexpr float radians = 0.017453292519943295f;
 constexpr uint16_t movementClips[]{3,4,5,6,7,8,9,10,11,113,114,115,116,117,118,119,120,121};
 float approach(float value, float target, float step)
@@ -293,6 +295,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         }
         occupied[i] = start.waypoint;
         equipStart(i);
+        a.protectionTicks=a.spawnTicks(setup.rules.mode);
         a.feet = start.view.feet;
         a.yaw = start.view.yaw;
         a.room = uint16_t(start.view.room);
@@ -322,11 +325,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
 void Roster::report() const
 {
     unsigned blocked = 0, contacts = 0, stopped = 0, choices = 0, failures = 0;
-    unsigned hits = 0, absorbed = 0, friendly = 0, deaths = 0, returns = 0;
+    unsigned hits = 0, absorbed = 0, friendly = 0, protectedHits = 0, deaths = 0, returns = 0;
     for (unsigned i=0; i<count; ++i) {
         hits += actors[i].hits;
         absorbed += actors[i].absorbedHits;
         friendly += actors[i].blockedHits;
+        protectedHits += actors[i].protectedHits;
         deaths += actors[i].deaths;
         returns += actors[i].respawns;
         if (i<local) continue;
@@ -415,8 +419,8 @@ void Roster::report() const
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
     }
     const int lives = std::snprintf(line,sizeof line,
-        "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u deaths=%u respawns=%u\n",
-        hits,absorbed,friendly,deaths,returns);
+        "[TS:lives] hits=%u armourOnly=%u friendlyBlocked=%u protectedHits=%u deaths=%u respawns=%u\n",
+        hits,absorbed,friendly,protectedHits,deaths,returns);
     if (lives>0 && unsigned(lives)<sizeof line) xboxLogWrite(line,unsigned(lives));
     const int messageLength=std::snprintf(line,sizeof line,
         "[TS:messages] fixed=%u sliding=%u weaponNotices=%u ammoSwitches=%u\n",
@@ -846,8 +850,6 @@ bool Roster::simulateTick()
         if (rules.mode==6 && objective.outcome==ObjectiveState::Playing && !advanceStand()) return false;
     }
     if (playing && objective.outcome==ObjectiveState::Playing) {
-        for (unsigned i=0; i<count; ++i)
-            actors[i].protectionSeconds = std::max(0.f,actors[i].protectionSeconds-time.elapsed/60.f);
         for (unsigned i=local; i<count; ++i) {
             if (actors[i].spawnWait) { ++waitTicks; continue; }
             decide(i);
@@ -883,6 +885,8 @@ bool Roster::simulateTick()
         if (!session.collect(collectors.get(),count)) return false;
         scoreRound();
     } else if (playing) rankRound();
+    if (playing) for (unsigned i=0;i<count;++i)
+        actors[i].protectionTicks-=std::min(actors[i].protectionTicks,unsigned(time.elapsed));
     if (playing && scenario) evaluateChallenge();
     if (playing && objective.outcome!=ObjectiveState::Playing) {
         roundEndTick=time.level;
@@ -930,6 +934,10 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     if (advanced) for (unsigned i=0;i<local;++i) session.feedback(i,impacts[i],shots[i]);
     time.elapsed=advanced;
     auto &world=session.game().environment();
+    // chrPropTick uses a 6 rad/s pulse and square-root decay. Evaluate
+    // once for all views, then blend only the ambient lighting term.
+    const unsigned phase=unsigned(float(time.level)*32.59493f+.5f)&2047;
+    const float pulse=.75f+.25f*std::sin(phase*(6.283185307f/2048));
     // Collection and switching can change the final choice after pose sampling.
     for (unsigned i=0;i<count;++i) {
         auto &a=actors[i];
@@ -944,6 +952,16 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,uint8_t(mask),&a.pose};
         instance.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));
         instance.actor=&a.palette;
+        a.lighting.spawnColor={};
+        const unsigned shieldTeam=a.settings.team;
+        if (a.active && a.protectionTicks && (rules.flags&1) && shieldTeam>=1 && shieldTeam<=4) {
+            constexpr float low=64.f/255;
+            constexpr Float4 colors[]={{1,low,low,0},{low,low,1,0},
+                                       {1,1,low,0},{low,1,1,0}};
+            auto &c=a.lighting.spawnColor;
+            c=colors[shieldTeam-1];
+            c.w=pulse*std::sqrt(a.protectionTicks/150.f);
+        }
         instance.actorClips=a.actorClips;
         instance.sampled=a.sampled;
         objects[i]={instance,a.model,&a.room,1,&a.lighting};

@@ -2176,3 +2176,22 @@ Verify cold reads, slot pressure, voice stealing, delay, pause, positioning,
 random sequence, mix and frame cost on target at both resolutions. Check
 direct deaths outside the damage path separately. Hit reaction animation
 and the conditional cue 217 branch still need review.
+
+## Build 131 - protection after spawn
+
+chrNew and playerRespawn call chrRespawn, which sets 2.5 seconds at
+0x288080. propDamage bypasses protection in modes 6 and 7 and on forced
+hits with bit 2 set. The ordinary attack, glass, bullet and gun callers
+pass zero. The blast path passes zero or one. Native ordinary damage now
+blocks for 150 simulation ticks at initial placement and on respawn in
+modes 0 through 5, with cue 217 at the victim and a protectedHits counter.
+Direct fall paths remain separate. The existing AI check above four
+seconds stays inactive for this timer.
+
+Team bodies blend the chrPropTick pulse into ambient RGB once per actor,
+using the native team order. Untagged players receive no team tint.
+Offline checks covered the timer, mode, sound, pulse and color constants,
+the 14,784 sample payload and the linked log field. Verify first and last
+protected frames, team mapping, unteamed appearances, weapon lighting,
+audio, score attribution and four-player frame times in play. The
+separate animHitReact write of 0.3 at prop offset 0xC8 needs tracing.

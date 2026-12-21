@@ -548,10 +548,10 @@ def check_install(stage):
             for cue, in struct.iter_unpack("<H", voices[4:]):
                 if cue and (cue >= len(cues) or not 0 < cues[cue][1] <= 43568 or cues[cue][2] != 0xffffffff):
                     raise ValueError("Invalid damage voice sample")
-            for cue in (207, 208, 209, 210, 213, 214):
+            for cue in (207, 208, 209, 210, 213, 214, 217):
                 _, samples, loop = cues[cue]
                 if not samples or loop != 0xffffffff:
-                    raise ValueError("Missing arrival sound")
+                    raise ValueError("Missing impact or arrival sound")
             for cue in (139, 178, 186):
                 _, samples, loop = cues[cue]
                 if not samples or loop != 0xffffffff:
@@ -799,7 +799,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-130-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-131-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

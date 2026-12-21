@@ -125,7 +125,7 @@ Destination Roster::choose(unsigned slot, Destination rejected)
     // The original selection minimizes kills divided by distance, with
     // a zero kill count treated as one. Keep slot order for equal scores.
     for (unsigned i=0; i<count; ++i) {
-        if (!eligible(i) || (i<local && actors[i].protectionSeconds>4)) continue;
+        if (!eligible(i) || (i<local && actors[i].protectionTicks>4*60)) continue;
         const float d = distanceSquared(a.feet,actors[i].feet);
         if (d==0) continue;
         const int kills = rules.mode==3 ? actors[i].score : int(actors[i].kills);

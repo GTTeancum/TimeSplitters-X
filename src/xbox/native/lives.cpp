@@ -14,6 +14,12 @@ bool Roster::damage(unsigned victim, const Hit &hit)
         ++a.blockedHits;
         return false;
     }
+    // propDamage returns before detachment, impact, armour and health.
+    if (a.protectionTicks) {
+        ++a.protectedHits;
+        session.effectAt(217,a.feet);
+        return false;
+    }
     auto &inv = equipment(victim);
     ++a.hits;
     // propDamage records direct contacts before armor absorbs the hit.
@@ -405,6 +411,7 @@ bool Roster::leaveBody(unsigned slot)
     body.model=a.model;
     body.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));
     body.lighting=a.lighting;
+    body.lighting.spawnColor={};
     const auto p=a.feet;
     const unsigned overlaps=local<3 ? spawnRooms(rooms,p) : 0;
     body.remaining=body.duration=fadeLength(local,overlaps);
@@ -458,7 +465,8 @@ bool Roster::respawn(unsigned slot)
     a.feet = start.view.feet;
     a.room = uint16_t(start.view.room);
     a.yaw = start.view.yaw;
-    a.speed = a.vertical = a.protectionSeconds = 0;
+    a.speed = a.vertical = 0;
+    a.protectionTicks = a.spawnTicks(rules.mode);
     a.nextWaypoint = -1;
     a.stationaryTicks = a.deathClip = 0;
     a.lastSource = ~0u;
