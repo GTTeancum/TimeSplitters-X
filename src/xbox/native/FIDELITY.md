@@ -2705,3 +2705,20 @@ both records against the disc and checked line counts and lengths for all
 27 Challenge entries. Two end with a trailing newline. Verify actual
 wrapping, readability, time updates, controller prompts and co-op panel
 placement on hardware. No runtime or frame timing result.
+
+## Build 156 - Last Stand phases and mission results
+
+The original enemyDie at 2c6e90 confirms ten points per Last Stand
+kill. The phase handler at 2ccb38 and 2ccf48 skips dead players for
+the opening notice and permits dead players to collect a completion
+bonus only when bases exist. Use native actor activity after life and
+objective updates. Log the most recent recipient bitmask in TS:stand.
+Use the timed HUD channels for Phase and the two-line completion
+notice, retiring the permanent wave banner. Match drawLastStand
+(211e38) and drawEscortCompleted (211b30) result fields, removing
+the added timer, kills and cause headings. Keep retry and quit input.
+
+The Xbox build and offline installer checks passed. Disc labels
+107-110, 455, 456, 458, 460 and 463 matched. Still verify actual
+HUD timing, competing messages, dead versus respawning co-op scores,
+retry transitions, audio and frame pacing in play.

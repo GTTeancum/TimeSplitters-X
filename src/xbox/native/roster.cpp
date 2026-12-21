@@ -647,8 +647,8 @@ void Roster::report() const
     }
     if (rules.mode==6) {
         const int wave=std::snprintf(line,sizeof line,
-            "[TS:stand] wave=%u spawns=%u extras=%u peak=%u occupiedStarts=%u lastBonus=%u\n",
-            stand.number,stand.spawns,stand.extras,stand.peak,stand.occupiedStarts,stand.bonus);
+            "[TS:stand] wave=%u spawns=%u extras=%u peak=%u occupiedStarts=%u lastBonus=%u bonusSeats=%x\n",
+            stand.number,stand.spawns,stand.extras,stand.peak,stand.occupiedStarts,stand.bonus,stand.bonusSeats);
         if (wave>0 && unsigned(wave)<sizeof line) xboxLogWrite(line,unsigned(wave));
         if (stand.header.level==8) {
             const int zombies=std::snprintf(line,sizeof line,

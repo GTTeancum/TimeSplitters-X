@@ -180,13 +180,6 @@ void Hud::prepare(Roster &r)
         r.objective.outcome==ObjectiveState::Playing ? gameplay->livePanels : 0;
     gameplay->demo=r.session.demo();
     static_assert(BodyPool::capacity+20<=Radar::capacity);
-    if (r.rules.mode==6) {
-        char buf[32];
-        if (r.time.level<r.stand.noticeUntil)
-            std::snprintf(buf,sizeof buf,"BONUS %u",r.stand.bonus);
-        else std::snprintf(buf,sizeof buf,"WAVE %u",r.stand.number);
-        if (!gameplay->notice.layout(*this,art,1,buf)) return;
-    }
     if (r.scenario) {
         char buf[32];
         const auto &c=*r.scenario;
@@ -1312,8 +1305,6 @@ bool Hud::prepareView(Roster &r,unsigned slot)
             b.radar(win.right-8-radius,win.top+4+radius/2,radius);
         }
     }
-    if (r.rules.mode==6)
-        b.label(gameplay->notice,(win.left+win.right)/2,win.top+(r.scenario ? 42 : 8));
     int panelY=win.top+(sy ? 14 : 26);
     const int panelStep=22+(2>>sy);
     if (r.scenario && r.objective.deadline) {

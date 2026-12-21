@@ -167,7 +167,13 @@ bool Roster::advanceStand()
             if (!spawnStand(b.group,b.target,false)) return false;
             if (s.spawns!=before) {
                 ++occupied;
-                if (!s.repetition && !s.batch && !s.issued) session.effect(220);
+                if (!s.repetition && !s.batch && !s.issued) {
+                    char phase[32];
+                    std::snprintf(phase,sizeof phase,"Phase %u",s.number);
+                    for (unsigned i=0;i<local;++i)
+                        if (actors[i].active) notify(i,phase,false);
+                    session.effect(220);
+                }
                 s.interval=b.spacing;
                 if (++s.issued==b.amount) {
                     s.interval=b.pause;
@@ -186,8 +192,17 @@ bool Roster::advanceStand()
             points=unsigned(1000*(w.reference/s.elapsed));
         }
         s.bonus=points*s.number;
-        for (unsigned i=0;i<local;++i) actors[i].objectivePoints+=s.bonus;
-        s.noticeUntil=time.level+120;
+        char complete[48],bonus[48];
+        std::snprintf(complete,sizeof complete,"Phase %u Complete !",s.number);
+        std::snprintf(bonus,sizeof bonus,"Phase Bonus: %u points",s.bonus);
+        s.bonusSeats=0;
+        for (unsigned i=0;i<local;++i) {
+            // A dead defender can rejoin a base defense. Survival deaths are final.
+            if (!actors[i].active && !bases) continue;
+            s.bonusSeats|=1u<<i;
+            actors[i].objectivePoints+=s.bonus;
+            notify(i,complete,true,bonus);
+        }
         session.effect(220);
         if (s.index+1<s.header.waves) ++s.index;
         ++s.number;

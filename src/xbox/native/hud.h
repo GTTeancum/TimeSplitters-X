@@ -119,7 +119,7 @@ struct Hud {
             float right,lower;
         };
         // Health, radar, four panels (time, score, rank, challenge),
-        // notice, both guns, sight, pause, bag and both message channels.
+        // both guns, sight, pause, bag and both message channels.
         Element elements[5+1+4*4+1+6+4+1+1+3];
         unsigned count;
         bool ok;
@@ -139,7 +139,7 @@ struct Hud {
     };
     struct Gameplay {
         Line<5> rank,score;
-        Line<16> notice,deadline;
+        Line<16> deadline;
         Line<48> messages[4][3];
         unsigned revision[4][2]{};
         Line<16> challenge,challengeTitle,timeTitle;

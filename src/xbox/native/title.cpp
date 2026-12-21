@@ -2524,9 +2524,6 @@ struct Results {
         }
         const auto &a=roster.actor(i);
         const unsigned ticks=roster.completionTick();
-        auto clock=[&](unsigned row,const char *name,unsigned t) {
-            std::snprintf(lines[row],40,"%s   %u:%02u.%02u",name,t/3600,t/60%60,t%60*100/60);
-        };
         if (seat.tab==Scores) {
             seat.rankings.draw(panel,game,roster,i,key);
         } else if (seat.tab==Losses || seat.tab==Kills) {
@@ -2567,16 +2564,13 @@ struct Results {
             }
             if (roster.cheatsActive()) std::snprintf(lines[4],40,"Cheats on - no Story progress");
             else if (newBest) std::snprintf(lines[4],40,"New Best Time!");
+        } else if (mode==4) {
+            std::snprintf(lines[0],40,"< %s >",result==ObjectiveState::EscortArrived ?
+                          "DEFENDERS Win!" : "DEFENDERS Lose!");
+            if (result==ObjectiveState::EscortLost) std::snprintf(lines[2],40,"Escortee died");
         } else {
-            std::snprintf(lines[0],40,"< %s >",mode==4 ? "ESCORT" : "LAST STAND");
-            const char *status=mode==4 ? (result==ObjectiveState::EscortArrived ? "DEFENDERS Win!" : "DEFENDERS Lose!") :
-                result==ObjectiveState::BasesLost ? "Bases Lost" :
-                result==ObjectiveState::TimeExpired ? "Time Expired" : "Game Over";
-            std::snprintf(lines[1],40,"%s",status);
-            clock(2,"Time",ticks);
-            if (result==ObjectiveState::EscortLost) std::snprintf(lines[3],40,"Escortee died");
-            else std::snprintf(lines[3],40,"Your Score:   %d",a.score);
-            std::snprintf(lines[4],40,"Kills   %u",a.kills);
+            std::snprintf(lines[0],40,"< %s >","GAME OVER");
+            std::snprintf(lines[2],40,"Your Score:   %d",a.score);
         }
         if (profileFailed) std::snprintf(lines[4],40,"Statistics unsaved");
         std::snprintf(lines[5],40,"%s",!retry ? (game.players==1 ? "Start   Continue" : "Start   Ready") :
@@ -3415,9 +3409,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-155-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-156-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-155-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-156-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
