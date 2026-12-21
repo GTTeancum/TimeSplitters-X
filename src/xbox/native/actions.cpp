@@ -149,9 +149,9 @@ static_assert([] {
     return p.roll==-2 && risingHalf(.49f,.5f) && !risingHalf(.5f,.6f) &&
            !risingHalf(.6f,.4f);
 }());
-Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
-Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
-float length2(Point a) { return a.x*a.x+a.y*a.y+a.z*a.z; }
+constexpr Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+constexpr Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
+constexpr float length2(Point a) { return a.x*a.x+a.y*a.y+a.z*a.z; }
 float unit(Random &rng) { return float(rng.next())*0x1p-32f; }
 
 // Intersect a finite vertical cylinder with the segment of this simulation update.
@@ -178,7 +178,83 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 }
 }
 
-void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand)
+// Use the same posed triangles, active objectives and tie order for
+// sight acquisition and flight. Only flight is allowed to apply damage.
+Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d)
+{
+    float nearest = 2;
+    unsigned target = ~0u;
+    unsigned region = 0;
+    auto &game = session.game();
+    auto nearby=contactCandidates(origin,add(origin,d,1),contactRadius);
+    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+        ++actions.bodyCandidates;
+        if (!actors[i].active || i==source) continue;
+        const auto &a = actors[i];
+        const auto &b = a.contactMesh->bounds();
+        const auto feet = a.feet;
+        const float r = std::max(1.f,(feet.x+a.contactWidth)-feet.x);
+        const float y = std::min(feet.y-0.5f,feet.y+b.minY);
+        const float h = std::max(feet.y+2.5f,feet.y+b.maxY)-y;
+        const float entry = contact(origin,d,{feet.x,y,feet.z},h,r*r);
+        if (entry>=nearest) continue;
+        unsigned part = 0;
+        const float t = traceActor(i,origin,d,part);
+        if (t<nearest) { nearest=t; target=i; region=part; }
+    }
+    for (unsigned i=0; i<game.defenseCount(); ++i) {
+        if (game.defenseDamage(i)>=1) continue;
+        const float t = game.defenseContact(i,origin,d);
+        if (t<nearest) { nearest=t; target=count+i; }
+    }
+    return {nearest,target,region};
+}
+
+// playerTick tests the manual sight from the eye. playerFireShots then
+// aims from each barrel at the contact before applying pellet scatter.
+// Resolve only on release, using the camera far plane as the ray bound.
+bool Roster::manualTarget(unsigned slot,Point ray,Point &target)
+{
+    auto &game=session.game();
+    const auto eye=game.local().views[slot].eye;
+    const auto farPoint=add(eye,ray,Lens{}.farPlane);
+    SegmentHit surface{};
+    const bool wall=game.environment().collision().blocked(eye,farPoint,114,&surface);
+    const Point path=add({},ray,Lens{}.farPlane*surface.fraction);
+    const auto hit=shotContact(slot,eye,path);
+    ++actions.sightRays;
+    if (hit.fraction<=1) {
+        if (hit.target<count) ++actions.sightActors;
+        else ++actions.sightBases;
+        target=add(eye,path,hit.fraction);
+    } else if (wall) {
+        ++actions.sightSurfaces;
+        target=add(eye,path,1);
+    } else {
+        ++actions.sightMisses;
+        return false;
+    }
+    return true;
+}
+
+static constexpr Point sightRay(Point forward,Point side,Point up,PlayerView::SightPlane plane,
+                                float x,float y)
+{
+    return add(add(forward,side,-x*plane.x),up,-y*plane.y);
+}
+static_assert([] {
+    const auto ray=sightRay({0,0,1},{1,0,0},{0,1,0},{.5f,.25f},.5f,-1);
+    const auto target=add({0,1,0},ray,2);
+    for (float x:{-.25f,.25f}) {
+        const Point muzzle{x,.75f,.5f};
+        const auto corrected=minus(target,muzzle);
+        if (length2(minus(add(muzzle,corrected,1),target))!=0 ||
+            length2(minus(add(muzzle,ray,1.5f),target))==0) return false;
+    }
+    return target.x==-.5f && target.y==1.5f && target.z==2;
+}());
+
+void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool converged,unsigned blockedHand)
 {
     actors[slot].quietTicks=0;
     if (rules.mode==7 && slot<local) noise[slot]={{},time.level,0};
@@ -189,17 +265,23 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
     const auto *view=slot<local ? &session.game().local().views[slot] : nullptr;
     const float yaw = (view ? view->yaw+view->yawOffset : actors[slot].yaw)*radians;
     const Point side{std::cos(yaw),0,-std::sin(yaw)};
-    const auto forward=assisted ? view->direction() : direction;
+    const auto forward=converged ? view->direction() : direction;
     const Point up{side.z*forward.y,side.x*forward.z-side.z*forward.x,
                    -side.x*forward.y};
-    if (view && !assisted) {
-        // playerTick builds the firing vector on the view plane even when
-        // the sight is hidden. playerFireShots adds spread before scaling
-        // by projectile speed, without normalizing the off-centre vector.
+    if (view && !converged) {
+        // Hip fire and a sight over empty space keep the unnormalized ray.
         const auto &m=session.motion(slot);
         const auto plane=view->sightPlane(GameWindow::player(slot,local));
-        direction=add(add(direction,side,-m.reticleX*plane.x),up,-m.reticleY*plane.y);
-        if (m.aiming) ++actions.manualSightShots;
+        direction=sightRay(direction,side,up,plane,m.reticleX,m.reticleY);
+        if (m.aiming) {
+            ++actions.manualSightShots;
+            Point target{};
+            if (manualTarget(slot,direction,target)) {
+                const Point delta=minus(target,origin);
+                const float square=length2(delta);
+                if (square>0) direction=add({},delta,1/std::sqrt(square));
+            }
+        }
     }
     // gunFire gives the shooter a camera-space tracer and all other
     // views a second tracer from the carried weapon. Sample once per
@@ -1120,31 +1202,10 @@ bool Roster::advanceFlight(Flight &f)
     }
     const unsigned ticks = std::min(time.elapsed,120u-f.age);
     const Point d = add({},f.velocity,float(ticks));
-    float nearest = 2;
-    unsigned target = ~0u;
-    unsigned region = 0;
-    auto &game = session.game();
-    auto nearby=contactCandidates(f.origin,add(f.origin,d,1),contactRadius);
-    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
-        ++actions.bodyCandidates;
-        if (!actors[i].active || i==f.source) continue;
-        const auto &a = actors[i];
-        const auto &b = a.contactMesh->bounds();
-        const auto feet = a.feet;
-        const float r = std::max(1.f,(feet.x+a.contactWidth)-feet.x);
-        const float y = std::min(feet.y-0.5f,feet.y+b.minY);
-        const float h = std::max(feet.y+2.5f,feet.y+b.maxY)-y;
-        const float entry = contact(f.origin,d,{feet.x,y,feet.z},h,r*r);
-        if (entry>=nearest) continue;
-        unsigned part = 0;
-        const float t = traceActor(i,f.origin,d,part);
-        if (t<nearest) { nearest=t; target=i; region=part; }
-    }
-    for (unsigned i=0; i<game.defenseCount(); ++i) {
-        if (game.defenseDamage(i)>=1) continue;
-        const float t = game.defenseContact(i,f.origin,d);
-        if (t<nearest) { nearest=t; target=count+i; }
-    }
+    auto &game=session.game();
+    const auto hit=shotContact(f.source,f.origin,d);
+    const auto nearest=hit.fraction;
+    const auto target=hit.target,region=hit.region;
     const Point end = add(f.origin,d,std::min(1.f,nearest));
     auto &world=game.environment();
     SegmentHit wall{};

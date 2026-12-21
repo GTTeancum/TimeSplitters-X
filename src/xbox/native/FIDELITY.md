@@ -2547,3 +2547,31 @@ translucent draws sharing a first-person muzzle pass. Verify switching
 while aiming, reticle alignment, firing, recoil and flash duration in
 each viewport in play. This does not explain persistent unzoomed flashes.
 No game launch.
+
+## Build 149 - Manual sight convergence
+
+playerTick at 0x2817fc enables the sight ray in manual aim. At 0x283aa0
+the eye ray supplies a contact to 0x340. playerFireShots at 0x28ed24
+uses that point to normalize the vector from the firing hand before
+adding spread. The earlier native path applied the eye direction at
+the barrel, leaving a lateral and vertical offset at close range.
+
+Resolve the manual ray once per releasing hand, before pellet scatter.
+Clip it against the Xbox collision world, then use the same posed actor
+triangles and defense contacts as projectile flight. The firing hand
+still checks nearby cover and the projectile still resolves its own
+damage. Empty space retains the original off-centre vector. Hip fire
+and automatic target selection keep their independent behavior.
+
+The Xbox path uses the camera far plane as its bound and queries on
+release. The original runs a portal and prop query every aiming tick
+with an effectively unbounded ray. Converted scenery and moving actors
+may yield different contacts. The sight log splits manual queries by
+actor, defense, surface and miss.
+
+The manual build compiled. An offline model checked 30,000 idealized
+unscattered intersections at two aspects, all ten seat layouts, six
+zoom levels, five depths, both hands and 25 reticle positions. This
+does not exercise gameplay collision. Verify contact through glass,
+close cover, moving targets, scatter, delayed releases and simultaneous
+four-player shots at both resolutions. No launch or timing claim.

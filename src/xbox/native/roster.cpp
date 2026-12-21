@@ -485,6 +485,10 @@ void Roster::report() const
         foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden,
         foreground.skippedMuzzles,foreground.repeatedHands);
     if (muzzleLength>0 && unsigned(muzzleLength)<sizeof line) xboxLogWrite(line,unsigned(muzzleLength));
+    const int sightLength=std::snprintf(line,sizeof line,
+        "[TS:sight] manualRays=%u actors=%u bases=%u surfaces=%u misses=%u\n",
+        actions.sightRays,actions.sightActors,actions.sightBases,actions.sightSurfaces,actions.sightMisses);
+    if (sightLength>0 && unsigned(sightLength)<sizeof line) xboxLogWrite(line,unsigned(sightLength));
     const int zoomLength=std::snprintf(line,sizeof line,
         "[TS:zoom] hiddenViews=%u,%u,%u,%u hiddenShotViews=%u\n",
         foreground.zoomHidden[0],foreground.zoomHidden[1],foreground.zoomHidden[2],

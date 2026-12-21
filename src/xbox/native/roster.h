@@ -314,6 +314,7 @@ struct ActionStats {
     unsigned bagLower=0,stows=0,redraws=0;
     unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
+    unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
@@ -584,8 +585,11 @@ class Roster {
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
+    struct ShotContact { float fraction=2; unsigned target=~0u,region=0; };
+    ShotContact shotContact(unsigned source,Point origin,Point delta);
+    bool manualTarget(unsigned slot,Point ray,Point &target);
     void discharge(unsigned slot,unsigned hand,Point direction,const Point *target);
-    void emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand=0);
+    void emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool converged,unsigned blockedHand=0);
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);
