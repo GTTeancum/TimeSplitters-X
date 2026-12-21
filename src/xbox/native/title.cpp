@@ -1985,6 +1985,10 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         if (menu.loadingLevel) {
             video.drain();
             logStage("loading overlay submitted");
+            char fit[96];
+            const int written=std::snprintf(fit,sizeof fit,
+                "[TS:panel] compact=%u scaled=%u\n",fonts.compactLabels,fonts.scaledLabels);
+            if (written>0 && unsigned(written)<sizeof fit) xboxLogWrite(fit,unsigned(written));
             constexpr char line[]="[TS:segment] frontend\n";
             xboxLogWrite(line,sizeof line-1);
             video.resetMeasurements();
@@ -3010,9 +3014,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-127-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-128-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-127-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-128-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -2118,3 +2118,19 @@ The manual XBE compiled. Offline checks covered dispatch, definitions
 10 through 12, texture names, tint constants, scatter, timings and log
 markers. Check color, orientation, depth, random sequence, pool pressure
 and split-screen cost in play. No runtime verification yet.
+
+## Build 128 multiplayer menu text
+
+The installed font gives the Setup Controls heading with both hints
+382 pixels in a 312-pixel sign-on panel. The smaller original font
+uses 290. A 30-character name can reach 570 even with that font.
+Sign-on, keyboard commands, deletion, character selection, bot and
+weapon columns and in-game panels now account for the visible glyph
+edge as well as advance width. Use the compact atlas when needed and
+scale only the local text geometry if it still exceeds the available
+space. Keep names clear of the scrollbar and dim their full row.
+
+The manual Xbox build compiled. An offline model checked 255 strings
+at six limits with the installed metrics. The panel and HUD logs count
+fitted labels. Actual readability, outlines, vertical alignment and
+split-screen navigation at both resolutions remain unverified.

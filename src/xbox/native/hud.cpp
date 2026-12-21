@@ -50,6 +50,7 @@ bool Hud::open(const Textures &textures)
     spot = textures.find(assets[4]);
     for (unsigned i=0;i<15;++i)
         icons[i] = assets[i+5] ? textures.find(assets[i+5]) : Textures::None;
+    compactLabels=scaledLabels=0;
     frames=radarSources=radarDots=sharedLabels=labelReplays=0;
     radarBatches=radarEdge=radarObjectives=radarCarriers=0;
     readoutLayouts=sharedReadouts=retainedReadouts=plannedElements=0;
@@ -355,6 +356,31 @@ struct Canvas {
     {
         Hud::Line<64> line;
         if (!line.layout(hud,art,index,s)) { ok=false; return; }
+        label(line,x,y,align,false);
+    }
+    void panelText(unsigned font,const char *s,int x,int y,int limit,int align=1)
+    {
+        // Kerning and the last glyph's advance can leave ink beyond the
+        // logical width. Only resize this draw's private vertices.
+        Hud::Line<40> line;
+        auto measure=[&](unsigned index) {
+            if (!line.layout(hud,art,index,s)) { ok=false; return; }
+            for (unsigned i=0;i<line.count;++i)
+                line.width=std::max(line.width,int(line.vertices[4*i+1].x));
+        };
+        measure(font);
+        if (!ok) return;
+        if (!font && line.width>limit) {
+            measure(1);
+            if (!ok) return;
+            ++hud.compactLabels;
+        }
+        if (line.width>limit) {
+            const float scale=float(limit)/line.width;
+            for (unsigned i=0;i<4*line.count;++i) line.vertices[i].x*=scale;
+            line.width=limit;
+            ++hud.scaledLabels;
+        }
         label(line,x,y,align,false);
     }
     void label(Hud::Label &line,int x,int y,int align=1,bool shared=true)
@@ -888,17 +914,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const int half=m.seats==1 ? 156 : 90;
             b.rect(x-half,y,2*half,108,0x70102038,0x70000814);
             if (p.highlight>=0) b.rect(x-half+2,y+2+17*p.highlight,2*half-4,17,0x683080c0,0x680c3050);
-            for (int j=0;j<6;++j) if (p.lines[j][0]) {
-                Hud::Line<40> line;
-                if (!line.layout(*m.fonts,*m.art,0,p.lines[j])) return false;
-                int limit=2*half-8;
-                if (line.width>limit) {
-                    float scale=float(limit)/line.width;
-                    for (unsigned k=0;k<4*line.count;++k) line.vertices[k].x*=scale;
-                    line.width=limit;
-                }
-                b.label(line,x,y+4+17*j,1,false);
-            }
+            for (int j=0;j<6;++j) if (p.lines[j][0])
+                b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8);
         }
     } else if (m.seats) {
         for (unsigned i=0;i<m.seats;++i) {
@@ -909,12 +926,12 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (list.rows) {
                 const int top=y+(108-int(list.rows)*11)/2;
                 b.rect(x-156,y-1,312,110,0x70102038,0x70000814);
-                b.text(1,p.lines[0],x,top-11,1);
+                b.panelText(1,p.lines[0],x,top-11,300);
                 for (unsigned j=0;j<list.rows;++j) {
                     const int row=top+11*j;
                     if (list.focus==j) highlight(x,row,144,11);
-                    b.text(1,list.names[j],x,row,1);
-                    if (list.disabled&(1u<<j)) b.rect(x-108,row,216,11,0x50000000,0x50000000);
+                    b.panelText(1,list.names[j],x,row,260);
+                    if (list.disabled&(1u<<j)) b.rect(x-130,row,260,11,0x50000000,0x50000000);
                 }
                 const int bottom=top+11*list.rows;
                 if (list.rows<list.total) {
@@ -923,7 +940,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                     b.rect(x+134,top+h*list.first/list.total,3,h*list.rows/list.total,
                            0x7f7f7f7f,0x7f7f7f7f);
                 }
-                b.text(1,p.lines[5],x,bottom,1);
+                b.panelText(1,p.lines[5],x,bottom,300);
                 continue;
             }
             b.rect(x-156,y,312,108,0x70102038,0x70000814);
@@ -943,9 +960,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                     for (int k=0;k<4;++k) {
                         int left=x-148+27*boundaries[k],w=27*(boundaries[k+1]-boundaries[k]);
                         if (p.key==44+boundaries[k]) b.rect(left,y+87,w-1,17,0x683080c0,0x680c3050);
-                        b.text(1,actions[k],left+w/2,y+89,1);
+                        b.panelText(1,actions[k],left+w/2,y+89,w-4);
                     }
-                } else if (p.lines[j][0]) b.text(p.key>=0 ? 1 : 0,p.lines[j],x,y+4+17*j,1);
+                } else if (p.lines[j][0]) b.panelText(p.key>=0 ? 1 : 0,p.lines[j],x,y+4+17*j,300);
             }
         }
         if (m.zoomSeat) {
@@ -971,7 +988,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (m.zoomTick==10 && !m.deleting) b.text(0,"Load Sign Ons...",320,104,1);
             if (m.zoomTick==10 && m.deleting) {
                 b.text(0,"Are you sure you want to delete",320,75,1);
-                b.text(1,m.panels[seat].lines[3],320,102,1);
+                b.panelText(1,m.panels[seat].lines[3],320,102,464);
                 b.text(0,"A Yes    Y No",320,132,1);
             }
         }
@@ -1036,14 +1053,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                                      (p.custom ? "Selected Weapons" : "Preset Weapons");
         b.text(1,heading,(right+576)/2,top,1);
         auto name=[&](const char *s,int x,int y,int width) {
-            Hud::Line<24> line;
-            if (!line.layout(*m.fonts,*m.art,1,s)) { b.ok=false; return; }
-            if (line.width>width) {
-                const float scale=float(width)/line.width;
-                for (unsigned k=0;k<4*line.count;++k) line.vertices[k].x*=scale;
-                line.width=width;
-            }
-            b.label(line,x,y,0,false);
+            b.panelText(1,s,x,y,width,0);
         };
         constexpr int edges[]={288,453,484,533,576};
         for (unsigned i=0;i<10;++i) {
@@ -1393,7 +1403,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
         if (panel.highlight>=0)
             b.rect(x-144,y+panel.highlight*16-1,288,16,0x683080c0,0x680c3050);
         for (int i=0;i<6;++i) if (panel.lines[i][0])
-            b.text(1,panel.lines[i],x,y+i*16,1);
+            b.panelText(1,panel.lines[i],x,y+i*16,280);
     }
     b.flush();
     if (b.ok) ++views;

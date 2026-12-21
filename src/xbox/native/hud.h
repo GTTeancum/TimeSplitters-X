@@ -155,6 +155,7 @@ struct Hud {
         ConstantPacket fanPacket{},sizePacket{};
     };
     std::unique_ptr<Gameplay> gameplay;
+    unsigned compactLabels=0,scaledLabels=0;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
     unsigned radarBatches=0, radarEdge=0, radarObjectives=0, radarCarriers=0;
     unsigned sightViews=0, bagViews=0, painViews=0;

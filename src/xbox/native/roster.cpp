@@ -501,9 +501,9 @@ void Roster::report() const
     if (topology>0 && unsigned(topology)<sizeof line) xboxLogWrite(line,unsigned(topology));
     const int ui = std::snprintf(line,sizeof line,
         "[TS:hud] views=%u quads=%u batches=%u glyphs=%u textWords=%u frames=%u "
-        "radarSources=%u radarDots=%u preparedLabelDraws=%u labelReplays=%u\n",
+        "radarSources=%u radarDots=%u preparedLabelDraws=%u labelReplays=%u scaledLabels=%u\n",
         hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords,
-        hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays);
+        hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays,hudState.scaledLabels);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int plans=std::snprintf(line,sizeof line,
         "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u bagViews=%u painViews=%u gameplayBytes=%u\n",
