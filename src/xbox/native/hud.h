@@ -43,9 +43,15 @@ struct Menu {
     bool title, opening=false, calibrating=false, loadingLevel=false;
     unsigned row, rows;
     char labels[10][48];
-    enum Layout { List, GameType, Arcade, Story, Options } layout=List;
+    enum Layout { List, GameType, Arcade, Story, Options, Sets } layout=List;
     struct Option { const char *name; char value[24]; bool enabled; };
     Option options[12]{}; // Ten mode fields plus weapon and bot selectors.
+    struct SetPage {
+        const char *preset, *help, *available[10], *chosen[10];
+        struct Attribute { unsigned team,skill; bool enabled,allowed; } attributes[10];
+        unsigned focus, column, candidate, slot, source;
+        bool bots, custom, teams, above, below, pending;
+    } sets{};
     bool challengeOpen=false, creditsOpen=false;
     unsigned players=0, modes=0, mapActions=0, difficulties=0;
     const char *brief=nullptr;

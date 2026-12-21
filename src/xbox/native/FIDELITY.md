@@ -1709,3 +1709,29 @@ IDs, initial cursor, preset labels and font widths against supplied
 data. Positions are approximate. Detailed editors still use generic
 lists. Controller navigation, saves, audio, transitions and rendered
 appearance await the integrated first pass.
+
+## Build 108 weapon and bot setup
+
+This supersedes the generic editors in builds 41 and 42. The original
+weapons_pageTick (0x2333f0) and chrsets_pageTick (0x2345f8) edit sets
+in place. Back in the native drafts discarded changes unless the player
+found an added Accept Changes row. Back now cancels a pending placement,
+leaves editing, or saves changes and returns from the set selector,
+depending on focus. Always start with gun stays on Arcade Options.
+
+The two catalogues show ten available entries beside the five weapons
+or ten bots. A enters editing. White removes the last weapon or clears
+a custom bot and shifts the remaining rows up. X copies a bot field.
+A selects a source and confirms a destination. An existing bot swaps
+slots on confirmation. Adding from the catalogue inherits the previous
+occupied row's settings and enables the new bot. Preset identities stay
+fixed. Non-team modes skip team editing. The [TS:set] exit line reports
+the preset, weapon or active bot count, changes and error status.
+
+The manual XBE compiled with assertions for list wrapping, cancel,
+swap, placement and removal. Offline checks matched the 64-character
+order, initial focus, headings and six menu cues. The longest bot name
+measures 199 units and is scaled to fit the selected column. Panel
+shading, arrows, skill bars and Xbox button hints are adaptations.
+Visuals, cue playback, controller navigation, actual rosters and save
+persistence after reboot still need integrated verification.

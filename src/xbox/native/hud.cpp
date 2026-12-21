@@ -1032,6 +1032,65 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (m.difficulties&(1u<<(m.row-2))) b.text(1,"A Select",256,174,1);
         if (m.rows>5) b.text(1,m.labels[5],464,174,1);
         if (m.labels[9][0]) b.text(1,m.labels[9],320,194,1);
+    } else if (m.layout==Menu::Sets) {
+        const auto &p=m.sets;
+        const int top=p.bots ? 47 : 52, right=p.bots ? 288 : 312;
+        if (!p.focus) {
+            highlight(320,30,266,15);
+            selectors(28);
+        }
+        b.text(1,p.bots ? "Current Bot Set" : "Current Weapon Set",80,32,0);
+        b.text(1,p.preset,558,32,2);
+        b.rect(64,top,200,122,0x70102038,0x70000814);
+        b.rect(right,top,576-right,p.bots ? 122 : 67,0x70102038,0x70000814);
+        b.text(1,p.bots ? "Available Bots" : "Available Weapons",164,top,1);
+        const char *heading=p.bots ? (p.custom ? "Selected Bots" : "Preset Bots") :
+                                     (p.custom ? "Selected Weapons" : "Preset Weapons");
+        b.text(1,heading,(right+576)/2,top,1);
+        auto name=[&](const char *s,int x,int y,int width) {
+            Hud::Line<24> line;
+            if (!line.layout(*m.fonts,*m.art,1,s)) { b.ok=false; return; }
+            if (line.width>width) {
+                const float scale=float(width)/line.width;
+                for (unsigned k=0;k<4*line.count;++k) line.vertices[k].x*=scale;
+                line.width=width;
+            }
+            b.label(line,x,y,0,false);
+        };
+        constexpr int edges[]={288,453,484,533,576};
+        for (unsigned i=0;i<10;++i) {
+            const int y=top+12+11*int(i);
+            if (p.focus==1 && p.candidate==i) highlight(164,y,100,11);
+            if (p.available[i]) name(p.available[i],68,y,192);
+            if (!p.bots && i>=5) continue;
+            if (p.focus==2 && p.slot==i) {
+                const int lo=edges[p.column], hi=edges[p.column+1];
+                highlight((lo+hi)/2,y,(hi-lo)/2,11);
+            }
+            if (p.bots && p.source==i) b.rect(288,y,288,11,0x50305030,0x50103014);
+            char number[4];
+            std::snprintf(number,sizeof number,"%u",i+1);
+            b.text(1,number,right-6,y,2);
+            name(p.chosen[i] ? p.chosen[i] : "-",right+4,y,p.bots ? 158 : 256);
+            if (!p.bots) continue;
+            const auto &a=p.attributes[i];
+            if (p.teams) {
+                constexpr uint32_t colors[]={0x7fc52020,0x7f2040dc,0x7fd0c020,0x7f28b028};
+                const auto c=colors[a.team-1];
+                b.rect(460,y+2,17,7,c,c);
+                if (!a.allowed) b.text(1,"!",468,y,1);
+            }
+            for (unsigned j=0;j<5;++j) {
+                const unsigned c=j<=a.skill ? 0x7f60c060 : 0x7f303848;
+                b.rect(489+j*8,y+2,6,7,c,c);
+            }
+            b.text(1,a.enabled ? "On" : "Off",554,y,1);
+        }
+        if (!p.custom) b.rect(64,top,200,122,0x48000000,0x48000000);
+        if (p.above) b.text(1,"^",49,top+12,1);
+        if (p.below) b.text(1,"v",49,top+111,1);
+        if (*p.help) b.text(1,p.help,320,183,1);
+        if (!p.pending) b.text(1,"Y Back",320,196,1);
     } else if (m.layout==Menu::Options) {
         // arcadeoptions_pageTick builds the mode fields above the two
         // set selectors and GO. Last Stand omits both selectors.

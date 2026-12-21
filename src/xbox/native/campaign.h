@@ -18,7 +18,7 @@ struct BotSettings {
     uint8_t custom[3][10]{};
     Slot slots[10]{};
     uint8_t selected=0, reserved[3]{};
-    BotSettings() {
+    constexpr BotSettings() {
         for (auto &set:custom) for (auto &id:set) id=255;
         for (unsigned i=0;i<10;++i) slots[i]={uint8_t(1+i%2),2,uint8_t(i<6)};
     }

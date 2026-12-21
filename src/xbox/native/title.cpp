@@ -327,8 +327,8 @@ struct FrontSound {
     unsigned openingFrames=0, openingLast=0, openingGap=0;
     bool start(unsigned tune)
     {
-        constexpr uint16_t ids[]={140,141,142,143,146};
-        if (!audio.open() || !audio.preload(ids,5,512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
+        constexpr uint16_t ids[]={140,141,142,143,144,146};
+        if (!audio.open() || !audio.preload(ids,6,512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
             logStage("front audio failed");
             return false;
         }
@@ -526,151 +526,304 @@ struct RuleEditor {
     }
 };
 
+// Both setup pages have a ten-line scrolling catalogue. The focused
+// catalogue row and the destination slot are independent during a move.
+struct Catalogue {
+    unsigned first=0, index=0;
+    constexpr void step(unsigned count,bool up) {
+        if (!count) return;
+        index=(index+(up ? count-1 : 1))%count;
+        if (index<first) first=index;
+        if (index>=first+10) first=index-9;
+    }
+    void paint(Menu::SetPage &page,unsigned count) const {
+        page.candidate=index-first;
+        page.above=first>0;
+        page.below=first+10<count;
+    }
+};
+static_assert([] {
+    Catalogue c;
+    c.step(31,true);
+    if (c.index!=30 || c.first!=21) return false;
+    c.step(31,false);
+    for (int i=0;i<10;++i) c.step(31,false);
+    return c.first==1 && c.index==10;
+}());
+
+void logSet(const char *kind,unsigned preset,unsigned count,bool changed,const char *error)
+{
+    char line[96];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:set] %s preset=%u count=%u changed=%u error=%u\n",
+        kind,preset,count,unsigned(changed),unsigned(error!=nullptr));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+}
+
 struct WeaponEditor {
     WeaponSettings draft{};
-    unsigned row=0, candidate=1;
+    Catalogue list{};
+    bool editing=false, changed=false;
     void open(const Arcade &game) {
+        *this={};
         draft=game.weaponSettings();
-        row=0;
-        candidate=1;
     }
-    bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error) {
-        if (keys&(Y|B|BackButton)) return true;
-        const unsigned choices=game.story.challengePassed(game.brickChallenge) ? 32 : 31;
-        auto cycle=[&](unsigned value,unsigned count) {
-            return (value+((keys&(Up|Left)) ? count-1 : 1))%count;
-        };
-        unsigned used=0;
-        while (used<5 && draft.custom[used]) ++used;
-        if (keys&(Up|Down)) {
-            do { row=cycle(row,9); } while ((row>=2 && row<=6) || (row==1 && draft.selected));
-        } else if (row==0 && (keys&(Left|Right|A))) {
-            draft.selected=cycle(draft.selected,choices==32 ? 10 : 9);
-        } else if (row==1 && !draft.selected) {
-            // Original custom slots are ordered. Repeated choices are legal.
-            if (keys&(Left|Right)) candidate=1+cycle(candidate-1,choices);
-            else if ((keys&White) && used) draft.custom[--used]=0;
-            else if ((keys&A) && used<5) draft.custom[used++]=candidate;
-        } else if (row==7 && (keys&(Left|Right|A))) draft.armed^=1;
-        else if (row==8 && (keys&A)) {
-            error=game.story.saveWeapons(draft) ? nullptr : "Weapons changed - save unavailable";
-            logStage(error ? "weapon settings unsaved" : "weapon settings saved");
-            return true;
+    bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error,FrontSound &sound) {
+        const bool bricks=game.story.challengePassed(game.brickChallenge);
+        const unsigned choices=bricks ? 32 : 31;
+        if (keys&(Y|B|BackButton)) {
+            sound.play(editing ? 140 : 142);
+            if (!editing) {
+                if (changed) {
+                    error=game.story.saveWeapons(draft) ? nullptr : "Weapons changed - save unavailable";
+                }
+                unsigned count=0;
+                const auto *items=game.weapons(draft);
+                for (unsigned i=0;i<5;++i) count+=items[i]!=0;
+                logSet("weapons",draft.selected,count,changed,error);
+                return true;
+            }
+            editing=false;
+        } else if (!editing) {
+            if (keys&(Left|Right)) {
+                const unsigned n=bricks ? 10 : 9;
+                draft.selected=(draft.selected+(keys&Left ? n-1 : 1))%n;
+                changed=true;
+                sound.play(141);
+            } else if ((keys&A) && !draft.selected) {
+                editing=true;
+                sound.play(140);
+            }
+        } else if (keys&(Up|Down)) list.step(choices,keys&Up);
+        else {
+            unsigned used=0;
+            while (used<5 && draft.custom[used]) ++used;
+            if (keys&A) {
+                sound.play(used<5 ? 143 : 142);
+                if (used<5) {
+                    draft.custom[used]=list.index+1;
+                    changed=true;
+                }
+            } else if ((keys&White) && used) {
+                draft.custom[used-1]=0;
+                changed=true;
+                sound.play(142);
+            }
         }
-        auto &l=menu.labels;
-        menu.row=row;
-        menu.rows=10;
-        std::snprintf(l[0],48,"Weapon Set   %s",weaponSetName(draft.selected));
-        if (!draft.selected) std::snprintf(l[1],48,"< %s >",game.weaponNames[candidate-1]);
-        else std::snprintf(l[1],48,"Selected Weapons");
+        menu.layout=Menu::Sets;
+        auto &page=menu.sets;
+        page={};
+        page.preset=weaponSetName(draft.selected);
+        page.focus=editing;
+        page.custom=!draft.selected;
+        page.help=editing ? "A Add Weapon    White Remove Weapon" : page.custom ? "A Edit Weapons" : "";
+        list.paint(page,choices);
+        for (unsigned i=0;i<10;++i) page.available[i]=game.weaponNames[list.first+i];
         const auto *items=game.weapons(draft);
-        for (unsigned i=0;i<5;++i)
-            std::snprintf(l[2+i],48,"%u    %s",i+1,items[i] ? game.weaponNames[items[i]-1] : "-");
-        std::snprintf(l[7],48,"Always start with gun   %s",draft.armed ? "On" : "Off");
-        std::snprintf(l[8],48,"Accept Changes");
-        std::snprintf(l[9],48,"%s",row==1 ? "A Add   White Remove" : "Y Cancel");
+        for (unsigned i=0;i<5;++i) if (items[i]) page.chosen[i]=game.weaponNames[items[i]-1];
         return false;
     }
 };
 
 struct BotEditor {
+    enum Focus { Set, Available, Selected };
     BotSettings draft{};
-    unsigned row=0, slot=0;
-    bool moving=false;
+    Catalogue list{};
+    unsigned ids[64]{}, count=0, slot=0, column=0, source=0;
+    Focus focus=Set, pending=Set;
+    bool changed=false;
     void open(const Arcade &game) {
+        *this={};
         draft=game.story.bots();
         if (!game.setAvailable(draft.selected)) draft.selected=0;
-        row=slot=0;
-        moving=false;
+        for (const auto &c:game.cast) if (game.botAvailable(c)) ids[count++]=c.id;
     }
-    bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error) {
-        if (keys&(Y|B|BackButton)) {
-            if (!moving) return true;
-            moving=false;
-            keys=0;
-        }
-        auto &s=draft.slots[slot];
-        const bool custom=draft.selected>=8;
-        if (moving) {
-            if (keys&A) moving=false;
-            else if (keys&(Left|Right|Up|Down)) {
-                const unsigned next=(slot+(keys&(Left|Up) ? 9 : 1))%10;
-                auto &ids=draft.custom[draft.selected-8];
-                const auto id=ids[slot];
-                ids[slot]=ids[next];
-                ids[next]=id;
-                const auto settings=s;
-                s=draft.slots[next];
-                draft.slots[next]=settings;
-                slot=next;
+    constexpr void place() {
+        auto &items=draft.custom[draft.selected-8];
+        auto &settings=draft.slots[slot];
+        if (pending==Selected) {
+            const auto id=items[source];
+            const auto old=draft.slots[source];
+            items[source]=items[slot];
+            draft.slots[source]=settings;
+            items[slot]=id;
+            settings=old;
+        } else {
+            // A new bot inherits the previous occupied row's settings.
+            settings.skill=2;
+            for (unsigned i=slot;i>0;--i) if (items[i-1]!=255) {
+                settings=draft.slots[i-1];
+                break;
             }
-        } else if (row==1 && custom && (keys&A)) {
-            moving=true;
+            settings.enabled=1;
+            items[slot]=ids[list.index];
+            focus=Available;
+        }
+        pending=Set;
+        changed=true;
+    }
+    constexpr void clearSlot() {
+        auto &items=draft.custom[draft.selected-8];
+        for (unsigned i=slot;i<9;++i) {
+            items[i]=items[i+1];
+            draft.slots[i]=draft.slots[i+1];
+        }
+        items[9]=255;
+        changed=true;
+    }
+    constexpr void cancelMove() {
+        focus=pending;
+        if (pending==Selected) slot=source;
+        pending=Set;
+    }
+    bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error,FrontSound &sound) {
+        const bool teams=game.options[game.mode].teams;
+        const unsigned minimum=teams ? 1 : 2;
+        const bool custom=draft.selected>=8;
+        if (keys&(Y|B|BackButton)) {
+            sound.play(142);
+            if (pending!=Set) {
+                cancelMove();
+            } else if (focus!=Set) focus=Set;
+            else {
+                if (changed) {
+                    error=game.story.saveBots(draft) ? nullptr : "Bots changed - save unavailable";
+                }
+                logSet("bots",draft.selected,game.botCount(draft),changed,error);
+                return true;
+            }
+        } else if (focus==Set) {
+            if (keys&(Left|Right)) {
+                do { draft.selected=(draft.selected+(keys&Left ? 10 : 1))%11; }
+                while (!game.setAvailable(draft.selected));
+                changed=true;
+                sound.play(141);
+            } else if (keys&A) {
+                sound.play(140);
+                slot=0;
+                column=custom ? 0 : minimum;
+                focus=Selected;
+                if (custom) {
+                    bool empty=true;
+                    for (auto id:draft.custom[draft.selected-8]) if (id!=255) empty=false;
+                    if (empty) { focus=Available; list={}; }
+                }
+            }
         } else if (keys&(Up|Down)) {
-            do { row=(row+(keys&Up ? 6 : 1))%7; } while (!custom && row==2);
-        } else if (row==6 && (keys&A)) {
-            error=game.story.saveBots(draft) ? nullptr : "Bots changed - save unavailable";
-            logStage(error ? "bot settings unsaved" : "bot settings saved");
-            return true;
-        } else if (row==2 && custom && (keys&White)) {
-            draft.custom[draft.selected-8][slot]=255;
-        } else if ((keys&X) && row>=2 && row<=5) {
+            if (focus==Available) list.step(count,keys&Up);
+            else slot=(slot+(keys&Up ? 9 : 1))%10;
+            sound.play(140);
+        } else if (focus==Available) {
+            if ((keys&A) && count) {
+                pending=Available;
+                focus=Selected;
+                column=0;
+                for (slot=0;slot<10 && draft.custom[draft.selected-8][slot]!=255;++slot) {}
+                if (slot==10) slot=list.index-list.first;
+                sound.play(143);
+            } else if (keys&Right) {
+                slot=list.index-list.first;
+                focus=Selected;
+                column=0;
+                sound.play(141);
+            }
+        } else if (pending!=Set) {
+            if (keys&A) {
+                sound.play(pending==Selected ? 141 : 143);
+                place();
+            }
+        } else if (keys&(Left|Right)) {
+            if (keys&Left) {
+                if (!column) {
+                    focus=Available;
+                    if (list.first+slot<count) list.index=list.first+slot;
+                } else if (column>minimum) --column;
+                else if (custom) column=0;
+            } else if (column<3) column=column ? column+1 : minimum;
+            sound.play(141);
+        } else if ((keys&White) && custom) {
+            clearSlot();
+            sound.play(142);
+        } else if ((keys&X) && game.botId(draft,slot)!=255) {
+            const auto from=draft.slots[slot];
             for (unsigned i=0;i<10;++i) {
                 auto &to=draft.slots[i];
-                if (row==2 && custom)
-                    draft.custom[draft.selected-8][i]=game.botId(draft,slot);
-                if (row==3) to.team=s.team;
-                if (row==4) to.skill=s.skill;
-                if (row==5) to.enabled=s.enabled;
+                if (!column && custom) {
+                    auto &items=draft.custom[draft.selected-8];
+                    items[i]=items[slot];
+                } else if (column==1) to.team=from.team;
+                else if (column==2) to.skill=from.skill;
+                else if (column==3) to.enabled=from.enabled;
             }
-        } else if (keys&(Left|Right|A)) {
-            auto cycle=[&](unsigned value,unsigned n) {
-                return (value+((keys&Left) ? n-1 : 1))%n;
-            };
-            switch (row) {
-            case 0:
-                do { draft.selected=cycle(draft.selected,11); }
-                while (!game.setAvailable(draft.selected));
-                break;
-            case 1: slot=cycle(slot,10); break;
-            case 2: {
-                if (!custom) break;
-                auto &id=draft.custom[draft.selected-8][slot];
-                unsigned index=0;
-                while (index<64 && game.cast[index].id!=id) ++index;
-                do { index=cycle(index,65); }
-                while (index<64 && !game.botAvailable(game.cast[index]));
-                id=index<64 ? game.cast[index].id : 255;
-                break;
-            }
-            case 3: s.team=1+cycle(s.team-1,4); break;
-            case 4: s.skill=cycle(s.skill,5); break;
-            case 5: s.enabled^=1; break;
+            changed=true;
+            sound.play(144);
+        } else if (keys&A) {
+            if (!column && custom) {
+                pending=Selected;
+                source=slot;
+                sound.play(141);
+            } else {
+                auto &s=draft.slots[slot];
+                if (column==1) s.team=1+s.team%4;
+                else if (column==2) s.skill=(s.skill+1)%5;
+                else s.enabled^=1;
+                changed=true;
+                sound.play(140);
             }
         }
-        const auto current=game.botId(draft,slot);
-        const auto &bot=draft.slots[slot];
-        auto &l=menu.labels;
-        menu.row=row;
-        menu.rows=9;
-        std::snprintf(l[0],48,"Bot Set   %s",botSetName(draft.selected));
-        std::snprintf(l[1],48,"Bot   %u / 10",slot+1);
-        std::snprintf(l[2],48,"%s",current==255 ? "None" : game.characterName(current));
-        constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
-        std::snprintf(l[3],48,"Team   %s",colors[bot.team-1]);
-        std::snprintf(l[4],48,"Skill   %u / 5",bot.skill+1u);
-        std::snprintf(l[5],48,"Enabled   %s",bot.enabled ? "On" : "Off");
-        std::snprintf(l[6],48,"Accept Changes");
-        std::snprintf(l[7],48,"Active Bots   %u / 10",game.botCount(draft));
-        const char *help="Y Cancel";
-        if (row>=2 && row<=5) help=row==2 ? "X Copy all   White Clear" : "X Copy to all";
-        if (bot.enabled && current!=255 && !game.activeBot(draft,slot))
-            help="Team unavailable in this mode";
-        if (row==1 && draft.selected>=8) help=moving ? "Move Bot    A Done" : "A Move Bot    Y Cancel";
-        std::snprintf(l[8],48,"%s",help);
+        menu.layout=Menu::Sets;
+        auto &page=menu.sets;
+        page={};
+        page.bots=true;
+        page.teams=teams;
+        page.custom=draft.selected>=8;
+        page.preset=botSetName(draft.selected);
+        page.focus=focus;
+        page.column=column;
+        page.slot=slot;
+        page.pending=pending!=Set;
+        page.source=pending==Selected ? source : 10;
+        page.help=pending!=Set ? "A OK    Y Cancel" : focus==Set ? "A Edit Bots" :
+                  focus==Available ? "A Select Bot" : !column ? "A Move    X Copy to all    White Clear" :
+                  page.custom ? "A Change    X Copy to all    White Clear" : "A Change    X Copy to all";
+        list.paint(page,count);
+        for (unsigned i=0;i<10;++i) {
+            if (list.first+i<count) page.available[i]=game.characterName(ids[list.first+i]);
+            const auto id=game.botId(draft,i);
+            if (id!=255) page.chosen[i]=game.characterName(id);
+            const auto &s=draft.slots[i];
+            page.attributes[i]={s.team,s.skill,bool(s.enabled),bool(game.teamMask(true)&(1u<<s.team))};
+        }
         return false;
     }
 };
+
+static_assert([] {
+    BotEditor e;
+    e.draft.selected=8;
+    auto &items=e.draft.custom[0];
+    items[0]=7;
+    items[1]=13;
+    e.draft.slots[0]={4,3,0};
+    e.pending=BotEditor::Selected;
+    e.slot=1;
+    e.cancelMove();
+    if (e.slot || e.changed || items[0]!=7 || items[1]!=13) return false;
+    e.pending=BotEditor::Selected;
+    e.slot=1;
+    e.place();
+    if (items[0]!=13 || items[1]!=7 || e.draft.slots[1].enabled) return false;
+    e.slot=2;
+    e.pending=BotEditor::Available;
+    e.ids[0]=42;
+    e.place();
+    const auto added=e.draft.slots[2];
+    if (items[2]!=42 || added.team!=4 || added.skill!=3 || !added.enabled) return false;
+    e.slot=0;
+    e.clearSlot();
+    return items[0]==7 && items[1]==42 && items[2]==255 && items[9]==255 &&
+           !e.draft.slots[0].enabled && e.draft.slots[1].enabled;
+}());
 
 // story_pageTick and the links at 0x354d28. The mission title
 // is a horizontal selector. Only the difficulty rows form a cycle.
@@ -1216,7 +1369,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         unsigned key=keys[owner];
         const bool back=key&(BackButton|B|Y);
-        if (page!=Count && page!=AudioVideo && page!=Characters && page!=SignIn && connected && !reconnecting) {
+        if (page!=Count && page!=AudioVideo && page!=Characters && page!=Weapons && page!=Bots && page!=SignIn && connected && !reconnecting) {
             unsigned feedback=page==Update ? keys[game.ports[updateSeat]] : key;
             if (page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
@@ -1416,13 +1569,13 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 continue;
             }
         } else if (page==Weapons) {
-            if (weapons.tick(game,key,menu,error)) {
+            if (weapons.tick(game,key,menu,error,sound)) {
                 rules.sync(game);
                 page=Options;
                 continue;
             }
         } else if (page==Bots) {
-            if (editor.tick(game,key,menu,error)) {
+            if (editor.tick(game,key,menu,error,sound)) {
                 rules.sync(game);
                 page=Options;
                 continue;
@@ -2741,9 +2894,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-107-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-108-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-107-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-108-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
