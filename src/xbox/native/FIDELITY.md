@@ -2340,3 +2340,22 @@ cover boundaries. Ambush and pillar detection still use separate logic.
 Verify co-op shooter attribution, projectile endpoints, blast contacts,
 visibility around cover, hearing through doors and shot timing in play.
 No performance or gameplay results from this build yet.
+
+## Build 139 - Directional input across menu transitions
+
+MenuInput used held directions after controller replacement and accumulated
+repeat ticks while a seat was playing. A movement stick could therefore
+scroll a pause tab without a new menu gesture. Clear repeat state outside
+that seat's menu and after disconnect. Seed front-end and results input
+from the previous physical sample. Require release of held directions and
+both left-stick axes within the quarter range before accepting movement
+again. Preserve fresh button presses, including Start and Back. The pause
+entry log includes heldDirections as a seat mask.
+
+Compile-time checks exercise each direction, independent ports, neutral
+and repeat boundaries, pause entry and all 16 reset subsets with extra
+buttons. Offline checks matched frontControlsTick thresholds, the 138-tick
+opening gate, 5400-tick idle timer, pump timing and manual XBE markers.
+The handoff uses the original neutral threshold as a native reconnect
+rule. Hardware shoulder mapping, dashboard return, held movement during
+pause, normal title progression and visible recoil still need live checks.

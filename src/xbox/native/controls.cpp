@@ -5,6 +5,54 @@
 
 namespace tsx {
 namespace {
+constexpr bool dashboardChord(unsigned held)
+{
+    constexpr unsigned reset=LeftTrigger|RightTrigger|BackButton|Black;
+    return (held&reset)==reset;
+}
+constexpr bool resetCheck()
+{
+    constexpr unsigned buttons[]={LeftTrigger,RightTrigger,BackButton,Black};
+    for (unsigned set=0;set<16;++set) {
+        unsigned held=White|A|StartButton;
+        for (unsigned bit=0;bit<4;++bit) if (set&(1u<<bit)) held|=buttons[bit];
+        if (dashboardChord(held)!=(set==15)) return false;
+    }
+    return true;
+}
+static_assert(resetCheck());
+
+constexpr bool menuDirectionCheck()
+{
+    for (unsigned arrow=Up;arrow<=Right;arrow<<=1) {
+        MenuInput first{},other{};
+        Pad p{};
+        if (first.read(p,0)) return false;
+        p.attached=true;
+        p.held=arrow;
+        if (first.read(p,1) || first.read(p,14) || other.read(p,14)!=arrow) return false;
+        p.held=0;
+        p.lx=.3f;
+        if (first.read(p,15) || !first.waiting) return false;
+        p.lx=.25f;
+        if (first.read(p,16) || first.waiting) return false;
+        p.held=arrow;
+        if (first.read(p,17)!=arrow || first.read(p,29) || first.read(p,30)!=arrow) return false;
+        p.held=StartButton;
+        p.pressed=StartButton;
+        p.ly=-1;
+        if (first.read(p,31,false)!=StartButton) return false;
+        p.held=p.pressed=0;
+        if (first.read(p,44)) return false;
+        p.ly=0;
+        if (first.read(p,45)) return false;
+        p.ly=-1;
+        if (first.read(p,46)!=Down) return false;
+    }
+    return true;
+}
+static_assert(menuDirectionCheck());
+
 constexpr bool menuHandoff(unsigned confirm,unsigned other)
 {
     Pad pad{};
@@ -127,8 +175,7 @@ void Controllers::poll()
         if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>8000) p.held |= RightTrigger;
         // Check a single physical pad before player remapping or scripted
         // input. Latch across the initial poll when opening a new screen.
-        constexpr unsigned reset=LeftTrigger|RightTrigger|BackButton|Black;
-        if ((p.held&reset)==reset) {
+        if (dashboardChord(p.held)) {
             silence();
             resetRequested=true;
             logStage("IGR requested on physical controller");

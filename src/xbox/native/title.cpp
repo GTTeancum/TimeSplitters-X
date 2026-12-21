@@ -1473,6 +1473,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     if (!title && game.mode>6) menu.row=1;
     const char *error=nullptr;
     pads.poll();
+    for (unsigned i=0;i<4;++i) navigation[i].read(pads.get(i),0,false);
     for (;;) {
         pads.poll();
         if (pads.dashboardRequested()) {
@@ -2342,6 +2343,8 @@ struct Results {
         logStage("round results");
         if (game.mode<=5 && game.mode!=4) for (auto &s:seats) s.tab=Scores;
         ResultInput input{};
+        for (unsigned i=0;i<game.players;++i)
+            seats[i].input.read(session.menuInput(i),0,false);
         const bool retry=ResultInput::retryPage(game.mode,roster.objectives().outcome);
         unsigned missing=0;
         for (;;) {
@@ -2982,8 +2985,13 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         if (!time.interfaceTicks && session.demoDone()) break;
         if (!time.interfaceTicks) return false;
         unsigned keys[4]{};
-        for (unsigned i=0;i<game.players;++i)
-            keys[i]=pauseInput[i].read(session.menuInput(i),pb_vbl_count());
+        const unsigned menuTick=pb_vbl_count();
+        unsigned heldDirections=0;
+        for (unsigned i=0;i<game.players;++i) {
+            const bool navigating=!pause.interrupted && ((pause.browsing|pause.finished)&(1u<<i));
+            keys[i]=pauseInput[i].read(session.menuInput(i),menuTick,navigating);
+            if (pauseInput[i].waiting) heldDirections|=1u<<i;
+        }
         const bool interrupted=roster.objectives().outcome==ObjectiveState::Playing &&
             pause.reconnect(game,session,roster);
         // Paint every paused viewport on the initiating frame. Consume
@@ -2992,8 +3000,8 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         const bool endOnEntry=entering && pause.tick(game,session,roster,keys);
         if (entering) {
             n=std::snprintf(line,sizeof line,
-                "[TS:pause-entry] seat=%u tick=%u advanced=%u queued=%u panels=%x\n",
-                session.pauseStarter()+1,time.level,time.elapsed,unsigned(session.moreTicks()),pause.browsing);
+                "[TS:pause-entry] seat=%u tick=%u advanced=%u queued=%u panels=%x heldDirections=%x\n",
+                session.pauseStarter()+1,time.level,time.elapsed,unsigned(session.moreTicks()),pause.browsing,heldDirections);
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         }
         setRunPhase("render",video.nextFrame());
@@ -3105,9 +3113,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-138-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-139-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-138-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-139-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -25,15 +25,28 @@ struct Pad {
 // Keep navigation repeat independent of the gameplay button edges.
 struct MenuInput {
     unsigned next[4]{}, active=0;
-    unsigned read(const Pad &pad,unsigned tick)
+    bool waiting=false;
+    static constexpr unsigned arrows=Up|Down|Left|Right;
+    static constexpr bool centered(const Pad &pad) {
+        return !(pad.held&arrows) && pad.lx>=-.25f && pad.lx<=.25f &&
+               pad.ly>=-.25f && pad.ly<=.25f;
+    }
+    // A disconnected port and a seat outside the menu have no repeat
+    // history. Keep Start, Back and other fresh button edges independent.
+    constexpr unsigned read(const Pad &pad,unsigned tick,bool navigating=true)
     {
-        if (!pad.attached) { active=0; return 0; }
-        unsigned directions=pad.held&(Up|Down|Left|Right);
+        const unsigned buttons=pad.pressed&~arrows;
+        if (!pad.attached || !navigating || waiting) {
+            active=0;
+            waiting=!pad.attached || !centered(pad);
+            return pad.attached ? buttons : 0;
+        }
+        unsigned directions=pad.held&arrows;
         if (pad.ly>.5f) directions|=Up;
         if (pad.ly<-.5f) directions|=Down;
         if (pad.lx<-.5f) directions|=Left;
         if (pad.lx>.5f) directions|=Right;
-        unsigned result=pad.pressed&~(Up|Down|Left|Right);
+        unsigned result=buttons;
         for (unsigned i=0;i<4;++i) {
             const unsigned bit=Up<<i;
             if ((directions&bit) && (!(active&bit) || int(tick-next[i])>=0)) {
