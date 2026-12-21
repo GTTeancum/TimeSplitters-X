@@ -132,7 +132,12 @@ struct Arcade {
         for (const auto &c:cast) if (c.id==id && botAvailable(c)) return id;
         return 255;
     }
+    static constexpr unsigned startChoices(unsigned mode,bool teams,bool useStarts,unsigned mask) {
+        return teams && useStarts && (mode==1 || mode==3) ? mask<<1 : 30;
+    }
     unsigned teamMask(bool bot) const {
+        if (custom && (mode==1 || mode==3))
+            return startChoices(mode,options[mode].teams,teamStarts,customStarts);
         if (mode==4) return bot ? 6 : 2;
         if (mode!=2 && mode!=5) return 30;
         const unsigned shift=(mode==2 ? 8 : 16)+(bot ? 4 : 0);
@@ -492,15 +497,14 @@ struct RuleEditor {
                 selected.selected=bots;
                 if (game.mode==4 && !game.botCount(selected,2)) error="Add a blue attacker bot";
                 else if (game.mode==4 && !game.botCount(selected,1)) error="Add a red defender bot";
-                else if (game.selectTeams() && game.players+game.botCount(selected)<2)
-                    error="Add a bot or another player";
-                if (error) { row=last-1; action=Stay; }
                 else if (game.custom && Arcade::missingStarts(game.mode,o.teams,game.teamStarts,game.customStarts)) {
                     error="Map needs starts for two different teams";
                     for (unsigned i=0;i<count;++i) if (list[i]==Starts) row=i;
                     logStage("MapMaker needs starts for two teams");
                     action=Stay;
-                }
+                } else if (game.selectTeams() && game.players+game.botCount(selected)<2)
+                    error="Add a bot or another player";
+                if (error && action==Characters) { row=last-1; action=Stay; }
             }
         } else if (row>=count && row<last && (key&(Left|Right))) {
             error=nullptr;
@@ -1015,7 +1019,18 @@ struct CharacterSelection {
             return select ? A : 0;
         }
     } slides[4];
-    unsigned teamChoices=0;
+    unsigned teamChoices=0,botTeams=0;
+    unsigned preferences[4]{};
+    // selectableTeam allows any legal team until the last undecided
+    // player. That player must leave an opponent in the match.
+    constexpr unsigned choicesFor(unsigned player,unsigned players) const {
+        unsigned occupied=botTeams;
+        for (unsigned i=0;i<players;++i) if (i!=player) {
+            if (seat[i].stage!=Ready) return teamChoices;
+            occupied|=1u<<seat[i].team;
+        }
+        return (occupied&(occupied-1)) ? teamChoices : teamChoices&~occupied;
+    }
     unsigned available[64]{}, count=0;
     unsigned flashStart[4]{};
     bool flashing[4]{};
@@ -1038,6 +1053,11 @@ struct CharacterSelection {
         *this=CharacterSelection{};
         teams=game.selectTeams();
         teamChoices=teams ? game.teamMask(false) : 0;
+        if (teams) {
+            const auto &bots=game.story.bots();
+            for (unsigned i=0;i<10;++i)
+                if (game.activeBot(bots,i)) botTeams|=1u<<bots.slots[i].team;
+        }
         handicaps=game.mode<=6 && game.handicaps;
         if (game.mode==8) {
             // challengechr_pageTick displays the challenge's first cast member.
@@ -1056,7 +1076,7 @@ struct CharacterSelection {
         for (unsigned i=0;i<game.players && count;++i) {
             auto &s=seat[i];
             s.index=i%count;
-            s.team=game.profiles.team(i);
+            s.team=preferences[i]=game.profiles.team(i);
             s.handicap=game.profiles.handicap(i);
             if (teams && !(teamChoices&(1u<<s.team))) s.team=Arcade::moveTeam(s.team,false,teamChoices);
             const auto id=game.profiles.character(i);
@@ -1097,10 +1117,17 @@ struct CharacterSelection {
                 if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             }
             const auto before=s.stage;
-            if (s.input(k,i==0,count,handicaps,teamChoices)) {
+            const auto choices=choicesFor(i,game.players);
+            if (teams && before!=Ready) {
+                if (before!=Team) s.team=preferences[i];
+                if (!(choices&(1u<<s.team))) s.team=Arcade::moveTeam(s.team,false,choices);
+            }
+            if (s.input(k,i==0,count,handicaps,choices)) {
                 sound.play(142);
                 return Cancel;
             }
+            if (teams && before==Team && s.stage==Ready && (choices&(choices-1)))
+                preferences[i]=s.team;
             if (before!=s.stage) feedback|=(k&back) ? Y : Right;
             else if (before!=Ready) feedback|=k&(Left|Right);
             if ((before==Character)!=(s.stage==Character)) {
@@ -1124,8 +1151,8 @@ struct CharacterSelection {
             if (before!=s.stage) {
                 char line[128];
                 const int n=std::snprintf(line,sizeof line,
-                    "[TS:select] seat=%u stage=%u char=%u team=%u handicap=%u\n",
-                    i+1,unsigned(s.stage)+2,game.cast[available[s.index]].id,s.team,s.handicap);
+                    "[TS:select] seat=%u stage=%u char=%u team=%u handicap=%u choices=%x botTeams=%x\n",
+                    i+1,unsigned(s.stage)+2,game.cast[available[s.index]].id,s.team,s.handicap,choices,botTeams);
                 if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             }
         }
@@ -1180,7 +1207,7 @@ struct CharacterSelection {
                 game.handicap[i]=seat[i].handicap;
             }
             if (!game.profiles.rememberCharacters(game.character,game.handicap,
-                    (teamChoices&(teamChoices-1)) ? game.team : nullptr,game.players))
+                    teams ? preferences : nullptr,game.players))
                 logStage("character preferences unsaved");
             return Launch;
         }
@@ -1192,6 +1219,28 @@ struct CharacterSelection {
 
 static_assert([] {
     using C=CharacterSelection;
+    C match{};
+    match.teamChoices=10; // Red and yellow have starts.
+    match.botTeams=2;
+    if (match.choicesFor(0,1)!=8 || match.choicesFor(0,2)!=10) return false;
+    match.botTeams=0;
+    match.seat[0].stage=C::Ready;
+    if (match.choicesFor(1,2)!=8 || match.choicesFor(1,3)!=10) return false;
+    match.seat[1].stage=C::Ready;
+    match.seat[1].team=3;
+    if (match.choicesFor(2,3)!=10 || match.choicesFor(0,2)!=2) return false;
+    for (unsigned mask=0;mask<16;++mask) {
+        if (Arcade::startChoices(1,true,true,mask)!=mask*2 ||
+            Arcade::startChoices(3,true,true,mask)!=mask*2 ||
+            Arcade::startChoices(3,false,true,mask)!=30 ||
+            Arcade::startChoices(1,true,false,mask)!=30) return false;
+        match.teamChoices=30;
+        match.botTeams=mask*2;
+        for (unsigned t=1;t<=4;++t) {
+            const unsigned bit=1u<<t;
+            if (bool(match.choicesFor(0,1)&bit)==(match.botTeams==bit)) return false;
+        }
+    }
     C::Carousel a{},b{};
     C::Seat one{},two{};
     a.update(~9u,Right,Right,one,3);
@@ -3248,9 +3297,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-145-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-146-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-145-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-146-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

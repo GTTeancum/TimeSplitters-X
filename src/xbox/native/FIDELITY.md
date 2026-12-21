@@ -2488,3 +2488,22 @@ The manual XBE compiled with checks for 384 team, mode and mask cases,
 direction changes, tick rollover and bounds. Offline checks found the
 warning and diagnostics in the XBE. Verify warning layout, held input,
 team assignment and spawn positions in play. No game launch or FPS claim.
+
+## Build 146 - Opposing teams
+
+checkAllowedTeams (0x2353e8) and countBots (0x235590) filter the roster
+by allowed starts. Custom team Deathmatch and BagTag now use the same
+start mask for player selection, bot availability and match setup when
+team starts are enabled. Capture and Knockout still need matching bases.
+
+selectableTeam (0x235608) and onlyoneselectableteam (0x235710) require
+opposition when the last player chooses. Native selection uses active
+bots and ready seats, recalculates after a player backs out, and skips
+the picker for a forced choice without saving that assignment. The
+selection log records available teams and active bot teams.
+
+Manual XBE compile-time checks cover masks and seat transitions. The
+offline model checked 2,989 last-seat cases and the staged catalogue
+covered all 18 arenas. Pending in play are simultaneous team browsing
+(the native code treats browsing as undecided), cancellation, profile
+persistence, spawns and objective behavior. No runtime measurements.
