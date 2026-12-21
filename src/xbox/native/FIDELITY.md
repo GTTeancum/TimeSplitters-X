@@ -1692,3 +1692,20 @@ magazines, previous reserve, rank ties and bots. Offline checks matched
 all 32 weapon names to the supplied image and verified the paired IDs
 and manual XBE. Live switching, HUD placement, sound and split-screen
 ownership remain unverified. No emulator or console session ran.
+
+## Build 107 Arcade Options
+
+The scrolling list hid rules and required opening separate editors for
+preset changes. The original tables at 0x354078 and 0x354118 define
+the three fixed actions and 37 fields across six modes. The initial
+selection at 0x3545b8 is GO! The native page now shows all fields,
+skips disabled team settings and omits both sets in Last Stand.
+Left and Right cycle available presets. A opens the selected editor.
+GO! or Start checks the roster before character selection. The options
+log records the selections, destination and save status.
+
+The manual XBE compiled. Offline checks matched the field and action
+IDs, initial cursor, preset labels and font widths against supplied
+data. Positions are approximate. Detailed editors still use generic
+lists. Controller navigation, saves, audio, transitions and rendered
+appearance await the integrated first pass.

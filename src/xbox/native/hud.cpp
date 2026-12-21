@@ -1032,6 +1032,25 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (m.difficulties&(1u<<(m.row-2))) b.text(1,"A Select",256,174,1);
         if (m.rows>5) b.text(1,m.labels[5],464,174,1);
         if (m.labels[9][0]) b.text(1,m.labels[9],320,194,1);
+    } else if (m.layout==Menu::Options) {
+        // arcadeoptions_pageTick builds the mode fields above the two
+        // set selectors and GO. Last Stand omits both selectors.
+        b.text(0,m.labels[0],320,31,1);
+        const int first=51+(12-int(m.rows))*5;
+        for (unsigned i=0;i<m.rows;++i) {
+            const auto &option=m.options[i];
+            const int y=first+int(i)*10;
+            if (m.row==i) highlight(320,y,288,10);
+            b.text(1,option.name,80,y,0);
+            b.text(1,option.value,540,y,2);
+            if (!option.enabled) b.rect(72,y,496,10,0x48000000,0x48000000);
+            if (m.row==i) selectors(y-3);
+        }
+        if (m.row==m.rows) highlight(320,173,256,17);
+        b.text(0,"GO!",320,174,1);
+        b.text(1,"Y Back",100,196,1);
+        b.text(1,m.labels[1],450,196,1);
+        if (m.labels[2][0]) b.text(1,m.labels[2],320,208,1);
     } else if (m.layout==Menu::Arcade) {
         selectors(64);
         b.text(0,m.labels[0],320,66,1);

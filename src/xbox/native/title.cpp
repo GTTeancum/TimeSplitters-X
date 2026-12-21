@@ -377,6 +377,20 @@ struct FrontSound {
     }
 };
 
+constexpr const char *weaponSetName(unsigned id)
+{
+    constexpr const char *names[]{"Custom","Default","Retro","Heat","Plasma","Handguns",
+                                  "Remote Mines","Proximity Mines","Timed Mines","Bricks"};
+    return names[id];
+}
+constexpr const char *botSetName(unsigned id)
+{
+    constexpr const char *names[]{"Default","Period Horror","Usual Suspects","Space Opera",
+                                  "Horror Shocker","Law and Order","The Living Dead","TimeSplitters",
+                                  "Custom 1","Custom 2","Custom 3"};
+    return names[id];
+}
+
 struct RuleEditor {
     enum Field { End, Time, Score, Method, Carrier, Teams, Starts, Friendly, Armed, Radar, OneShot, Handicap };
     static constexpr Field fields[7][11]={
@@ -385,15 +399,30 @@ struct RuleEditor {
         {Score,Method,Time,Teams,Starts,Friendly,Armed,Radar,OneShot,Handicap},
         {Friendly,Armed,Radar,Handicap}, {Score,Time,Friendly,Armed,Radar,Handicap}, {Friendly,Radar,Handicap}
     };
-    unsigned row=0;
+    unsigned row=0, weapon=0, bots=0;
     bool armed=false;
+    unsigned fieldsFor(unsigned mode) const {
+        unsigned count=0;
+        while (fields[mode][count]!=End) ++count;
+        return count;
+    }
+    void sync(const Arcade &game) {
+        const auto settings=game.weaponSettings();
+        armed=settings.armed;
+        weapon=settings.selected;
+        bots=game.story.bots().selected;
+        if (!game.setAvailable(bots)) bots=0;
+    }
+    void open(const Arcade &game) {
+        sync(game);
+        row=fieldsFor(game.mode)+(game.mode==6 ? 0 : 2);
+    }
     enum Action { Stay, Return, Weapons, Bots, Characters };
     Action tick(Arcade &game,unsigned key,Menu &menu,const char *&error) {
         auto &o=game.options[game.mode];
         const auto *list=fields[game.mode];
         auto enabled=[&](Field f) { return o.teams || (f!=Starts && f!=Friendly); };
-        unsigned count=0;
-        while (list[count]!=End) ++count;
+        const unsigned count=fieldsFor(game.mode);
         const unsigned last=count+(game.mode==6 ? 0 : 2);
         Action action=Stay;
         if (key&(BackButton|B|Y)) action=Return;
@@ -401,27 +430,49 @@ struct RuleEditor {
             error=nullptr;
             do { row=(row+((key&Up) ? last : 1))%(last+1); }
             while (row<count && !enabled(list[row]));
-        } else if (row>=count && (key&A)) {
+        } else if ((row>=count && (key&A)) || (key&StartButton)) {
             error=nullptr;
-            action=row==last ? Characters : row==count ? Weapons : Bots;
+            action=row==last || row<count || !(key&A) ? Characters : row==count ? Weapons : Bots;
             if (action==Characters) {
-                const auto &bots=game.story.bots();
-                if (game.mode==4 && !game.botCount(bots,2)) error="Add a blue attacker bot";
-                else if (game.mode==4 && !game.botCount(bots,1)) error="Add a red defender bot";
-                else if (game.selectTeams() && game.players+game.botCount(bots)<2)
+                auto selected=game.story.bots();
+                selected.selected=bots;
+                if (game.mode==4 && !game.botCount(selected,2)) error="Add a blue attacker bot";
+                else if (game.mode==4 && !game.botCount(selected,1)) error="Add a red defender bot";
+                else if (game.selectTeams() && game.players+game.botCount(selected)<2)
                     error="Add a bot or another player";
                 if (error) { row=last-1; action=Stay; }
             }
+        } else if (row>=count && row<last && (key&(Left|Right))) {
+            error=nullptr;
+            if (row==count) {
+                const unsigned n=game.story.challengePassed(game.brickChallenge) ? 10 : 9;
+                weapon=(weapon+((key&Left) ? n-1 : 1))%n;
+            } else {
+                do { bots=(bots+((key&Left) ? 10 : 1))%11; }
+                while (!game.setAvailable(bots));
+            }
         }
         if (action!=Stay) {
+            // Commit once on departure, including before either detailed
+            // editor opens. Keep unavailable saved presets until changed.
+            bool saved=true;
             auto settings=game.story.weapons();
-            if (settings.armed!=armed) {
+            if (settings.armed!=armed || game.weaponSettings().selected!=weapon) {
                 settings.armed=armed;
-                if (!game.story.saveWeapons(settings)) {
-                    error="Options unsaved";
-                    logStage("arcade options unsaved");
-                }
+                if (game.weaponSettings().selected!=weapon) settings.selected=weapon;
+                saved=game.story.saveWeapons(settings);
             }
+            auto selected=game.story.bots();
+            if ((game.setAvailable(selected.selected) ? selected.selected : 0)!=bots) {
+                selected.selected=bots;
+                if (!game.story.saveBots(selected)) saved=false;
+            }
+            if (!saved) error="Options unsaved";
+            char report[112];
+            const int n=std::snprintf(report,sizeof report,
+                "[TS:options] mode=%u row=%u weapons=%u bots=%u action=%u saved=%u\n",
+                game.mode,row,weapon,bots,unsigned(action),unsigned(saved));
+            if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
             return action;
         }
         bool *values[]={nullptr,nullptr,nullptr,&o.killsOnly,&game.carrierCanShoot,&o.teams,
@@ -439,32 +490,38 @@ struct RuleEditor {
                 else if (limit<maxValue) ++limit;
             }
         }
-        // Keep the active setting visible with room for navigation and errors.
-        const unsigned top=last<8 || row<4 ? 0 : std::min(row-3,last-7);
-        const unsigned visible=std::min(8u,last+1);
-        menu.row=row-top+1;
-        menu.rows=visible+2;
-        std::snprintf(menu.labels[0],48,"%s Options",game.modeName(game.mode));
-        for (unsigned i=top;i<top+visible;++i) {
-            auto &line=menu.labels[1+i-top];
-            if (i>=count) {
-                if (i==last) std::snprintf(line,48,"Select Characters");
-                else if (i==count) std::snprintf(line,48,"Setup Weapons");
-                else std::snprintf(line,48,"Setup Bots    %u",game.botCount(game.story.bots()));
-                continue;
-            }
+        menu.layout=Menu::Options;
+        menu.previous=menu.next=true;
+        menu.row=row;
+        menu.rows=last;
+        std::snprintf(menu.labels[0],48,"%s",game.modeName(game.mode));
+        for (unsigned i=0;i<count;++i) {
             const auto f=list[i];
+            auto &option=menu.options[i];
+            option.name=names[f];
+            option.enabled=enabled(f);
             if (!values[f]) {
                 const auto limit=f==Time ? o.minutes : o.score;
-                if (limit) std::snprintf(line,48,"%s   %u%s",names[f],limit,f==Time ? " min" : "");
-                else std::snprintf(line,48,"%s   None",names[f]);
+                if (limit) std::snprintf(option.value,24,"%u %s",limit,f==Time ? "mins" : "points");
+                else std::snprintf(option.value,24,"None");
             } else {
                 const char *value=f==Method ? (o.killsOnly ? "Kills" : "Kills - Losses") :
-                                  !enabled(f) ? "-" : *values[f] ? "Yes" : "No";
-                std::snprintf(line,48,"%s   %s",names[f],value);
+                                  *values[f] ? "Yes" : "No";
+                std::snprintf(option.value,24,"%s",value);
             }
         }
-        std::snprintf(menu.labels[visible+1],48,"%s",error ? error : "A Select    Y Back");
+        if (count<last) {
+            auto &guns=menu.options[count];
+            auto &opponents=menu.options[count+1];
+            guns.name="Weapon Set";
+            opponents.name="Bot Set";
+            guns.enabled=opponents.enabled=true;
+            std::snprintf(guns.value,24,"%s",weaponSetName(weapon));
+            std::snprintf(opponents.value,24,"%s",botSetName(bots));
+        }
+        std::snprintf(menu.labels[1],48,"%s",row==last ? "A Select" :
+                      row>=count ? "Left / Right    A Edit" : "Left / Right   Change");
+        std::snprintf(menu.labels[2],48,"%s",error ? error : "");
         return Stay;
     }
 };
@@ -503,8 +560,7 @@ struct WeaponEditor {
         auto &l=menu.labels;
         menu.row=row;
         menu.rows=10;
-        if (draft.selected) std::snprintf(l[0],48,"Preset Weapons   %u",unsigned(draft.selected));
-        else std::snprintf(l[0],48,"Custom Weapons");
+        std::snprintf(l[0],48,"Weapon Set   %s",weaponSetName(draft.selected));
         if (!draft.selected) std::snprintf(l[1],48,"< %s >",game.weaponNames[candidate-1]);
         else std::snprintf(l[1],48,"Selected Weapons");
         const auto *items=game.weapons(draft);
@@ -597,8 +653,7 @@ struct BotEditor {
         auto &l=menu.labels;
         menu.row=row;
         menu.rows=9;
-        std::snprintf(l[0],48,draft.selected<8 ? "Preset Bots   %u" : "Custom Bots   %u",
-                      draft.selected<8 ? draft.selected+1u : draft.selected-7u);
+        std::snprintf(l[0],48,"Bot Set   %s",botSetName(draft.selected));
         std::snprintf(l[1],48,"Bot   %u / 10",slot+1);
         std::snprintf(l[2],48,"%s",current==255 ? "None" : game.characterName(current));
         constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
@@ -1171,7 +1226,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 feedback&=~StartButton;
                 if (!back && ((page==Type && (key&A)) ||
                     (page==Setup && (game.mode==7 || (key&(A|X)))) ||
-                    (page==Options && (key&A)))) feedback=0;
+                    (page==Options && (key&(A|StartButton|Left|Right))))) feedback=0;
             }
             sound.input(feedback);
         }
@@ -1346,7 +1401,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             game.profiles.draw(menu,game.players);
         } else if (page==Options) {
             const auto action=rules.tick(game,key,menu,error);
-            if (action==RuleEditor::Stay && (key&A))
+            if (action==RuleEditor::Stay && (key&(A|StartButton|Left|Right)))
                 sound.play(error ? 142 : (key&(Up|Down)) ? 140 : 141);
             if (action!=RuleEditor::Stay) {
                 if (action!=RuleEditor::Return) sound.play(143);
@@ -1362,12 +1417,13 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
         } else if (page==Weapons) {
             if (weapons.tick(game,key,menu,error)) {
-                rules.armed=game.story.weapons().armed;
+                rules.sync(game);
                 page=Options;
                 continue;
             }
         } else if (page==Bots) {
             if (editor.tick(game,key,menu,error)) {
+                rules.sync(game);
                 page=Options;
                 continue;
             }
@@ -1638,7 +1694,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     sound.play(143);
                     game.mode=modes[arenaRow];
                     error=nullptr;
-                    rules={0,bool(game.story.weapons().armed)};
+                    rules.open(game);
                     page=Options;
                     char report[112];
                     const int n=std::snprintf(report,sizeof report,
@@ -2685,9 +2741,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-106-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-107-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-106-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-107-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
