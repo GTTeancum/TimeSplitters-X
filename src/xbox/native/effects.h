@@ -39,6 +39,7 @@ private:
     struct Trail {
         Puff *samples;
         unsigned serial, style, age, count;
+        Point origin{};
     };
     static constexpr unsigned trailLimit=100;
     std::unique_ptr<Trail[]> trails;
@@ -51,7 +52,7 @@ private:
     static_assert(trailLimit<256 && sampleLimit<=255 && spanLimit<=65535);
     struct List {
         float zoom;
-        unsigned count, transparent;
+        unsigned count, transparent, explosions;
         uint16_t indices[spanLimit];
     };
     struct Frame {
@@ -63,7 +64,7 @@ private:
     unsigned viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
-    static constexpr unsigned ember=5, impact=6;
+    static constexpr unsigned ember=5, impact=6, planet=7;
     Trail &newTrail(unsigned style);
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
@@ -114,12 +115,14 @@ public:
         unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
         unsigned linePackets, lineCopies, lineCulled, streakWords;
         unsigned embers, impacts, impactSprites, impactViews;
+        unsigned planetGroups,planetSprites,planetViews;
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
     bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
     void gunSparks(unsigned slot,Point center,Point movement);
+    void planetCloud(Point origin,bool reverse,Random &random);
     void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);

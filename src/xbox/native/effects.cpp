@@ -145,6 +145,24 @@ Effects::Trail &Effects::newTrail(unsigned style)
     return t;
 }
 
+void Effects::planetCloud(Point origin,bool reverse,Random &random)
+{
+    auto &t=newTrail(planet);
+    t.origin=origin;
+    t.origin.y+=.9f;
+    t.count=20/period;
+    auto unit=[&]() { return float(random.next())*0x1p-32f; };
+    for (unsigned i=0;i<t.count;++i) {
+        auto &p=t.samples[i];
+        p={};
+        p.spin=reverse ? -1.f : 1.f;
+        p.center={origin.x+13*(2*unit()-1),t.origin.y+14*unit(),origin.z+13*(2*unit()-1)};
+    }
+    puffCount+=t.count;
+    ++stats.planetGroups;
+    stats.planetSprites+=t.count;
+}
+
 void Effects::impactSmoke(Point center,Random &random)
 {
     auto &t=newTrail(impact);
@@ -197,10 +215,21 @@ void Effects::advanceSmoke(unsigned ticks)
         const auto slot=order[i];
         auto &t=trails[slot];
         t.age+=ticks;
-        const unsigned lifetime=t.style==ember ? 42u : t.style==impact ? 120u : 330u;
+        const unsigned lifetime=t.style==planet ? 138u : t.style==ember ? 42u : t.style==impact ? 120u : 330u;
         if (t.age<lifetime) {
             if (t.style==ember)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
+            if (t.style==planet) {
+                // Apply the original incremental scale and yaw once per game update.
+                const float dt=ticks/60.f,angle=t.samples[0].spin*6.28318530718f*dt;
+                const float c=std::cos(angle)*(1-2.4f*dt),s=std::sin(angle)*(1-2.4f*dt);
+                for (unsigned j=0;j<t.count;++j) {
+                    auto &p=t.samples[j].center;
+                    const float x=p.x-t.origin.x,z=p.z-t.origin.z;
+                    p={t.origin.x+c*x+s*z,t.origin.y+(p.y-t.origin.y)*(1-1.2f*dt),
+                       t.origin.z+c*z-s*x};
+                }
+            }
             order[keep++]=slot;
         } else {
             puffCount-=t.count;
@@ -216,7 +245,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     if (players!=viewCount) { viewCount=0; return; }
     for (unsigned v=0;v<players;++v) {
         auto &list=frame->lists[v];
-        list.count=list.transparent=0;
+        list.count=list.transparent=list.explosions=0;
         list.zoom=60/views[v].fov;
     }
     particleCode=worldCode={};
@@ -259,6 +288,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         auto &t=trails[slot];
+        if (t.style==planet) continue;
         // The age offset depends on the current trail length. Keep only
         // simulation state between frames, including across a pause.
         const bool star=t.style==ember;
@@ -291,6 +321,16 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         }
     }
     for (unsigned v=0;v<players;++v) frame->lists[v].transparent=frame->lists[v].count;
+    // Manual planet particles share smoke projection but use additive blending.
+    for (unsigned i=0;i<trailCount;++i) {
+        const unsigned slot=order[i];
+        const auto &t=trails[slot];
+        if (t.style!=planet || !t.age) continue;
+        for (unsigned first=0;first<t.count;first+=spanLength)
+            select(slot,first,std::min(spanLength,t.count-first),
+                   [&](unsigned j) { return t.samples[j].center; });
+    }
+    for (unsigned v=0;v<players;++v) frame->lists[v].explosions=frame->lists[v].count;
     unsigned liveCount=0;
     for (unsigned i=0;i<active;++i) {
         const auto &g=groups[i];
@@ -598,10 +638,11 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
     for (unsigned i=0;i<list.count;++i) {
         const bool smoke=i<list.transparent;
         auto &span=frame->spans[list.indices[i]];
-        const auto binding=smoke ? (trails[span.trail].style==ember ? starBinding : smokeBinding)
+        const bool manual=!smoke && i<list.explosions;
+        const auto binding=manual ? streakBindings[3] : smoke ? (trails[span.trail].style==ember ? starBinding : smokeBinding)
                                  : sparkBinding;
-        const bool layout=!i || i==list.transparent;
-        if (layout && !Geometry::particlePass(out,list.zoom,smoke)) return false;
+        const bool layout=!i || i==list.transparent || i==list.explosions;
+        if (layout && !Geometry::particlePass(out,list.zoom,smoke || manual)) return false;
         if (layout || state.binding.value!=binding.value) {
             if (!out.reserve(ResidentState::maxWords) ||
                 !state.bind(out,*materials,binding,
@@ -614,7 +655,15 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const unsigned words=batch.packetWords(count);
         if (!out.reserve(words+3)) return false;
         const bool replay=out.canReplay(span.packet,words);
-        if (!replay && smoke) {
+        if (!replay && manual) {
+            const auto &t=trails[span.trail];
+            const float fade=std::min(1.f,std::min(t.age/3.f,(138-t.age)/102.f));
+            for (unsigned j=0;j<count;++j) {
+                const auto p=t.samples[span.first+j].center;
+                batch.put(j,p.x,p.y,p.z,1,0,0xffffff);
+                shapes[j]={60,1+t.age/60.f,40*fade,1};
+            }
+        } else if (!replay && smoke) {
             const auto &trail=trails[span.trail];
             for (unsigned j=0;j<count;++j) {
                 const auto &s=trail.samples[span.first+j];
@@ -651,6 +700,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         ++stats.batches;
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
+        if (manual) stats.planetViews+=count;
         if (smoke) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }

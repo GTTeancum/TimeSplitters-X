@@ -284,7 +284,12 @@ void Roster::emitSpawn(unsigned slot,unsigned type)
     switch (type) {
     case 0: add(304+color,0,90,1.2f); break;
     case 1: case 2:
-        for (unsigned i=1;i<=3;++i) add(294,18*i,102,0);
+        for (unsigned i=1;i<=3;++i) {
+            add(294,18*i,102,0);
+            // Only the first variant creates manual groups. The delay applies
+            // to the column mesh, while the particle clock starts immediately.
+            if (type==1) effects.planetCloud(a.feet,i==2,random);
+        }
         break;
     case 3:
         for (unsigned i=0;i<4;++i) add(296+color,0,102,1.f,90*i);

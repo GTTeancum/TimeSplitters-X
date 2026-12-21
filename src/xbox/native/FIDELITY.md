@@ -2087,3 +2087,19 @@ the source gradient table, fade constants and diagnostic marker. No game
 was launched. Verify the negative part of the alpha cycle, blending,
 split-screen replay and cost in motion. The glow, surrounding particles
 and exact random sequence remain open.
+
+## Build 126 planet spawn particles
+
+Arrival style 1 now creates three manual particle groups interleaved with
+the gradient choices. Style 2 keeps the columns alone. The native pool
+uses the original player-scaled count, scatter, alternating rotation,
+contraction, growth and 138-tick fade clock. Its additive glow draws
+share world positions and packets between cameras. The planet diagnostic
+counts groups, sprites and submitted sprite views.
+
+The Xbox build and offline comparisons covered manual definition 9, the
+glow texture, spin directions, fade and size constants and log marker.
+No runtime evidence yet for depth, rotation, occlusion, frame pacing or
+random sequence parity. Model 295 is a separate empty anchor whose
+visible contribution remains unconfirmed. Other arrival styles still
+need their own particle behavior.
