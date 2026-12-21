@@ -392,10 +392,13 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
         foreground.peakKick[hand]=std::max(foreground.peakKick[hand],pose.kick);
         foreground.peakLift[hand]=std::max(foreground.peakLift[hand],-pose.pitch);
         if (flash) {
-            if (a.action.flashes&(1u<<hand)) {
+            if (a.action.muzzle.visible(time.level,time.elapsed)&(1u<<hand)) {
                 muzzle[hand]=poseCount;
                 poses[poseCount++]=pivotPose(poses[hand],weapon.muzzle,2,r.flashAngle,0);
                 foreground.flashedViews|=1u<<slot;
+                const unsigned bit=1u<<(slot*2+hand);
+                foreground.currentHands|=bit;
+                foreground.repeatedHands+=bool(foreground.previousHands&bit);
                 ++foreground.flashes;
                 foreground.rotatedFlashes+=r.flashAngle!=0;
                 foreground.opaqueFlashes+=opaque;

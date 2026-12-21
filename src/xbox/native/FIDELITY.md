@@ -1623,3 +1623,26 @@ Offline checks covered the original dispatch, input clearing, manual
 XBE hints and diagnostics. The initial tab in solo play, live controller
 routing, reconnects, saves, reset, audio and frame times need verification.
 Neither emulator nor console was launched.
+
+## Build 104 muzzle lifetime
+
+gunUpdate clears first-person and carried visibility at 0x2923b8 and
+0x2923d4. playerFireShots and chrMuzzleFlash set the visibility bits on
+release. The native renderer used a mask accumulated over the presented
+frame. A shot early in catch-up could therefore appear with a later
+hand pose. A paused frame retained the last mask indefinitely.
+
+Native releases now stamp both hands with the simulation tick. First-person
+and carried draws consume only the final tick and suppress muzzle geometry
+when paused. A release on a skipped simulation tick can go unseen. The
+muzzle log counts local release pulses before the last catch-up tick and
+same-hand flashes on consecutive draws. Those counters do not detect stale
+pixels or guarantee a visible shot. Recoil and rumble timing are unchanged.
+
+Compile-time checks covered paired fire, a hand change, paused and skipped
+ticks, and throwables. Offline checks compared all 32 choices across 31
+catalogs with the installed mesh archive. Each contained 24 translucent
+first-person muzzle choices, one opaque and 24 carried models with flash
+children. The manual build passed. The cause of the earlier capture is
+still unconfirmed. Inspect actual shot sequences, pause, switching and
+split-screen output at both resolutions. No console or emulator ran.

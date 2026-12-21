@@ -405,7 +405,7 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
             current=target;
             return !current;
         }
-        state.flashes&=~(1u<<side);
+        state.muzzle.hide(side);
         if (current) {
             if (!target && inv.bag!=~0u) ++actions.bagLower;
             change={WeaponChange::Lower};
@@ -586,7 +586,7 @@ void Roster::act(unsigned slot)
         for (auto &motion:state.reload) motion={};
         state.needsCycle=false;
         for (auto &hand:state.recoil) hand={};
-        state.flashes=0;
+        state.muzzle={};
         state.age[0] = state.age[1] = 65535;
     }
     if (gear.primary>=0) a.pose.strike={};
@@ -792,7 +792,7 @@ void Roster::act(unsigned slot)
         stock -= rule.cost;
     state.hand = (hand+1)%hands;
     if (!player) {
-        if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
+        state.muzzle.fire(time.level,hand,rule.kind);
         emit(slot,p,dir,rule,alternate,false);
         return;
     }
@@ -856,7 +856,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
         state.change[hand]={WeaponChange::Stow};
         ++actions.stows;
     } else if (gear.capacity==-1) state.needsCycle=true;
-    if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
+    state.muzzle.fire(time.level,hand,rule.kind);
     const auto &view=map.viewModel(choice);
     if (view.flashPart && gear.primary!=4) {
         auto &random=session.sequence();

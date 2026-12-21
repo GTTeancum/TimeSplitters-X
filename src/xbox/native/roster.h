@@ -204,6 +204,21 @@ struct TntFuse {
         return None;
     }
 };
+// Both camera-space and carried weapons read the same release event.
+// A presentation can cover multiple simulation ticks or none at all.
+struct MuzzlePulse {
+    unsigned tick=0, hands=0;
+    constexpr void fire(unsigned now,unsigned side,unsigned kind) {
+        if (ActionRule::thrown(kind) || ActionRule::attached(kind)) return;
+        if (tick!=now) hands=0;
+        tick=now;
+        hands|=1u<<side;
+    }
+    constexpr void hide(unsigned side) { hands&=~(1u<<side); }
+    constexpr unsigned visible(unsigned now,unsigned elapsed) const {
+        return elapsed && tick==now ? hands : 0;
+    }
+};
 struct ActionState {
     WeaponChange change[2]{};
     ReloadMotion reload[2]{};
@@ -214,7 +229,7 @@ struct ActionState {
     unsigned selected = 0, target = ~0u, reaction = 0;
     unsigned age[2]{}, hand = 0;
     HandRecoil recoil[2]{};
-    unsigned flashes=0;
+    MuzzlePulse muzzle{};
     bool aiming = false;
 };
 
@@ -337,6 +352,7 @@ class Roster {
     struct Foreground {
         unsigned carried=0, pairedActors=0, clearPixels=0;
         unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
+        unsigned skippedMuzzles=0, previousHands=0, currentHands=0, repeatedHands=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
         RecoilPose recoil[4][2]{};

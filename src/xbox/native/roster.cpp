@@ -434,8 +434,9 @@ void Roster::report() const
         foreground.primed,foreground.released,foreground.expired,foreground.quick);
     if (fuseLength>0 && unsigned(fuseLength)<sizeof line) xboxLogWrite(line,unsigned(fuseLength));
     const int muzzleLength=std::snprintf(line,sizeof line,
-        "[TS:muzzle] opaque=%u rotated=%u hiddenChambers=%u\n",
-        foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden);
+        "[TS:muzzle] opaque=%u rotated=%u hiddenChambers=%u skippedPulses=%u consecutiveHands=%u\n",
+        foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden,
+        foreground.skippedMuzzles,foreground.repeatedHands);
     if (muzzleLength>0 && unsigned(muzzleLength)<sizeof line) xboxLogWrite(line,unsigned(muzzleLength));
     const int timingLength=std::snprintf(line,sizeof line,
         "[TS:windup] started=%u right=%u left=%u late=%u\n",
@@ -768,6 +769,22 @@ bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, voi
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }
 
+constexpr bool checkMuzzlePulses()
+{
+    MuzzlePulse p{};
+    p.fire(10,0,2);
+    if (p.visible(10,1)!=1 || p.visible(10,0) || p.visible(11,2)) return false;
+    p.fire(11,1,3);
+    if (p.visible(11,2)!=2) return false;
+    p.fire(11,0,2);
+    if (p.visible(11,1)!=3) return false;
+    p.hide(0);
+    if (p.visible(11,1)!=2) return false;
+    for (unsigned kind=14;kind<=19;++kind) p.fire(12,0,kind);
+    return !p.visible(12,1);
+}
+static_assert(checkMuzzlePulses());
+
 bool Roster::simulateTick()
 {
     if (time.elapsed) {
@@ -841,15 +858,19 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     if (!count || extraCount>extraCapacity || (extraCount && !extra)) return false;
     // Complete all interactions in tick order. Only the last state needs
     // camera visibility, ambient queries, GPU submission and HUD painting.
-    foreground.flashedViews=0;
+    foreground.previousHands=foreground.currentHands;
+    foreground.currentHands=foreground.flashedViews=0;
     unsigned advanced=0;
     float impacts[4]{},shots[4]{};
-    if (time.elapsed) for (unsigned i=0;i<count;++i) actors[i].action.flashes=0;
     for (;;) {
         if (!simulateTick()) return false;
         // Preserve a short pulse across catch-up ticks. Submit once per pad.
         if (time.elapsed) for (unsigned i=0;i<local;++i) {
             auto &a=actors[i];
+            if (session.moreTicks()) {
+                const unsigned pulse=a.action.muzzle.visible(time.level,time.elapsed);
+                foreground.skippedMuzzles+=(pulse&1)+(pulse>>1);
+            }
             if (!a.active || objective.outcome!=ObjectiveState::Playing || !session.input(i).attached) {
                 impacts[i]=shots[i]=a.impact=0;
                 for (auto &hand:a.action.recoil) hand.motor=0;
@@ -909,7 +930,8 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             item.layers[h]=world.modelLayers(id);
             if (!item.mesh[h] || !item.layers[h] || *item.mesh[h]->shapeCount()) return false;
         }
-        item.flashes=(i<local || a.action.selected==visible) ? a.action.flashes>>item.first : 0;
+        item.flashes=(i<local || a.action.selected==visible) ?
+            a.action.muzzle.visible(time.level,time.elapsed)>>item.first : 0;
         body.carried=&item;
         ++foreground.carried;
         foreground.pairedActors+=item.count==2;
