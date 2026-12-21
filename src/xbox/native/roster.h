@@ -546,7 +546,7 @@ public:
     void itemNotice(const ItemEvent &event,const char (*weaponNames)[24]);
     void namePlayer(unsigned i,const char *name) { if (i<4) playerNames[i]=name; }
     void nameCharacter(unsigned id,const char *name) { if (id<80) characterNames[id]=name; }
-    FrameTime begin();
+    FrameTime begin(unsigned waiting=0);
     uint32_t levelTicks() const { return time.level; }
     uint32_t completionTick() const { return roundEndTick; }
     int challengeScore() const { return challengeValue; }

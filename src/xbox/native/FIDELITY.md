@@ -1863,3 +1863,23 @@ The manual XBE compiled. Offline checks compared all 64 rows and
 including all 16 missing exits. The installer check passed with the
 regenerated directory. Actual pose transitions, accessories, lighting
 and sound remain unverified. No runtime measurements were taken.
+
+## Build 115 pause entry before gameplay input
+
+lvTickPlayer routes a fresh Start press to ingamemenuPause at 0x226668.
+The port previously waited until after rendering to handle the press,
+allowing a whole batch of up to five simulation ticks with the same
+input. Session now resolves the first eligible seat before scheduling
+ticks. Disconnects take precedence. A personal page or a Story waiting
+page keeps its own Start edge. Title recordings retain their own exit
+path. The menu consumes simultaneous edges once and prepares all panels
+before submitting the first paused frame.
+
+[TS:pause-entry] reports the seat, level tick, elapsed simulation ticks,
+queued work and browsing mask. Expect zero advanced and queued on entry.
+The manual build compiled with 1,024 combinations of player count, occupied
+seats and Start edges checked at compile time. Offline checks covered
+original dispatch, source ordering and the XBE diagnostic. Confirm in
+play that firing and movement stop on Start, existing panels survive,
+disconnect recovery works and held buttons stay suppressed on resume.
+No runtime measurements were taken.

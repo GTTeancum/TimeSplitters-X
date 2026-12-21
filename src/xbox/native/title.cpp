@@ -2308,17 +2308,19 @@ static_assert(pauseSeats(1,3,Y|A|Right,false)==1 &&
               pauseSeats(8,3,StartButton,false)==0 &&
               pauseSeats(pauseSeats(1,0,StartButton,false),2,StartButton,false)==4);
 
-// A Start edge inside a personal page belongs to that page. Only a
-// participant still in gameplay can start a global pause.
-constexpr unsigned pauseInitiator(unsigned players,unsigned occupied,const unsigned *keys)
-{
-    for (unsigned i=0;i<players;++i)
-        if (!(occupied&(1u<<i)) && (keys[i]&StartButton)) return i;
-    return players;
-}
 constexpr bool personalMenuChecks()
 {
     constexpr unsigned keys[]{StartButton,BackButton,StartButton,0};
+    for (unsigned count=1;count<=4;++count)
+        for (unsigned mask=0;mask<16;++mask) for (unsigned starts=0;starts<16;++starts) {
+            unsigned edges[4]{},first=count;
+            for (unsigned i=0;i<4;++i) {
+                const unsigned bit=1u<<i;
+                edges[i]=RightTrigger|A|((starts&bit) ? StartButton : BackButton);
+                if (i<count && (starts&bit) && !(mask&bit) && first==count) first=i;
+            }
+            if (pauseInitiator(count,mask,edges)!=first) return false;
+        }
     for (unsigned mask=0;mask<16;++mask) {
         for (unsigned i=0;i<4;++i) {
             if (pauseSeats(mask,i,BackButton,false)!=(mask^(1u<<i))) return false;
@@ -2552,14 +2554,13 @@ struct PauseMenu {
         const unsigned before=browsing;
         unsigned started=0;
         if (!active) {
-            const unsigned i=pauseInitiator(game.players,finished|browsing,keys);
+            const unsigned i=session.pauseStarter();
             if (i<game.players) {
                 owner=i;
                 active=true;
                 started=1u<<i;
                 browsing|=started;
                 seats[i]=Seat{};
-                session.pause(true);
                 flushControls();
             }
         }
@@ -2877,7 +2878,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
         setRunPhase("simulation",video.nextFrame());
-        auto time=roster.begin();
+        auto time=roster.begin(pause.finished);
         if (session.dashboardRequested()) {
             game.dashboard=true;
             return false;
@@ -2889,6 +2890,16 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             keys[i]=pauseInput[i].read(session.menuInput(i),pb_vbl_count());
         const bool interrupted=roster.objectives().outcome==ObjectiveState::Playing &&
             pause.reconnect(game,session,roster);
+        // Paint every paused viewport on the initiating frame. Consume
+        // these edges only once, even when other seats join or back out.
+        const bool entering=!interrupted && session.pauseStarter()<game.players;
+        const bool endOnEntry=entering && pause.tick(game,session,roster,keys);
+        if (entering) {
+            n=std::snprintf(line,sizeof line,
+                "[TS:pause-entry] seat=%u tick=%u advanced=%u queued=%u panels=%x\n",
+                session.pauseStarter()+1,time.level,time.elapsed,unsigned(session.moreTicks()),pause.browsing);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        }
         setRunPhase("render",video.nextFrame());
         if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr)) {
             n=std::snprintf(line,sizeof line,"[TS:round] submit failed at tick=%u\n",roster.levelTicks());
@@ -2924,7 +2935,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             if (!elapsed) elapsed=roster.completionTick();
             continue;
         }
-        if (!interrupted && pause.tick(game,session,roster,keys)) break;
+        if (endOnEntry || (!entering && !interrupted && pause.tick(game,session,roster,keys))) break;
     }
     if (demo) {
         n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u\n",
@@ -2998,9 +3009,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-114-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-115-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-114-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-115-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

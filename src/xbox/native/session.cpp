@@ -491,8 +491,9 @@ void Session::end()
     active = pending = paused = resume = false;
 }
 
-FrameTime Session::begin(bool playing)
+FrameTime Session::begin(bool playing,unsigned waiting)
 {
+    startOwner=4;
     if (!active || pending) return {};
     if (measuringPause!=paused) {
         closeSegment();
@@ -548,6 +549,18 @@ FrameTime Session::begin(bool playing)
         if (sampled[i].attached) continue;
         ++disconnected[i];
         pause(true);
+    }
+    // Stop before scheduling simulation ticks. An unplugged pad takes
+    // precedence and a Start inside a personal page belongs to its UI.
+    if (playing && !paused && !recording) {
+        unsigned edges[4]{};
+        const unsigned count=match.local().count;
+        for (unsigned i=0;i<count;++i) edges[i]=sampled[i].pressed;
+        const unsigned owner=pauseInitiator(count,personalMenus|waiting,edges);
+        if (owner<count) {
+            startOwner=owner;
+            pause(true);
+        }
     }
     for (unsigned i=0;i<match.local().count;++i) {
         navigation[i]=sampled[i];

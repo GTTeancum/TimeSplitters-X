@@ -639,11 +639,11 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
     return result;
 }
 
-FrameTime Roster::begin()
+FrameTime Roster::begin(unsigned waiting)
 {
     if (!count) return {};
     if (objective.outcome!=ObjectiveState::Playing) session.freezePlayers((1u<<local)-1);
-    time = session.begin(objective.outcome==ObjectiveState::Playing);
+    time = session.begin(objective.outcome==ObjectiveState::Playing,waiting);
     animateLocals();
     return time;
 }

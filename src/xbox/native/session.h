@@ -12,6 +12,15 @@ struct DemoSample {
     uint8_t lx,ly,rx,ry;
 };
 static_assert(sizeof(DemoSample)==6);
+// A Start edge inside a personal page belongs to that page. Only a
+// participant still in gameplay can start a global pause.
+constexpr unsigned pauseInitiator(unsigned players,unsigned occupied,const unsigned *keys)
+{
+    for (unsigned i=0;i<players;++i)
+        if (!(occupied&(1u<<i)) && (keys[i]&StartButton)) return i;
+    return players;
+}
+
 struct SessionStats {
     unsigned updates, catchupTicks, lateUpdates, longestUpdate, peakDebt;
     unsigned taken, returned, carried, delivered, secured, missedCues;
@@ -36,7 +45,7 @@ class Session {
     unsigned menuHeld[4]{};
     void captureMenuButtons();
     Pad sampled[4]{}, navigation[4]{};
-    unsigned personalMenus=0;
+    unsigned personalMenus=0, startOwner=4;
     unsigned measurementRead=0;
     const DemoSample *recording=nullptr;
     unsigned duration=0;
@@ -87,7 +96,8 @@ public:
         pads.feedback(p.port,mode&2 ? hit : 0,mode&1 ? fire : 0);
     }
     void end();
-    FrameTime begin(bool playing);
+    FrameTime begin(bool playing,unsigned waiting);
+    unsigned pauseStarter() const { return startOwner; }
     void playback(const DemoSample *track,unsigned ticks) {
         recording=track;
         duration=ticks;
