@@ -6,6 +6,7 @@ struct Flight;
 class Effects {
 public:
     static constexpr unsigned flightLimit=50;
+    static float wave(float radians);
 private:
     struct Spark {
         Point center;

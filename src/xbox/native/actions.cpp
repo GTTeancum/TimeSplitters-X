@@ -102,6 +102,22 @@ static_assert([] {
 }());
 
 constexpr float radians = 0.01745329252f;
+// gunUpdate chooses a new independent swing at the upward half crossing.
+static constexpr bool risingHalf(float previous,float current)
+{
+    return previous<.5f && current>=.5f;
+}
+static_assert([] {
+    RecoilPose p{};
+    p.amplitude=4;
+    p.sway(1,0);
+    if (p.roll!=0) return false;
+    p.sway(1,1);
+    if (p.roll!=-4) return false;
+    p.sway(.5f,1);
+    return p.roll==-2 && risingHalf(.49f,.5f) && !risingHalf(.5f,.6f) &&
+           !risingHalf(.6f,.4f);
+}());
 Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
 float length2(Point a) { return a.x*a.x+a.y*a.y+a.z*a.z; }
@@ -611,6 +627,13 @@ void Roster::act(unsigned slot)
             // full impulse must survive until the next simulation tick.
             r.advanceShot();
             pose.sample(r,mode);
+            if (state.weapon(side)) {
+                if (foreground.rising) {
+                    pose.amplitude=5.f*unit(session.sequence());
+                    ++foreground.swings[side];
+                }
+                pose.sway(foreground.wave,side);
+            }
             auto &fuse=foreground.fuse[slot];
             if (!side && fuse.phase!=TntFuse::Idle) {
                 busy[side]=true;
@@ -1103,6 +1126,13 @@ bool Roster::advanceFlight(Flight &f)
 bool Roster::updateActions()
 {
     sampleFailed = false;
+    // All hands and event markers use one simulation clock. Drawing
+    // additional cameras never advances the random sequence.
+    const float phase=float(time.level%360)*radians;
+    foreground.wave=Effects::wave(phase);
+    foreground.rising=risingHalf(Effects::wave(float((time.level+359)%360)*radians),foreground.wave);
+    const float clock=time.level/20.f;
+    foreground.shake={Effects::wave(clock*1.1f),Effects::wave(clock),Effects::wave(clock*1.2f)};
     tickCases();
     tickHeads();
     // Install every player's swing before any visibility or shot query

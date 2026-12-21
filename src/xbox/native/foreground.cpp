@@ -34,9 +34,10 @@ Matrix pivotPose(const Matrix &base,Point pivot,unsigned axis,float degrees,floa
 
 // Calculate the same hand transform at a simulation event or display time.
 struct GunFrame {
-    float shiftX,shiftY,tilt,c,s,clock;
+    float shiftX,shiftY,tilt,c,s;
+    Point vibration;
     GunFrame(const PlayerView &view,const Movement &motion,unsigned local,
-             int primary,float stride,unsigned levelTick)
+             int primary,float stride,Point wave)
     {
         const float phase=stride*360*radians;
         const auto velocity=motion.momentum;
@@ -49,7 +50,7 @@ struct GunFrame {
         tilt=motion.reticleY*gain;
         c=std::cos(turn);
         s=std::sin(turn);
-        clock=levelTick/20.f;
+        vibration=wave;
     }
     Matrix pose(unsigned hand,Point offset,const RecoilPose &r,const ReloadMotion &reload) const
     {
@@ -60,10 +61,10 @@ struct GunFrame {
         const float y=offset.y+shiftY+r.drift.y-reload.drop;
         const float z=offset.z+r.kick+r.drift.z;
         Matrix result={{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},
-                      {x+shake*std::sin(clock*1.1f),y+shake*std::sin(clock),
-                       z+shake*std::sin(clock*1.2f),1}}};
-        if (reload.roll) {
-            const float roll=(hand ? -reload.roll : reload.roll)*radians;
+                      {x+shake*vibration.x,y+shake*vibration.y,
+                       z+shake*vibration.z,1}}};
+        if (r.roll || reload.roll) {
+            const float roll=(r.roll+(hand ? -reload.roll : reload.roll))*radians;
             const float cr=std::cos(roll),sr=std::sin(roll);
             result.rows[0]={c*cr+s*v*sr,u*sr,-s*cr+c*v*sr,0};
             result.rows[1]={s*v*cr-c*sr,u*cr,c*v*cr+s*sr,0};
@@ -209,7 +210,7 @@ Point Roster::handPoint(unsigned slot,unsigned hand,Point marker) const
     const auto &weapon=game.map().viewModel(choice);
     const auto &view=game.local().views[slot];
     const GunFrame frame(view,session.motion(slot),local,game.map().equipment(choice).primary,
-                         foreground.phase[slot],time.level);
+                         foreground.phase[slot],foreground.shake);
     const auto gun=frame.pose(hand,weapon.offset,foreground.recoil[slot][hand],state.reload[hand]);
     const auto port=seatShell(gun,marker).rows[3];
     const auto world=seatShell(viewBasis(view),{port.x,port.y,port.z}).rows[3];
@@ -224,7 +225,7 @@ void Roster::sparkGun(unsigned slot,unsigned hand)
     const auto &gear=game.map().equipment(choice);
     const auto &weapon=game.map().viewModel(choice);
     const auto &view=game.local().views[slot];
-    const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],time.level);
+    const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],foreground.shake);
     const auto gun=frame.pose(hand,weapon.offset,foreground.recoil[slot][hand],state.reload[hand]);
     // The second lever pivot doubles as the spark attachment point.
     const auto lock=seatShell(gun,weapon.pivots[2].origin).rows[3];
@@ -244,7 +245,7 @@ void Roster::ejectCase(unsigned slot,unsigned hand,bool unloading)
     if (!model) return;
     const auto &gear=game.map().equipment(state.weapon(hand));
     const auto &view=game.local().views[slot];
-    const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],time.level);
+    const GunFrame frame(view,session.motion(slot),local,gear.primary,foreground.phase[slot],foreground.shake);
     const auto gun=frame.pose(hand,game.map().viewModel(state.weapon(hand)).offset,foreground.recoil[slot][hand],state.reload[hand]);
     const Matrix world=viewBasis(view);
     auto rotate=[&](Float4 v) {
@@ -299,7 +300,7 @@ void Roster::releaseShells(unsigned slot,unsigned hand)
     const auto &gear=game.map().equipment(state.weapon(hand));
     const auto &weapon=game.map().viewModel(state.weapon(hand));
     const GunFrame frame(game.local().views[slot],session.motion(slot),local,
-                         gear.primary,foreground.phase[slot],time.level);
+                         gear.primary,foreground.phase[slot],foreground.shake);
     const auto gun=frame.pose(hand,weapon.offset,foreground.recoil[slot][hand],state.reload[hand]);
     foreground.release[slot][hand]=pivotPose(gun,weapon.pivots[1].origin,0,45,0);
     foreground.ejected+=2;
@@ -348,7 +349,7 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
     if (!scene.prepare(&close,1,nullptr,0,nullptr,nullptr,0)) return false;
 
     const Matrix basis=viewBasis(view);
-    const GunFrame frame(view,motion,local,gear.primary,foreground.phase[slot],time.level);
+    const GunFrame frame(view,motion,local,gear.primary,foreground.phase[slot],foreground.shake);
     Joint root{};
     root.lightDirections.rows[3]={0,0,0,1};
     DrawSource model{mesh,&root,&objects[slot].object.lightColors,nullptr,nullptr,1,layers,{}};

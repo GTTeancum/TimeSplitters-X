@@ -141,6 +141,10 @@ struct HandRecoil {
 struct RecoilPose {
     Point drift{};
     float pitch=0, kick=0, shake=0, motor=0;
+    float amplitude=0, roll=0;
+    constexpr void sway(float wave,unsigned hand) {
+        roll=-2.f+(hand ? -1.f : 1.f)*(wave-.5f)*amplitude;
+    }
     constexpr void translation(const HandRecoil &r,const ActionRule &mode) {
         drift={r.displacement.x*r.drift,r.displacement.y*r.drift,r.displacement.z*r.drift};
         kick=r.kick;
@@ -365,7 +369,10 @@ class Roster {
         unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned skippedMuzzles=0, previousHands=0, currentHands=0, repeatedHands=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
-        float phase[4]{};
+        float phase[4]{}, wave=0;
+        bool rising=false;
+        Point shake{};
+        unsigned swings[2]{};
         RecoilPose recoil[4][2]{};
         TntFuse fuse[4]{};
         unsigned primed=0, released=0, expired=0, quick=0;

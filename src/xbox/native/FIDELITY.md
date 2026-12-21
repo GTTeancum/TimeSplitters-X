@@ -1883,3 +1883,24 @@ original dispatch, source ordering and the XBE diagnostic. Confirm in
 play that firing and movement stop on Start, existing panels survive,
 disconnect recovery works and held buttons stay suppressed on resume.
 No runtime measurements were taken.
+
+## Build 116 hand roll and vibration
+
+gunUpdate at 0x2923ec samples the level clock and previous tick at one
+degree per tick. Each equipped hand draws a new amplitude on the rising
+half crossing (0x2924cc). Roll starts at minus two degrees with opposite
+swing directions for paired hands. playerFireShots reads that rotation at
+0x28e888. The native gun previously applied only reload roll.
+
+Compute the wave and three vibration axes once per simulation tick with
+the existing 2048-entry sine table. Use the same sampled pose for shot
+origins, sparks, cases, shell release and the visible mesh. Random draws
+occur in simulation only. This changes the random sequence during play.
+[TS:recoil] adds per-hand swing counts. Existing shot impulse and recovery
+timing are unchanged.
+
+The manual Xbox build compiled. Offline checks covered original constants,
+ten cycles, paired directions and five transform consumers. Compile-time
+checks cover the threshold and the shared roll offset. Confirm actual
+gun motion, barrel alignment, paired shots, demo routes and frame cost in
+play. No runtime measurements were taken.
