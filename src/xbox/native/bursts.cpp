@@ -507,11 +507,39 @@ void Roster::tickCases()
     }
 }
 
+bool Roster::placeSpawns(unsigned &placements,unsigned &used)
+{
+    // Sample once for the display. All cameras share the resulting poses.
+    for (unsigned i=0;i<meshCount;++i) {
+        const auto &piece=spawnMeshes[i];
+        if (piece.age<=0) continue;
+        constexpr float pi=3.14159265359f;
+        const auto phase=pi*float(piece.age)/piece.duration;
+        const float wave=Effects::wave(phase);
+        float width=1,height=wave;
+        if (piece.model>=304) width=.9f;
+        else if (piece.model>=300) width=piece.age<45 ? 1.f : wave;
+        else if (piece.model>=296) width=wave;
+        else height=2.9f+2.2f*Effects::wave(phase+pi);
+        const float angle=piece.yaw*(pi/180.f);
+        const float c=std::cos(angle)*width,s=std::sin(angle)*width;
+        const auto p=piece.center;
+        const Matrix root{{{c,0,-s,0},{0,height,0,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
+        auto &entry=flightPoses[used++];
+        if (!session.game().placeSpawn(objects[placements],entry.pose,entry.windows,
+                                       piece.room,piece.model,root)) return false;
+        ++placements;
+        ++meshDraws;
+    }
+    return true;
+}
+
 bool Roster::placeFlights(unsigned &placements)
 {
     // Simulation may compact the pool several times before a display.
     // Publish stable pose and clip addresses only after the final tick.
     unsigned used=0;
+    if (!placeSpawns(placements,used)) return false;
     auto transformFor=[](const auto &piece) {
         const auto turn=propPose(piece.center,piece.rotation);
         Matrix transform=turn;

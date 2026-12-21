@@ -2053,3 +2053,23 @@ ring, sphere, planet and blast visuals and their random draws are still
 missing. Pickup effects do not yet compete for the shared slots. Check
 spawn timing, held item opacity, spatial audio, opening match behavior,
 memory and frame times in play. No runtime measurements.
+
+## Build 124 Character arrival geometry
+
+specialfxPreload references models 294 through 307. The installer checks
+all thirteen drawable meshes, their transparent draws and textures 786
+through 789. Model 295 is an empty anchor. Reuse the converted meshes and
+the native rigid draw path. A separate clock at the spawn position keeps
+the effect alive after the body fade. Each pose is shared across cameras.
+Three and four player Arcade games select only the ring meshes.
+
+Use ringspawnPropTick's 0.9 horizontal scale, the four quarter-turn sphere
+pieces, staggered blasts with a delayed rotating shell and three delayed
+planet columns. The spawn diagnostic records live, placed and dropped
+pieces. The native pool limits mesh instances independently of particle
+groups. Clock offsets, draw keys and the manual XBE passed offline checks.
+
+Still missing the particle systems around the meshes, the planet glow,
+animated planet vertex colors and exact original random consumption.
+Confirm the orientation, phase, color, room clipping, texture mapping,
+memory budget and runtime cost in play. No game was launched.

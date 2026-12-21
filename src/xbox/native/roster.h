@@ -447,7 +447,18 @@ class Roster {
     static constexpr unsigned flightLimit=Effects::flightLimit;
     static constexpr unsigned caseLimit=10;
     static constexpr unsigned headLimit=16;
-    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16)+caseLimit+headLimit;
+    static constexpr unsigned spawnLimit=100;
+    static constexpr unsigned flightPieces=flightLimit*ActionRule::pieces(16)+caseLimit+headLimit+spawnLimit;
+    struct SpawnMesh {
+        Point center;
+        uint16_t room,model;
+        int age;
+        unsigned duration,yaw;
+    };
+    SpawnMesh spawnMeshes[spawnLimit]{};
+    unsigned meshCount=0,meshDrops=0,meshDraws=0;
+    void emitSpawn(unsigned slot,unsigned type);
+    bool placeSpawns(unsigned &placements,unsigned &used);
     struct Detached {
         Matrix basis;
         Point center,velocity,rotation,spin;

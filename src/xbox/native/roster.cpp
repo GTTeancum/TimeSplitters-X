@@ -76,6 +76,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     bodiesCreated=shortFades=bodiesSkipped=0;
     openingSpawns=true;
     spawnFull=waitTicks=0;
+    meshCount=meshDrops=meshDraws=0;
     for (auto &v:arrivals) v=0;
     objects.reset();
     collectors.reset();
@@ -425,8 +426,9 @@ void Roster::report() const
         deathTracks,deathSearches,deathNotices,respawnRequests,bodiesCreated,shortFades,bodiesSkipped);
     if (deathLength>0 && unsigned(deathLength)<sizeof line) xboxLogWrite(line,unsigned(deathLength));
     const int spawnLength=std::snprintf(line,sizeof line,
-        "[TS:spawn] styles=%u,%u,%u,%u,%u botWaitTicks=%u poolFull=%u\n",
-        arrivals[0],arrivals[1],arrivals[2],arrivals[3],arrivals[4],waitTicks,spawnFull);
+        "[TS:spawn] styles=%u,%u,%u,%u,%u botWaitTicks=%u poolFull=%u meshes=%u placed=%u dropped=%u\n",
+        arrivals[0],arrivals[1],arrivals[2],arrivals[3],arrivals[4],waitTicks,spawnFull,
+        meshCount,meshDraws,meshDrops);
     if (spawnLength>0 && unsigned(spawnLength)<sizeof line) xboxLogWrite(line,unsigned(spawnLength));
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "

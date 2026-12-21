@@ -157,6 +157,15 @@ bool Match::place(unsigned index, const Point *drop, const PickupLocation *pad)
 }
 
 namespace {
+constexpr const char *spawnAssets[]={
+    "ob/spawnfx/planetspawn.raw",nullptr, // 295 is an empty particle anchor.
+    "ob/spawnfx/rotatespawnred.raw","ob/spawnfx/rotatespawnyellow.raw",
+    "ob/spawnfx/rotatespawnblue.raw","ob/spawnfx/rotatespawngreen.raw",
+    "ob/spawnfx/blastspawnred.raw","ob/spawnfx/blastspawnyellow.raw",
+    "ob/spawnfx/blastspawnblue.raw","ob/spawnfx/blastspawngreen.raw",
+    "ob/spawnfx/ringspawnred.raw","ob/spawnfx/ringspawnyellow.raw",
+    "ob/spawnfx/ringspawnblue.raw","ob/spawnfx/ringspawngreen.raw"
+};
 constexpr const char *flightAssets[]={
     "ob/rocket1/rocket1.raw","ob/grenade1/grenade1.raw","ob/grenade2/grenade2.raw",
     "ob/brick/brick.raw","ob/tnt/tnt.raw","ob/remotemine/remotemine.raw",
@@ -184,6 +193,21 @@ bool Match::placeRigid(Placement &item,RigidPose &pose,Clip *windows,const uint1
     if (!room) return false;
     const auto *mesh=world.model(id);
     if (!mesh || mesh->jointCount!=1 || mesh->partCount!=1 || *mesh->shapeCount()) return false;
+    pose={};
+    pose.root.world=root;
+    item={{mesh,rotatedBounds(mesh->bounds(),root),&pose,nullptr,{},1,15},id,&room,1};
+    item.object.actorClips=windows;
+    return true;
+}
+
+bool Match::placeSpawn(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                       unsigned model,const Matrix &root)
+{
+    if (!room || model<294 || model>307) return false;
+    const auto id=spawnModels[model-294];
+    const auto *mesh=world.model(id);
+    if (!mesh || *mesh->shapeCount() || mesh->lighting) return false;
+    // Empty parent nodes and all visible children use one scale and yaw.
     pose={};
     pose.root.world=root;
     item={{mesh,rotatedBounds(mesh->bounds(),root),&pose,nullptr,{},1,15},id,&room,1};
@@ -267,7 +291,9 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     items.reset(new(std::nothrow) Placement[propCount]);
     constexpr unsigned flightCount=sizeof(flightAssets)/sizeof(*flightAssets);
     static_assert(sizeof(flightModels)/sizeof(*flightModels)==flightCount);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+69+flightCount]);
+    constexpr unsigned spawnCount=sizeof(spawnAssets)/sizeof(*spawnAssets);
+    static_assert(sizeof(spawnModels)/sizeof(*spawnModels)==spawnCount);
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+69+flightCount+spawnCount]);
     if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -282,6 +308,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (id==models) list[models++] = {asset,0};
         return id;
     };
+    for (unsigned i=0;i<spawnCount;++i)
+        spawnModels[i]=spawnAssets[i] && (setup.players<3 || i>=10) ? modelIndex(spawnAssets[i]) : ~0u;
     unsigned slot = 0;
     auto destructible=[&](const PropLocation *p) {
         return p && ((mode==6 && (p->model==201 || p->model==202)) ||

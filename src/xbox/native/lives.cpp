@@ -260,10 +260,50 @@ void Roster::appear(unsigned slot)
     a.spawnWait=player ? 0 : spawnDelay(type,rules.mode);
     ++arrivals[type];
     session.effectAt(213,a.feet);
+    emitSpawn(slot,type);
+}
+
+void Roster::emitSpawn(unsigned slot,unsigned type)
+{
+    const auto &a=actors[slot];
+    auto &random=session.sequence();
+    unsigned color=2;
+    if (rules.mode!=7) {
+        color=random.next()&3;
+        constexpr unsigned colors[]={0,0,2,1,3};
+        const unsigned team=a.settings.team;
+        if ((rules.flags&1) && team && team<=4) color=colors[team];
+    }
+    auto add=[&](unsigned id,unsigned delay,unsigned duration,float height,unsigned yaw=0) {
+        if (meshCount==spawnLimit) { ++meshDrops; return; }
+        Point p=a.feet;
+        p.y+=height;
+        spawnMeshes[meshCount++]={p,a.room,uint16_t(id),-int(delay),duration,yaw};
+    };
+    switch (type) {
+    case 0: add(304+color,0,90,1.2f); break;
+    case 1: case 2:
+        for (unsigned i=1;i<=3;++i) add(294,18*i,102,0);
+        break;
+    case 3:
+        for (unsigned i=0;i<4;++i) add(296+color,0,102,1.f,90*i);
+        break;
+    case 4:
+        for (unsigned i=0;i<3;++i) add(300+color,21*i,90,0);
+        add(296+color,12,90,1.f);
+        break;
+    }
 }
 
 void Roster::advanceSpawns()
 {
+    unsigned live=0;
+    for (unsigned i=0;i<meshCount;++i) {
+        auto &piece=spawnMeshes[i];
+        piece.age+=int(time.elapsed);
+        if (piece.age<int(piece.duration)) spawnMeshes[live++]=piece;
+    }
+    meshCount=live;
     for (unsigned i=0;i<corpseLimit;++i) {
         auto &fx=corpses[i];
         if (!fx.remaining) continue;

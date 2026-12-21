@@ -391,6 +391,29 @@ def check_install(stage):
             if room in (0, 0xffffffff) or name.startswith(b"ob/tile"):
                 graph_sizes[key] = size
         check_tile_graphs(src, entries, graph_sizes, routes)
+        # specialfxPreload includes an empty particle anchor (295). Only
+        # the other thirteen models are submitted as Xbox mesh instances.
+        spawn = {"planetspawn": (1, 786, 0, [0])}
+        for color in ("red", "yellow", "blue", "green"):
+            spawn["rotatespawn"+color] = (2, 787, 0, [1])
+            spawn["blastspawn"+color] = (3, 788, 0, [1, 2])
+            spawn["ringspawn"+color] = (3, 789, 2, [1])
+        with pack.open("rb") as art:
+            for name, (parts, texture, shader, children) in spawn.items():
+                key = (f"ob/spawnfx/{name}.raw".encode("ascii"), 0)
+                if key not in entries or texture >= ids:
+                    raise ValueError(f"Missing spawn assets for {name}")
+                src.seek(entries[key])
+                if struct.unpack("<4I", src.read(16)) != (parts, parts, 0, len(children)):
+                    raise ValueError(f"Invalid spawn geometry for {name}")
+                src.seek(entries[key]+32+parts*16)
+                for child in children:
+                    if struct.unpack("<I24xBBH", src.read(32)) != (texture, shader, 1, child):
+                        raise ValueError(f"Invalid spawn draw for {name}")
+                art.seek(16+20*texture)
+                size, *dims = struct.unpack("<4xI4H4x", art.read(20))
+                if not size or dims != [64, 64, 64, 64]:
+                    raise ValueError(f"Invalid spawn texture for {name}")
         for name, in struct.iter_unpack("<48s", play[72:168]):
             if (name.rstrip(b"\0"), 0) not in entries:
                 raise ValueError("Missing Virtual armour mesh")
@@ -756,7 +779,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-123-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-124-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

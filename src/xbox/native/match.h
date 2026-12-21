@@ -89,6 +89,7 @@ class Match {
     unsigned viewModels[33]{};
     unsigned carriedModels[33]{};
     unsigned flightModels[10]{};
+    unsigned spawnModels[14]{};
     uint32_t playerChoices = 0;
     std::unique_ptr<Placement[]> items;
     float spin = 0;
@@ -157,6 +158,8 @@ public:
                     unsigned id,const Matrix &root);
     bool placeCase(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                    unsigned model,const Matrix &root);
+    bool placeSpawn(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
+                    unsigned model,const Matrix &root);
     bool placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                      unsigned kind,const Matrix &root,unsigned piece=0);
     unsigned itemModel(unsigned i) const { return items[propCount-pickupCount+i].model; }
