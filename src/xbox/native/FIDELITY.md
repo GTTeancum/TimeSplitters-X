@@ -1555,3 +1555,27 @@ Offline checks matched text IDs 422 and 1121, cue 222 and the compiled
 prompts. The original finished-player exemption, mode-specific tabs,
 live reconnects, simultaneous edits, presentation and audio still need
 verification. No console or emulator session ran.
+
+## Build 101 post-match controls
+
+This supersedes build 44's player-one A shortcut for ordinary results.
+The original ingamemenuRoot table at 0x39a4a0 enables Start for modes
+1, 2, 3 and 5 and tests the completion flag in Story. Challenge clears
+that permission. main_pageTick at 0x212458 handles Start per player.
+ingamemenuCheckUnpause at 0x212c24 checks each seat before gameLevelQuit.
+
+In those matches and completed Story, Start now marks each seat ready
+or returns it to the results. Only the last ready action leaves results.
+Disconnect clears readiness and the reconnect panel names the assigned
+physical port. Failed Story, Challenge, Last Stand and Escort use player
+one's outcome page for retry and quit. Those controls no longer restart
+play from statistics or awards. B and Back remain Xbox aliases for Y.
+Timesplitters.log records changed readiness and missing seats.
+
+Compile-time checks cover one through four seats, held inputs, reentry,
+disconnect, retry ownership and tab restrictions. Offline checks covered
+the original dispatch table, button masks and manual XBE diagnostics.
+Source inspection traced staged records through retries to the existing
+per-seat save prompts, which require release of the decision buttons.
+Live co-op completion, transitions, audio, save persistence and timing
+remain unverified. No emulator or console session ran.
