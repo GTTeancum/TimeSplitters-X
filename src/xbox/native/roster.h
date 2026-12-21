@@ -24,7 +24,21 @@ struct Standing {
     int score;
 };
 
+// Only the four human seats can open the two opponent boards.
+struct Opponents {
+    static constexpr unsigned slots=18;
+    using Rows=Standing[slots];
+    int against[4][slots]{}, by[4][slots]{};
+    constexpr void record(unsigned source,unsigned victim,unsigned local) {
+        if (source>=slots || victim>=slots) return;
+        if (source<local && source<4) ++against[source][victim];
+        if (victim<local && victim<4) ++by[victim][source];
+    }
+    unsigned ranked(unsigned seat,bool kills,Rows &rows) const;
+};
+
 struct Standings {
+    Opponents opponents{};
     Standing individuals[108]{}, teams[108]{};
     unsigned teamCount = 0, carrier = ~0u, firstPoint = ~0u;
     unsigned scoreLimit = 0, remainingTicks = 0, secondsNotice = 0, pointsNotice = 0;

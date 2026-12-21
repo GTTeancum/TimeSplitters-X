@@ -2575,3 +2575,25 @@ zoom levels, five depths, both hands and 25 reticle positions. This
 does not exercise gameplay collision. Verify contact through glass,
 close cover, moving targets, scatter, delayed releases and simultaneous
 four-player shots at both resolutions. No launch or timing claim.
+
+## Build 150 - Opponent tables and round pages
+
+The original in-game menu reads both directions of the kill table and
+omits zero rows. Pause and results now show Killed By and Kills Against
+for each local player, including bots as opponents. Each seat has its own
+paging and retains counts across respawns. Only the four local rows and
+columns of the 18-slot table are stored. The results log reports distinct
+victim and attacker counts per seat.
+
+Story, Last Stand and Challenge omit opponent pages and awards. Challenge
+omits generic statistics and uses the original 27-entry menu dispatch
+and display-rank flag for Scores. Team and time formatting follow the
+underlying rules. Escort and Last Stand results use the outcome page
+instead of a second scores page. Their pause screens still use generic
+rankings. Exact layouts, scrolling, self and friendly kills, and navigation
+with multiple controllers need live comparison.
+
+The Xbox build compiled with static checks for direction, ordering, empty
+rows and mode visibility. Offline checks compared all 27 original entries
+and the 12 ranked scenarios with the converted catalog. No launch or
+performance measurement.

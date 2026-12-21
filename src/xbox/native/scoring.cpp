@@ -17,6 +17,33 @@ constexpr void order(Standing *rows, unsigned count)
     }
 }
 
+constexpr unsigned opponentRows(const Opponents &table,unsigned seat,bool kills,Opponents::Rows &rows)
+{
+    if (seat>=4) return 0;
+    const auto &counts=kills ? table.against[seat] : table.by[seat];
+    unsigned n=0;
+    for (unsigned i=0;i<Opponents::slots;++i)
+        if (counts[i]) rows[n++]={i,counts[i]};
+    order(rows,n);
+    return n;
+}
+
+static_assert([] {
+    Opponents t{};
+    Opponents::Rows rows{};
+    t.record(0,1,2);
+    t.record(1,0,2);
+    t.record(0,5,2);
+    t.record(0,5,2);
+    t.record(7,0,2);
+    t.record(1,1,2);
+    t.record(~0u,0,2);
+    return opponentRows(t,0,true,rows)==2 && rows[0].id==5 && rows[0].score==2 &&
+           rows[1].id==1 && opponentRows(t,0,false,rows)==2 && rows[0].id==1 &&
+           rows[1].id==7 && opponentRows(t,1,false,rows)==2 && rows[1].id==1 &&
+           opponentRows(t,2,true,rows)==0;
+}());
+
 // gameLevelTick checks the previous timer, then consumes this update.
 constexpr unsigned arcadeWarning(unsigned before,unsigned sent)
 {
@@ -123,6 +150,11 @@ void Roster::itemNotice(const ItemEvent &e,const char (*weaponNames)[24])
             notify(i,took ? "Your bag has been stolen!" : message,false);
 }
 
+unsigned Opponents::ranked(unsigned seat,bool kills,Rows &rows) const
+{
+    return opponentRows(*this,seat,kills,rows);
+}
+
 void Roster::recordLoss(unsigned victim, unsigned source)
 {
     fall(victim,{source,0,-1});
@@ -136,6 +168,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     auto &a = actors[victim];
     ++a.deaths;
     a.stats.lost();
+    if (source<count) standings.opponents.record(source,victim,local);
     if (source==victim) ++a.stats.suicides;
     if (source<count && victim>=local) {
         if (rules.mode==6 && source<local) actors[source].objectivePoints += 10;

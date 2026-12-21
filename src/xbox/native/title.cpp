@@ -2279,12 +2279,64 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
 
 // Both pause and the finished round use the simulation's ordered standings.
 // Four rows fit even the smallest split viewport.
+struct RoundPages {
+    bool stats, opponents, scores, outcome;
+    static constexpr RoundPages select(unsigned mode,unsigned challenge,bool displayRank) {
+        // Original ingamemenuRoot challenge dispatch, in challenge catalog order.
+        constexpr unsigned rankedChallenges=0x1fc70c0u;
+        const bool ranked=mode==8 && challenge<27 && displayRank &&
+                          (rankedChallenges&(1u<<challenge));
+        return {mode!=8,mode<=5,mode<=6 || ranked,mode==4 || mode>=6};
+    }
+    static RoundPages forGame(const Arcade &game) {
+        return select(game.mode,game.challenge,game.mode==8 && game.scenario.displayRank);
+    }
+};
+static_assert([] {
+    for (unsigned mode=1;mode<=7;++mode) {
+        const auto p=RoundPages::select(mode,0,false);
+        if (!p.stats || p.opponents!=(mode<6) || p.scores!=(mode!=7) ||
+            p.outcome!=(mode==4 || mode==6 || mode==7)) return false;
+    }
+    unsigned ranked=0;
+    for (unsigned i=0;i<27;++i) {
+        const auto p=RoundPages::select(8,i,true);
+        if (p.stats || p.opponents || !p.outcome || RoundPages::select(8,i,false).scores) return false;
+        ranked+=p.scores;
+    }
+    return ranked==12;
+}());
+
 struct Rankings {
+    unsigned opponentPage[2]{};
+    void drawOpponents(Menu::Panel &panel,const Arcade &game,Roster &roster,
+                       unsigned seat,unsigned key,bool kills)
+    {
+        Opponents::Rows rows{};
+        const unsigned count=roster.scores().opponents.ranked(seat,kills,rows);
+        const unsigned pages=count ? (count+3)/4 : 1;
+        auto &current=opponentPage[kills];
+        if (key&(Up|Down)) current=(current+((key&Up) ? pages-1 : 1))%pages;
+        if (current>=pages) current=0;
+        std::snprintf(panel.lines[0],40,"< %s %u/%u >",kills ? "KILLS AGAINST" : "KILLED BY",current+1,pages);
+        if (!count) std::snprintf(panel.lines[1],40,"None");
+        for (unsigned i=current*4;i<count && i<current*4+4;++i) {
+            const auto &row=rows[i];
+            const char *name=row.id<game.players ? game.profiles.name(row.id) :
+                             game.characterName(roster.actor(row.id).settings.character);
+            char fallback[16];
+            if (!*name) {
+                std::snprintf(fallback,sizeof fallback,"Bot %u",row.id+1);
+                name=fallback;
+            }
+            std::snprintf(panel.lines[i%4+1],40,"%u   %.15s   %d",i+1,name,row.score);
+        }
+    }
     unsigned page=0;
     void draw(Menu::Panel &panel,const Arcade &game,Roster &roster,unsigned seat,unsigned key)
     {
         const auto &table=roster.scores();
-        const bool teams=game.options[game.mode].teams;
+        const bool teams=game.mode==8 ? bool(game.scenario.flags&1) : game.options[game.mode].teams;
         const unsigned teamPages=teams ? (table.teamCount+3)/4 : 0;
         const unsigned pages=teamPages+(roster.size()+3)/4;
         if (!pages) return;
@@ -2314,7 +2366,7 @@ struct Rankings {
                 name=fallback;
             }
             char value[16];
-            if (game.mode==1) std::snprintf(value,sizeof value,"%d:%02d",row.score/3600,row.score/60%60);
+            if ((game.mode==8 ? game.scenario.mode : game.mode)==1) std::snprintf(value,sizeof value,"%d:%02d",row.score/3600,row.score/60%60);
             else std::snprintf(value,sizeof value,"%d",row.score);
             std::snprintf(panel.lines[i-first+1],40,"%u   %.15s   %s",i+1,name,value);
         }
@@ -2429,7 +2481,13 @@ static_assert(ResultInput::retryPage(7,ObjectiveState::PlayersLost) &&
 
 struct Results {
     bool newBest=false, profileFailed=false;
-    enum Tab { Outcome, Scores, Stats, Awards };
+    enum Tab { Stats, Losses, Kills, Scores, Outcome, Awards, Count };
+    static bool visible(Tab tab,const RoundPages &pages,unsigned mode) {
+        if (tab==Stats) return pages.stats;
+        if (tab==Scores) return pages.scores && mode!=4 && mode!=6;
+        if (tab==Outcome) return pages.outcome;
+        return pages.opponents;
+    }
     struct Seat {
         Tab tab=Outcome;
         Rankings rankings{};
@@ -2456,12 +2514,11 @@ struct Results {
             std::snprintf(lines[5],40,"Start   View results");
             return;
         }
-        const bool ranked=mode<=6;
-        const bool summary=mode>=6 || mode==4;
         if (key&(Left|Right)) {
+            const auto pages=RoundPages::forGame(game);
             do {
-                seat.tab=Tab((seat.tab+((key&Left) ? 3 : 1))%4);
-            } while ((seat.tab==Scores && !ranked) || (seat.tab==Outcome && !summary));
+                seat.tab=Tab((seat.tab+((key&Left) ? Count-1 : 1))%Count);
+            } while (!visible(seat.tab,pages,mode));
         }
         const auto &a=roster.actor(i);
         const unsigned ticks=roster.completionTick();
@@ -2470,6 +2527,8 @@ struct Results {
         };
         if (seat.tab==Scores) {
             seat.rankings.draw(panel,game,roster,i,key);
+        } else if (seat.tab==Losses || seat.tab==Kills) {
+            seat.rankings.drawOpponents(panel,game,roster,i,key,seat.tab==Kills);
         } else if (seat.tab==Stats) {
             seat.stats.draw(panel,game,roster,i,key);
         } else if (seat.tab==Awards) {
@@ -2525,6 +2584,16 @@ struct Results {
     bool run(Display &video,Arcade &game,Session &session,Roster &roster)
     {
         logStage("round results");
+        if (RoundPages::forGame(game).opponents) for (unsigned i=0;i<game.players;++i) {
+            Opponents::Rows rows{};
+            const auto &table=roster.scores().opponents;
+            const unsigned victims=table.ranked(i,true,rows);
+            const unsigned attackers=table.ranked(i,false,rows);
+            char line[96];
+            const int n=std::snprintf(line,sizeof line,"[TS:opponents] seat=%u victims=%u attackers=%u\n",
+                                      i+1,victims,attackers);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        }
         if (game.mode<=5 && game.mode!=4) for (auto &s:seats) s.tab=Scores;
         ResultInput input{};
         for (unsigned i=0;i<game.players;++i)
@@ -2622,7 +2691,7 @@ static_assert(storyWaiting(7,2,1)==1 && storyWaiting(7,2,2)==2 &&
               !storyWaiting(7,2,3) && !storyWaiting(7,1,1) && !storyWaiting(6,2,1));
 
 struct PauseMenu {
-    enum Tab { Statistics, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
+    enum Tab { Statistics, Losses, Kills, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
     struct Seat {
         Tab tab=Pause;
         Rankings rankings{};
@@ -2655,12 +2724,16 @@ struct PauseMenu {
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
 
-    bool visible(Tab tab,unsigned mode) const
+    bool visible(Tab tab,const Arcade &game) const
     {
+        const auto pages=RoundPages::forGame(game);
+        const unsigned mode=game.mode;
+        if (tab==Statistics) return pages.stats;
+        if (tab==Losses || tab==Kills) return pages.opponents;
         if (tab==Pause) return active;
         if (tab==Story) return mode==7;
         if (tab==ChallengeInfo) return mode==8;
-        if (tab==Scores) return mode!=7 && mode!=8;
+        if (tab==Scores) return pages.scores;
         return true;
     }
 
@@ -2691,7 +2764,7 @@ struct PauseMenu {
             line(5,"Start   Menu");
             return;
         }
-        constexpr const char *titles[]={"STATISTICS","SCORES","STORY","CHALLENGE","PAUSE","SETUP","END GAME"};
+        constexpr const char *titles[]={"STATISTICS","KILLED BY","KILLS AGAINST","SCORES","STORY","CHALLENGE","PAUSE","SETUP","END GAME"};
         std::snprintf(p.lines[0],40,"<  %s  >",titles[s.tab]);
         line(5,!active ? "Back   Close" : game.players==1 ? "Start Resume" : "Start   Ready");
         switch (s.tab) {
@@ -2702,6 +2775,11 @@ struct PauseMenu {
             break;
         case Statistics:
             s.stats.draw(p,game,roster,i,s.scroll);
+            s.scroll=0;
+            line(5,"Up / Down   Page");
+            break;
+        case Losses: case Kills:
+            s.rankings.drawOpponents(p,game,roster,i,s.scroll,s.tab==Kills);
             s.scroll=0;
             line(5,"Up / Down   Page");
             break;
@@ -2886,12 +2964,12 @@ struct PauseMenu {
                 } else if (s.tab==Setup && (k&(Up|Down))) {
                     s.preferences=!s.preferences;
                     move=true;
-                } else if ((s.tab==Scores || s.tab==Statistics) && (k&(Up|Down))) {
+                } else if ((s.tab==Scores || s.tab==Statistics || s.tab==Losses || s.tab==Kills) && (k&(Up|Down))) {
                     s.scroll=k;
                     move=true;
                 } else if (k&(Left|Right)) {
                     do { s.tab=Tab((s.tab+((k&Left)?Count-1:1))%Count); }
-                    while (!visible(s.tab,game.mode));
+                    while (!visible(s.tab,game));
                     move=true;
                 } else if (k&A) {
                     if (s.tab==EndGame) { s.confirming=true; s.row=0; }
@@ -3297,9 +3375,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-149-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-150-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-149-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-150-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
