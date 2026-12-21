@@ -57,12 +57,25 @@ void placeCarried(Instance &body,Bounds &bounds)
         pose.packet={};
         const auto &hand=body.sampled[body.mesh->rig()[(i+item.first) ? 6 : 10].output].world.rows;
         auto &r=pose.root.world.rows;
-        r[0]=hand[2];
-        r[1]={-hand[1].x,-hand[1].y,-hand[1].z,0};
-        r[2]=hand[0];
+        const bool bag=item.bag && i+1==item.count;
+        if (bag) {
+            // propAttachUpdate type 0x40, ZXY rotation (X=90, Y=-74).
+            constexpr float c=.27580516f,s=-.96121356f;
+            auto rotated=[&](float x,float z) {
+                return Float4{x*hand[0].x+z*hand[2].x,x*hand[0].y+z*hand[2].y,
+                              x*hand[0].z+z*hand[2].z,0};
+            };
+            r[0]=rotated(c,-s);
+            r[1]=rotated(s,c);
+            r[2]={-hand[1].x,-hand[1].y,-hand[1].z,0};
+        } else {
+            r[0]=hand[2];
+            r[1]={-hand[1].x,-hand[1].y,-hand[1].z,0};
+            r[2]=hand[0];
+        }
         const float side=(i+item.first) ? -.00251f : .00251f;
         auto origin=[&](float x,float y,float z,float w) {
-            return w+.115f*x-.0431f*y+side*z;
+            return bag ? w+.148f*x-.02415f*y-.026f*z : w+.115f*x-.0431f*y+side*z;
         };
         r[3]={origin(hand[0].x,hand[1].x,hand[2].x,hand[3].x),
               origin(hand[0].y,hand[1].y,hand[2].y,hand[3].y),
@@ -338,7 +351,8 @@ bool Scene::boundDynamic(unsigned id,unsigned &views)
                 float reach=0;
                 for (unsigned i=0;i<object.carried->count;++i) {
                     const auto &b=object.carried->mesh[i]->bounds();
-                    reach=std::max(reach,.13f+std::max(std::abs(b.minX),std::abs(b.maxX))+
+                    const float socket=object.carried->bag ? .16f : .13f;
+                    reach=std::max(reach,socket+std::max(std::abs(b.minX),std::abs(b.maxX))+
                         std::max(std::abs(b.minY),std::abs(b.maxY))+std::max(std::abs(b.minZ),std::abs(b.maxZ)));
                 }
                 coarse.lower.x-=reach; coarse.lower.y-=reach; coarse.lower.z-=reach;

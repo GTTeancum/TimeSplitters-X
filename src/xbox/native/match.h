@@ -159,6 +159,7 @@ public:
                    unsigned model,const Matrix &root);
     bool placeFlight(Placement &item,RigidPose &pose,Clip *windows,const uint16_t &room,
                      unsigned kind,const Matrix &root,unsigned piece=0);
+    unsigned itemModel(unsigned i) const { return items[propCount-pickupCount+i].model; }
     const Pickup &item(unsigned i) const { return pickups[i]; }
     bool canSecure(unsigned i,unsigned team) const {
         return mode==2 && available(i) && pickups[i].category==1 &&

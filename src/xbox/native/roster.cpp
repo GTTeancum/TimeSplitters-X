@@ -508,9 +508,9 @@ void Roster::report() const
         foreground.ejected,foreground.inserted,foreground.shellDraws,foreground.dryClicks);
     if (shells>0 && unsigned(shells)<sizeof line) xboxLogWrite(line,unsigned(shells));
     const int fg=std::snprintf(line,sizeof line,
-        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u rotatingHands=%u openBarrels=%u\n",
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u bags=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u rotatingHands=%u openBarrels=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,
-        foreground.carried,foreground.pairedActors,foreground.clearPixels,
+        foreground.carried,foreground.pairedActors,foreground.carriedBags,foreground.clearPixels,
         foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
@@ -927,14 +927,27 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             world.shadeActor(body,a.lighting,a.room);
             objects[i].lighting=nullptr;
         }
-        if (!a.active || !visible || (i>=local && !rules.gunAllowed(inv.bag)) || !(body.playerMask&((1u<<local)-1))) continue;
+        if (!a.active || !(body.playerMask&((1u<<local)-1))) continue;
+        const auto &game=session.game();
+        const bool bag=inv.bag<game.itemCount();
+        if (!visible && !bag) continue;
         auto &item=a.carried;
-        item.first=i<local && !a.action.selected ? 1 : 0;
-        item.count=i<local ? unsigned(bool(a.action.selected))+unsigned(bool(a.action.leftChoice))
-                           : inv.leftAvailable ? session.game().map().equipment(inv.selected).hands : 1;
+        item.bag=bag;
+        if (bag) {
+            // Pickup immediately occupies the left socket even during a gun change.
+            const bool armed=i<local ? a.action.selected!=0 : visible && rules.gunAllowed(inv.bag);
+            item.first=armed ? 0 : 1;
+            item.count=armed ? 2 : 1;
+            ++foreground.carriedBags;
+        } else {
+            item.first=i<local && !a.action.selected ? 1 : 0;
+            item.count=i<local ? unsigned(bool(a.action.selected))+unsigned(bool(a.action.leftChoice))
+                               : inv.leftAvailable ? game.map().equipment(inv.selected).hands : 1;
+        }
         for (unsigned h=0;h<item.count;++h) {
+            const bool objective=bag && h+1==item.count;
             const unsigned choice=i<local ? a.action.weapon(h+item.first) : visible;
-            const unsigned id=session.game().carriedModel(choice);
+            const unsigned id=objective ? game.itemModel(inv.bag) : game.carriedModel(choice);
             item.mesh[h]=world.model(id);
             item.layers[h]=world.modelLayers(id);
             if (!item.mesh[h] || !item.layers[h] || *item.mesh[h]->shapeCount()) return false;
@@ -943,7 +956,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             a.action.muzzle.visible(time.level,time.elapsed)>>item.first : 0;
         body.carried=&item;
         ++foreground.carried;
-        foreground.pairedActors+=item.count==2;
+        foreground.pairedActors+=!bag && item.count==2;
     }
     unsigned placements=count+extraCount;
     if (!placeFlights(placements)) return false;

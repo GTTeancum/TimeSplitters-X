@@ -365,7 +365,7 @@ class Roster {
     Hud hudState{};
     Effects effects;
     struct Foreground {
-        unsigned carried=0, pairedActors=0, clearPixels=0;
+        unsigned carried=0, pairedActors=0, carriedBags=0, clearPixels=0;
         unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned skippedMuzzles=0, previousHands=0, currentHands=0, repeatedHands=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;

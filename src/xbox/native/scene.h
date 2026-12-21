@@ -142,6 +142,7 @@ struct Carried {
     const Mesh *mesh[2];
     const MeshLayer *layers[2];
     unsigned count, flashes, first;
+    bool bag; // Last attachment occupies the left hand.
     RigidPose hands[2];
     DrawSource sources[2];
 };

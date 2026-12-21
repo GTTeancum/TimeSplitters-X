@@ -1988,3 +1988,21 @@ Manual Xbox build compiled. Offline checks found 139 authored pads across
 18 Arcade maps, 137 usable under knockoutSetup's limit at 0x21da78.
 Map a18 has 22 entries. Checked masks, delay, blink and compiled diagnostic.
 No game launch or runtime measurements.
+
+## Build 121 Carried objective models
+
+The ground object disappeared on pickup and the carried renderer only
+submitted weapons. pickupPropTick at 0x26aa74 attaches to joint 6.
+propNewPickup assigns type 0x40 and propAttachUpdate selects its own
+ZXY transform at 0x270090. Use the actual pickup mesh on the left hand
+of a visible carrier. The right socket can still carry the active gun.
+Use the full objective model independently of gun flash visibility.
+Reserve its layer ranges with the other carried models at match load.
+The foreground log counts planned bag attachments separately from pairs.
+
+The manual Xbox build compiled. Offline checks matched the joint offset,
+type, translation and rotation constants and located 16 objective meshes
+with draws. Actual alignment, transitions, lighting, memory and frame
+cost remain unverified. No game launch. The death audit also found that
+playerTick at 0x283420 requests a type 5 spawn which calls propNewCorpse.
+The native respawn still reuses the actor without a separate corpse.

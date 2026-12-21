@@ -290,6 +290,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     unsigned targets=0;
     auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
         const unsigned id=modelIndex(asset);
+        // Include objective meshes in World::reserveActors hand capacity.
+        if (pickup && pickup->category==1) list[id].separateParts=true;
         if (destructible(p)) {
             list[id].separateParts=true;
             ++targets;
