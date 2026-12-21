@@ -103,6 +103,15 @@ struct Hit {
 };
 
 struct HandRecoil {
+    // gunUpdateParts advances the mechanism separately from trigger
+    // cooldown. A dry magazine parks it at -1 until the next real shot.
+    int shotAge=-1;
+    constexpr void advanceShot() {
+        if (shotAge>=0 && shotAge<65535) ++shotAge;
+    }
+    constexpr bool guarded(unsigned delay) const {
+        return shotAge>=0 && unsigned(shotAge)<=delay;
+    }
     float kick=0, pitch=0, vibration=0, drift=0, motor=0, slide=0;
     float flashAngle=0;
     unsigned drum=0;
@@ -261,6 +270,7 @@ struct Flight {
 
 struct ActionStats {
     unsigned punches=0,punchHits=0;
+    unsigned pressRefills=0, idleRefills=0, manualRefills=0, heldDry=0;
     unsigned cycleInputs=0,bagChoices=0,restrictedChoices=0;
     unsigned bagLower=0,stows=0,redraws=0;
     unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;

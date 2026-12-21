@@ -1646,3 +1646,26 @@ first-person muzzle choices, one opaque and 24 carried models with flash
 children. The manual build passed. The cause of the earlier capture is
 still unconfirmed. Inspect actual shot sequences, pause, switching and
 split-screen output at both resolutions. No console or emulator ran.
+
+## Build 105 trigger cadence and magazine transfers
+
+gunUpdate advances trigger cooldown at 0x29239c. gunUpdateParts advances
+a separate mechanism timer at 0x2912bc, except when parked at -1.
+gunPlayerFire at 0x28f0d8 takes the dry path for repeat attempts on an
+insufficient magazine. Only a new press with enough reserve can enter
+gunReload there. The native path previously refilled both hands on held
+attempts and reused trigger age for pump motion and the reload guard.
+
+The native hand now has its own mechanism timer for delayed shots, pump,
+cylinder and reload guard. A held dry attempt leaves the magazine alone.
+A fresh press can reload the selected hand. Manual reload and trigger
+release still check hands in order. Equip and reload share a transfer
+that preserves partial magazines and debits only the rounds moved.
+The reload log distinguishes manual, idle, fresh press and held dry events.
+
+The manual Xbox build passed compile-time checks for partial paired loads,
+guard boundaries, repeats and multi-round costs. Offline checks compared
+both trigger intervals, ammunition costs and guards for 64 modes in each
+of 31 catalogs. Visual timing, reload sounds, switching under fire, limited
+reserve, dual wield and auto-switch behavior still need live comparison.
+No emulator or console session ran.

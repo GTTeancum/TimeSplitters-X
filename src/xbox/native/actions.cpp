@@ -4,6 +4,45 @@
 
 namespace tsx {
 namespace {
+// gunReloadCore transfers only the missing rounds from the shared
+// reserve. The right magazine gets first claim on a simultaneous refill.
+constexpr bool loadMagazine(unsigned &rounds,unsigned &reserve,unsigned capacity)
+{
+    if (rounds>=capacity || !reserve) return false;
+    const unsigned transfer=std::min(capacity-rounds,reserve);
+    rounds+=transfer;
+    reserve-=transfer;
+    return true;
+}
+static_assert([] {
+    unsigned right=3,left=2,reserve=12;
+    if (!loadMagazine(right,reserve,10) || right!=10 || reserve!=5) return false;
+    if (loadMagazine(right,reserve,10) || reserve!=5) return false;
+    if (!loadMagazine(left,reserve,10) || left!=7 || reserve) return false;
+    return !loadMagazine(left,reserve,10) && right+left+reserve==17;
+}());
+
+// gunPlayerFire only requests a magazine refill on a new trigger
+// press. A repeat attempt with the same empty magazine is a dry shot.
+constexpr bool pressRefill(bool pressed,unsigned age,unsigned minimum,
+                           unsigned loaded,unsigned reserve,unsigned cost)
+{
+    return pressed && age>=minimum && loaded<cost && reserve>=cost;
+}
+static_assert([] {
+    HandRecoil hand{};
+    hand.advanceShot();
+    if (hand.shotAge!=-1 || hand.guarded(15)) return false;
+    hand.shotAge=0;
+    for (unsigned age=0;age<=21;++age) {
+        if (hand.guarded(20)!=(age<=20)) return false;
+        hand.advanceShot();
+    }
+    return !pressRefill(false,60,8,0,30,1) && !pressRefill(true,7,8,0,30,1) &&
+           pressRefill(true,8,8,0,30,1) && !pressRefill(true,30,30,9,9,10) &&
+           pressRefill(true,30,30,9,10,10) && !pressRefill(true,30,30,10,10,10);
+}());
+
 // A delayed shot changes translation immediately. Its lift is first
 // read on the following tick. Recovery cannot mutate a sampled pose.
 static_assert([] {
@@ -433,10 +472,8 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
             if (side) inv.leftGroup=group;
             if (next.capacity>0) {
                 auto &rounds=side ? inv.leftRounds : inv.loaded[group];
-                const unsigned n=std::min(inv.reserve[group],unsigned(next.capacity));
-                rounds=n;
-                if (next.primary==11) state.recoil[side].fillDrum(n);
-                inv.reserve[group]-=n;
+                loadMagazine(rounds,inv.reserve[group],unsigned(next.capacity));
+                if (next.primary==11) state.recoil[side].fillDrum(rounds);
             }
             change={WeaponChange::Draw,0,1};
         }
@@ -526,6 +563,7 @@ void Roster::act(unsigned slot)
             const auto &mode=map.equipment(state.weapon(side)).actions[r.alternate];
             // An ordinary trigger is accepted after this tick's pose. Its
             // full impulse must survive until the next simulation tick.
+            r.advanceShot();
             pose.sample(r,mode);
             auto &fuse=foreground.fuse[slot];
             if (!side && fuse.phase!=TntFuse::Idle) {
@@ -568,8 +606,8 @@ void Roster::act(unsigned slot)
             // selection changed. The other hand still advances normally.
             busy[side]=true;
             const unsigned wait=map.viewModel(state.weapon(side)).windup;
-            const unsigned age=state.age[side]+time.elapsed;
-            if (age<wait) continue;
+            if (r.shotAge<int(wait)) continue;
+            const unsigned age=unsigned(r.shotAge);
             r.pending=false;
             ++actions.windupShots[side];
             if (age>wait) ++actions.lateShots;
@@ -603,7 +641,7 @@ void Roster::act(unsigned slot)
         for (unsigned tick=0;tick<time.elapsed;++tick) {
             if (gear.primary==20) {
                 // The pump travels out and back on authored shot ages.
-                const unsigned age=state.age[side]+tick+1;
+                const int age=hand.shotAge;
                 if (age>=25 && age<33) hand.slide+=view.travel;
                 if (age>33 && hand.pumpPending) {
                     ejectCase(slot,side);
@@ -616,7 +654,7 @@ void Roster::act(unsigned slot)
             if (view.pivots[0].part) {
                 hand.spin+=hand.spinSpeed;
                 if (hand.spin>=360) hand.spin-=360;
-                if (gear.primary==23 && state.age[side]+tick+1>=9) hand.spin=0;
+                if (gear.primary==23 && hand.shotAge>=9) hand.spin=0;
                 hand.spinSpeed*=view.spin[hand.alternate].decay*.9f;
             }
             // gunUpdateParts advances the second lever in the same tick
@@ -647,12 +685,7 @@ void Roster::act(unsigned slot)
     const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity)*(player ? 1 : hands) : 0;
     auto magazine=[&](unsigned side) -> unsigned & { return side ? inv.leftRounds : loaded; };
     auto refill=[&](unsigned side) {
-        auto &rounds=magazine(side);
-        if (rounds>=capacity || !reserve) return false;
-        const unsigned transfer=std::min(capacity-rounds,reserve);
-        rounds+=transfer;
-        reserve-=transfer;
-        return true;
+        return loadMagazine(magazine(side),reserve,capacity);
     };
     const auto &rule = gear.actions[alternate];
     if (player && busy[0] && (hands!=2 || busy[1])) {
@@ -681,29 +714,30 @@ void Roster::act(unsigned slot)
     // A capacity of -1 draws from reserve directly and cycles after firing.
     const unsigned delay=view.reloadGuard;
     unsigned hand=state.hand%hands;
+    auto beginReload=[&](unsigned side,bool cycle) {
+        if (!cycle && !refill(side)) return;
+        state.recoil[side].dry=false;
+        ++actions.reloads;
+        if (side) ++actions.leftReloads;
+        if (cycle) ++actions.cycles;
+        state.needsCycle=false;
+        if (gear.primary==24) ++actions.breakActions;
+        state.reload[side].duration=gear.primary==24 ? 1380 : gear.primary==8 ? 800 : 840;
+        session.effect(gear.primary==8 ? 215 : 138);
+    };
     if (player) {
+        // Manual reload and released triggers are evaluated per hand.
+        // A fresh press belongs only to the gun selected below.
         for (unsigned i=0;i<hands;++i) {
-            if (busy[i]) continue;
-            auto &motion=state.reload[i];
+            if (busy[i] || (!reload && (held || pressed))) continue;
             const bool cycle=state.needsCycle && reserve;
-            // gunUpdate checks an empty magazine on trigger release.
-            // While held, gunPlayerFire requests the refill on a firing tick.
-            const bool attempt=state.age[i]>=(pressed ? rule.pressTicks : rule.repeatTicks);
-            const bool automatic=(!held && !pressed) ? !magazine(i) :
-                                 attempt && magazine(i)<rule.cost && reserve>=rule.cost;
-            const bool fill=capacity && (reload || automatic) && reserve && magazine(i)<capacity;
+            const bool fill=capacity && reserve && magazine(i)<capacity && (reload || !magazine(i));
             if (!cycle && !fill) continue;
             busy[i]=true;
-            if (state.age[i]<=delay) continue;
-            if (fill) refill(i);
-            state.recoil[i].dry=false;
-            ++actions.reloads;
-            if (i) ++actions.leftReloads;
-            if (cycle) ++actions.cycles;
-            state.needsCycle=false;
-            if (gear.primary==24) ++actions.breakActions;
-            motion.duration=gear.primary==24 ? 1380 : gear.primary==8 ? 800 : 840;
-            session.effect(gear.primary==8 ? 215 : 138);
+            if (state.recoil[i].guarded(delay)) continue;
+            if (reload) ++actions.manualRefills;
+            else ++actions.idleRefills;
+            beginReload(i,cycle);
         }
         if (hands==2) {
             // gunUpdate prefers the gun that fired least recently. Equal
@@ -730,6 +764,16 @@ void Roster::act(unsigned slot)
             if ((!held && !pressed) ||
                 state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
             auto &r=state.recoil[hand];
+            if (capacity) {
+                r.shotAge=-1;
+                r.pumpPending=false;
+                if (pressRefill(pressed,state.age[hand],rule.pressTicks,stock,reserve,rule.cost)) {
+                    ++actions.pressRefills;
+                    beginReload(hand,false);
+                    return;
+                }
+                if (!pressed && reserve>=rule.cost) ++actions.heldDry;
+            }
             r.dry=true;
             if (gear.primary!=8 && gear.primary!=11 && gear.primary!=13)
                 r.slide=.4f*view.travel;
@@ -741,6 +785,7 @@ void Roster::act(unsigned slot)
             }
             return;
         }
+        if (player && !held && !pressed && state.recoil[hand].guarded(delay)) return;
         if (!player || !inv.keepEmpty) {
             const unsigned best=nextLoaded(slot);
             inv.selected = best;
@@ -800,6 +845,7 @@ void Roster::act(unsigned slot)
     // acceptance. Only playerFireShots releases the projectile and kick.
     auto &r=state.recoil[hand];
     r.dry=false;
+    r.shotAge=0;
     r.alternate=alternate;
     r.spinSpeed=view.spin[alternate].speed;
     if (view.stages) r.stage=1;

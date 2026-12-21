@@ -420,6 +420,10 @@ void Roster::report() const
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const int reloadLength=std::snprintf(line,sizeof line,
+        "[TS:reload] manual=%u idle=%u press=%u heldDryWithReserve=%u\n",
+        actions.manualRefills,actions.idleRefills,actions.pressRefills,actions.heldDry);
+    if (reloadLength>0 && unsigned(reloadLength)<sizeof line) xboxLogWrite(line,unsigned(reloadLength));
     const int recoilLength=std::snprintf(line,sizeof line,
         "[TS:recoil] rightKickMilli=%u leftKickMilli=%u rightLiftMilliDeg=%u leftLiftMilliDeg=%u\n",
         unsigned(foreground.peakKick[0]*1000+.5f),unsigned(foreground.peakKick[1]*1000+.5f),
