@@ -145,12 +145,18 @@ bool SignOn::readBank()
                       sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 &&
                       offsetof(Bank,solo)==25880 && offsetof(Bank,challenges)==27608 &&
                       offsetof(Bank,names)==31064 && offsetof(Bank,coop)==31560 &&
-                      offsetof(Bank,legacyCoop)==33288 && offsetof(Bank,teams)==33292 && sizeof(Bank)==33312);
+                      offsetof(Bank,legacyCoop)==33288 && offsetof(Bank,teams)==33292 && offsetof(Bank,combat)==33308 &&
+                      sizeof(LifetimeCombat)==12 && sizeof(Bank)==33888);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (exact && size==offsetof(Bank,combat)+4 && b.format==0x434e5354) {
+            valid=b.combat[0][0].shotOff==checksumOf(&b,offsetof(Bank,combat));
+            b.combat[0][0]={};
+            b.format=bank.format;
+        }
         if (exact && size==offsetof(Bank,teams)+4 && b.format==0x424e5354) {
             uint32_t checksum;
             std::memcpy(&checksum,b.teams,4);
@@ -257,6 +263,7 @@ bool SignOn::readBank()
 void SignOn::Snapshot::exchange(Bank &b,unsigned id)
 {
     std::swap(history,b.history[id]);
+    std::swap(combat,b.combat[id]);
     std::swap(solo,b.solo[id]);
     std::swap(coop,b.coop[id]);
     std::swap(challenges,b.challenges[id]);
@@ -289,6 +296,7 @@ bool SignOn::stageResults(unsigned players)
         // Keep the last confirmed baseline across retries and declined saves.
         if (p->staged) continue;
         std::memcpy(p->history,bank.history[id],sizeof p->history);
+        std::memcpy(p->combat,bank.combat[id],sizeof p->combat);
         std::memcpy(p->solo,bank.solo[id],sizeof p->solo);
         std::memcpy(p->coop,bank.coop[id],sizeof p->coop);
         std::memcpy(p->challenges,bank.challenges[id],sizeof p->challenges);

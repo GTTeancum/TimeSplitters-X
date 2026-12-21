@@ -145,7 +145,12 @@ void Roster::fall(unsigned victim, const Hit &hit)
         (!(rules.flags&1) || actors[source].settings.team!=a.settings.team)) {
         ++actors[source].kills;
         actors[source].stats.killed(time.level);
-        if (scenario && !source && hit.part==2) ++headCount;
+        // StatsKillMade credits class 2, including the original Story
+        // actor when a cheat substitutes another costume.
+        if (source<local && victim>=local &&
+            (rules.mode==7 || (rules.flags&0x400)) &&
+            splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character))
+            ++playerStats[source].dispatched;
     }
     a.active = false;
     a.pose.strike={};

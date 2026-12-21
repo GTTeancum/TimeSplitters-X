@@ -13,6 +13,23 @@ void add(uint32_t &total,uint32_t value)
 }
 }
 
+void LifetimeCombat::merge(const LifetimeCombat &other)
+{
+    add(shotOff,other.shotOff);
+    add(punchedOff,other.punchedOff);
+    add(dispatched,other.dispatched);
+}
+
+LifetimeCombat SignOn::combatTotals(unsigned player,unsigned category) const
+{
+    LifetimeCombat sum{};
+    if (player>=4 || category>3 || seat[player].page!=Ready || seat[player].index>=16) return sum;
+    const auto &records=bank.combat[seat[player].index];
+    if (category) return records[category-1];
+    for (const auto &r:records) sum.merge(r);
+    return sum;
+}
+
 void Lifetime::merge(const Lifetime &other)
 {
     add(games,other.games);
@@ -147,6 +164,13 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
         std::copy_n(p.held,33,round.held);
         if (category==1 && mode!=6) std::copy_n(p.earned,2,round.earned);
         bank.history[seat[i].index][category].merge(round);
+        const LifetimeCombat combat{p.heads-p.punchedOff,p.punchedOff,p.dispatched};
+        bank.combat[seat[i].index][category].merge(combat);
+        char report[112];
+        const int bytes=std::snprintf(report,sizeof report,
+            "[TS:combat] seat=%u category=%u shotOff=%u punchedOff=%u dispatched=%u\n",
+            i+1,category+1,combat.shotOff,combat.punchedOff,combat.dispatched);
+        if (bytes>0 && unsigned(bytes)<sizeof report) xboxLogWrite(report,unsigned(bytes));
     }
     // Results remain live while each player decides whether to save.
     char line[160];

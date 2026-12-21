@@ -1294,7 +1294,7 @@ struct LifetimeView {
             const unsigned k=keys[game.ports[i]];
             auto &page=pages[i];
             if (k&(Left|Right)) page.category=(page.category+((k&Left) ? 3 : 1))%4;
-            if (k&(Up|Down)) page.sheet=(page.sheet+((k&Up) ? 4 : 1))%5;
+            if (k&(Up|Down)) page.sheet=(page.sheet+((k&Up) ? 5 : 1))%6;
             auto &panel=menu.panels[i];
             panel={};
             panel.highlight=panel.key=-1;
@@ -1308,7 +1308,7 @@ struct LifetimeView {
                     unsigned(100.0*value/total));
                 else std::snprintf(lines[row],40,"%s   N/A",label);
             };
-            std::snprintf(lines[0],40,"< %s >   %u/5",categories[page.category],page.sheet+1);
+            std::snprintf(lines[0],40,"< %s >   %u/6",categories[page.category],page.sheet+1);
             std::snprintf(lines[5],40,"%.12s   %s",game.profiles.name(i),i ? "Up/Down" : "Up/Down   Y Back");
             switch (page.sheet) {
             case 0: {
@@ -1348,7 +1348,16 @@ struct LifetimeView {
                 break;
             case 4: {
                 percent(1,"Leg shots",t.legs,t.connected);
-                number(2,"Glass panes broken",t.glass);
+                const auto combat=game.profiles.combatTotals(i,page.category);
+                number(2,"Heads shot off",combat.shotOff);
+                number(3,"Heads punched off",combat.punchedOff);
+                number(4,"Glass panes broken",t.glass);
+                break;
+            }
+            case 5: {
+                if (page.category==1)
+                    number(1,"TimeSplitters dispatched",game.profiles.combatTotals(i,1).dispatched);
+                else std::snprintf(lines[1],40,"TimeSplitters dispatched   N/A");
                 const double miles=t.centimetres/160934.4;
                 const unsigned distance=unsigned(miles*100);
                 std::snprintf(lines[3],40,"Distance   %u.%02u miles",distance/100,distance%100);
@@ -3189,9 +3198,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-142-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-143-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-142-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-143-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

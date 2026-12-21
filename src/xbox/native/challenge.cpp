@@ -98,7 +98,7 @@ const char *Roster::challengeCounter(char (&value)[32]) const
     switch (scenario->counter) {
     case Challenge::Heads:
         for (unsigned i=0;i<scenario->checks;++i) if (scenario->conditions[i].metric==7) {
-            std::snprintf(value,sizeof value,"%u/%d",headCount,scenario->conditions[i].target/65536);
+            std::snprintf(value,sizeof value,"%u/%d",playerStats[0].heads,scenario->conditions[i].target/65536);
             return "HEADS";
         }
         break;
@@ -156,7 +156,7 @@ void Roster::evaluateChallenge()
         case 4: value=int(actors[id].kills); break;
         case 5: value=int(actors[id].deaths); break;
         case 6: value=standings.teams[actors[id].teamRank].score; break;
-        case 7: value=int(headCount*65536); break;
+        case 7: value=int(playerStats[0].heads*65536); break;
         case 8: value=objective.outcome==ObjectiveState::EscortArrived; break;
         case 9: value=objective.outcome==ObjectiveState::BasesLost; break;
         case 10: value=rules.glassChallenge() && session.game().environment().glassLeft()==0; break;

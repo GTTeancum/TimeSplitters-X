@@ -32,9 +32,14 @@ struct Standings {
 };
 
 // chrNew classifies the original Story character before costume changes.
+constexpr bool undeadClass(unsigned id)
+{
+    return (id>=40 && id<=44) || id==60 || id==61 || id==64;
+}
+constexpr bool splitterClass(unsigned id) { return id>=69 && id<=72; }
 constexpr bool storyAppearance(unsigned id)
 {
-    return (id>=40 && id<=44) || id==60 || id==61 || id==64 || (id>=69 && id<=72);
+    return undeadClass(id) || splitterClass(id);
 }
 
 struct StoryPost {
@@ -312,6 +317,7 @@ struct RoundStats {
 
 struct PlayerStats {
     unsigned held[33]{}, earned[2]{}, glass=0;
+    unsigned heads=0, punchedOff=0, dispatched=0;
     float metres=0;
     const char *awards[3]{};
     unsigned favorite() const {
@@ -453,7 +459,6 @@ class Roster {
     const Challenge *scenario=nullptr;
     int challengeValue=0;
     unsigned hurryTick=0;
-    unsigned headCount=0;
     void evaluateChallenge();
     ObjectiveState objective{};
     Standings standings{};

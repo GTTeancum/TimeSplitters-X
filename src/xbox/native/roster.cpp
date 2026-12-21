@@ -56,7 +56,6 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     scenario=setup.scenario;
     challengeValue=0;
     hurryTick=0;
-    headCount=0;
     if (scenario && (scenario->count!=size || setup.players!=1 ||
         setup.rules.mode!=scenario->mode || setup.number!=scenario->level)) return false;
     waves.reset();

@@ -4,6 +4,15 @@
 #include <cstdio>
 
 namespace tsx {
+// chrNew class 1 is limited to undead NPCs in these encounters.
+static constexpr bool fatalRemoval(unsigned id,unsigned mode,unsigned flags,unsigned level)
+{
+    return undeadClass(id) && (mode==7 || (flags&0x100) || (mode==6 && level==8));
+}
+static_assert(fatalRemoval(40,7,1,1) && fatalRemoval(64,3,0x123,1) &&
+              fatalRemoval(42,6,0,8) && !fatalRemoval(42,6,0,9) &&
+              !fatalRemoval(45,3,0x20023,1) && !fatalRemoval(69,7,1,1));
+
 bool Roster::damage(unsigned victim, const Hit &hit)
 {
     if (victim>=count || !actors[victim].active || !(hit.amount>0) ||
@@ -47,7 +56,24 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     }
     // propDamage requires a player attacker and a non-player victim.
     if (hit.part==2 && !hit.blast && hit.source<local && victim>=local &&
-        !a.detached && a.headModel!=~0u) detach(victim,hit.direction);
+        !a.detached && a.headModel!=~0u) {
+        detach(victim,hit.direction);
+        if (a.detached) {
+            // propDamage records stat 23 on successful separation, even
+            // when the victim survives. Stat 24 is the unarmed subset.
+            auto &p=playerStats[hit.source];
+            ++p.heads;
+            if (!equipment(hit.source).selected) ++p.punchedOff;
+            const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+            if (fatalRemoval(id,rules.mode,rules.flags,session.game().map().number())) {
+                a.lastSource=hit.source;
+                inv.health=0;
+                session.damageSound(a.settings.character,true,hit.animationClass,a.feet);
+                fall(victim,hit);
+                return true;
+            }
+        }
+    }
     a.lastSource = hit.source;
     float amount=hit.amount;
     // propDamage excludes head contacts and bulletTypeExplosive (8..18).

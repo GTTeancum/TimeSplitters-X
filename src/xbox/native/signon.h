@@ -16,6 +16,11 @@ struct Lifetime {
     void merge(const Lifetime &other);
 };
 
+struct LifetimeCombat {
+    uint32_t shotOff=0, punchedOff=0, dispatched=0;
+    void merge(const LifetimeCombat &other);
+};
+
 struct ChallengeRecord {
     uint32_t wins=0;
     int32_t best=0;
@@ -54,7 +59,7 @@ public:
     bool flushControls() { return !dirty || save(); }
 private:
     struct Bank {
-        uint32_t format=0x434e5354, generation=0;
+        uint32_t format=0x444e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
@@ -67,6 +72,8 @@ private:
         uint32_t legacyCoop=0;
         // TSNC appends the preferred team without changing the TSNB prefix.
         uint8_t teams[16]{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
+        // TSND retains the TSNC prefix and stores one set per category.
+        LifetimeCombat combat[16][3]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -83,6 +90,7 @@ private:
     // and newly created profiles still save independently of round data.
     struct Snapshot {
         Lifetime history[3];
+        LifetimeCombat combat[3];
         uint32_t solo[9][3],coop[9][3];
         ChallengeRecord challenges[27];
         bool staged=false;
@@ -112,6 +120,7 @@ public:
     unsigned soloBest(unsigned mission,unsigned difficulty) const;
     bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty);
     Lifetime totals(unsigned player,unsigned category) const;
+    LifetimeCombat combatTotals(unsigned player,unsigned category) const;
     unsigned handicap(unsigned player) const;
     unsigned team(unsigned player) const;
     bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,const unsigned *teams,unsigned count);

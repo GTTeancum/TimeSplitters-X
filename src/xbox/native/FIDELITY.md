@@ -2420,3 +2420,28 @@ covered 6,143 prop keys and the carousel log marker in the XBE. No runtime
 test yet. Check direction, framing, clipping, root motion, repeated selection
 and sound against the original, including held direction plus accept and
 reconnect during motion. The camera remains fixed during the slide.
+
+## Build 143 head removal, Challenge targets and lifetime records
+
+propDamage at 0x271df8 checks headPropNew success before crediting
+statistics 23 and 24. Use a successful separation once per life, including
+surviving victims, with an unarmed subset. Challenge metric 7 reads stat
+23 for player one. Counting lethal head contacts instead could credit
+a failed separation and miss a successful one. The HUD and condition
+now share that player's round total. chrNew class 1 forces death after
+separation in Story, flag 0x100 encounters and level 8 Last Stand.
+Class 2 kills credit TimeSplitters dispatched per StatsKillMade.
+
+View Statistics now uses six sheets. Show heads shot off and punched
+off separately and display dispatched enemies on Story only. TSND adds
+576 bytes after the TSNC team array for 16 profiles and three categories.
+Old saves start these counters at zero. The same snapshot exchange covers
+decline, retry, unrelated writes, deletion and sign-out. The combat log
+reports each player's round increments.
+
+The manual XBE compiled. Offline checks modeled migration, checksum
+coverage of all 48 records and checked the installed opponents, head
+models and stat 23 targets of 50, 30 and 40. Verify timing, damage,
+unarmed hits, scoring, menu text fit and save/reload with actual play.
+The native separation still depends on joint and room availability.
+No emulator or hardware run.
