@@ -160,7 +160,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         auto &w=waves[i];
         const unsigned original=w.data.character;
         w.data.character=setup.rules.enemyCharacter(original);
-        w.data.choice=setup.rules.enemyChoice(w.data.choice);
+        w.data.choice=setup.rules.weaponChoice(w.data.choice);
         if (!registerModel(w.data.character,w,original)) return false;
         if (w.data.choice) plan.npcStarts|=1u<<(w.data.choice-1);
     }

@@ -1763,3 +1763,23 @@ Offline checks matched eight input masks and modeled a TSNB migration.
 The [TS:select] records trace each stage and final ready mask. Actual
 save migration, animation and voice timing, controller behavior and
 match transitions remain unverified. No console or emulator ran.
+
+## Build 110 Story weapons and ammunition
+
+The original lvGetGunComboNums (0x227790) supplies the set to enemy
+spawns, lvGetPropNum and lvLevelSetup. The port applied the rocket and
+brick replacements to enemies only. Rules::weaponChoice now resolves
+the same choices for fixed enemies, reinforcements, weapon placements
+and ammo boxes before mesh and sound selection. Empty placements stay
+empty. Challenge, Last Stand and Arcade retain their own equipment.
+The [TS:story-items] load record includes the five resolved choices
+and actual spawned gun and ammo group masks.
+
+The manual Xbox build compiled. Static checks cover all 32 IDs, zero,
+both overrides, precedence and mode isolation. Offline comparison with
+the supplied image checked 47 weapon and 12 ammunition placements,
+358 enemy posts and 352 wave records across the nine missions, plus
+the converted model, ammo group and quantity for each pickup variant.
+Controller profiles route through assigned ports and Session captures
+held menu buttons after loading. Runtime handoff, inventory, sounds,
+models and memory use with these selections remain unverified.

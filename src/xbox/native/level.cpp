@@ -7,6 +7,20 @@
 
 namespace tsx {
 namespace {
+static_assert([] {
+    for (unsigned mode=1;mode<=8;++mode) {
+        for (unsigned flags:{0u,64u,128u,192u}) {
+            const Rules r{mode,0,0,0,flags};
+            if (r.weaponChoice(0)) return false;
+            for (unsigned choice=1;choice<=32;++choice) {
+                const auto expected=mode!=7 || !flags ? choice : flags==128 ? 32u : 11u;
+                if (r.weaponChoice(choice)!=expected) return false;
+            }
+        }
+    }
+    return true;
+}());
+
 float signedAngle(float degrees)
 {
     return degrees>=180 ? degrees-360 : degrees;
@@ -455,11 +469,15 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
         }
     }
     if (preset>=18) return false;
-    const auto *set = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
+    const auto *source = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
+    unsigned set[5];
+    for (unsigned i=0;i<5;++i) {
+        if (source[i]>=33) return false;
+        set[i]=rules.weaponChoice(source[i]);
+    }
     startChoice = 0;
     if ((rules.flags&0x220)==0x200) {
         startChoice = set[0] ? set[0] : 1;
-        if (startChoice>=33) return false;
     }
     Random sequence = rng;
     unsigned bagModel = 0, bagCount = 0;
@@ -484,7 +502,6 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
         } else if ((code>=-5) || (code<=-21 && code>=-25)) {
             const bool box = code<=-21;
             const unsigned choice = set[(box ? -21 : -1)-code];
-            if (choice>=33) return false;
             const auto &row = catalog->choices[choice];
             if (!row.model) continue;
             id = box ? row.box : row.model;
@@ -524,6 +541,24 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
             const unsigned bag = 314-code;
             out[count++] = {p,catalog->names[bag-320],bag,1,0,p->settings[1],0,0.5f,0,phase(),1};
         }
+    }
+    if (rules.mode==7) {
+        unsigned guns=0,boxes=0,choices=0,groups=0;
+        for (unsigned i=0;i<count;++i) {
+            const auto &item=out[i];
+            if (item.category==2 && item.value && item.value<=32) {
+                ++guns;
+                choices|=1u<<(item.value-1);
+            } else if (item.category==32 && item.group<15) {
+                ++boxes;
+                groups|=1u<<item.group;
+            }
+        }
+        char line[160];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:story-items] level=%u preset=%u slots=%u,%u,%u,%u,%u guns=%u choices=%x boxes=%u groups=%x\n",
+            header->level,preset,set[0],set[1],set[2],set[3],set[4],guns,choices,boxes,groups);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }
     rng = sequence;
     return true;
