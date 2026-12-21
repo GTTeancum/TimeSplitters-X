@@ -863,6 +863,32 @@ def mapmaker(image, archive, files, target):
             out.writelines(items)
 
 
+def selection_previews(image, roster, target):
+    # selectChar and animTick index this table by character, not menu position.
+    with (target / "preview.xpv").open("xb") as preview:
+        if image.model(497)[2] != b"ob/props/frontend_stage.raw":
+            raise ValueError("Unexpected character selection stage")
+        preview.write(b"XPV3")
+        for character in roster:
+            idle, action, end = image.read("3I", 0x352fe0+20*character)
+            if end == 0xffffffff:
+                end = 0
+            if not min(idle, action) or max(idle, action, end) > 65535:
+                raise ValueError("Invalid character selection animation")
+            profile, = image.read("I", 0x3650e4+44*character)
+            voice, = image.read("h", profile+0x30)
+            if not 0 <= voice < 1215:
+                raise ValueError("Invalid character selection voice")
+            # animReset and animMake override the file flags. Idle and
+            # exit normally loop, while the confirmation plays once.
+            loops = int(idle not in (476, 524, 525))
+            if action in (553, 554):
+                loops |= 2
+            if end and end != 692:
+                loops |= 4
+            preview.write(struct.pack("<6H", character, idle, action, end, voice, loops))
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
@@ -1046,22 +1072,7 @@ def build(source, target):
         roster = image.read("64B", 0x3536b0)
         if len(set(roster)) != 64 or max(roster) >= 80:
             raise ValueError("Invalid character order")
-        # selectChar and animTick index this table by character, not menu position.
-        with (target / "preview.xpv").open("xb") as preview:
-            if image.model(497)[2] != b"ob/props/frontend_stage.raw":
-                raise ValueError("Unexpected character selection stage")
-            preview.write(b"XPV2")
-            for character in roster:
-                idle, action, end = image.read("3I", 0x352fe0+20*character)
-                if end == 0xffffffff:
-                    end = idle
-                if not min(idle, action, end) or max(idle, action, end) > 65535:
-                    raise ValueError("Invalid character selection animation")
-                profile, = image.read("I", 0x3650e4+44*character)
-                voice, = image.read("h", profile+0x30)
-                if not 0 <= voice < 1215:
-                    raise ValueError("Invalid character selection voice")
-                preview.write(struct.pack("<5H", character, idle, action, end, voice))
+        selection_previews(image, roster, target)
         for character in roster:
             title, = image.read("H", 0x3650e0+44*character)
             pointer, = image.read("I", 0x313750+4*title)

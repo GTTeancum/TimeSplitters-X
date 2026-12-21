@@ -488,7 +488,7 @@ def check_install(stage):
                 raise ValueError("Invalid playable character directory")
             seen.add(character)
         previews = (levels / "preview.xpv").read_bytes()
-        if len(previews) != 644 or previews[:4] != b"XPV2":
+        if len(previews) != 772 or previews[:4] != b"XPV3":
             raise ValueError("Invalid preview directory")
         with (stage / "motion.xan").open("rb") as motions:
             motions.seek(16)
@@ -513,7 +513,11 @@ def check_install(stage):
                 _, samples, loop = cues[cue]
                 if not samples or loop != 0xffffffff:
                     raise ValueError("Missing TNT sound")
-            for character, *sequence, voice in struct.iter_unpack("<5H", previews[4:]):
+            for character, *sequence, voice, loops in struct.iter_unpack("<6H", previews[4:]):
+                if loops > 7 or not all(sequence[:2]) or (not sequence[2] and loops & 4):
+                    raise ValueError("Invalid preview playback")
+                if not sequence[2]:
+                    sequence.pop()
                 if voice:
                     if voice >= len(cues):
                         raise ValueError("Missing preview voice")
@@ -752,7 +756,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-113-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-114-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

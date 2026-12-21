@@ -7,7 +7,7 @@ struct Menu;
 class Previews {
     struct Model {
         Mesh *mesh=nullptr;
-        uint16_t clips[3]{}, voice=0;
+        uint16_t clips[3]{}, voice=0, loops=0;
         float scale=1;
     } models[80]{};
     struct Seat {

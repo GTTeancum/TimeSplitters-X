@@ -15,20 +15,21 @@ Previews::~Previews()
 
 bool Previews::load(const unsigned *ids,unsigned count)
 {
-    struct Row { uint16_t id,clips[3],voice; } rows[64];
+    struct Row { uint16_t id,clips[3],voice,loops; } rows[64];
     struct Definition { char name[48]; uint32_t female; float scale; };
-    static_assert(sizeof(Row)==10 && sizeof(Definition)==56);
+    static_assert(sizeof(Row)==12 && sizeof(Definition)==56);
     if (!count || count>64 || !art.open() || !motion.open()) return false;
     char magic[4];
     auto f=std::fopen("D:\\levels\\preview.xpv","rb");
     if (!f) return false;
-    bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XPV2",4) &&
+    bool valid=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XPV3",4) &&
                std::fread(rows,sizeof rows,1,f)==1 && std::fgetc(f)==EOF;
     std::fclose(f);
     if (!valid) return false;
     for (const auto &r:rows) {
         if (r.id>=80 || !r.clips[0] || models[r.id].clips[0]) return false;
-        if (r.voice>=1215) return false;
+        if (r.voice>=1215 || !r.clips[1] || r.loops>7 || (!r.clips[2] && (r.loops&4))) return false;
+        models[r.id].loops=r.loops;
         models[r.id].voice=r.voice;
         std::memcpy(models[r.id].clips,r.clips,sizeof r.clips);
     }
@@ -46,7 +47,7 @@ bool Previews::load(const unsigned *ids,unsigned count)
         stage->drawCount!=16 || !Geometry::linkDraws(*stage) || !art.select(*stage)) return false;
     for (unsigned i=0;i<stage->drawCount;++i)
         if (stage->draws()[i].shader!=Shader::Lit || stage->draws()[i].layer) return false;
-    unsigned bytes=8192,n=0;
+    unsigned bytes=8192,n=0,held=0;
     uint16_t clips[64*3];
     for (unsigned i=0;i<count;++i) {
         const unsigned id=ids[i];
@@ -66,7 +67,8 @@ bool Previews::load(const unsigned *ids,unsigned count)
         for (unsigned j=0;j<m.mesh->drawCount;++j)
             if (m.mesh->draws()[j].shader!=Shader::Actor || m.mesh->draws()[j].layer>1) return false;
         m.scale=d.scale*(d.female ? 1.03999f : 1.f);
-        for (auto clip:m.clips) clips[n++]=clip;
+        if (!m.clips[2]) ++held;
+        for (auto clip:m.clips) if (clip) clips[n++]=clip;
     }
     if (!motion.select(clips,n,5u<<20) || !art.loadAfterFence(4u<<20)) return false;
     for (unsigned i=0;i<n;++i) {
@@ -74,8 +76,8 @@ bool Previews::load(const unsigned *ids,unsigned count)
         if (!clip || clip->bones<18 || !(clip->duration()>0)) return false;
     }
     char line[112];
-    int length=std::snprintf(line,sizeof line,"[TS:preview] models=%u mesh=%u textures=%u motion=%u\n",
-                             count,bytes,art.residentBytes(),motion.residentBytes());
+    int length=std::snprintf(line,sizeof line,"[TS:preview] models=%u mesh=%u textures=%u motion=%u noEnd=%u\n",
+                             count,bytes,art.residentBytes(),motion.residentBytes(),held);
     if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,length);
     return true;
 }
@@ -89,6 +91,18 @@ static constexpr float previewRate(unsigned id,unsigned idle,bool confirmed)
 }
 static_assert(previewRate(41,524,false)==0 && previewRate(42,525,true)==1 &&
               previewRate(29,655,true)==.55f && previewRate(25,617,false)==1);
+
+// calPropMatrices advances past the final key before wrapping. A
+// non-looping clip keeps that key until the menu changes the pose.
+static constexpr float previewTime(float elapsed,float duration,bool loop)
+{
+    if (elapsed<=duration) return elapsed;
+    if (!loop) return duration;
+    const float remainder=std::fmod(elapsed,duration);
+    return remainder ? remainder : duration;
+}
+static_assert(previewTime(1,1,true)==1 && previewTime(3,1,false)==1 &&
+              previewTime(.5f,1,false)==.5f);
 
 bool Previews::draw(Commands &out,const Menu &menu)
 {
@@ -108,16 +122,18 @@ bool Previews::draw(Commands &out,const Menu &menu)
             seat.ready=menu.ready[i];
             seat.started=menu.ticks;
         }
-        const auto *clip=motion.get(m.clips[seat.ready ? 1 : 0]);
+        unsigned phase=seat.ready ? 1 : 0;
+        const auto *clip=motion.get(m.clips[phase]);
         const float seconds=(menu.ticks-seat.started)/60.f;
         const float rate=previewRate(id,m.clips[0],seat.ready);
         float elapsed=seconds*rate;
-        if (seat.ready && seconds>=clip->duration()/rate) {
+        if (seat.ready && m.clips[2] && seconds>clip->duration()/rate) {
             elapsed=seconds-clip->duration()/rate;
-            clip=motion.get(m.clips[2]);
+            phase=2;
+            clip=motion.get(m.clips[phase]);
         }
         MotionPose pose{};
-        pose.current={clip,std::fmod(elapsed,clip->duration()),m.scale};
+        pose.current={clip,previewTime(elapsed,clip->duration(),m.loops&(1u<<phase)),m.scale};
         pose.consumeTravel=true;
         const float age=(menu.ticks-seat.changed)/60.f;
         const float angle=age<.3f ? (.3f-age)*3.f : 0.f;

@@ -1843,3 +1843,23 @@ preview records matched the original animation and voice tables, with
 the existing idle substitution for missing end clips. Accessory props,
 missing end clip behavior, audible sync, stage transitions and simultaneous
 confirmations still require review. No runtime measurements were taken.
+
+## Build 114 selection playback and final poses
+
+Reconvert levels for XPV3. The manual XBE now expects the new
+levels/preview.xpv. The installer preserves the absence of an exit
+clip for 16 characters instead of assigning their idle clip. animTick
+at 0x24313c skips setAnim in that case. These actions hold their
+final pose. The preview log counts loaded characters without an exit.
+
+The installed directory carries one loop bit per phase. animReset
+and animMake override the file properties, including non-looping
+idle 476 and exit 692. calPropMatrices at 0x214440 tests bit zero and
+wraps only after passing the final key. Preview playback now applies
+that rule to browsing, confirmation and exit clips.
+
+The manual XBE compiled. Offline checks compared all 64 rows and
+192 phase entries with the original table and animation overrides,
+including all 16 missing exits. The installer check passed with the
+regenerated directory. Actual pose transitions, accessories, lighting
+and sound remain unverified. No runtime measurements were taken.
