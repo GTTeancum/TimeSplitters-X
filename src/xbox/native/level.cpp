@@ -480,17 +480,20 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
         startChoice = set[0] ? set[0] : 1;
     }
     Random sequence = rng;
-    unsigned bagModel = 0, bagCount = 0;
+    bool allocatedBags=false;
     for (unsigned i=0; i<pickupCount(); ++i) {
         const auto *p = pickup(i);
         if (!p) continue;
         if (rules.mode==5 && p->category==1) {
-            if (bagCount==20) continue;
-            if (!bagCount) bagModel = unsigned(p->model);
-            if (bagModel<320 || bagModel>384 || count>=capacity) return false;
-            ++bagCount;
-            out[count++] = {p,catalog->names[bagModel-320],bagModel,1,0,5,0,
-                            bagModel==325 ? 0.17f : 0.47f,0,0,1};
+            // The two active objects share the first pad's model. Even a
+            // single pad can supply both when the first bag is carried.
+            if (allocatedBags) continue;
+            const unsigned bagModel=unsigned(p->model);
+            if (bagModel<320 || bagModel>384 || capacity-count<2) return false;
+            allocatedBags=true;
+            for (unsigned i=0;i<2;++i)
+                out[count++] = {p,catalog->names[bagModel-320],bagModel,1,0,5,0,
+                                bagModel==325 ? 0.17f : 0.47f,0,0,1};
             continue;
         }
         const int code = p->model;

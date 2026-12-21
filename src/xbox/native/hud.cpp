@@ -51,7 +51,7 @@ bool Hud::open(const Textures &textures)
     for (unsigned i=0;i<15;++i)
         icons[i] = assets[i+5] ? textures.find(assets[i+5]) : Textures::None;
     frames=radarSources=radarDots=sharedLabels=labelReplays=0;
-    radarBatches=radarEdge=radarObjectives=0;
+    radarBatches=radarEdge=radarObjectives=radarCarriers=0;
     readoutLayouts=sharedReadouts=retainedReadouts=plannedElements=0;
     ready=false;
     gameplay.reset();
@@ -275,6 +275,14 @@ void Hud::prepare(Roster &r)
         project(a.feet,lanes,(r.rules.flags&1) ? playerColor(a.settings) : 0x7f1010,false);
     }
     if (r.time.level&16) {
+        // Attached bags remain active radar objectives even for their owner.
+        if (r.rules.mode==1 || r.rules.mode==5) {
+            for (unsigned i=0;i<r.count;++i) {
+                if (!r.actors[i].active || r.equipment(i).bag>=game.itemCount()) continue;
+                project(r.actors[i].feet,live,0x7f7f7f,true);
+                ++radarCarriers;
+            }
+        }
         for (unsigned i=0;i<game.radarBagCount();++i) {
             const auto id=game.radarBag(i);
             if (game.available(id)) project(game.itemPosition(id),live,0x7f7f7f,true);

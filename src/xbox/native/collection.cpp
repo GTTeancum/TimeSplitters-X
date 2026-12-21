@@ -159,41 +159,38 @@ void Match::dropBag(Inventory &inv, Point feet)
 
 void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
 {
-    if (!bagCount) return;
-    unsigned visible = 0;
-    for (unsigned i=0; i<bagCount; ++i) if (available(bagLocations[i])) ++visible;
-    if (visible>=2) return;
-    // The Knockout timer advances once per update with fewer than two bags in play.
-    if (bagDelay) { --bagDelay; return; }
-    const unsigned start = rng.next()%bagCount;
-    // A dropped bag may have left its original pad. Allocate an inactive
-    // object independently so spawning never relocates a live bag.
+    // pickupPropTick keeps the active bit set while a bag is carried.
+    // Only a delivery releases the slot and resumes the spawn timer.
+    if (!padCount) return;
     unsigned id=~0u;
     for (unsigned i=0;i<bagCount;++i) {
-        const unsigned candidate=bagLocations[i];
+        const unsigned candidate=bagItems[i];
         if (!available(candidate) && !states[candidate].carried) {
             id=candidate;
             break;
         }
     }
     if (id==~0u) return;
-    for (unsigned j=0; j<bagCount; ++j) {
-        const auto *pad=pickups[bagLocations[(start+j)%bagCount]].location;
+    if (bagDelay) { --bagDelay; return; }
+    bagDelay=180;
+    const unsigned start=rng.next()%padCount;
+    for (unsigned j=0;j<padCount;++j) {
+        const auto *pad=bagPads[(start+j)%padCount];
         bool occupied = false;
         for (unsigned i=0; i<bagCount; ++i) {
-            const unsigned other = bagLocations[i];
+            const unsigned other = bagItems[i];
             if (available(other) && itemWaypoint(other)==pad->waypoint)
                 occupied = true;
         }
         if (occupied) continue;
         moveBag(id,nullptr,pad);
         if (placementFailed) return;
-        bagDelay = 180;
         Point pos = itemPosition(id);
         pos.y += pickups[id].height;
         notify({ItemEvent::Returned,id,~0u,200,~0u,pos,false},context);
         return;
     }
+    bagDelay=0; // All pads occupied. Retry next update.
 }
 
 // Actors are ordered by slot, local players first. The first successful
@@ -207,7 +204,10 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
     for (unsigned a=players.count; a<count; ++a)
         if (actors[a].active && !actors[a].inventory) return false;
     const unsigned first = propCount-pickupCount;
-    if (mode==5) spawnBag(rng,notify,context);
+    if (mode==5) {
+        spawnBag(rng,notify,context);
+        if (placementFailed) return false;
+    }
     pickupIndex.beginTick();
     // Drain all expired timers before resolving any touches. Emit in item
     // order to preserve sound and the shared random stream on tied returns.

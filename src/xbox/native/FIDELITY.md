@@ -1968,3 +1968,23 @@ ties and exact bag thresholds. Offline checks compared original branches,
 labels and cue IDs and checked the compiled diagnostic. Countdown sound,
 HUD timing, simultaneous deliveries, bag pickup and radar behavior remain
 unverified in play. No runtime measurements were taken.
+
+## Build 120 Knockout live objects and carrier radar
+
+Supersedes build 119's pool assumption. pickupPropTick at 0x26aa38
+preserves bit 0 while attaching a bag. propDropBagOnDrop at 0x26b3b0
+clears it on Knockout delivery. gmKnockOutTick counts that bit before
+decrementing the spawn delay, so two carried or loose bags stop the clock.
+The native pool now holds two objects independently of up to twenty pads.
+A carried bag frees its pad but keeps its object. An occupied pad search
+that wraps with no free location retries next update.
+
+hudRadarGfx checks the same bit for BagTag and Knockout. Project carried
+bags at the carrier's feet on the objective blink phase. The radar log
+counts carrier sources before per-view projection. Exact attachment offset,
+blink visibility and pickup, drop and delivery timing remain unverified.
+
+Manual Xbox build compiled. Offline checks found 139 authored pads across
+18 Arcade maps, 137 usable under knockoutSetup's limit at 0x21da78.
+Map a18 has 22 entries. Checked masks, delay, blink and compiled diagnostic.
+No game launch or runtime measurements.

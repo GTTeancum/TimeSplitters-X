@@ -114,7 +114,9 @@ class Match {
     bool initDoors();
     void positionDoors(unsigned ticks);
     void route(unsigned a,unsigned b,bool enable=false);
-    unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
+    unsigned bagItems[20]{}, bagCount = 0, bagDelay = 0;
+    const PickupLocation *bagPads[20]{};
+    unsigned padCount = 0;
     void spawnBag(Random &rng, ItemNotify notify, void *context);
     bool place(unsigned index, const Point *drop = nullptr, const PickupLocation *pad = nullptr);
     void moveBag(unsigned i, const Point *drop = nullptr, const PickupLocation *pad = nullptr);
@@ -147,7 +149,7 @@ public:
     Navigation &navigation() { return routes; }
     unsigned itemCount() const { return pickupCount; }
     unsigned radarBagCount() const { return bagCount; }
-    unsigned radarBag(unsigned i) const { return bagLocations[i]; }
+    unsigned radarBag(unsigned i) const { return bagItems[i]; }
     const PickupIndex &itemIndex() const { return pickupIndex; }
     uint32_t foregroundChoices() const { return playerChoices; }
     unsigned carriedModel(unsigned choice) const { return choice<33 ? carriedModels[choice] : ~0u; }

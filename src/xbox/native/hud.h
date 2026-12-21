@@ -156,7 +156,7 @@ struct Hud {
     };
     std::unique_ptr<Gameplay> gameplay;
     unsigned frames=0, radarSources=0, radarDots=0, sharedLabels=0, labelReplays=0;
-    unsigned radarBatches=0, radarEdge=0, radarObjectives=0;
+    unsigned radarBatches=0, radarEdge=0, radarObjectives=0, radarCarriers=0;
     unsigned sightViews=0, bagViews=0, painViews=0;
     uint32_t blood=Textures::None;
     uint32_t bagTexture=Textures::None;

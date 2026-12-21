@@ -496,8 +496,8 @@ void Roster::report() const
         hudState.retainedReadouts,hudState.bagViews,hudState.painViews,unsigned(sizeof(Hud::Gameplay)));
     if (plans>0 && unsigned(plans)<sizeof line) xboxLogWrite(line,unsigned(plans));
     const int radar=std::snprintf(line,sizeof line,
-        "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u\n",
-        hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives);
+        "[TS:radar] markerBatches=%u edgeDots=%u objectiveDots=%u carrierSources=%u\n",
+        hudState.radarBatches,hudState.radarEdge,hudState.radarObjectives,hudState.radarCarriers);
     if (radar>0 && unsigned(radar)<sizeof line) xboxLogWrite(line,unsigned(radar));
     const int casing=std::snprintf(line,sizeof line,
         "[TS:cases] spawned=%u recycled=%u bounces=%u placements=%u active=%u\n",

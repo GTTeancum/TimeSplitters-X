@@ -232,7 +232,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     items.reset();
     bases.reset();
     intactBarrels = baseCount = propCount = pickupCount = capacity = 0;
-    bagCount = bagDelay = 0;
+    bagCount = bagDelay = padCount = 0;
     std::unique_ptr<MapRoutes> layout;
     if (setup.map) {
         layout.reset(new(std::nothrow) MapRoutes);
@@ -242,6 +242,12 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (layout) {
         layout->nodes.reset();
         layout->arcs.reset();
+    }
+    if (mode==5) {
+        for (unsigned i=0;i<level.pickupCount() && padCount<20;++i) {
+            const auto *pad=level.pickup(i);
+            if (pad && pad->category==1) bagPads[padCount++]=pad;
+        }
     }
     Random sequence = rng;
     const unsigned maxItems = level.pickupCount()*2;
@@ -385,7 +391,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (!place(i)) return false;
         if ((mode==1 || mode==5) && props[i].pickup && props[i].pickup->category==1) {
             if (bagCount>=20) return false;
-            bagLocations[bagCount++] = i-(propCount-pickupCount);
+            bagItems[bagCount++] = i-(propCount-pickupCount);
             if (mode==5) items[i].object.playerMask = 0;
         }
         const auto *p = props[i].source;
