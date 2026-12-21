@@ -572,6 +572,21 @@ def hud_fonts(image, path):
             out.write(struct.pack("<121b", *image.read("121i", pairs)))
 
 
+def last_stand_briefings(image, target):
+    # drawLastStand uses the zombie objective on level 8 and bases elsewhere.
+    with (target / "stand.xbf").open("xb") as out:
+        out.write(b"XBF1")
+        for index in (1131, 1132):
+            start = image.offset(image.read("I", 0x313750+4*index)[0])
+            value = image.data[start:image.data.index(b"\0", start)]
+            lines = value.split(b"\n")
+            if (len(value) >= 128 or len(lines) > 3 or
+                    any(not line or len(line) > 63 or any(c < 32 or c > 126 for c in line)
+                        for line in lines)):
+                raise ValueError("Invalid Last Stand objective")
+            out.write(struct.pack("<128s", value))
+
+
 def challenges(image, target):
     # Resolve table references and specialized objectives on the host.
     objectives = {0x21de28: 8, 0x21df90: 9, 0x25a398: 10, 0x2756b0: 11}
@@ -1080,6 +1095,7 @@ def build(source, target):
                     modes |= teams[0] << 8 | teams[1] << 16
                     arenas[number] = struct.pack("<II32s", number, modes, label)
     challenges(image, target)
+    last_stand_briefings(image, target)
     with (target / "arcade.xar").open("xb") as out:
         out.write(struct.pack("<4sI", b"XAR8", len(arenas)))
         out.writelines(arcade_directory(image, arenas))

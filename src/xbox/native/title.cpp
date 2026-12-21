@@ -2693,6 +2693,25 @@ static_assert(storyWaiting(7,2,1)==1 && storyWaiting(7,2,2)==2 &&
               !storyWaiting(7,2,3) && !storyWaiting(7,1,1) && !storyWaiting(6,2,1));
 
 struct PauseMenu {
+    char standBrief[128]{};
+    bool loadStand(unsigned level) {
+        auto *f=std::fopen("D:\\levels\\stand.xbf","rb");
+        if (!f) return false;
+        char magic[4];
+        const bool ok=std::fread(magic,sizeof magic,1,f)==1 && !std::memcmp(magic,"XBF1",4) &&
+            !std::fseek(f,level==8 ? 4 : 132,SEEK_SET) &&
+            std::fread(standBrief,sizeof standBrief,1,f)==1;
+        std::fclose(f);
+        if (!ok || !standBrief[0] || standBrief[127]) return false;
+        unsigned rows=1,columns=0;
+        for (const char *c=standBrief;*c;++c) {
+            if (*c=='\n') {
+                if (!columns || ++rows>3) return false;
+                columns=0;
+            } else if (*c<32 || *c>126 || ++columns>63) return false;
+        }
+        return columns!=0;
+    }
     enum Tab { Statistics, Losses, Kills, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
     struct Seat {
         Tab tab=Pause;
@@ -2721,8 +2740,9 @@ struct PauseMenu {
     {
         char line[96];
         const int n=std::snprintf(line,sizeof line,
-            "[TS:pause] global=%u initiator=%u port=%u browsingSeats=%x\n",
-            unsigned(active),active ? owner+1 : 0,active ? game.ports[owner]+1 : 0,browsing);
+            "[TS:pause] global=%u initiator=%u port=%u browsingSeats=%x mode=%u standBytes=%u\n",
+            unsigned(active),active ? owner+1 : 0,active ? game.ports[owner]+1 : 0,
+            browsing,game.mode,unsigned(std::strlen(standBrief)));
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
 
@@ -2786,18 +2806,32 @@ struct PauseMenu {
             line(5,"Up / Down   Page");
             break;
         case Scores:
+            if (game.mode==6) {
+                line(0,"< LastStand Objective >");
+                p.briefing=standBrief;
+                break;
+            }
             s.rankings.draw(p,game,roster,i,s.scroll);
             s.scroll=0;
             line(5,"Up / Down   Page");
             break;
-        case Story:
-            line(1,game.story.missions[game.story.index].name);
-            line(3,game.story.missions[game.story.index].objective[0]);
-            line(4,game.story.missions[game.story.index].objective[1]);
+        case Story: {
+            const auto &story=game.story;
+            const auto &mission=story.missions[story.index];
+            line(0,"< Mission briefing >");
+            line(1,mission.objective[0]);
+            line(2,mission.objective[1]);
+            char duration[32];
+            formatGameTime(duration,roster.levelTicks());
+            std::snprintf(p.lines[3],40,"Your time so far: %s",duration);
+            const unsigned best=story.best(game.players);
+            if (best) formatGameTime(duration,best);
+            std::snprintf(p.lines[4],40,"Best Time: %s",best ? duration : "--");
             break;
+        }
         case ChallengeInfo:
-            line(2,game.scenario.title);
-            game.scenario.format(p.lines[3],40,game.scenario.score().target);
+            line(0,game.scenario.title);
+            p.briefing=game.scenario.brief;
             break;
         case Setup:
             if (!s.editing) {
@@ -3066,6 +3100,11 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         logStage("result snapshot reservation failed");
         return false;
     }
+    PauseMenu pause;
+    if (game.mode==6 && !pause.loadStand(game.arena().number)) {
+        logStage("Last Stand briefing missing or invalid");
+        return false;
+    }
     MatchSetup setup{};
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
@@ -3236,7 +3275,6 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
 #ifdef TSX_HARNESS
     if (measure) video.beginTrace();
 #endif
-    PauseMenu pause;
     MenuInput pauseInput[4]{};
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
@@ -3377,9 +3415,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-154-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-155-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-154-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-155-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

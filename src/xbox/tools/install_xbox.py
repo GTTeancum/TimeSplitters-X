@@ -648,10 +648,26 @@ def check_install(stage):
                 raise ValueError("Unknown preset bot")
         if max(bots[96:]) >= 27:
             raise ValueError("Unknown bonus bot challenge")
+        stand = (levels / "stand.xbf").read_bytes()
+        if len(stand) != 260 or stand[:4] != b"XBF1":
+            raise ValueError("Invalid Last Stand catalog")
+        for record, in struct.iter_unpack("<128s", stand[4:]):
+            value, end, padding = record.partition(b"\0")
+            lines = value.split(b"\n")
+            if (not end or any(padding) or len(lines) > 3 or
+                    any(not line or len(line) > 63 or any(c < 32 or c > 126 for c in line)
+                        for line in lines)):
+                raise ValueError("Invalid Last Stand briefing")
         scenarios = (levels / "challenges.xch").read_bytes()
         if len(scenarios) != 12+27*488 or struct.unpack_from("<4sII", scenarios) != (b"XCH2", 27, 488):
             raise ValueError("Invalid challenge catalog")
         for i in range(27):
+            brief = scenarios[52+488*i:308+488*i].partition(b"\0")
+            lines = brief[0].splitlines()
+            if (not brief[1] or not 1 <= len(lines) <= 5 or
+                    any(not row or len(row) > 63 or any(c < 32 or c > 126 for c in row)
+                        for row in lines) or any(c != 10 and c < 32 for c in brief[0])):
+                raise ValueError("Invalid Challenge briefing")
             rank, counter = struct.unpack_from("<BB", scenarios, 12+488*i+314)
             if rank > 1 or counter > 4:
                 raise ValueError("Invalid Challenge HUD rule")
@@ -850,7 +866,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-154-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-155-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

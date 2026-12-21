@@ -2684,3 +2684,24 @@ and the four horizontal stick assignments at compile time. Offline checks
 matched the controller records, menu thresholds, turn sources and gains.
 Verify menu repeat, reconnect, custom layouts, hip fire, tracking, IGR
 and manual aim with real controllers. No launch or performance result.
+
+## Build 155 - Pause briefings
+
+drawStoryNotCompleted shows the mission objective, elapsed time and
+best time. The Story tab now uses the current difficulty and the signed-in
+group's solo or co-op records. challenge_pageGfx reads the full briefing
+instead of just the numeric target. Draw the original title and up to
+five authored lines in a panel bounded by the player's viewport.
+
+drawLastStand selects objective 1131 for level 8 and 1132 elsewhere.
+The installer converts these two strings to levels/stand.xbf (260 bytes).
+Include the new file when updating the console. Last Stand reads it
+before starting the match. Missing or invalid data returns to setup and
+logs a failure. Other modes do not require that file at runtime.
+The pause log includes mode and loaded objective length.
+
+The manual Xbox build and offline installation checks passed. Compared
+both records against the disc and checked line counts and lengths for all
+27 Challenge entries. Two end with a trailing newline. Verify actual
+wrapping, readability, time updates, controller prompts and co-op panel
+placement on hardware. No runtime or frame timing result.

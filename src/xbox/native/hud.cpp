@@ -358,11 +358,12 @@ struct Canvas {
         if (!line.layout(hud,art,index,s)) { ok=false; return; }
         label(line,x,y,align,false);
     }
+    template<unsigned Capacity=40>
     void panelText(unsigned font,const char *s,int x,int y,int limit,int align=1)
     {
         // Kerning and the last glyph's advance can leave ink beyond the
         // logical width. Only resize this draw's private vertices.
-        Hud::Line<40> line;
+        Hud::Line<Capacity> line;
         auto measure=[&](unsigned index) {
             if (!line.layout(hud,art,index,s)) { ok=false; return; }
             for (unsigned i=0;i<line.count;++i)
@@ -1485,11 +1486,27 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
     if (gameplay->visiblePanels&(1u<<slot)) {
         const auto &panel=gameplay->pause[slot];
         const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;
-        b.rect(x-148,y-4,296,103,0x70102038,0x70000814);
-        if (panel.highlight>=0)
-            b.rect(x-144,y+panel.highlight*16-1,288,16,0x683080c0,0x680c3050);
-        for (int i=0;i<6;++i) if (panel.lines[i][0])
-            b.panelText(1,panel.lines[i],x,y+i*16,280);
+        if (panel.briefing) {
+            const auto win=GameWindow::player(slot,gameplay->players);
+            const int width=std::min(544,win.right-win.left-24);
+            b.rect(x-width/2,y-4,width,103,0x70102038,0x70000814);
+            b.panelText(1,panel.lines[0],x,y,width-16);
+            const char *cursor=panel.briefing;
+            for (unsigned row=0;row<5 && *cursor;++row) {
+                char line[64]{};
+                unsigned n=0;
+                while (*cursor && *cursor!='\n' && n<63) line[n++]=*cursor++;
+                if (*cursor=='\n') ++cursor;
+                if (n) b.panelText<64>(1,line,x,y+16+12*row,width-16);
+            }
+            b.panelText(1,panel.lines[5],x,y+82,width-16);
+        } else {
+            b.rect(x-148,y-4,296,103,0x70102038,0x70000814);
+            if (panel.highlight>=0)
+                b.rect(x-144,y+panel.highlight*16-1,288,16,0x683080c0,0x680c3050);
+            for (int i=0;i<6;++i) if (panel.lines[i][0])
+                b.panelText(1,panel.lines[i],x,y+i*16,280);
+        }
     }
     b.flush();
     if (b.ok) ++views;

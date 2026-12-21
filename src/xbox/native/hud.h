@@ -71,6 +71,7 @@ struct Menu {
         char lines[6][40];
         int highlight, key;
         bool lower=false;
+        const char *briefing=nullptr;
     } panels[4];
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);
 };
