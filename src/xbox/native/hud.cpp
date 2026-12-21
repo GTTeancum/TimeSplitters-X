@@ -189,27 +189,7 @@ void Hud::prepare(Roster &r)
     if (r.scenario) {
         char buf[32];
         const auto &c=*r.scenario;
-        const char *heading=nullptr;
-        switch (c.counter) {
-        case Challenge::Heads:
-            heading="HEADS";
-            for (unsigned i=0;i<c.checks;++i) if (c.conditions[i].metric==7)
-                std::snprintf(buf,sizeof buf,"%u/%d",r.headCount,c.conditions[i].target/65536);
-            break;
-        case Challenge::Glass:
-            heading="GLASS LEFT";
-            std::snprintf(buf,sizeof buf,"%u",game.environment().glassLeft());
-            break;
-        case Challenge::Barrels:
-            heading="BARRELS LEFT";
-            std::snprintf(buf,sizeof buf,"%u",game.barrelsLeft());
-            break;
-        case Challenge::BagsLost:
-            heading="BAGS LOST";
-            std::snprintf(buf,sizeof buf,"%d",r.challengeValue);
-            break;
-        case Challenge::None: break;
-        }
+        const char *heading=r.challengeCounter(buf);
         if (heading && (!gameplay->challengeTitle.layout(*this,art,2,heading) ||
                         !gameplay->challenge.layout(*this,art,3,buf))) return;
         if (r.objective.deadline) {

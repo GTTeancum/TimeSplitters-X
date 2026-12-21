@@ -53,6 +53,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     deathTracks=deathSearches=deathNotices=respawnRequests=0;
     scenario=setup.scenario;
     challengeValue=0;
+    hurryTick=0;
     headCount=0;
     if (scenario && (scenario->count!=size || setup.players!=1 ||
         setup.rules.mode!=scenario->mode || setup.number!=scenario->level)) return false;

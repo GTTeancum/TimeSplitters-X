@@ -21,6 +21,15 @@ struct Challenge {
     bool read(unsigned index);
     const Condition &score() const;
     unsigned deadline() const;
+    // challengeMessagesTick uses only a time failure, never a time
+    // condition that asks for the standings at the end of a round.
+    constexpr bool hurry(unsigned tick) const {
+        for (unsigned i=0;i<checks;++i) {
+            const auto &c=conditions[i];
+            if (!c.metric && (c.role&1) && c.target-int(tick)<600) return true;
+        }
+        return false;
+    }
     void format(char *out,unsigned length,int value) const;
 };
 static_assert(sizeof(Challenge)==488);

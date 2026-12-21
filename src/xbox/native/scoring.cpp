@@ -222,6 +222,9 @@ void Roster::scoreRound()
     }
     if (objective.deadline) {
         s.remainingTicks = time.level<objective.deadline ? objective.deadline-time.level : 0;
+        // The Challenge condition table owns both the time boundary
+        // and its HUD warning. Arcade countdown sounds use a separate timer.
+        if (scenario) return;
         if (!s.remainingTicks) {
             objective.outcome = ObjectiveState::TimeExpired;
             session.countdownCue(198);

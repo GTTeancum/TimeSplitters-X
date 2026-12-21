@@ -32,7 +32,8 @@ bool Challenge::read(unsigned index)
         scores+=bool(c.role&8);
         if (c.metric==7 && c.target>0) ++heads;
     }
-    return scores==1 && (counter!=Heads || heads==1);
+    return scores==1 && (counter!=Heads || heads==1) &&
+           (counter!=BagsLost || score().metric==6);
 }
 
 const Challenge::Condition &Challenge::score() const
@@ -79,8 +80,69 @@ void Challenge::format(char *out,unsigned length,int value) const
     }
 }
 
+static_assert([] {
+    Challenge c{};
+    c.checks=2;
+    c.conditions[0]={4,0,0,3,7200};
+    c.conditions[1]={1,5,1,4,1};
+    if (c.hurry(7200)) return false;
+    c.conditions[0].role=1;
+    return !c.hurry(6600) && c.hurry(6601);
+}());
+
+// The in-game counter and challengeGetDisplayFailed use the same
+// objective values. The Heist failure can precede the score condition.
+const char *Roster::challengeCounter(char (&value)[32]) const
+{
+    if (!scenario) return nullptr;
+    switch (scenario->counter) {
+    case Challenge::Heads:
+        for (unsigned i=0;i<scenario->checks;++i) if (scenario->conditions[i].metric==7) {
+            std::snprintf(value,sizeof value,"%u/%d",headCount,scenario->conditions[i].target/65536);
+            return "HEADS";
+        }
+        break;
+    case Challenge::Glass:
+        std::snprintf(value,sizeof value,"%u",session.game().environment().glassLeft());
+        return "GLASS LEFT";
+    case Challenge::Barrels:
+        std::snprintf(value,sizeof value,"%u",session.game().barrelsLeft());
+        return "BARRELS LEFT";
+    case Challenge::BagsLost:
+        std::snprintf(value,sizeof value,"%d",standings.teams[actors[scenario->score().subject].teamRank].score);
+        return "BAGS LOST";
+    case Challenge::None: break;
+    }
+    return nullptr;
+}
+
+void Roster::challengeFailure(char (&line)[40]) const
+{
+    char value[32]{};
+    if (rules.mode==4 && objective.escort<count && !actors[objective.escort].active) {
+        std::snprintf(line,sizeof line,"%.30s died!",actorName(objective.escort));
+    } else if (const char *heading=challengeCounter(value)) {
+        std::snprintf(line,sizeof line,"%s   %.16s",heading,value);
+    } else if (count>1 && rules.challenge>=12 && rules.challenge<=14) {
+        if (!actors[1].active)
+            std::snprintf(line,sizeof line,"The King died!");
+        else if (rules.challenge==14 && actors[0].kills>=4)
+            std::snprintf(line,sizeof line,"Do not compete with the King!");
+        else
+            std::snprintf(line,sizeof line,"Your Score:   %d Kills",standings.teams[actors[0].teamRank].score);
+    } else {
+        scenario->format(value,sizeof value,challengeValue);
+        std::snprintf(line,sizeof line,"Your Score:   %.25s",value);
+    }
+}
+
 void Roster::evaluateChallenge()
 {
+    if (!hurryTick && scenario->hurry(time.level)) {
+        hurryTick=time.level;
+        notify(0,"Hurry up!");
+        session.countdownCue(200);
+    }
     bool passed=true, gated=false, finished=false;
     for (unsigned i=0;i<scenario->checks;++i) {
         const auto &c=scenario->conditions[i];

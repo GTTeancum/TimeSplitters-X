@@ -417,6 +417,7 @@ class Roster {
     Rules rules{};
     const Challenge *scenario=nullptr;
     int challengeValue=0;
+    unsigned hurryTick=0;
     unsigned headCount=0;
     void evaluateChallenge();
     ObjectiveState objective{};
@@ -557,6 +558,9 @@ public:
     uint32_t levelTicks() const { return time.level; }
     uint32_t completionTick() const { return roundEndTick; }
     int challengeScore() const { return challengeValue; }
+    unsigned challengeWarning() const { return hurryTick; }
+    const char *challengeCounter(char (&value)[32]) const;
+    void challengeFailure(char (&line)[40]) const;
     PlayerStats playerStats[4]{};
     void assignAwards();
     void report() const;

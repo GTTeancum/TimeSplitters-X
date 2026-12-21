@@ -1927,3 +1927,24 @@ source ordering and compiled prompt text. The offline profile decision
 model and installer checks passed. Read failures, disk-full handling,
 power interruption, recovery and actual progress after reload remain
 unverified on the console. No runtime measurements were taken.
+
+## Build 118 Challenge deadlines and failure reports
+
+gameLevelTick calls challengeTick before the separate Arcade timer
+(flag 0x4000, absent from all 27 Challenge setups). Challenge time
+conditions now decide outcomes directly. challengeMessagesTick at
+0x21f864 uses only a time failure condition and a strict remaining
+interval below 600 ticks. Nine challenges qualify for a single Hurry up!
+message and cue 200. [TS:challenge] logs hurryTick or zero.
+
+The failed results panel now follows challengeGetDisplayFailed. Reuse
+the live heads, glass, barrels or bags counter where requested, report a
+fallen escort by name, and distinguish the King's death, competing with
+him and his team's kill total. Heist reads the team's current bag count
+even when its failure condition stops evaluation before the score row.
+
+The manual Xbox build compiled. Static checks covered the warning
+boundary. Offline checks compared condition and display dispatch across
+27 installed entries and verified compiled labels. Actual HUD layout,
+audibility, completion timing, retry and saved records remain unverified.
+No runtime measurements were taken.

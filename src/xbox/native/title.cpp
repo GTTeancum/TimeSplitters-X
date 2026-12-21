@@ -2212,7 +2212,8 @@ struct Results {
                 std::snprintf(lines[row],40,"%s   %s",name,text);
             };
             score(2,"Target",game.scenario.score().target);
-            score(3,"Your Score:",roster.challengeScore());
+            if (result==ObjectiveState::ChallengeFailed) roster.challengeFailure(lines[3]);
+            else score(3,"Your Score:",roster.challengeScore());
             const auto personal=game.profiles.challengeRecord(game.challenge);
             if (personal.wins) score(4,newBest ? "New Best!" : "Best:",personal.best);
         } else if (mode==7) {
@@ -2967,9 +2968,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             notice=staged ? "Challenge Complete" : "Statistics unavailable";
         } else if (result==ObjectiveState::ChallengeFailed) notice="Challenge Failed";
         const auto personal=game.profiles.challengeRecord(game.challenge);
-        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d passed=%u\n",
+        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d passed=%u hurryTick=%u\n",
                         game.challenge,unsigned(result),roster.challengeScore(),elapsed,
-                        unsigned(personal.wins),int(personal.best),unsigned(game.story.challengePassed(game.challenge)));
+                        unsigned(personal.wins),int(personal.best),unsigned(game.story.challengePassed(game.challenge)),roster.challengeWarning());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     if (story) {
@@ -3009,9 +3010,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-117-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-118-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-117-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-118-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
