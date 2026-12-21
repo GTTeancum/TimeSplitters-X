@@ -544,6 +544,23 @@ void Actors::collide(const Sweep &q,Contact &best,float travel,BodyPool::Candida
     stats.peak=std::max(stats.peak,seen);
 }
 
+float Collision::spawnClearance(Point p,unsigned room) const
+{
+    float best=4.f;
+    walk(barriers,{p.x-2,-FLT_MAX,p.z-2},{p.x+2,FLT_MAX,p.z+2},[&](unsigned owner,unsigned i) {
+        if (owner!=room) return false;
+        const auto &w=walls[i];
+        const XZ edge=sub(w.b,w.a), delta{p.x-w.a.x,p.z-w.a.z};
+        if (edge.z*delta.x-edge.x*delta.z<0) return false;
+        const float length=dot(edge,edge);
+        const float t=length>0 ? std::clamp(dot(delta,edge)/length,0.f,1.f) : 0.f;
+        const XZ d=sub(delta,mul(edge,t));
+        best=std::min(best,dot(d,d));
+        return best==0;
+    });
+    return best;
+}
+
 void Collision::sweepWalls(const Sweep &q, Contact &best) const
 {
     const SweepBounds box(q);

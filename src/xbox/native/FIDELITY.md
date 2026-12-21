@@ -2029,3 +2029,27 @@ and alpha endpoints. Offline checks compared the timing tables, thresholds,
 spawn sites and compiled shader bytes in the XBE. No runtime measurements.
 Verify fade order, actor lighting, room boundaries, freeze timing, transitions
 during respawn, pool pressure and stock-memory headroom during gameplay.
+
+## Build 123 Character arrivals, sound and action timing
+
+playerSetStartPos excludes Story players. spawn checks room visibility
+for enemies. chrNew identifies special Story classes by the original
+character before costume substitutions. specialfxGetBestSpawnType takes
+the simple style in three and four player games. The other layouts use
+the original thresholds against native wall segments and an upward
+collision query. The collision mesh and random sequence can differ.
+
+Use the five spawnfxTick fade curves and enemyTick delays, halved in
+Last Stand and Story for bot decisions, movement and attacks. Local
+controls remain available. The alpha pass now preserves both attached
+hand draws when moving an actor's opaque range. Character arrivals and
+corpses compete for 14 slots. The spawn log reports style totals, bot
+ticks withheld and allocation failures. Preload positional cue 213
+(48,048 samples) and play it at the spawn point.
+
+The manual build compiled. Offline checks covered the original dispatch,
+durations, class IDs, audio payload and compiled diagnostic. The separate
+ring, sphere, planet and blast visuals and their random draws are still
+missing. Pickup effects do not yet compete for the shared slots. Check
+spawn timing, held item opacity, spatial audio, opening match behavior,
+memory and frame times in play. No runtime measurements.

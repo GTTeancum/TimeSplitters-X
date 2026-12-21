@@ -190,6 +190,97 @@ static_assert(fadeLength(2,1)==300 && fadeLength(3,1)==60 && fadeLength(1,2)==60
 static_assert(bodyAlpha(300,300)==127 && bodyAlpha(30,60)==64 && !bodyAlpha(0,60));
 }
 
+namespace {
+// chrNew classifies the original Story character before costume changes.
+constexpr bool storyAppearance(unsigned id)
+{
+    return (id>=40 && id<=44) || id==60 || id==61 || id==64 || (id>=69 && id<=72);
+}
+static_assert(storyAppearance(40) && storyAppearance(72) && !storyAppearance(1) &&
+              !storyAppearance(45) && !storyAppearance(73));
+
+constexpr unsigned spawnStyle(unsigned choice,float clearance,bool outdoors)
+{
+    if (choice>=3 && outdoors) return clearance>=1 ? 1 : 2;
+    if (choice>=2 && clearance>=2.25f) return 4;
+    if (choice>=1 && clearance>=1) return 3;
+    return 0;
+}
+constexpr unsigned spawnDuration(unsigned type)
+{
+    return type==0 ? 30 : type<3 ? 90 : 36;
+}
+constexpr unsigned spawnDelay(unsigned type,unsigned mode)
+{
+    return (type==1 || type==2 ? 90u : 12u)/(mode>=6 ? 2 : 1);
+}
+constexpr unsigned spawnAlpha(unsigned type,unsigned elapsed,unsigned duration)
+{
+    if (elapsed>=duration) return 127;
+    if (type==1 || type==2)
+        return (127*elapsed*elapsed+duration*duration/2)/(duration*duration);
+    return 30+(97*elapsed+duration/2)/duration;
+}
+static_assert(spawnStyle(4,.99f,true)==2 && spawnStyle(3,1,true)==1 &&
+              spawnStyle(3,2.25f,false)==4 && spawnStyle(2,1,false)==3 &&
+              spawnStyle(1,.99f,false)==0);
+static_assert(spawnAlpha(1,45,90)==32 && spawnAlpha(0,0,30)==30 &&
+              spawnAlpha(4,36,36)==127 && spawnDelay(2,6)==45 && spawnDelay(0,3)==12);
+}
+
+void Roster::appear(unsigned slot)
+{
+    auto &a=actors[slot];
+    auto &world=session.game().environment();
+    const bool player=slot<local;
+    if (!player && !world.graph().viewMask(a.room)) return;
+    unsigned type;
+    if (rules.mode==7) {
+        if (player) return;
+        const unsigned level=session.game().map().number();
+        if (level==9 || level==27) type=1;
+        else if (storyAppearance(a.settings.post.character))
+            type=world.collision().spawnClearance(a.feet,a.room)>=1 ? 3 : 0;
+        else return;
+    } else {
+        const unsigned roll=session.sequence().next()%(player ? 3 : 5);
+        const unsigned choice=local>=3 ? 0 : roll;
+        const auto p=a.feet;
+        const bool outdoor=choice>=3 && !world.collision().blocked(p,{p.x,p.y+1000,p.z},0xff9);
+        type=spawnStyle(choice,choice ? world.collision().spawnClearance(p,a.room) : 0,outdoor);
+    }
+    unsigned i=0;
+    while (i<corpseLimit && corpses[i].remaining) ++i;
+    if (i==corpseLimit) { ++spawnFull; return; }
+    auto &fx=corpses[i];
+    fx.arrival=slot;
+    fx.style=type;
+    fx.remaining=fx.duration=spawnDuration(type);
+    a.palette.opacity=float(spawnAlpha(type,0,fx.duration))/127.f;
+    a.spawnWait=player ? 0 : spawnDelay(type,rules.mode);
+    ++arrivals[type];
+    session.effectAt(213,a.feet);
+}
+
+void Roster::advanceSpawns()
+{
+    for (unsigned i=0;i<corpseLimit;++i) {
+        auto &fx=corpses[i];
+        if (!fx.remaining) continue;
+        fx.remaining-=std::min(fx.remaining,unsigned(time.elapsed));
+        if (fx.arrival==~0u) continue;
+        auto &a=actors[fx.arrival];
+        a.spawnWait-=std::min(a.spawnWait,unsigned(time.elapsed));
+        if (!a.active) { fx.remaining=0; a.spawnWait=0; }
+        a.palette.opacity=float(spawnAlpha(fx.style,fx.duration-fx.remaining,fx.duration))/127.f;
+        if (!fx.remaining) fx.arrival=~0u;
+    }
+    if (openingSpawns) {
+        openingSpawns=false;
+        for (unsigned i=0;i<local;++i) appear(i);
+    }
+}
+
 bool Roster::leaveBody(unsigned slot)
 {
     const auto &a=actors[slot];
@@ -200,6 +291,7 @@ bool Roster::leaveBody(unsigned slot)
     if (i==corpseLimit) { ++bodiesSkipped; return true; }
     auto &body=corpses[i];
     orient(slot);
+    body.arrival=~0u;
     body.pose=a.pose;
     const auto *mesh=session.game().environment().model(a.model);
     if (!mesh || mesh->jointCount>32 ||
@@ -227,7 +319,7 @@ void Roster::placeBodies(unsigned &placements)
     auto &world=session.game().environment();
     for (unsigned i=0;i<corpseLimit;++i) {
         auto &body=corpses[i];
-        if (!body.remaining) continue;
+        if (!body.remaining || body.arrival!=~0u) continue;
         const unsigned alpha=bodyAlpha(body.remaining,body.duration);
         if (!alpha) continue;
         body.palette.opacity=float(alpha)/127.f;
@@ -292,6 +384,7 @@ bool Roster::respawn(unsigned slot)
         game.local().views[slot] = start.view;
         session.resetMovement(slot);
     } else if (!session.spawnBody(slot,a.feet)) return false;
+    appear(slot);
     return true;
 }
 

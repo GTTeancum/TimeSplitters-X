@@ -48,7 +48,7 @@ struct StoryWave {
         uint8_t options, simultaneous, total, nearDistance, farDistance, flags;
         float delay;
     } data;
-    unsigned model=0, clipOffset=0, spawned=0, alive=0, headModel=~0u;
+    unsigned model=0, clipOffset=0, spawned=0, alive=0, headModel=~0u, original=0;
     float scale=1, remaining=0;
     bool activated=false;
 };
@@ -343,6 +343,7 @@ struct Character {
     unsigned objectivePoints = 0, respawns = 0, deathClip = 0, lastSource = ~0u;
     unsigned hits = 0, absorbedHits = 0, blockedHits = 0;
     bool respawnPending = false;
+    unsigned spawnWait=0;
     int score = 0;
     float recoveryThreshold = 0, protectionSeconds = 0;
     int nextWaypoint = -1;
@@ -396,11 +397,12 @@ class Roster {
     MotionBank bank;
     Session &session;
     std::unique_ptr<Character[]> actors;
-    // Type 5 shares the original spawn effect limit. Never retain a pointer
+    // Type 5 shares the spawn effect limit with arrivals. Never retain a pointer
     // into a character slot after its owner respawns or a wave reuses it.
     static constexpr unsigned corpseLimit=14;
     struct Corpse {
         unsigned remaining=0, duration=0, model=0;
+        unsigned arrival=~0u, style=0;
         uint16_t room=0, appearance=0;
         MotionPose pose{};
         Joint joints[32];
@@ -410,6 +412,10 @@ class Roster {
     };
     std::unique_ptr<Corpse[]> corpses;
     unsigned bodiesCreated=0, shortFades=0, bodiesSkipped=0;
+    unsigned arrivals[5]{}, spawnFull=0, waitTicks=0;
+    bool openingSpawns=false;
+    void appear(unsigned slot);
+    void advanceSpawns();
     bool leaveBody(unsigned slot);
     void placeBodies(unsigned &placements);
     std::unique_ptr<Placement[]> objects;

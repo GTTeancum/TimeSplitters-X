@@ -167,6 +167,7 @@ public:
     // Accumulate contacts across rooms in authored order, including moving props.
     void floorAt(Point p, uint16_t mask, Ground &best) const;
     void playerFloors(const Point (&probes)[4],Ground (&hits)[4],unsigned mask,bool barrier) const;
+    float spawnClearance(Point feet,unsigned room) const;
     void sweepWalls(const Sweep &query, Contact &best) const;
     void sweepPlayers(const Sweep (&intents)[4],Contact (&results)[4],unsigned mask) const;
     const PlayerSweepStats &playerSweeps() const { return playerStats; }

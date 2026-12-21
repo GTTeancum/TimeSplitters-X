@@ -348,7 +348,7 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
             if (!planActor(*this,held,layer,stats)) return false;
         // Keep each original mesh range, but schedule both in the alpha pass.
         if (source.actor->opacity<1 && passes[0]) {
-            passes[1]|=8;
+            passes[1]|=passes[0]<<3;
             passes[0]=0;
         }
     }

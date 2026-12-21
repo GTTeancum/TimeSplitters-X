@@ -1163,7 +1163,7 @@ bool Roster::updateActions()
             playerStats[i].held[choice]+=time.elapsed;
     }
     checkAimVisibility();
-    for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
+    for (unsigned i=0; i<count; ++i) if (actors[i].active && !actors[i].spawnWait) act(i);
     unsigned out = 0;
     for (unsigned i=0; i<flying; ++i) {
         const bool keep=advanceFlight(flights[i]);

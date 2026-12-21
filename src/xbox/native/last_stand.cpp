@@ -82,6 +82,7 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         a.pose.current={bank.get(a.zombie.clip ? a.zombie.clip : a.clipOffset+3),0,a.scale};
         a.pose.consumeTravel=true;
         if (!session.spawnBody(slot,a.feet)) return false;
+        appear(slot);
         collectors[slot]={a.feet,&a.inventory,true,false,2};
         session.trackBodies();
         ++stand.spawns;

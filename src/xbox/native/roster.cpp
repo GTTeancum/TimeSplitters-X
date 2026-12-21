@@ -74,6 +74,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     actors.reset();
     corpses.reset();
     bodiesCreated=shortFades=bodiesSkipped=0;
+    openingSpawns=true;
+    spawnFull=waitTicks=0;
+    for (auto &v:arrivals) v=0;
     objects.reset();
     collectors.reset();
     static_assert(sizeof(Definition)==56);
@@ -164,6 +167,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (unsigned i=0;i<waveCount;++i) {
         auto &w=waves[i];
         const unsigned original=w.data.character;
+        w.original=original;
         w.data.character=setup.rules.enemyCharacter(original);
         w.data.choice=setup.rules.weaponChoice(w.data.choice);
         if (!registerModel(w.data.character,w,original)) return false;
@@ -420,6 +424,10 @@ void Roster::report() const
         "[TS:death] trackingTicks=%u searches=%u messages=%u respawnRequests=%u corpses=%u shortFades=%u poolFull=%u\n",
         deathTracks,deathSearches,deathNotices,respawnRequests,bodiesCreated,shortFades,bodiesSkipped);
     if (deathLength>0 && unsigned(deathLength)<sizeof line) xboxLogWrite(line,unsigned(deathLength));
+    const int spawnLength=std::snprintf(line,sizeof line,
+        "[TS:spawn] styles=%u,%u,%u,%u,%u botWaitTicks=%u poolFull=%u\n",
+        arrivals[0],arrivals[1],arrivals[2],arrivals[3],arrivals[4],waitTicks,spawnFull);
+    if (spawnLength>0 && unsigned(spawnLength)<sizeof line) xboxLogWrite(line,unsigned(spawnLength));
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
         "specialRequests=%u reloads=%u cycles=%u breakActions=%u completed=%u leftShots=%u leftReloads=%u\n",actions.emitted,actions.peak,actions.exhausted,
@@ -802,10 +810,7 @@ bool Roster::simulateTick()
 {
     if (time.elapsed) {
         effects.advance(time.elapsed);
-        for (unsigned i=0;i<corpseLimit;++i) {
-            auto &left=corpses[i].remaining;
-            left-=std::min(left,unsigned(time.elapsed));
-        }
+        advanceSpawns();
         for (unsigned i=0;i<local;++i) {
             auto &pain=actors[i].painTicks;
             pain-=std::min(pain,unsigned(time.elapsed));
@@ -829,9 +834,12 @@ bool Roster::simulateTick()
     if (playing && objective.outcome==ObjectiveState::Playing) {
         for (unsigned i=0; i<count; ++i)
             actors[i].protectionSeconds = std::max(0.f,actors[i].protectionSeconds-time.elapsed/60.f);
-        for (unsigned i=local; i<count; ++i) decide(i);
+        for (unsigned i=local; i<count; ++i) {
+            if (actors[i].spawnWait) { ++waitTicks; continue; }
+            decide(i);
+        }
         for (unsigned i=local; i<count; ++i)
-            if (!pursue(i)) return false;
+            if (!actors[i].spawnWait && !pursue(i)) return false;
     }
     auto &world=session.game().environment();
     world.beginSampling();

@@ -982,7 +982,7 @@ bool World::draw(Commands &out, unsigned camera)
                     ++scene.stats.roomVisits;
                     const unsigned mask=item.passes[layer];
                     if (item.source.actor) {
-                        if ((mask&8) && !scene.replayActor(out,{&item.source,clip,camera},nullptr,0,1))
+                        if ((mask>>3) && !scene.replayActor(out,{&item.source,clip,camera},object.carried,0,mask>>3))
                             return false;
                         if ((mask&7) && !scene.replayActor(out,{&item.source,clip,camera},object.carried,layer,mask&7))
                             return false;

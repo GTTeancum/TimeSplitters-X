@@ -124,6 +124,7 @@ bool Roster::advanceWaves()
         a.scale=w.scale;
         auto &settings=a.settings;
         settings.character=d.character;
+        settings.post.character=uint8_t(w.original);
         settings.team=2;
         settings.skill=rules.difficulty+1;
         settings.startingChoice=d.choice;
@@ -138,6 +139,7 @@ bool Roster::advanceWaves()
         a.pose.current={bank.get(a.clipOffset+3),0,a.scale};
         a.pose.consumeTravel=true;
         if (!session.spawnBody(slot,a.feet)) return false;
+        appear(slot);
         collectors[slot]={a.feet,&a.inventory,true,false,2};
         ++w.spawned;
         ++w.alive;
