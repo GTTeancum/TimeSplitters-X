@@ -596,6 +596,54 @@ static bool paintLoading(Canvas &b)
     return b.ok;
 }
 
+static int rewardOffset(int age)
+{
+    if (age>=60 && age<180) return 0;
+    const int elapsed=age<60 ? std::max(0,age) : age-180;
+    const int index=(elapsed*512+30)/60+(age>=180 ? 512 : 0);
+    const float wave=std::sin(index*(6.28318530718f/2048));
+    return int((age<60 ? 640 : -640)*(1-wave));
+}
+
+static bool paintReward(Canvas &b,const Menu &m)
+{
+    // The narrow moving band is the only part with a nonzero red
+    // component. Sample the two original top halves at pixel boundaries.
+    const int center=int(m.rewardSweep)*3-64;
+    b.blend=Blend::Add;
+    for (int x=std::max(0,center-34);x<=std::min(511,center+34);++x) {
+        const float t=1-std::abs(x-center)/35.f;
+        const unsigned red=unsigned(80*t*t*t*t);
+        if (!red) continue;
+        const unsigned texture=m.logo[3+x/256];
+        Surface s{};
+        if (!m.art->surface(texture,s)) return false;
+        const float du=1.f/s.pitchWidth;
+        const uint32_t color=0x80000000|(red<<16);
+        b.rect(64+x,40,1,100,color,color,texture,(x%256)*du,0,
+               (x%256+1)*du,float(s.height)/s.pitchHeight);
+    }
+    b.flush();
+    Hud::Line<48> line;
+    if (!line.layout(b.hud,b.art,4,m.labels[0])) return false;
+    // Eight successive positions form the trail. At rest they coincide.
+    for (int sample=0;sample<8;++sample) {
+        const int left=320-line.width/2+rewardOffset(int(m.rewardAge)-sample);
+        if (left>=640 || left+line.width<=0) continue;
+        constexpr uint32_t tint=0x10402010;
+        for (unsigned i=0;i<line.count;++i) {
+            const auto *v=line.vertices+4*i;
+            b.rect(left+v[0].x,160+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
+                   tint,tint,b.hud.atlas[4],v[0].z,v[0].w,v[2].z,v[2].w);
+        }
+    }
+    b.flush();
+    b.blend=Blend::Alpha;
+    if (m.rewardAge>=60 && m.rewardAge<180) b.text(0,"A Ok",320,180,1);
+    b.flush();
+    return b.ok;
+}
+
 bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
 {
     Menu &m=*static_cast<Menu *>(context);
@@ -715,6 +763,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         b.flush();
     }
     b.blend=Blend::Alpha;
+    if (m.rewardAge) return paintReward(b,m);
     // pagebackgroundGfx uses horizontal alpha ramps under the page name
     // and on both sides of the current selection.
     auto ramp=[&](float x,float y,float w,float h,uint32_t left,uint32_t right) {

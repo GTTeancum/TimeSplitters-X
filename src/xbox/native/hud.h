@@ -22,7 +22,7 @@ struct Menu {
     bool ready[4]{};
     float flash[4]{};
     const Credits *credits=nullptr;
-    unsigned creditTicks=0;
+    unsigned creditTicks=0,rewardAge=0,rewardSweep=0;
     uint32_t tunnels[3]{};
     struct Layer {
         uint32_t texture;

@@ -2234,3 +2234,23 @@ camera clipping, collisions, crouch transitions, deaths on steps and
 simultaneous respawns in play. Native sight lines still use the room
 collision query. Dynamic prop filtering and horizontal death animation
 motion relative to the camera need further comparison.
+
+## Build 134 - unlock announcements
+
+Replaces the generic two-second list with the original category notices
+in getNextGoodieString order. Multiple unlocks in the same category
+share an announcement. Individual availability records remain intact.
+The first controller assigned to the match uses A to skip the entrance,
+acknowledge the settled notice or skip the exit. An early press cannot
+dismiss a second phase. The branch at 0x240d6c reloads the existing
+clock, so a settled notice now waits indefinitely for acknowledgement.
+Reconnection suspends the animation. The reward log records the category
+and requested sound, with audio failures counted by the front end.
+
+The reward page uses cue 145, a moving highlight on both logo halves,
+font 4, eight offset copies of the message and the Xbox A prompt.
+The animation advances two units per display refresh. The shimmer uses
+native additive blending. Verify its brightness and phase, text contrast,
+timing, audio, consecutive awards and the subsequent update/save flow.
+Offline checks covered all seven linked messages, font dimensions, timing
+and hold instructions, the 30,996-sample cue and front-end preload size.

@@ -246,9 +246,21 @@ struct Arcade {
            CharacterStart=BotStart+64, CheatStart=CharacterStart+64, RewardCount=CheatStart+15 };
     struct Rewards {
         bool open[RewardCount]{};
-        unsigned next() const {
-            for (unsigned i=0;i<RewardCount;++i) if (open[i]) return i;
-            return RewardCount;
+        // getNextGoodieString compares a whole unlock mask at a time.
+        // Entries are still recorded individually for actual availability.
+        enum Group { Challenge, Brick, Cheat, Level, Set, Bot, Character, End };
+        static constexpr Group group(unsigned id) {
+            return !id ? Challenge : id==1 ? Brick : id<SetStart ? Level :
+                   id<BotStart ? Set : id<CharacterStart ? Bot :
+                   id<CheatStart ? Character : Cheat;
+        }
+        Group next() const {
+            Group first=End;
+            for (unsigned i=0;i<RewardCount;++i) if (open[i]) first=std::min(first,group(i));
+            return first;
+        }
+        void acknowledge(Group g) {
+            for (unsigned i=0;i<RewardCount;++i) if (group(i)==g) open[i]=false;
         }
     } pending;
     Rewards availability() const {
@@ -327,8 +339,8 @@ struct FrontSound {
     unsigned openingFrames=0, openingLast=0, openingGap=0;
     bool start(unsigned tune)
     {
-        constexpr uint16_t ids[]={140,141,142,143,144,146};
-        if (!audio.open() || !audio.preload(ids,6,512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
+        constexpr uint16_t ids[]={140,141,142,143,144,145,146};
+        if (!audio.open() || !audio.preload(ids,sizeof(ids)/sizeof(*ids),512u<<10) || !audio.music(tune,.5f*settings.musicGain())) {
             logStage("front audio failed");
             return false;
         }
@@ -1275,6 +1287,21 @@ struct LifetimeView {
     }
 };
 
+// goodies_pageTick uses a two-unit clock. Each fresh press can skip
+// only the current stage, with a short guard after the text arrives.
+constexpr unsigned rewardStep(unsigned age,bool accept)
+{
+    // The no-input branch at 0x240d6c reloads the clock unchanged.
+    if (age>=68 && age<188) return accept ? 188 : age;
+    if (accept && age<60) return 60;
+    if (accept && age>=188) return 241;
+    return age+2;
+}
+static_assert(rewardStep(1,true)==60 && rewardStep(60,true)==62 &&
+              rewardStep(67,true)==69 && rewardStep(68,true)==188 &&
+              rewardStep(187,true)==188 && rewardStep(188,true)==241 &&
+              rewardStep(69,false)==69 && rewardStep(239,false)==241);
+
 bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool title,const char *notice,
                bool boot,bool &attract)
 {
@@ -1399,10 +1426,12 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     bool mapSlot=bool(game.custom);
     std::unique_ptr<Credits> credits;
     unsigned creditsOpened=0;
-    unsigned reward=game.pending.next(),since=0;
+    using Rewards=Arcade::Rewards;
+    auto reward=game.pending.next();
+    unsigned rewardAge=0,rewardLast=0,rewardSweep=0;
     menu.opening=title;
     auto afterGoodies=[&]() { return game.profiles.nextUpdate()<4 ? Update : Setup; };
-    Page page=title ? Count : reward<Arcade::RewardCount ? Goodies : afterGoodies();
+    Page page=title ? Count : reward!=Rewards::End ? Goodies : afterGoodies();
     bool updateFailed=false, updateArmed=false;
     const char *lastHeading=nullptr;
     bool reconnecting=false;
@@ -1432,6 +1461,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         menu.zoomSeat=0;
         for (auto &list:menu.signOns) list.rows=0;
         menu.layout=Menu::List;
+        menu.rewardAge=0;
         menu.brief=nullptr;
         menu.selector=-1;
         menu.previous=menu.next=false;
@@ -1473,7 +1503,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         unsigned key=keys[owner];
         const bool back=key&(BackButton|B|Y);
-        if (page!=Count && page!=AudioVideo && page!=Characters && page!=Weapons && page!=Bots && page!=SignIn && connected && !reconnecting) {
+        if (page!=Count && page!=Goodies && page!=AudioVideo && page!=Characters && page!=Weapons && page!=Bots && page!=SignIn && connected && !reconnecting) {
             unsigned feedback=page==Update ? keys[game.ports[updateSeat]] : key;
             if (page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
@@ -1535,7 +1565,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         } else if (!connected || reconnecting) {
             reconnecting=!connected;
             updateArmed=false;
-            since=menu.ticks;
+            rewardLast=menu.ticks;
             menu.rows=1;
             menu.row=0;
             std::snprintf(label[0],48,"Reconnect Controller");
@@ -1573,39 +1603,39 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 audio.musicLevel(.5f*sound.settings.musicGain());
             }
         } else if (page==Goodies) {
-            const char *heading=nullptr,*name="";
-            char set[32];
-            if (!reward) heading="Challenge Mode available!";
-            else if (reward==1) heading="The Brick is now available!";
-            else if (reward<Arcade::SetStart) {
-                heading="New Arcade level available!";
-                name=game.maps[reward-Arcade::MapStart].name;
-            } else if (reward<Arcade::BotStart) {
-                heading="New Arcade Bot Set available!";
-                std::snprintf(set,sizeof set,"Preset Bots   %u",reward-Arcade::SetStart+1);
-                name=set;
-            } else if (reward<Arcade::CharacterStart) {
-                heading="New Arcade Bot available!";
-                name=game.cast[reward-Arcade::BotStart].name;
-            } else if (reward<Arcade::CheatStart) {
-                heading="New Playable Character available!";
-                name=game.cast[reward-Arcade::CharacterStart].name;
+            static constexpr const char *headings[Rewards::End]={
+                "Challenge Mode available!", "The Brick is now available!",
+                "New Cheat available!", "New Arcade level available!",
+                "New Arcade Bot Set available!", "New Arcade Bot available!",
+                "New Playable Character available!"};
+            if (!rewardAge) {
+                rewardAge=1;
+                sound.play(145);
+                char line[80];
+                const int n=std::snprintf(line,sizeof line,"[TS:reward] group=%u cue=145\n",unsigned(reward));
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
             } else {
-                heading="New Cheat available!";
-                name=game.cheats[reward-Arcade::CheatStart].name;
+                const unsigned elapsed=menu.ticks-rewardLast;
+                rewardSweep=(rewardSweep+elapsed)%220;
+                // Do not pass an input edge on to the next reward.
+                for (unsigned i=1;i<elapsed && rewardAge<240;++i) {
+                    const unsigned next=rewardStep(rewardAge,false);
+                    if (next==rewardAge) break;
+                    rewardAge=next;
+                }
+                if (elapsed || (key&A)) rewardAge=rewardStep(rewardAge,key&A);
             }
-            menu.row=0;
-            menu.rows=*name ? 3 : 2;
-            std::snprintf(label[0],48,"%s",heading);
-            if (*name) std::snprintf(label[1],48,"%s",name);
-            std::snprintf(label[menu.rows-1],48,"A Continue");
-            if (menu.ticks-since>=120 || ((key&A) && menu.ticks>since+1)) {
-                game.pending.open[reward]=false;
+            rewardLast=menu.ticks;
+            if (rewardAge>=240) {
+                game.pending.acknowledge(reward);
                 reward=game.pending.next();
-                since=menu.ticks;
-                if (reward==Arcade::RewardCount) { page=afterGoodies(); menu.row=1; }
+                rewardAge=0;
+                if (reward==Rewards::End) { page=afterGoodies(); menu.row=1; }
                 continue;
             }
+            menu.rewardAge=rewardAge;
+            menu.rewardSweep=rewardSweep;
+            std::snprintf(label[0],48,"%s",headings[reward]);
         } else if (page==Update) {
             // statsupdate_pageTick asks the signed-in seats in order.
             // Require release on entry, retry and controller replacement.
@@ -3014,9 +3044,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-133-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-134-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-133-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-134-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
