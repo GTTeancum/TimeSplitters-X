@@ -14,6 +14,17 @@ constexpr Definition definitions[]={
 // Trail styles 1, 4, 5, 6, 2, 3 and free smoke in Xbox ARGB order.
 constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f,
                                   0x005f4f4f,0x005f6f2f,0x002f2f2f};
+// Manual definitions 9 through 12. Ages and fades use 60 Hz game ticks.
+struct Arrival {
+    unsigned count,life;
+    float rise,fall,size,growth,turn,horizontal,vertical;
+};
+constexpr Arrival arrivals[]={
+    {20,138,3,102,60,1,360,-2.4f,-1.2f},
+    {35,210,24,180,40,1.2f,300,.9f,.9f},
+    {20,108,24,90,40,1.1f,300,0,0},
+    {20,108,24,90,40,1.1f,300,0,0}
+};
 float rotation[2048];
 
 // Four lanes hold x, y, z and w. Bound the homogeneous coordinates directly
@@ -145,22 +156,42 @@ Effects::Trail &Effects::newTrail(unsigned style)
     return t;
 }
 
-void Effects::planetCloud(Point origin,bool reverse,Random &random)
+void Effects::arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random)
 {
-    auto &t=newTrail(planet);
+    constexpr uint32_t sphereColors[]={0x7f4f2f,0x5f5f2f,0x2f4f7f,0x2f7f2f};
+    constexpr uint32_t starColors[]={0x7f5f2f,0x5f5f2f,0x2f3f7f,0x3f7f3f};
+    constexpr unsigned ringColors[][3]={{127,60,30},{100,100,30},{30,30,127},{30,127,30}};
+    auto &t=newTrail(style);
     t.origin=origin;
-    t.origin.y+=.9f;
-    t.count=20/period;
+    t.origin.y+=style>=ring ? 1.2f : .9f;
+    t.count=arrivals[style-planet].count/period;
     auto unit=[&]() { return float(random.next())*0x1p-32f; };
     for (unsigned i=0;i<t.count;++i) {
         auto &p=t.samples[i];
         p={};
         p.spin=reverse ? -1.f : 1.f;
-        p.center={origin.x+13*(2*unit()-1),t.origin.y+14*unit(),origin.z+13*(2*unit()-1)};
+        if (style==planet) {
+            p.tint=0xffffff;
+            p.center={origin.x+13*(2*unit()-1),t.origin.y+14*unit(),origin.z+13*(2*unit()-1)};
+        } else if (style==sphere) {
+            // The sphere starts with a uniform 0.1 scale on the local scatter.
+            p.tint=sphereColors[color];
+            p.center={origin.x+.17f*(unit()-.5f),t.origin.y+.2f*unit(),origin.z+.17f*(unit()-.5f)};
+        } else {
+            if (style==ring) {
+                // Three independent color draws precede the three position draws.
+                p.tint=0;
+                for (unsigned channel:ringColors[color])
+                    p.tint=(p.tint<<8)|unsigned(channel-10*unit());
+            } else p.tint=starColors[color];
+            p.center={origin.x+.8f*(unit()-.5f),t.origin.y+2.2f*(unit()-.5f),
+                      origin.z+.8f*(unit()-.5f)};
+        }
     }
     puffCount+=t.count;
-    ++stats.planetGroups;
-    stats.planetSprites+=t.count;
+    if (style==planet) { ++stats.planetGroups; stats.planetSprites+=t.count; }
+    else if (style==sphere) ++stats.sphereGroups;
+    else ++stats.ringGroups;
 }
 
 void Effects::impactSmoke(Point center,Random &random)
@@ -215,18 +246,20 @@ void Effects::advanceSmoke(unsigned ticks)
         const auto slot=order[i];
         auto &t=trails[slot];
         t.age+=ticks;
-        const unsigned lifetime=t.style==planet ? 138u : t.style==ember ? 42u : t.style==impact ? 120u : 330u;
+        const unsigned lifetime=t.style>=planet ? arrivals[t.style-planet].life :
+                                t.style==ember ? 42u : t.style==impact ? 120u : 330u;
         if (t.age<lifetime) {
             if (t.style==ember)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
-            if (t.style==planet) {
+            if (t.style>=planet) {
                 // Apply the original incremental scale and yaw once per game update.
-                const float dt=ticks/60.f,angle=t.samples[0].spin*6.28318530718f*dt;
-                const float c=std::cos(angle)*(1-2.4f*dt),s=std::sin(angle)*(1-2.4f*dt);
+                const auto &d=arrivals[t.style-planet];
+                const float dt=ticks/60.f,angle=t.samples[0].spin*d.turn*.01745329252f*dt;
+                const float c=std::cos(angle)*(1+d.horizontal*dt),s=std::sin(angle)*(1+d.horizontal*dt);
                 for (unsigned j=0;j<t.count;++j) {
                     auto &p=t.samples[j].center;
                     const float x=p.x-t.origin.x,z=p.z-t.origin.z;
-                    p={t.origin.x+c*x+s*z,t.origin.y+(p.y-t.origin.y)*(1-1.2f*dt),
+                    p={t.origin.x+c*x+s*z,t.origin.y+(p.y-t.origin.y)*(1+d.vertical*dt),
                        t.origin.z+c*z-s*x};
                 }
             }
@@ -288,7 +321,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         auto &t=trails[slot];
-        if (t.style==planet) continue;
+        if (t.style>=planet) continue;
         // The age offset depends on the current trail length. Keep only
         // simulation state between frames, including across a pause.
         const bool star=t.style==ember;
@@ -321,11 +354,11 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         }
     }
     for (unsigned v=0;v<players;++v) frame->lists[v].transparent=frame->lists[v].count;
-    // Manual planet particles share smoke projection but use additive blending.
+    // Manual arrival particles share smoke projection but use additive blending.
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         const auto &t=trails[slot];
-        if (t.style!=planet || !t.age) continue;
+        if (t.style<planet || !t.age) continue;
         for (unsigned first=0;first<t.count;first+=spanLength)
             select(slot,first,std::min(spanLength,t.count-first),
                    [&](unsigned j) { return t.samples[j].center; });
@@ -639,8 +672,9 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const bool smoke=i<list.transparent;
         auto &span=frame->spans[list.indices[i]];
         const bool manual=!smoke && i<list.explosions;
-        const auto binding=manual ? streakBindings[3] : smoke ? (trails[span.trail].style==ember ? starBinding : smokeBinding)
-                                 : sparkBinding;
+        const unsigned style=span.trail<trailLimit ? trails[span.trail].style : 0;
+        const auto binding=manual ? (style==stars ? starBinding : streakBindings[3]) :
+                           smoke ? (style==ember ? starBinding : smokeBinding) : sparkBinding;
         const bool layout=!i || i==list.transparent || i==list.explosions;
         if (layout && !Geometry::particlePass(out,list.zoom,smoke || manual)) return false;
         if (layout || state.binding.value!=binding.value) {
@@ -657,11 +691,13 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const bool replay=out.canReplay(span.packet,words);
         if (!replay && manual) {
             const auto &t=trails[span.trail];
-            const float fade=std::min(1.f,std::min(t.age/3.f,(138-t.age)/102.f));
+            const auto &d=arrivals[style-planet];
+            const float fade=t.age<d.rise ? t.age/d.rise : std::min(1.f,(d.life-t.age)/d.fall);
             for (unsigned j=0;j<count;++j) {
-                const auto p=t.samples[span.first+j].center;
-                batch.put(j,p.x,p.y,p.z,1,0,0xffffff);
-                shapes[j]={60,1+t.age/60.f,40*fade,1};
+                const auto &sample=t.samples[span.first+j];
+                const auto p=sample.center;
+                batch.put(j,p.x,p.y,p.z,1,0,sample.tint);
+                shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,1};
             }
         } else if (!replay && smoke) {
             const auto &trail=trails[span.trail];
@@ -700,7 +736,11 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         ++stats.batches;
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
-        if (manual) stats.planetViews+=count;
+        if (manual) {
+            if (style==planet) stats.planetViews+=count;
+            else if (style==sphere) stats.sphereViews+=count;
+            else stats.ringViews+=count;
+        }
         if (smoke) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }

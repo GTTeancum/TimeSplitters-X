@@ -23,7 +23,8 @@ private:
     std::unique_ptr<Group[]> groups;
     struct Puff {
         Point center;
-        float spin, previousAngle;
+        float spin;
+        union { float previousAngle=0; uint32_t tint; };
         union { float driftX; float baseHeight; };
         float driftZ;
         void drift(unsigned ticks)
@@ -64,7 +65,8 @@ private:
     unsigned viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
-    static constexpr unsigned ember=5, impact=6, planet=7;
+    static constexpr unsigned ember=5, impact=6, planet=9, sphere=10, ring=11, stars=12;
+    void arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random);
     Trail &newTrail(unsigned style);
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
@@ -116,13 +118,23 @@ public:
         unsigned linePackets, lineCopies, lineCulled, streakWords;
         unsigned embers, impacts, impactSprites, impactViews;
         unsigned planetGroups,planetSprites,planetViews;
+        unsigned ringGroups,sphereGroups,ringViews,sphereViews;
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
     bool open(const World &world,unsigned players);
     void explode(Point center, unsigned style, Random &random);
     void gunSparks(unsigned slot,Point center,Point movement);
-    void planetCloud(Point origin,bool reverse,Random &random);
+    void planetCloud(Point origin,bool reverse,Random &random) {
+        arrivalCloud(origin,planet,0,reverse,random);
+    }
+    void ringClouds(Point origin,unsigned color,Random &random) {
+        arrivalCloud(origin,ring,color,true,random);
+        arrivalCloud(origin,stars,color,false,random);
+    }
+    void sphereCloud(Point origin,unsigned color,Random &random) {
+        arrivalCloud(origin,sphere,color,true,random);
+    }
     void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);

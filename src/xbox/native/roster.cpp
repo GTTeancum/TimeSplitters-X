@@ -529,6 +529,10 @@ void Roster::report() const
         foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    const int arrivalLog=std::snprintf(line,sizeof line,
+        "[TS:arrival] ringGroups=%u ringQuads=%u sphereGroups=%u sphereQuads=%u\n",
+        fx.ringGroups,fx.ringViews,fx.sphereGroups,fx.sphereViews);
+    if (arrivalLog>0 && unsigned(arrivalLog)<sizeof line) xboxLogWrite(line,unsigned(arrivalLog));
     const int planets=std::snprintf(line,sizeof line,
         "[TS:planet] groups=%u sprites=%u submitted=%u\n",
         fx.planetGroups,fx.planetSprites,fx.planetViews);

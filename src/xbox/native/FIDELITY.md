@@ -2103,3 +2103,18 @@ No runtime evidence yet for depth, rotation, occlusion, frame pacing or
 random sequence parity. Model 295 is a separate empty anchor whose
 visible contribution remains unconfirmed. Other arrival styles still
 need their own particle behavior.
+
+## Build 127 ring and sphere particles
+
+The ring arrival now emits two counter-rotating groups, one with
+randomized colors and one with a fixed star tint. Each starts with 20,
+10 or 5 sprites for one, two or three-plus views. The sphere uses a
+single expanding cloud. Both use the existing native particle pool,
+shared additive draws and the original player-count scaling. The blast
+and delayed shell dispatches create props without manual groups.
+Timesplitters.log counts ring and sphere groups and submitted quads.
+
+The manual XBE compiled. Offline checks covered dispatch, definitions
+10 through 12, texture names, tint constants, scatter, timings and log
+markers. Check color, orientation, depth, random sequence, pool pressure
+and split-screen cost in play. No runtime verification yet.
