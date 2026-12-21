@@ -130,6 +130,7 @@ bool Roster::damage(unsigned victim, const Hit &hit)
         const auto &post=a.settings.post;
         if ((a.alerted || post.awake) && post.ordinaryGuard() &&
             (post.role==StoryPost::Pursue || post.role==StoryPost::Patrol)) {
+            a.dormant=a.returningToDuty=false;
             a.alerted=true;
             const unsigned target=storySuggestion(victim,hit.source);
             if (a.storyTarget!=target) ++a.choices;

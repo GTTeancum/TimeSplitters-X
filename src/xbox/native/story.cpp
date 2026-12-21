@@ -132,6 +132,7 @@ bool Roster::advanceWaves()
         settings.post.trigger=d.watch;
         settings.post.options=d.options;
         settings.post.awake=d.flags&1;
+        a.startPost();
         equipStart(slot);
         a.feet=start.view.feet;
         a.room=uint16_t(start.view.room);
@@ -348,6 +349,7 @@ void Roster::informOthers(unsigned slot)
             other.postFeet=other.feet;
             other.postYaw=other.yaw;
         }
+        other.dormant=other.returningToDuty=false;
         other.storyTarget=source.storyTarget;
         other.alerted=true;
         ++other.choices;
@@ -405,11 +407,22 @@ static_assert(!crateWindow(477,.7f) && crateWindow(477,2.f) && !crateWindow(477,
 // aiTickBefore reserves every fourth update for dormant characters.
 // Only the selected tracking guard may act on a failed sight check.
 // This consumes the normal story sight query, at most once per update.
-void Roster::selectCoopObserver()
+void Roster::selectStoryObservers()
 {
-    coopObserver=~0u;
+    coopObserver=sleeperObserver=~0u;
     coopPhase=(coopPhase+1)%4;
-    if (coopPhase==1) return;
+    if (coopPhase==1) {
+        for (unsigned i=local;i<count;++i) {
+            if (sleeperCursor<local || sleeperCursor>=count) sleeperCursor=local;
+            const auto slot=sleeperCursor++;
+            const auto &a=actors[slot];
+            if (!a.active || a.spawnWait || !a.dormant) continue;
+            sleeperObserver=slot;
+            break;
+        }
+        return;
+    }
+    if (local!=2) return;
     for (unsigned i=local;i<count;++i) {
         if (coopCursor<local || coopCursor>=count) coopCursor=local;
         const auto slot=coopCursor++;
@@ -549,6 +562,62 @@ void Roster::updateCover(unsigned slot,bool visible)
     }
 }
 
+// enemySleep accepts any camera. aiTickBefore also tests a single
+// dormant character against the first player's head every fourth tick.
+bool Roster::wakePost(unsigned slot)
+{
+    auto &a=actors[slot];
+    if (a.palette.visibleViews) ++wakeViews;
+    else {
+        if (slot!=sleeperObserver || !actors[0].active) return false;
+        auto eye=a.feet;
+        eye.y+=1.6f;
+        auto &game=session.game();
+        auto target=game.local().views[0].eye;
+        target.y-=.2f;
+        ++sleepChecks;
+        if (game.environment().collision().blocked(eye,target,0x70)) return false;
+        ++wakeRays;
+    }
+    a.dormant=false;
+    a.dutyTicks=0;
+    // enemyFromSleepToAwake resumes crouch cover directly. Its Ready
+    // phase still checks sight before ordinary fire. Wall entrances keep
+    // their separate waypoint/proximity trigger.
+    if (a.settings.post.role==StoryPost::Crouch) {
+        const unsigned seat=storySuggestion(slot,0);
+        if (seat<local && actors[seat].active) {
+            a.storyTarget=seat;
+            a.alerted=true;
+            a.returningToDuty=false;
+            ++a.choices;
+        }
+    }
+    return true;
+}
+
+// lvGetOverseerState and lvGetOverseerBackSleepTime. The clock measures
+// time in the active state, not consecutive ticks outside the camera.
+static constexpr unsigned sleepAfter(unsigned level)
+{
+    return level==2 ? 90 : level==23 ? 360 : 0;
+}
+static constexpr bool canSleep(unsigned level,unsigned ticks,StoryPost::Role role,
+                               bool onCamera,bool seesTarget)
+{
+    const auto limit=sleepAfter(level);
+    return limit && ticks>limit && !onCamera && !seesTarget &&
+           role!=StoryPost::Sentry && role!=StoryPost::Pillar;
+}
+static_assert(!canSleep(2,90,StoryPost::Pursue,false,false) &&
+              canSleep(2,91,StoryPost::Pursue,false,false) &&
+              !canSleep(23,360,StoryPost::Window,false,false) &&
+              canSleep(23,361,StoryPost::Window,false,false) &&
+              !canSleep(2,91,StoryPost::Sentry,false,false) &&
+              !canSleep(2,91,StoryPost::Crouch,true,false) &&
+              !canSleep(23,361,StoryPost::Patrol,false,true) &&
+              !canSleep(24,1000,StoryPost::Pursue,false,false));
+
 void Roster::storyDecision(unsigned slot)
 {
     using Phase=Character::Entrance;
@@ -563,6 +632,11 @@ void Roster::storyDecision(unsigned slot)
         a.postYaw=a.yaw;
     }
     if (!ambush && post.role!=StoryPost::Pillar) a.entrance=Phase::Mobile;
+    if (a.dormant && !wakePost(slot)) {
+        a.goal={};
+        return;
+    }
+    if (a.alerted || post.awake) a.dutyTicks+=time.elapsed;
     if (a.storyTarget<local && !actors[a.storyTarget].active) {
         const unsigned next=storySuggestion(slot,0);
         a.storyTarget=next<local && actors[next].active ? next : ~0u;
@@ -584,11 +658,11 @@ void Roster::storyDecision(unsigned slot)
                             a.cover!=Character::Cover::Pursue;
     const bool alerted=a.hits || tracking;
     bool byTrigger=false;
-    const bool sleeping=!tracking && !a.alerted && !post.awake && !ambush &&
+    const bool sensing=!tracking && !a.alerted && (!post.awake || a.returningToDuty) && !ambush &&
                         post.role!=StoryPost::Pillar;
     const float yaw=a.yaw*0.01745329252f;
-    const float facingX=sleeping ? std::sin(yaw) : 0.f;
-    const float facingZ=sleeping ? std::cos(yaw) : 0.f;
+    const float facingX=sensing ? std::sin(yaw) : 0.f;
+    const float facingZ=sensing ? std::cos(yaw) : 0.f;
     unsigned closePlayer=~0u;
     float closest=4.f;
     for (unsigned i=0;i<local;++i) {
@@ -602,12 +676,13 @@ void Roster::storyDecision(unsigned slot)
         }
         const bool triggered=post.trigger!=65535 && session.waypoint(i)==post.trigger;
         if (!alerted && ambush && !triggered && square>=16.f) continue;
-        if (sleeping && !triggered) {
+        if (sensing && !triggered) {
             const auto &feet=actors[i].feet;
             const float dx=feet.x-a.feet.x,dy=feet.y-a.feet.y,dz=feet.z-a.feet.z;
             const float distance=dx*dx+dy*dy+dz*dz;
             if (distance<closest) { closest=distance; closePlayer=i; }
-            if (!inCone(dx*facingX+dz*facingZ,distance,sightCosine(post.character))) continue;
+            if (!a.returningToDuty &&
+                !inCone(dx*facingX+dz*facingZ,distance,sightCosine(post.character))) continue;
         }
         if (square>=nearest) continue;
         if ((checkPartner || !triggered) && !(ambush && square<16.f) &&
@@ -615,6 +690,18 @@ void Roster::storyDecision(unsigned slot)
         nearest=square;
         selected=i;
         byTrigger=triggered;
+    }
+    if (tracking && a.entrance==Phase::Mobile && !a.scriptedPose() &&
+        canSleep(game.map().number(),a.dutyTicks,post.role,a.palette.visibleViews!=0,selected<local)) {
+        a.dormant=a.returningToDuty=true;
+        a.alerted=a.attacking=false;
+        a.dutyTicks=a.coverShots=0;
+        a.storyTarget=a.action.target=~0u;
+        a.cover=Character::Cover::Idle;
+        a.goal={};
+        a.holdPost=true;
+        ++sleepReturns;
+        return;
     }
     // checkCoopTarget changes the tracked player once per failed check,
     // even if both are hidden. Do not credit sight of the new player.
@@ -628,8 +715,8 @@ void Roster::storyDecision(unsigned slot)
         }
     }
     // awareOfTarget checks sight, then projectile noise, then proximity.
-    if (sleeping && selected<local && !byTrigger) ++sawPlayer;
-    if (sleeping && selected>=local && !(post.options&1)) {
+    if (sensing && selected<local && !byTrigger) ++sawPlayer;
+    if (sensing && selected>=local && !(post.options&1)) {
         for (unsigned i=0;i<local;++i) {
             const auto &n=noise[i];
             if (!actors[i].active || !n.kind || time.level-n.fired>36) continue;
@@ -640,13 +727,14 @@ void Roster::storyDecision(unsigned slot)
             break;
         }
     }
-    if (sleeping && selected>=local && closePlayer<local) {
+    if (sensing && selected>=local && closePlayer<local) {
         ++sensedClose;
         selected=closePlayer;
     }
     if (selected<local) {
         if (a.storyTarget!=selected) ++a.choices;
         a.storyTarget=selected;
+        a.returningToDuty=false;
         if (!a.alerted) {
             a.triggered=byTrigger;
             a.alerted=true;

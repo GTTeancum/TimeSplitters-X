@@ -298,7 +298,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     actions = {};
     aimPair=0;
     coopCursor=coopPhase=coopChecks=coopSwitches=sentryRequests=0;
-    coopObserver=~0u;
+    coopObserver=sleeperObserver=~0u;
+    sleeperCursor=wakeViews=wakeRays=sleepChecks=sleepReturns=0;
     foreground = {};
     cases = {};
     bursts.reset(new(std::nothrow) BurstTick[burstHistory]{});
@@ -328,6 +329,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             start.waypoint = match.local().occupied[i];
         } else {
             if (setup.rules.mode==7) {
+                a.startPost();
                 const auto &post=members[i].post;
                 if (post.trigger!=65535 && post.trigger>=map.waypointCount()) { session.end(); return false; }
                 for (unsigned k=0;k<post.length;++k)
@@ -484,6 +486,10 @@ void Roster::report() const
             "[TS:storyTarget] carrier=%u nearest=%u redirects=%u attackCalls=%u "
             "coopChecks=%u coopSwitches=%u sentryRequests=%u\n",
             carrierPicks,nearestPicks,retargets,attackCalls,coopChecks,coopSwitches,sentryRequests);
+        if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+        len=std::snprintf(line,sizeof line,
+            "[TS:dormant] checks=%u viewWake=%u rayWake=%u returns=%u\n",
+            sleepChecks,wakeViews,wakeRays,sleepReturns);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         len=std::snprintf(line,sizeof line,
             "[TS:storyWake] sight=%u projectile=%u close=%u\n",sawPlayer,heardShot,sensedClose);
@@ -948,7 +954,9 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
         animate(a,3,0,turn);
         return true;
     }
-    const bool crouch=a.cover==Character::Cover::Down;
+    const bool crouch=a.cover==Character::Cover::Down ||
+        (rules.mode==7 && a.settings.post.role==StoryPost::Crouch &&
+         a.cover==Character::Cover::Idle && a.storyTarget>=local);
     const auto movement=crouch ? 113u : stride(a.speed,0,false);
     const auto delta=animate(a,locomotion(slot,movement),a.speed,turn);
     return a.guarding() || applyTravel(slot,delta);
@@ -1050,7 +1058,7 @@ bool Roster::simulateTick()
         if (rules.mode==6 && objective.outcome==ObjectiveState::Playing && !advanceStand()) return false;
     }
     if (playing && objective.outcome==ObjectiveState::Playing) {
-        if (rules.mode==7 && local==2) selectCoopObserver();
+        if (rules.mode==7) selectStoryObservers();
         for (unsigned i=local; i<count; ++i) {
             if (actors[i].spawnWait) { ++waitTicks; continue; }
             decide(i);

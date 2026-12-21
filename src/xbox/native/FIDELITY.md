@@ -5,7 +5,27 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Open findings
+## Current player path audit through build 173
+
+The ordinary XBE loads settings and profiles before opening the title.
+Only an idle title can open a recording after 5,400 ticks without input.
+That recording runs with a separate game object and no signed-in profile.
+The Arcade character screen requires everyone to have been ready on
+the preceding update and remain ready when the host presses A or Start.
+A simultaneous back command cancels acceptance. The confirmation that
+readies the final player cannot also launch the match.
+
+The original user reports still need an ordinary controller session.
+Verify a cold boot, controller ownership, sign-on, cancellation, every
+setup page and intentional start, then recoil, muzzle flash clearing,
+audio, pause, save recovery and the physical reset chord. Check the
+idle recording separately from a user-started match. These source
+checks establish neither runtime behavior nor displayed frame timing.
+
+## Earlier findings and acceptance checks
+
+These rows record the initial audit. Later build entries supersede
+the implementation notes. The acceptance checks remain open.
 
 | Area | Evidence and current gap | Acceptance check |
 |---|---|---|
@@ -23,8 +43,7 @@ The native flow follows nplayers_pageTick, signon_pageTick, signonplr_pageTick
 and gametype_pageTick. The starting controller owns player one. The remaining
 seats use connected ports in order. Each player selects an existing name or
 creates one. White edits preferences, X requests deletion and Y backs out.
-Confirming the last sign-on opens game type selection. Only A on Start Game
-can enter a match. Check simultaneous selections, disconnects and held buttons.
+Confirming the last sign-on opens game type selection. The current Arcade launch rule is documented above. Check simultaneous selections, disconnects and held buttons.
 
 The Xbox adaptation loads up to 16 names automatically from two alternating
 files in the title save folder. It has no removable storage picker. Names use
@@ -3106,3 +3125,26 @@ throws in play. The previous camera mask approximates the visibility
 gate. enemyDeleteNPC sets flag 0x80 and enemyFromSleepToAwake clears
 it. Native inactive actors cannot throw, but exact sleep transitions
 and offscreen suppression still need verification.
+
+## Build 173 - Story guard sleep and wake
+
+Separate dormant posts from awake guards evaluating sight, noise and
+proximity. The previous implementation started sensing immediately.
+Use the authored activation flag for placements and waves. Sleepers
+remain drawable so any player camera can wake them. aiTickBefore also
+rotates a single sight test toward player one every fourth update.
+Warnings can activate a dormant guard directly. A sleeping crouch
+post uses the crouched idle pose before entering its attack cycle.
+
+The overseer runs on levels 2 and 23 only. Test active time strictly
+above 90 or 360 ticks respectively, outside every view with no target
+sight. Preserve the post and reset the attack request on sleep. Log
+sight probes, camera and ray wakes, and returns in Timesplitters.log.
+
+The ordinary XBE compiled and passed installer checks. Compared all
+358 fixed placements and 352 reinforcement records against the supplied
+image. Fifteen fixed placements start awake. No game ran. Camera masks
+come from the previous submission. A room collision ray to the player's
+eye minus 0.2 approximates the original character query. Scripted poses
+finish before sleep. Verify occlusion, ambush triggers, waking through a
+second camera, warning chains and return to patrol in play.

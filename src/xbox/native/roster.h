@@ -464,6 +464,12 @@ struct Character {
     unsigned patrolStep=0, storyTarget=~0u;
     unsigned quietTicks=0;
     bool attacking=false;
+    bool dormant=false, returningToDuty=false;
+    unsigned dutyTicks=0;
+    void startPost() {
+        dormant=!settings.post.awake;
+        if (dormant) palette.visibleViews=0;
+    }
     bool holdPost=false, patrolled=false, triggered=false, alerted=false;
     int wave=-1;
     unsigned defenseTarget=~0u;
@@ -654,7 +660,10 @@ class Roster {
     unsigned aimPair=0;
     unsigned coopCursor=0, coopPhase=0, coopObserver=~0u;
     unsigned coopChecks=0, coopSwitches=0, sentryRequests=0;
-    void selectCoopObserver();
+    unsigned sleeperCursor=0, sleeperObserver=~0u;
+    unsigned wakeViews=0, wakeRays=0, sleepChecks=0, sleepReturns=0;
+    void selectStoryObservers();
+    bool wakePost(unsigned slot);
     bool aimPoint(unsigned slot,Point &point);
     void checkAimVisibility();
     bool assist(unsigned slot,Point direction,Point &target);
