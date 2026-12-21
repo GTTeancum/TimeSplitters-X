@@ -176,7 +176,7 @@ unsigned flightAsset(unsigned kind,unsigned piece)
 {
     if (ActionRule::attached(kind)) return 5+(kind-14)+(kind==16 ? piece : 0);
     if (ActionRule::timedThrow(kind)) return 4;
-    return kind==19 ? 3 : kind<10 ? 0 : kind==10 ? 1 : 2;
+    return kind==19 ? 3 : kind<10 ? 0 : (kind==10 || kind==13) ? 1 : 2;
 }
 }
 
@@ -349,6 +349,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     std::fill_n(viewModels,33,~0u);
     std::fill_n(carriedModels,33,~0u);
     std::fill_n(flightModels,flightCount,~0u);
+    if (setup.guardGrenades) flightModels[1]=modelIndex(flightAssets[1]);
     for (unsigned i=1;i<=32;++i) {
         if (playerChoices&(1u<<(i-1))) {
             const auto &view=level.viewModel(i);

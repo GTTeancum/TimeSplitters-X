@@ -479,10 +479,16 @@ void Roster::updateCover(unsigned slot,bool visible)
         enter(window ? Phase::Ready : Phase::Down,.5f+2*roll());
         return;
     }
+    if (a.cover==Phase::Throw) {
+        const auto &layer=a.pose.current;
+        if (layer.clip==bank.get(a.postClip) && layer.seconds>=layer.clip->duration())
+            enter(Phase::Down,3+3*roll());
+        return;
+    }
     const bool allowCrate=!window && !(a.settings.post.options&8);
     auto startCrate=[&]() {
         enter(Phase::Crate,0);
-        a.crateClip=stanceFlags[equipment(slot).selected]&2 ? 478 : 477;
+        a.postClip=stanceFlags[equipment(slot).selected]&2 ? 478 : 477;
         ++crateStarts;
     };
     if (allowCrate && (a.cover==Phase::Crate || (square<65 && a.movementId))) {
@@ -490,11 +496,11 @@ void Roster::updateCover(unsigned slot,bool visible)
             startCrate();
             return;
         }
-        const auto *clip=bank.get(a.crateClip);
+        const auto *clip=bank.get(a.postClip);
         if (a.pose.current.clip!=clip) return;
         const float t=a.pose.current.seconds;
         if (t>=clip->duration()) enter(Phase::Ready,.2f+.01f*roll());
-        else if (!a.coverShots && crateWindow(a.crateClip,t)) {
+        else if (!a.coverShots && crateWindow(a.postClip,t)) {
             a.coverShots=coverBurst(session.game().map().equipment(equipment(slot).selected).primary);
             if (a.coverShots) ++crateBursts;
         }
@@ -512,7 +518,16 @@ void Roster::updateCover(unsigned slot,bool visible)
         return;
     }
     if (a.cover==Phase::Ready) {
-        if (a.coverDelay>=0 || !visible) return;
+        if (a.coverDelay>=0) return;
+        // enemyAmbushCrouch checks the throw before the direct sight gate.
+        if (!window && !(a.settings.post.options&4) && square>100 && roll()<.2f) {
+            enter(Phase::Throw,0);
+            a.postClip=459;
+            a.grenadeReleased=false;
+            ++grenadeStarts;
+            return;
+        }
+        if (!visible) return;
         const auto shots=coverBurst(session.game().map().equipment(equipment(slot).selected).primary);
         if (!shots) return;
         enter(Phase::Firing,window ? 0.f : .2f+.01f*roll());

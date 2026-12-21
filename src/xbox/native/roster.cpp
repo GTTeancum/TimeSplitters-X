@@ -78,6 +78,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.rules.mode!=scenario->mode || setup.number!=scenario->level)) return false;
     waves.reset();
     waveCount=wavePeak=missedSpawns=0;
+    grenadeStarts=grenadeReleases=grenadeHidden=0;
     crateStarts=crateBursts=0;
     windowBursts=crouchBursts=coverAttempts=ducks=0;
     wallBursts=wallAttempts=0;
@@ -243,6 +244,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             ids[n++]=uint16_t(first);
             ids[n++]=uint16_t(first+1);
         };
+        plan.guardGrenades=(roles&(1u<<StoryPost::Crouch))!=0;
+        if (plan.guardGrenades) ids[n++]=459;
         addPair(StoryPost::Crouch,477);
         addPair(StoryPost::Right,447);
         if (sets[0]) addPair(StoryPost::Left,608);
@@ -465,6 +468,10 @@ void Roster::report() const
         len=std::snprintf(line,sizeof line,
             "[TS:storyMotion] entrances=%u returns=%u transformations=%u wallBursts=%u wallAttempts=%u\n",
             entrances,returnsToCover,transformations,wallBursts,wallAttempts);
+        if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+        len=std::snprintf(line,sizeof line,
+            "[TS:grenades] starts=%u releases=%u hidden=%u\n",
+            grenadeStarts,grenadeReleases,grenadeHidden);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         len=std::snprintf(line,sizeof line,
             "[TS:cover] windowBursts=%u crouchBursts=%u attempts=%u ducks=%u crates=%u crateBursts=%u\n",
@@ -796,8 +803,8 @@ unsigned Roster::locomotion(unsigned slot,unsigned clip)
 Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
 {
     MotionPose &pose = a.pose;
-    const bool crate=a.cover==Character::Cover::Crate;
-    const MotionClip *desired = bank.get(crate ? a.crateClip : clip+a.clipOffset);
+    const bool scripted=a.scriptedPose();
+    const MotionClip *desired = bank.get(scripted ? a.postClip : clip+a.clipOffset);
     if (desired!=(pose.incoming.clip ? pose.incoming.clip : pose.current.clip)) {
         if (pose.blend>=0.5f) {
             pose.current = pose.incoming;
@@ -805,13 +812,13 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         }
         // chrPropTick changes the stance in the same stride with a .3 s
         // blend. Keep the leg cycle instead of restarting at each aim change.
-        const bool sameStride=!crate && (clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
+        const bool sameStride=!scripted && (clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
                               pose.current.clip==bank.get(a.movementId+a.clipOffset);
-        a.incomingId=uint16_t(crate ? 0 : clip);
+        a.incomingId=uint16_t(scripted ? 0 : clip);
         const float duration=pose.current.clip->duration();
         const float phase=sameStride && duration>0 ? pose.current.seconds/duration : 0;
         pose.incoming = {desired,phase*desired->duration(),a.scale};
-        a.movementBlend=crate ? .4f : sameStride ? .3f : .1f;
+        a.movementBlend=a.cover==Character::Cover::Throw ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
         pose.blend = 0;
     }
     const float dt = float(time.elapsed)/60;
@@ -822,9 +829,10 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         float rate = 1;
         if (distance>0.0001f && speed>0)
             rate = speed*(m.duration()+1.f/60)*(1-std::abs(turn)*(0.7f/180))/(distance*1.05f);
-        // Movement ID zero marks a one-shot crate pose, including the
+        // Movement ID zero marks a one-shot post pose, including the
         // outgoing layer while we blend back into regular movement.
         const bool loop=(&layer==&pose.current ? a.movementId : a.incomingId)!=0;
+        if (!loop && a.cover==Character::Cover::Throw && layer.clip==desired) rate=1.6f;
         return layer.travel(dt,rate,loop);
     };
     Float4 result = advance(pose.current);
@@ -935,7 +943,7 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
                         run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
     const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
-    if (a.cover==Character::Cover::Crate) {
+    if (a.scriptedPose()) {
         // The post anchors the root. The pose drives the arms and muzzle.
         animate(a,3,0,turn);
         return true;
@@ -1216,6 +1224,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         case 6: color={0,1,0,0}; break;
         case 7: color={0,0,1,0}; break;
         case 8: color={1,1,.5f,0}; break;
+        case 13: color={.2f,.2f,.2f,0}; break;
         case 10: case 11: case 17: case 18: color={.3f,.3f,.1f,0}; break;
         default: continue;
         }

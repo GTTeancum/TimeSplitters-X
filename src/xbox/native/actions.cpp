@@ -1008,6 +1008,42 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     }
 }
 
+// npcThrowGrenade uses a 45-degree arc scaled by range from the left
+// hand to the target's feet. The original has no gunshot or muzzle pulse.
+static constexpr float grenadeSpeed(float distance)
+{
+    return .2f+(distance-6.5f)/62.f;
+}
+static_assert(grenadeSpeed(6.5f)==.2f && grenadeSpeed(37.5f)==.7f);
+
+void Roster::releaseGrenade(unsigned slot)
+{
+    auto &a=actors[slot];
+    const auto &layer=a.pose.current;
+    if (a.grenadeReleased || layer.clip!=bank.get(459) || layer.seconds<=3.2f) return;
+    a.grenadeReleased=true;
+    if (!a.palette.visibleViews) { ++grenadeHidden; return; }
+    if (a.storyTarget>=local || !actors[a.storyTarget].active) return;
+    if (flying==flightLimit) { ++actions.exhausted; return; }
+    const auto *joints=contactPose(slot);
+    if (!joints) return;
+    const auto &hand=joints[a.contactMesh->rig()[6].output].world.rows[3];
+    const Point origin{hand.x,hand.y,hand.z};
+    const float distance=std::sqrt(length2(minus(actors[a.storyTarget].feet,origin)));
+    const float speed=grenadeSpeed(distance)*.70710678118f;
+    const float yaw=a.yaw*radians;
+    const Point velocity{speed*std::sin(yaw),speed,speed*std::cos(yaw)};
+    auto &f=flights[flying++];
+    f={origin,velocity,slot,13,0,1.f};
+    f.room=uint16_t(session.game().environment().graph().follow(a.room,a.feet,minus(origin,a.feet)));
+    f.axis={0,0,1};
+    f.spin=35;
+    ++grenadeReleases;
+    ++actions.emitted;
+    ++actions.npcProjectiles;
+    actions.peak=std::max(actions.peak,flying);
+}
+
 void Roster::act(unsigned slot)
 {
     auto &a = actors[slot];
@@ -1183,7 +1219,8 @@ void Roster::act(unsigned slot)
         return;
     }
     if (!player) {
-        enemyFire(slot,gear,hands);
+        if (a.cover==Character::Cover::Throw) releaseGrenade(slot);
+        else enemyFire(slot,gear,hands);
         return;
     }
     const unsigned group = gear.group;

@@ -11,9 +11,9 @@ constexpr Definition definitions[]={
     {255,88,56,500},{255,88,56,200},{56,88,255,500},
     {40,40,255,500},{255,40,40,400},{40,255,40,400}
 };
-// Trail styles 1, 4, 5, 6, 2, 3 and free smoke in Xbox ARGB order.
+// Trail styles 1, 4, 5, 6, 2, 3, free smoke and 7 in Xbox ARGB order.
 constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f,
-                                  0x005f4f4f,0x005f6f2f,0x002f2f2f};
+                                  0x005f4f4f,0x005f6f2f,0x002f2f2f,0x004f4f4f};
 // Manual definitions 9 through 12. Ages and fades use 60 Hz game ticks.
 struct Arrival {
     unsigned count,life;
@@ -120,8 +120,8 @@ float Effects::wave(float radians)
 void Effects::trail(Point center,unsigned kind,unsigned age,Random &random,
                     unsigned &handle)
 {
-    if (kind<8 || kind>12 || !age) return;
-    const unsigned style=kind<10 ? 0 : kind-9;
+    if (kind<8 || kind>13 || !age) return;
+    const unsigned style=kind<10 ? 0 : kind==13 ? 7 : kind-9;
     if ((age-1)%((style ? 3u : 1u)*period)) return;
     emitTrail(center,style,random,handle);
 }

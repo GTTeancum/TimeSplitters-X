@@ -111,7 +111,7 @@ struct ActionRule {
     static constexpr bool timedThrow(unsigned type) { return type==17 || type==18; }
     static constexpr bool thrown(unsigned type) { return timedThrow(type) || type==19; }
     static constexpr bool movingModel(unsigned type) {
-        return (type>=8 && type<=12) || attached(type) || thrown(type);
+        return (type>=8 && type<=13) || attached(type) || thrown(type);
     }
     bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };

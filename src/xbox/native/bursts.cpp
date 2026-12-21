@@ -63,7 +63,7 @@ bool Roster::advanceBurstFlight(Flight &f,const SegmentHit *obstruction)
     auto &game=session.game();
     const auto &collision=game.environment().collision();
     const Point before=f.origin, d=f.velocity;
-    const bool timed=f.kind==10;
+    const bool timed=f.kind==10 || f.kind==13;
     const bool accelerating=f.kind<=9;
     ++f.age;
     if (accelerating && f.age>=Effects::flightTicks) { ++actions.expired; return false; }
@@ -99,7 +99,7 @@ bool Roster::advanceBurstFlight(Flight &f,const SegmentHit *obstruction)
     if (game.environment().glassLeft()) hitGlass(f.origin,offset(f.origin,d,hit.fraction),f.power,f.source,f.kind);
     if ((impact && !timed) || f.age>=Effects::flightTicks) {
         const Point center=offset(f.origin,d,impact ? hit.fraction : 0);
-        const unsigned style=accelerating ? 0 : timed ? 4 : f.kind==11 ? 2 : 3;
+        const unsigned style=accelerating || f.kind==13 ? 0 : timed ? 4 : f.kind==11 ? 2 : 3;
         burstAt(f,center,style);
         if (impact && hit.roomSurface)
             game.environment().markSurface(center,hit.normal,f.kind,session.sequence());

@@ -417,10 +417,12 @@ struct Character {
     RoundStats stats{};
     enum class Entrance { Waiting, Moving, Exposed, Returning, Mobile };
     Entrance entrance=Entrance::Waiting;
-    enum class Cover { Idle, Down, Ready, Firing, Crate, Pursue };
+    enum class Cover { Idle, Down, Ready, Firing, Crate, Throw, Pursue };
     Cover cover=Cover::Idle;
     bool guarding() const { return cover!=Cover::Idle && cover!=Cover::Pursue; }
-    unsigned coverShots=0, crateClip=0;
+    bool scriptedPose() const { return cover==Cover::Crate || cover==Cover::Throw; }
+    unsigned coverShots=0, postClip=0;
+    bool grenadeReleased=false;
     float coverDelay=0, postYaw=0;
     Point postFeet{};
     Participant settings;
@@ -545,6 +547,7 @@ class Roster {
     LastStand stand{};
     bool advanceStand();
     bool spawnStand(unsigned group,unsigned target,bool extra);
+    unsigned grenadeStarts=0, grenadeReleases=0, grenadeHidden=0;
     unsigned crateStarts=0,crateBursts=0;
     unsigned windowBursts=0,crouchBursts=0,coverAttempts=0,ducks=0;
     unsigned wallBursts=0, wallAttempts=0;
@@ -662,6 +665,7 @@ class Roster {
     unsigned nextLoaded(unsigned slot);
     bool changeWeapon(unsigned slot,unsigned side,unsigned target);
     void act(unsigned slot);
+    void releaseGrenade(unsigned slot);
     void enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false,bool *touched=nullptr);

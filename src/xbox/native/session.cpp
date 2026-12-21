@@ -197,7 +197,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (launcher) cues[total++]=215;
     if (breakAction) cues[total++]=197;
     bool lineShots=false,pulses=false;
-    bool burst=match.defenseCount()!=0, rebound=false, thrown=false, attached=false;
+    bool burst=match.defenseCount()!=0 || setup.guardGrenades, rebound=setup.guardGrenades;
+    bool thrown=false, attached=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {
             if (!a.supported()) continue;

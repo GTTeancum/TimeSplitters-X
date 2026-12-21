@@ -3078,3 +3078,31 @@ approximate the original character sight test and scheduling. Verify
 occlusion, intervening characters, simultaneous cover changes, shot
 spacing and both player deaths. Last Stand uses separate spawn and
 objective rules and was outside this story change.
+
+## Build 172 - Crouching guard grenade attack
+
+enemyAmbushCrouch requests clip 459 when the target is over ten units
+away, the post permits grenades and the random draw is below 0.2.
+Blend over 0.25 seconds, play at 1.6 times authored speed and consume
+one release after clip time 3.2. Return to cover for three to six
+seconds after the clip. The ordinary gun cannot fire during the throw.
+
+npcThrowGrenade (0x290500) uses the posed hand, facing and distance
+to the target's feet. The native flight uses kind 13, the grenade1
+mesh, grey light and smoke, rebound sounds and a three-second fuse.
+bulletTick shares the timed bounce with kind 10 but selects explosion
+style zero for kind 13. Load the model, throw clip and audio with
+crouch encounters. Timesplitters.log records starts, releases and
+offscreen suppression. No selectable weapon uses the NPC grenade.
+
+Offline checks found 33 eligible placements out of 45 crouching posts.
+Verified the release constants, projectile mesh, smoke color and the
+18-bone clip duration (4.017 seconds). The padded 425-clip superset
+uses 4,541,728 bytes of the 6 MiB motion budget. The ordinary Xbox
+build and installer checks passed. No gameplay ran.
+
+Check the hand socket, clearance, arc, audio, damage and simultaneous
+throws in play. The previous camera mask approximates the visibility
+gate. enemyDeleteNPC sets flag 0x80 and enemyFromSleepToAwake clears
+it. Native inactive actors cannot throw, but exact sleep transitions
+and offscreen suppression still need verification.
