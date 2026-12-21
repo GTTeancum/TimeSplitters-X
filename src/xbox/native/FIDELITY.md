@@ -2642,3 +2642,23 @@ accounting at compile time. Offline checks matched the original constants
 and the new executable labels. Verify occlusion, simultaneous pellets,
 the transition to a fading body and the award in play. No launch or
 timing result.
+
+## Build 153 - MapMaker text entry and Arcade display
+
+mmenterdesc_pageTick passes a 127-character limit to stringeditStart
+at 0x24cd20. arcade_pageDraw reads the loaded name and description at
+0x23ad08. The Xbox build discarded names on every save and never showed
+the description. Map Settings now shares the sign-on keyboard and accepts
+a name of up to 31 characters and a description of up to 127. Cancel
+discards the keyboard draft. Start in Settings applies all fields as
+one undoable change. Save retains the existing slot format, verification
+and overwrite prompt. Diagnostics report lengths only.
+
+The Xbox name field in Settings is a native adaptation of the file
+naming flow. The Arcade selector shows MapMaker, the selected map name
+and up to four compact rows above the available modes. This layout
+differs from the original fixed text box. Check long names, spacing,
+sign-on input, undo, cancellation, slot replacement, reload and Arcade
+navigation on the console. The manual Xbox build compiled with keyboard
+and buffer boundary checks. Offline checks covered ten converted headers
+and 5,632 modeled text layouts. No launch or performance result.

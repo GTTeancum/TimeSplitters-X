@@ -58,6 +58,40 @@ struct MenuInput {
         return result;
     }
 };
+namespace TextKeys {
+// stringeditStart / stringeditTick. The bottom row has four wide keys.
+constexpr char keys[][45]={"ABCDEFGHIJKLMNOPQRSTUVWXYZ+-.()&?1234567890!",
+                           "abcdefghijklmnopqrstuvwxyz+-.()&?1234567890!"};
+constexpr unsigned command(unsigned key)
+{
+    return key<44 ? key : key<47 ? 44 : key<51 ? 47 : key<53 ? 51 : 53;
+}
+constexpr bool move(unsigned &key,unsigned buttons)
+{
+    if (buttons&(Left|Right)) {
+        const unsigned selected=command(key), row=key/11*11;
+        do { key=row+(key+(buttons&Left ? 10 : 1))%11; }
+        while (command(key)==selected);
+    } else if (buttons&(Up|Down)) key=(key+(buttons&Up ? 44 : 11))%55;
+    else return false;
+    return true;
+}
+static_assert([] {
+    for (unsigned i=0;i<55;++i) {
+        unsigned key=i;
+        move(key,Left);
+        if (command(key)==command(i) || key/11!=i/11) return false;
+        move(key,Right);
+        if (command(key)!=command(i)) return false;
+        key=i;
+        move(key,Down);
+        move(key,Up);
+        if (key!=i) return false;
+    }
+    return true;
+}());
+}
+
 // The original preferences store movement and sight axes independently.
 enum class StickAxis : uint8_t { LeftX, LeftY, RightX, RightY };
 struct StickLayout {

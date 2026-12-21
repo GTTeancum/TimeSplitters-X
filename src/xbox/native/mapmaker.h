@@ -10,7 +10,11 @@ struct MapMaker {
         char name[32], description[128];
         uint32_t modes;
         uint16_t theme, tune, count, items;
-    } maps[10];
+    } maps[10], pending{};
+    char draft[128]{};
+    unsigned key=0;
+    bool lower=false;
+    void editText(unsigned buttons);
     struct Tile {
         int8_t x, y, z;
         uint8_t type, rotation, pulse, phase, reserved;
@@ -42,7 +46,7 @@ struct MapMaker {
     void editItem(unsigned keys);
     void settings(unsigned keys);
     void light(unsigned keys);
-    enum Mode { Browse, Edit, Place, Options, Confirm, Items, Light, Settings, Routes } mode=Browse;
+    enum Mode { Browse, Edit, Place, Options, Confirm, Items, Light, Settings, Text, Routes } mode=Browse;
     enum Command { Resume, Undo, Clear, Save, Configure, CheckRoutes, Leave, Commands };
     unsigned option=0, slot=0, type=0, rotation=0;
     int cursorX=0, cursorZ=0, source=-1;

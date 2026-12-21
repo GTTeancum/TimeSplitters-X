@@ -54,7 +54,7 @@ struct Menu {
     } sets{};
     bool challengeOpen=false, creditsOpen=false;
     unsigned players=0, modes=0, mapActions=0, difficulties=0;
-    const char *brief=nullptr;
+    const char *brief=nullptr, *mapDescription=nullptr;
     const char *heading=nullptr;
     uint32_t arrows[2]{};
     int selector=-1;
@@ -70,6 +70,7 @@ struct Menu {
     struct Panel {
         char lines[6][40];
         int highlight, key;
+        bool lower=false;
     } panels[4];
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);
 };

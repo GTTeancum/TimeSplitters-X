@@ -1679,6 +1679,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         menu.layout=Menu::List;
         menu.rewardAge=0;
         menu.brief=nullptr;
+        menu.mapDescription=nullptr;
         menu.selector=-1;
         menu.previous=menu.next=false;
         menu.heading=nullptr;
@@ -2234,6 +2235,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 }
             }
             menu.layout=Menu::Arcade;
+            if (mapSlot && game.custom) menu.mapDescription=game.custom->active.info.description;
             menu.row=arenaRow;
             menu.modes=size;
             menu.mapActions=rows-size;
@@ -3375,9 +3377,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-152-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-153-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-152-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-153-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -128,22 +128,78 @@ void MapMaker::editItem(unsigned keys)
 
 void MapMaker::settings(unsigned keys)
 {
-    if (keys&(Up|Down)) field=(field+1)%2;
-    if (keys&(Left|Right)) {
+    if (keys&(Up|Down)) field=(field+(keys&Up ? 3 : 1))%4;
+    if (field>=2 && !(keys&StartButton)) {
+        if (keys&A) {
+            std::snprintf(draft,sizeof draft,"%s",field==2 ? pending.name : pending.description);
+            lower=false;
+            key=0;
+            mode=Text;
+        }
+        return;
+    }
+    if (field<2 && (keys&(Left|Right))) {
         if (!field) theme=(theme+(keys&Left ? 4 : 1))%5;
         else tune=(tune+(keys&Left ? 23 : 1))%24;
     }
-    if (!(keys&A)) return;
+    if (!(keys&(A|StartButton))) return;
     if (!supports(active,theme)) {
         notice="Tile set lacks an occupied item point";
         return;
     }
-    if (active.info.theme!=theme || active.info.tune!=tunes[tune].id) {
+    pending.theme=theme;
+    pending.tune=tunes[tune].id;
+    if (std::memcmp(&pending,&active.info,sizeof pending)) {
         backup();
-        active.info.theme=theme;
-        active.info.tune=tunes[tune].id;
+        active.info=pending;
     }
     mode=Edit;
+}
+
+namespace {
+constexpr bool appendKey(char *text,unsigned n,unsigned capacity,char c)
+{
+    if (n+1>=capacity) return false;
+    text[n]=c;
+    text[n+1]=0;
+    return true;
+}
+static_assert([] {
+    char text[128]{};
+    for (unsigned size : {32u,128u}) {
+        for (unsigned i=0;i<size-1;++i)
+            if (!appendKey(text,i,size,'x')) return false;
+        if (appendKey(text,size-1,size,'x') || text[size-1]) return false;
+    }
+    return true;
+}());
+}
+
+void MapMaker::editText(unsigned buttons)
+{
+    if (buttons&(Y|B|BackButton)) { mode=Settings; return; }
+    if (TextKeys::move(key,buttons)) return;
+    const unsigned selected=TextKeys::command(key);
+    unsigned n=std::strlen(draft);
+    if ((buttons&X) || ((buttons&A) && selected==51)) {
+        if (n) draft[n-1]=0;
+        return;
+    }
+    if (!(buttons&A)) return;
+    if (selected==44) { lower=!lower; return; }
+    const bool name=field==2;
+    const unsigned size=name ? sizeof pending.name : sizeof pending.description;
+    if (selected!=53) {
+        if (!appendKey(draft,n,size,selected==47 ? ' ' : TextKeys::keys[lower][selected]))
+            notice=name ? "Name too long" : "Description too long";
+        return;
+    }
+    while (n && draft[n-1]==' ') draft[--n]=0;
+    if (name && !n) { notice="Enter a map name"; return; }
+    char *dest=name ? pending.name : pending.description;
+    std::memset(dest,0,size);
+    std::memcpy(dest,draft,n);
+    mode=Settings;
 }
 
 const char *MapMaker::lightName() const
@@ -329,6 +385,7 @@ bool MapMaker::validate(const Layout &m) const
     if (!info.count || !info.name[0] || info.name[31] || info.description[127] ||
         info.count>220 || info.items>2048 || 204+36*info.count+4*info.items>8188) return false;
     for (const char *c=info.name;*c;++c) if (*c<32 || *c>126) return false;
+    for (const char *c=info.description;*c;++c) if (*c<32 || *c>126) return false;
     unsigned seen=0;
     for (unsigned i=0;i<info.count;++i) {
         const auto &t=m.tiles[i];
@@ -405,7 +462,6 @@ bool MapMaker::save()
     if (!++generation) return false;
     scratch=active;
     auto &m=scratch.info;
-    std::snprintf(m.name,sizeof m.name,"Custom Map %u",slot+1);
     const uint32_t header[]={0x31534d58,generation,digest(scratch,generation)};
     char name[64];
     savePath(name,slot,generation);
@@ -485,6 +541,7 @@ bool MapMaker::update(unsigned keys)
 {
     if (keys) notice=nullptr;
     const bool back=keys&(BackButton|Y);
+    if (mode==Text) { editText(keys); return true; }
     if (mode==Browse) {
         if (back || (keys&B)) return false;
         if (keys&(Left|Right)) {
@@ -548,6 +605,7 @@ bool MapMaker::update(unsigned keys)
                 mode=Routes;
             } else notice=active.info.count ? "Cannot read map routes" : "Place a tile first";
         } else if (option==Configure) {
+            pending=active.info;
             theme=active.info.theme;
             field=0;
             tune=0;
@@ -568,8 +626,8 @@ bool MapMaker::update(unsigned keys)
             const bool ok=save();
             notice=ok ? "Map saved" : "Save failed";
             char line[96];
-            const int n=std::snprintf(line,sizeof line,"[TS:mapmaker] saveSlot=%u verified=%u\n",
-                                      slot+1,unsigned(ok));
+            const int n=std::snprintf(line,sizeof line,"[TS:mapmaker] saveSlot=%u verified=%u nameLength=%u descriptionLength=%u\n",
+                slot+1,unsigned(ok),unsigned(std::strlen(active.info.name)),unsigned(std::strlen(active.info.description)));
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
         } else if (option==Leave && !load(selected)) notice="Map load failed";
         return true;

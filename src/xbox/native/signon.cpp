@@ -15,13 +15,8 @@ constexpr const char *paths[]={
     "E:\\UDATA\\54530001\\players0.dat",
     "E:\\UDATA\\54530001\\players1.dat"
 };
-// stringeditStart / stringeditTick. The bottom row has four wide keys.
-constexpr char keys[][45]={"ABCDEFGHIJKLMNOPQRSTUVWXYZ+-.()&?1234567890!",
-                           "abcdefghijklmnopqrstuvwxyz+-.()&?1234567890!"};
-constexpr unsigned command(unsigned key)
-{
-    return key<44 ? key : key<47 ? 44 : key<51 ? 47 : key<53 ? 51 : 53;
-}
+using TextKeys::command;
+using TextKeys::keys;
 bool validCharacter(char c)
 {
     return c==' ' || std::strchr(keys[0],c) || std::strchr(keys[1],c);
@@ -458,13 +453,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
     }
     if (s.page==Edit) {
         const unsigned selected=command(s.key);
-        if (k&(Left|Right)) {
-            const unsigned row=s.key/11*11;
-            do { s.key=row+(s.key+(k&Left ? 10 : 1))%11; }
-            while (command(s.key)==selected);
-            return;
-        }
-        if (k&(Up|Down)) { s.key=(s.key+(k&Up ? 44 : 11))%55; return; }
+        if (TextKeys::move(s.key,k)) return;
         unsigned n=std::strlen(s.name);
         if ((k&X) || ((k&A) && selected==51)) {
             if (n) s.name[n-1]=0;
@@ -893,8 +882,7 @@ void SignOn::draw(Menu &menu,unsigned count)
         } else if (s.page==Edit) {
             p.key=command(s.key);
             if (s.name[0]) line(0,s.name);
-            for (unsigned j=0;j<4;++j) std::memcpy(p.lines[j+1],keys[s.lower]+j*11,11);
-            line(5,s.lower ? "ABC" : "abc");
+            p.lower=s.lower;
         } else {
             if (s.page==Remove) line(3,name);
             unsigned items[18]={create,reload},n=2,pos=s.index==reload;

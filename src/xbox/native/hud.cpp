@@ -798,7 +798,48 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (int y:{4,202}) b.rect(318,y,4,18,gold,gold);
         for (int x:{6,598}) b.rect(x,111,36,2,gold,gold);
     }
-    if (m.maker) {
+    auto keyboard=[&](int x,int y,int selected,bool lower) {
+        for (int n=0;n<44;++n) {
+            const int cx=x-135+27*(n%11),top=y+19+17*(n/11);
+            if (selected==n) b.rect(cx-13,top,26,17,0x683080c0,0x680c3050);
+            char c[]={TextKeys::keys[lower][n],0};
+            b.text(1,c,cx,top+2,1);
+        }
+        constexpr int boundaries[]={0,3,7,9,11};
+        const char *actions[]={lower ? "ABC" : "abc","Space","Del","OK"};
+        for (int k=0;k<4;++k) {
+            int left=x-148+27*boundaries[k],w=27*(boundaries[k+1]-boundaries[k]);
+            if (selected==44+boundaries[k]) b.rect(left,y+87,w-1,17,0x683080c0,0x680c3050);
+            b.panelText(1,actions[k],left+w/2,y+89,w-4);
+        }
+    };
+    auto description=[&](const char *text,int y) {
+        // Reserve enough room on the remaining rows even for unbroken words.
+        unsigned left=std::strlen(text);
+        for (int row=0;row<4 && left;++row) {
+            unsigned n=std::min(40u,left);
+            if (left>40) {
+                unsigned split=n;
+                while (split && text[split]!=' ') --split;
+                if (split && left-split-1<=40u*(3-row)) n=split;
+            }
+            char line[41]{};
+            std::memcpy(line,text,n);
+            b.panelText(1,line,320,y+11*row,540);
+            if (text[n]==' ') ++n;
+            text+=n;
+            left-=n;
+        }
+    };
+    if (m.maker && m.maker->mode==MapMaker::Text) {
+        const auto &map=*m.maker;
+        b.text(0,map.field==2 ? "Enter Map Name" : "Enter Map Description:",320,30,1);
+        b.rect(44,48,552,46,0x70102038,0x70000814);
+        description(map.draft,49);
+        b.rect(164,97,312,87,0x70102038,0x70000814);
+        keyboard(320,79,TextKeys::command(map.key),map.lower);
+        b.text(1,map.notice ? map.notice : "A Select    X Delete    Y Cancel",320,191,1);
+    } else if (m.maker) {
         const auto &map=*m.maker;
         const auto &info=map.active.info;
         const bool routes=map.mode==MapMaker::Routes;
@@ -806,7 +847,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         const bool placing=map.mode==MapMaker::Place;
         highlight(320,32,320,18);
         selectors(32);
-        b.text(0,info.name,320,34,1);
+        b.panelText(0,info.name,320,34,500);
         char line[64];
         if (routes) std::snprintf(line,sizeof line,"Floor %d    Reachable tiles %u/%u    Items %u/%u",
             map.floor,map.reachedTiles,info.count,map.reachedItems,info.items);
@@ -913,9 +954,12 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 b.text(1,line,320,82,1);
                 std::snprintf(line,sizeof line,"Music   < %s >",map.tunes[map.tune].name);
                 b.text(1,line,320,103,1);
-                if (map.notice) b.text(1,map.notice,320,145,1);
+                b.panelText(1,map.pending.name,320,124,404);
+                b.text(1,"Enter Map Description...",320,145,1);
+                if (map.notice) b.text(1,map.notice,320,165,1);
             }
-            b.text(1,"Left/Right Change    A Apply    Y Cancel",320,194,1);
+            b.text(1,!light && map.field>=2 ? "A Edit    Start Apply    Y Cancel" :
+                       "Left/Right Change    A Apply    Y Cancel",320,194,1);
         } else if (map.mode==MapMaker::Options || map.mode==MapMaker::Confirm) {
             b.rect(130,74,380,134,0x80040c18,0x80040c18);
             if (map.mode==MapMaker::Confirm) {
@@ -994,25 +1038,11 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             }
             b.rect(x-156,y,312,108,0x70102038,0x70000814);
             if (p.highlight>=0) highlight(x,y+2+17*p.highlight,152,16);
-            for (int j=0;j<6;++j) {
-                if (p.key>=0 && j>=1 && j<=4) {
-                    for (int k=0;k<11;++k) {
-                        const int n=(j-1)*11+k;
-                        const int cx=x-135+27*k;
-                        if (p.key==n) b.rect(cx-13,y+2+17*j,26,17,0x683080c0,0x680c3050);
-                        char c[]={p.lines[j][k],0};
-                        b.text(1,c,cx,y+4+17*j,1);
-                    }
-                } else if (p.key>=0 && j==5) {
-                    constexpr int boundaries[]={0,3,7,9,11};
-                    const char *actions[]={p.lines[5],"Space","Del","OK"};
-                    for (int k=0;k<4;++k) {
-                        int left=x-148+27*boundaries[k],w=27*(boundaries[k+1]-boundaries[k]);
-                        if (p.key==44+boundaries[k]) b.rect(left,y+87,w-1,17,0x683080c0,0x680c3050);
-                        b.panelText(1,actions[k],left+w/2,y+89,w-4);
-                    }
-                } else if (p.lines[j][0]) b.panelText(p.key>=0 ? 1 : 0,p.lines[j],x,y+4+17*j,300);
-            }
+            if (p.key>=0) {
+                if (*p.lines[0]) b.panelText(1,p.lines[0],x,y+4,300);
+                keyboard(x,y,p.key,p.lower);
+            } else for (int j=0;j<6;++j)
+                if (p.lines[j][0]) b.panelText(0,p.lines[j],x,y+4+17*j,300);
         }
         if (m.zoomSeat) {
             // soZoomStart and soZoomGfx use ten integer steps from the
@@ -1158,11 +1188,18 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         b.text(1,m.labels[1],450,196,1);
         if (m.labels[2][0]) b.text(1,m.labels[2],320,208,1);
     } else if (m.layout==Menu::Arcade) {
-        selectors(64);
-        b.text(0,m.labels[0],320,66,1);
+        if (m.mapDescription) {
+            selectors(30);
+            b.text(0,"MapMaker",320,32,1);
+            b.panelText(0,m.labels[0],320,49,520);
+            description(m.mapDescription,65);
+        } else {
+            selectors(64);
+            b.text(0,m.labels[0],320,66,1);
+        }
         const unsigned count=m.modes+m.mapActions;
         for (unsigned i=0;i<count;++i) {
-            const int y=95+11*i+(m.modes && i>=m.modes ? 9 : 0);
+            const int y=(m.mapDescription ? 109 : 95)+11*i+(m.modes && i>=m.modes ? 9 : 0);
             if (i==m.row) highlight(320,y,320,11);
             const auto text=i<m.modes ? m.labels[1+i] :
                             i==m.modes ? "Load Map..." : "Edit/Create New Map...";
