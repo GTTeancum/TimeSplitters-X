@@ -110,25 +110,43 @@ void Roster::beginDeathView(unsigned slot,unsigned source)
     d={};
     auto &view=session.game().local().views[slot];
     d.direction=view.direction();
+    const auto &motion=session.motion(slot);
+    d.eyeHeight=motion.eyeHeight;
+    d.offset=motion.eyeOffset;
     view.yaw+=view.yawOffset;
     view.pitch+=view.pitchOffset;
     view.yawOffset=view.pitchOffset=0;
     view.targetFov=60;
     notify(slot,"",false);
     notify(slot,"");
-    if (source>=count || source==slot) return;
+    if (source>=count) return;
     d.target=source;
+    if (source==slot) return;
     char message[42];
     std::snprintf(message,sizeof message,"Killed by %.30s",actorName(source));
     notify(slot,message,false);
     ++deathNotices;
 }
 
+static constexpr float nextDeathInset(float inset,float offset)
+{
+    return std::min(inset+(1.8f-inset)/35.f,.8f+offset);
+}
+static_assert(nextDeathInset(.1f,0)>.148f && nextDeathInset(.1f,0)<.149f &&
+              nextDeathInset(.8f,0)==.8f && nextDeathInset(.8f,-.25f)==.55f);
+
 void Roster::advanceDeathView(unsigned slot)
 {
     auto &d=deathViews[slot];
     auto &view=session.game().local().views[slot];
     view.advanceZoom(1);
+    // playerTick clears crouch in state 4 and eases the eye toward the
+    // previous inset. playerDeathView advances the inset for the next tick.
+    d.eyeHeight=Movement::approachEye(d.eyeHeight,1.8f-d.inset,1);
+    d.inset=nextDeathInset(d.inset,d.offset);
+    view.eye={view.feet.x,view.feet.y+d.eyeHeight+d.offset,view.feet.z};
+    if (d.eyeHeight+d.offset<=1.01f) ++deathLowTicks;
+    if (d.target>=count) return;
     auto direction=[&](unsigned id,Point &unit,Point &target) {
         if (id>=count || !actors[id].active || id==slot) return false;
         target=actors[id].feet;
@@ -170,7 +188,7 @@ void Roster::advanceDeathView(unsigned slot)
         if (++d.lane==8) {
             d.lane=0;
             d.searching=false;
-            d.target=d.candidate;
+            if (d.candidate<count) d.target=d.candidate;
         }
     }
     if (!valid) return;

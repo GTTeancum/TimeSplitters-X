@@ -476,8 +476,8 @@ void Session::closeSegment()
         if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));
         const auto &stats=look[i];
         const int aim=std::snprintf(line,sizeof line,
-            "[TS:look] slot=%u aimEntries=%u sightTicks=%u manualStateTicks=%u returningStateTicks=%u\n",
-            i,stats.aimEntries,stats.sightTicks,stats.manualTicks,stats.returnTicks);
+            "[TS:look] slot=%u aimEntries=%u sightTicks=%u manualStateTicks=%u returningStateTicks=%u idleCrouchTicks=%u movingCrouchTicks=%u\n",
+            i,stats.aimEntries,stats.sightTicks,stats.manualTicks,stats.returnTicks,stats.idleCrouch,stats.movingCrouch);
         if (aim>0 && unsigned(aim)<sizeof line) xboxLogWrite(line,unsigned(aim));
         look[i]={};
         const int bytes = std::snprintf(line,sizeof line,
@@ -644,6 +644,8 @@ FrameTime Session::step()
             auto &stats=look[i];
             stats.aimEntries+=!aiming && movement[i].aiming;
             stats.sightTicks+=movement[i].aiming;
+            stats.idleCrouch+=movement[i].idleCrouch;
+            stats.movingCrouch+=movement[i].crouching && !movement[i].idleCrouch;
             stats.manualTicks+=movement[i].lookahead==Movement::Lookahead::Manual;
             stats.returnTicks+=profiles[i].centre && movement[i].lookahead==Movement::Lookahead::Returning;
             moving|=1u<<i;

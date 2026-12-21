@@ -18,6 +18,13 @@ struct Movement {
     XZ momentum{};
     Ground floor{};
     bool crouching = false, aiming = false, falling = false;
+    bool idleCrouch=false;
+    static constexpr float approachEye(float height,float target,float ticks)
+    {
+        const float limit=ticks*(16.f/60);
+        const float delta=target-height;
+        return height+.4f*(delta>limit ? limit : delta<-limit ? -limit : delta);
+    }
     enum class Lookahead : uint8_t { Idle, Manual, Returning };
     Lookahead lookahead=Lookahead::Idle;
     unsigned contacts = 0, landings = 0;

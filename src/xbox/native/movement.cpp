@@ -5,12 +5,21 @@
 namespace tsx {
 namespace {
 constexpr float radius = Body::radius, height = Body::height, step = 1.01f;
-float axis(float v, float zone = 0.25f)
+constexpr float axis(float v, float zone = 0.25f)
 {
     if (v>zone) return (v-zone)/(1-zone);
     if (v<-zone) return (v+zone)/(1-zone);
     return 0;
 }
+// playerTick checks both filtered movement axes before acceleration.
+constexpr float stanceHeight(bool crouch,bool idle)
+{
+    return !crouch ? 1.7f : idle ? .9f : 1.3f;
+}
+static_assert(stanceHeight(true,true)==.9f && stanceHeight(true,false)==1.3f &&
+              stanceHeight(false,true)==1.7f && axis(.25f)==0 && axis(-.26f)<0);
+static_assert(Movement::approachEye(1.7f,.9f,1)>1.59f &&
+              Movement::approachEye(1.7f,.9f,1)<1.60f);
 float approach(float value, float target, float amount)
 {
     return value+std::clamp(target-value,-amount,amount);
@@ -208,7 +217,9 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
     const float moveX=read(layout.strafe),moveY=read(layout.forward);
     const float lookX=read(layout.yaw),lookY=read(layout.pitch)*(controls.invert ? -1.f : 1.f);
     const float speed = crouching ? 0.75f : 1.f;
-    const float target = axis(moveY)*speed;
+    const float run=axis(moveY),side=axis(moveX);
+    const float target = run*speed;
+    idleCrouch=crouching && !run && !side;
     float yaw = -axis(lookX), pitch = axis(axis(lookY),0.5f);
     float crossX = -yaw*0.33f, crossY = -axis(lookY)*0.33f;
     if (aiming) {
@@ -226,11 +237,10 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
     if (view.yaw<0) view.yaw += 360;
     if (view.yaw>=360) view.yaw -= 360;
     view.pitch=advancePitch(lookahead,view.pitch,pitch,target,zoom,ticks,controls.centre);
-    eyeHeight += 0.4f*std::clamp((crouching ? 1.3f : 1.7f)-eyeHeight,
-                                 -ticks*(16.f/60),ticks*(16.f/60));
+    eyeHeight=approachEye(eyeHeight,stanceHeight(crouching,idleCrouch),ticks);
 
     forward = approach(forward,target,ticks*(5.f/60));
-    strafe = approach(strafe,axis(moveX)*speed,ticks*(8.f/60));
+    strafe = approach(strafe,side*speed,ticks*(8.f/60));
     const float angle = view.yaw*0.017453292519943295f;
     const float s = std::sin(angle), c = std::cos(angle);
     if (!falling) {

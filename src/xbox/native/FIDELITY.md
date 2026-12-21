@@ -2214,3 +2214,23 @@ with the original constants over 18 ticks. Verify direction, same-frame
 timing, attached weapons, repeat hits, lethal transitions, collision and
 cost at both resolutions in play. The new timer advances with unpaused
 simulation even when a character is outside all views.
+
+## Build 133 - crouch and death camera height
+
+playerTick reads the two movement axes before acceleration. An idle crouch
+targets 0.9 units above the feet, a moving crouch 1.3 and standing 1.7.
+The normal and sight layouts share the same filtered input and eye easing.
+Death state 4 clears crouch. The death camera carries the current height
+and vertical offset into playerDeathView's inset update, which approaches
+standing height by 1/35 of the difference and caps the inset at the
+one-unit eye floor. Each view advances once per unpaused simulation tick.
+Self kills can trigger a search. A missing attacker leaves the view alone
+and unsuccessful searches retain the old target.
+
+Offline checks covered 80 sets of dimensions, the original branch and
+smoothing constants, nine height/offset trajectories and the idleCrouchTicks,
+movingCrouchTicks and lowEyeTicks diagnostics. Confirm muzzle alignment,
+camera clipping, collisions, crouch transitions, deaths on steps and
+simultaneous respawns in play. Native sight lines still use the room
+collision query. Dynamic prop filtering and horizontal death animation
+motion relative to the camera need further comparison.

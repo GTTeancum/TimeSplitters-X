@@ -554,6 +554,7 @@ class Roster {
         Point direction{};
         unsigned target=~0u, candidate=~0u, lane=0;
         float best=-2;
+        float eyeHeight=1.7f,inset=.1f,offset=0;
         bool searching=false;
     } deathViews[4]{};
     struct Message {
@@ -564,7 +565,7 @@ class Roster {
     void notify(unsigned seat,const char *text,bool sliding=true,const char *second="");
     const char *actorName(unsigned slot) const;
     const char *playerNames[4]{}, *characterNames[80]{};
-    unsigned deathTracks=0, deathSearches=0, deathNotices=0, respawnRequests=0;
+    unsigned deathTracks=0, deathSearches=0, deathLowTicks=0, deathNotices=0, respawnRequests=0;
     void beginDeathView(unsigned slot,unsigned source);
     void advanceDeathView(unsigned slot);
     bool advanceLives();
