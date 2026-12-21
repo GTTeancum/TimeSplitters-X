@@ -2,6 +2,10 @@
 
 TimeSplitters for the **original Xbox**. The native engine targets Story mode and up to four players in split-screen Arcade on a 64 MiB console.
 
+[![TimeSplitters Original Xbox box art, full back, spine and front sleeve](docs/artwork/xbox-full-sleeve.jpg)](docs/artwork/xbox-full-sleeve.jpg)
+
+[Download the print and dashboard artwork ZIP](docs/artwork/TimeSplitters-X-Xbox-Artwork.zip)
+
 | Story · Tomb | Arcade · Character selection |
 |:---:|:---:|
 | ![Exploring the torchlit Tomb in Story mode](docs/screenshots/xbox-story-tomb.png) | ![Character selection on Xbox](docs/screenshots/xbox-character-select.png) |
