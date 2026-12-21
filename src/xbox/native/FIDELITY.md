@@ -3027,3 +3027,28 @@ loss, repeat ambushes, firing audio and return to cover in play.
 Other scripts, including window and crouch attacks, still need their
 own request and release rules. This change adds no universal pause
 between bursts in continuous pursuit.
+
+## Build 170 - Window and crouching guards
+
+enemyWindow (0x2cab98) and enemyAmbushCrouch (0x2c9b68) now have
+separate native attack cycles. Window guards start upright, check for
+incoming fire and wait between weapon bursts. Crouching guards lower
+behind cover, rise to shoot and can enter close pursuit. enemyFiredAt
+checks the player's equipped right hand, elapsed trigger ticks, distance
+and horizontal facing. The native sight check still determines target
+availability. Timesplitters.log records requests, attempts and ducks.
+
+Crate poses use 477 or 478 according to weapon flags. The 0.4 second
+blend leads into one-shot motion with request windows at 0.7 to 2.6
+or 0.5 to 1.5 seconds. Keep the guard anchored and let the skeleton
+drive muzzle placement. NPC-only animation banks include crouched idle
+variants in story. Both clips have 18 bones and outlast their windows.
+The 424-clip superset fits the animation allocation at 4,508,208 padded
+bytes. Offline checks matched timing constants and weapon assignments
+for 45 crouching and nine window placements. The ordinary XBE compiled
+and passed installer checks. No game ran.
+
+The long-range grenade branch, exact post-facing limits, co-op target
+switches and reactions under interrupted sight remain incomplete or
+approximate. Verify cover height, the transition out of the crate pose,
+barrel clearance, repeated attacks and combined memory use on hardware.

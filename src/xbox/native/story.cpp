@@ -384,6 +384,109 @@ void Roster::recordNoise(unsigned source,unsigned kind,Point point)
     n.kind=kind;
 }
 
+// enemyFiredAt tests the target's recent right-hand trigger and horizontal
+// facing against the full three-dimensional separation.
+static constexpr bool incomingFire(bool armed,unsigned age,float square,float forward)
+{
+    return armed && age<10 && square>25 && forward>0 && forward*forward>.996f*.996f*square;
+}
+static_assert(incomingFire(true,9,36,6) && !incomingFire(true,10,36,6) &&
+              !incomingFire(true,0,25,5) && !incomingFire(true,0,36,-6) &&
+              !incomingFire(true,0,36,5.9f) && !incomingFire(false,0,36,6));
+
+static constexpr bool crateWindow(unsigned clip,float seconds)
+{
+    return clip==477 ? seconds>.7f && seconds<2.6f :
+           clip==478 && seconds>.5f && seconds<1.5f;
+}
+static_assert(!crateWindow(477,.7f) && crateWindow(477,2.f) && !crateWindow(477,2.6f) &&
+              !crateWindow(478,.5f) && crateWindow(478,.6f) && !crateWindow(478,1.5f));
+
+void Roster::updateCover(unsigned slot,bool visible)
+{
+    using Phase=Character::Cover;
+    auto &a=actors[slot];
+    const bool window=a.settings.post.role==StoryPost::Window;
+    const auto &player=actors[a.storyTarget];
+    const float x=a.feet.x-player.feet.x,y=a.feet.y-player.feet.y,z=a.feet.z-player.feet.z;
+    const float square=x*x+y*y+z*z;
+    auto roll=[&]() { return float(session.sequence().next())*0x1p-32f; };
+    auto firedAt=[&]() {
+        const float yaw=player.yaw*.01745329252f;
+        return incomingFire(player.action.selected!=0,player.action.age[0],square,
+                            x*std::sin(yaw)+z*std::cos(yaw));
+    };
+    auto enter=[&](Phase phase,float delay) {
+        a.cover=phase;
+        a.coverDelay=delay;
+        a.coverShots=0;
+    };
+    if (!window && square<20) {
+        enter(Phase::Pursue,0);
+        return;
+    }
+    a.holdPost=true;
+    if (!time.elapsed) return;
+    a.coverDelay-=time.elapsed/60.f;
+    if (a.cover==Phase::Idle) {
+        enter(window ? Phase::Ready : Phase::Down,.5f+2*roll());
+        return;
+    }
+    const bool allowCrate=!window && !(a.settings.post.options&8);
+    auto startCrate=[&]() {
+        enter(Phase::Crate,0);
+        a.crateClip=stanceFlags[equipment(slot).selected]&2 ? 478 : 477;
+        ++crateStarts;
+    };
+    if (allowCrate && (a.cover==Phase::Crate || (square<65 && a.movementId))) {
+        if (a.cover!=Phase::Crate) {
+            startCrate();
+            return;
+        }
+        const auto *clip=bank.get(a.crateClip);
+        if (a.pose.current.clip!=clip) return;
+        const float t=a.pose.current.seconds;
+        if (t>=clip->duration()) enter(Phase::Ready,.2f+.01f*roll());
+        else if (!a.coverShots && crateWindow(a.crateClip,t)) {
+            a.coverShots=coverBurst(session.game().map().equipment(equipment(slot).selected).primary);
+            if (a.coverShots) ++crateBursts;
+        }
+        return;
+    }
+    const bool duck=window && a.cover!=Phase::Down && roll()<.05f && firedAt();
+    if (duck) {
+        ++ducks;
+        enter(Phase::Down,1+2*roll());
+        return;
+    }
+    if (a.cover==Phase::Down) {
+        if (a.coverDelay<0 && (window || !firedAt()))
+            enter(Phase::Ready,.2f+(window ? .5f : .01f)*roll());
+        return;
+    }
+    if (a.cover==Phase::Ready) {
+        if (a.coverDelay>=0 || !visible) return;
+        const auto shots=coverBurst(session.game().map().equipment(equipment(slot).selected).primary);
+        if (!shots) return;
+        enter(Phase::Firing,window ? 0.f : .2f+.01f*roll());
+        a.coverShots=shots;
+        if (window) ++windowBursts;
+        else ++crouchBursts;
+        return;
+    }
+    if (a.coverShots && visible) return;
+    if (a.coverDelay>=0) return;
+    if (window) {
+        const bool lower=roll()<.1f;
+        enter(lower ? Phase::Down : Phase::Ready,1+2*roll());
+    } else {
+        const double choice=roll();
+        if (choice<.3) enter(Phase::Ready,.1f);
+        else if (choice<.7 && allowCrate) startCrate();
+        else enter(Phase::Down,.5f+2*roll());
+    }
+}
+
 void Roster::storyDecision(unsigned slot)
 {
     using Phase=Character::Entrance;
@@ -479,16 +582,22 @@ void Roster::storyDecision(unsigned slot)
         a.goal={};
         return;
     }
+    const bool guard=post.role==StoryPost::Window || post.role==StoryPost::Crouch;
+    if (guard && a.storyTarget>=local) {
+        a.cover=Character::Cover::Idle;
+        a.coverShots=0;
+    }
+    if (guard && a.storyTarget<local && a.cover!=Character::Cover::Pursue)
+        updateCover(slot,selected==a.storyTarget);
     const bool attacking=a.storyTarget<local &&
-        (post.role==StoryPost::Pursue || post.role==StoryPost::Patrol);
+        (post.role==StoryPost::Pursue || post.role==StoryPost::Patrol || a.cover==Character::Cover::Pursue);
     if (attacking && callOnAttack(a.attacking,a.quietTicks)) {
         session.guardCall(a.settings.character,post.ordinaryGuard(),a.feet);
         ++attackCalls;
     }
     a.attacking=attacking;
     if (a.storyTarget<local) {
-        a.holdPost=post.role==StoryPost::Sentry || post.role==StoryPost::Window ||
-                   post.role==StoryPost::Crouch || nearest<4.f;
+        a.holdPost=post.role==StoryPost::Sentry || a.guarding() || nearest<4.f;
         a.goal={Destination::Actor,a.storyTarget};
         return;
     }

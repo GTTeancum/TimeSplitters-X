@@ -417,7 +417,10 @@ struct Character {
     RoundStats stats{};
     enum class Entrance { Waiting, Moving, Exposed, Returning, Mobile };
     Entrance entrance=Entrance::Waiting;
-    unsigned coverShots=0;
+    enum class Cover { Idle, Down, Ready, Firing, Crate, Pursue };
+    Cover cover=Cover::Idle;
+    bool guarding() const { return cover!=Cover::Idle && cover!=Cover::Pursue; }
+    unsigned coverShots=0, crateClip=0;
     float coverDelay=0, postYaw=0;
     Point postFeet{};
     Participant settings;
@@ -542,6 +545,8 @@ class Roster {
     LastStand stand{};
     bool advanceStand();
     bool spawnStand(unsigned group,unsigned target,bool extra);
+    unsigned crateStarts=0,crateBursts=0;
+    unsigned windowBursts=0,crouchBursts=0,coverAttempts=0,ducks=0;
     unsigned wallBursts=0, wallAttempts=0;
     unsigned entrances=0, returnsToCover=0, transformations=0;
     bool loadWaves(unsigned level,unsigned difficulty);
@@ -695,6 +700,7 @@ class Roster {
     Destination choose(unsigned slot, Destination rejected);
     void decide(unsigned slot);
     void storyDecision(unsigned slot);
+    void updateCover(unsigned slot,bool visible);
     void informOthers(unsigned slot);
     unsigned storySuggestion(unsigned slot,unsigned proposed);
     unsigned carrierPicks=0, nearestPicks=0, retargets=0, attackCalls=0;

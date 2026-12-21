@@ -930,7 +930,10 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     const bool wall=rules.mode==7 && (a.entrance==Character::Entrance::Moving ||
                     a.entrance==Character::Entrance::Exposed) &&
                     (a.settings.post.role==StoryPost::WallRight || a.settings.post.role==StoryPost::WallLeft);
-    if (wall) {
+    if (a.guarding()) {
+        if (!a.coverShots || (a.cover!=Character::Cover::Firing &&
+                              a.cover!=Character::Cover::Crate)) return;
+    } else if (wall) {
         if (!a.coverShots) return;
     } else if (!state.reacted) {
         state.sightTicks+=time.elapsed;
@@ -942,7 +945,7 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     unsigned mask=1;
     if (!bothHidden) {
         const unsigned clip=a.movementId+a.clipOffset;
-        if (!specialMovement(a) && a.pose.current.clip==bank.get(clip))
+        if (a.cover!=Character::Cover::Crate && !specialMovement(a) && a.pose.current.clip==bank.get(clip))
             mask=movementFireMask(clip);
         if (!mask) { ++actions.poseWait; return; }
     }
@@ -995,6 +998,7 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     };
     if (ready&1) {
         if (wall) { --a.coverShots; ++wallAttempts; }
+        if (a.guarding()) { --a.coverShots; ++coverAttempts; }
         release(0,p,dir);
     }
     if ((ready&2) && (target>=count || actors[target].active)) {
