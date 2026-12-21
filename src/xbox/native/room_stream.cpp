@@ -346,6 +346,11 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
         if (!source.actor->passes) return false;
         for (unsigned layer=0;layer<2;++layer)
             if (!planActor(*this,held,layer,stats)) return false;
+        // Keep each original mesh range, but schedule both in the alpha pass.
+        if (source.actor->opacity<1 && passes[0]) {
+            passes[1]|=8;
+            passes[0]=0;
+        }
     }
     return true;
 }
@@ -419,8 +424,8 @@ bool Scene::replayActor(Commands &commands,const Visit &visit,const Carried *hel
             viewCount(mask>>1)*(Geometry::modelWords(true)+3);
         if (!commands.reserve(words+poses)) return false;
     }
-    if (!beginStream(commands,*body.layers[pass].bank,visit.clip,visit.camera,pass,
-                     {stream.initial})) return false;
+    if (!beginStream(commands,*body.layers[pass].bank,visit.clip,visit.camera,
+                     body.actor->opacity<1 ? 1 : pass,{stream.initial})) return false;
     if (stream.ready && stream.generation==commands.generation) {
         std::memcpy(commands.cursor,stream.calls,stream.words*sizeof(uint32_t));
         commands.cursor+=stream.words;

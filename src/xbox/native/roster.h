@@ -396,6 +396,22 @@ class Roster {
     MotionBank bank;
     Session &session;
     std::unique_ptr<Character[]> actors;
+    // Type 5 shares the original spawn effect limit. Never retain a pointer
+    // into a character slot after its owner respawns or a wave reuses it.
+    static constexpr unsigned corpseLimit=14;
+    struct Corpse {
+        unsigned remaining=0, duration=0, model=0;
+        uint16_t room=0, appearance=0;
+        MotionPose pose{};
+        Joint joints[32];
+        ActorPalette palette{};
+        ActorLighting lighting{};
+        Clip clips[4]{};
+    };
+    std::unique_ptr<Corpse[]> corpses;
+    unsigned bodiesCreated=0, shortFades=0, bodiesSkipped=0;
+    bool leaveBody(unsigned slot);
+    void placeBodies(unsigned &placements);
     std::unique_ptr<Placement[]> objects;
     std::unique_ptr<Collector[]> collectors;
     unsigned local = 0, count = 0, extraCapacity = 0;

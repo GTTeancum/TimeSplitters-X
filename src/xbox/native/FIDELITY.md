@@ -2006,3 +2006,26 @@ with draws. Actual alignment, transitions, lighting, memory and frame
 cost remain unverified. No game launch. The death audit also found that
 playerTick at 0x283420 requests a type 5 spawn which calls propNewCorpse.
 The native respawn still reuses the actor without a separate corpse.
+
+## Build 122 Frozen death poses and respawn fade
+
+playerTick requests a type 5 spawn on Activate. dying makes the same
+request for visible enemies. propNewCorpse copies matrices independently
+of the live character. Save the death pose before reusing the slot, keep
+its appearance and lighting, and exclude it from collisions and scoring.
+Fixed Story guards now finish their death clip and leave the render list.
+Wave members release their slot independently of the visible fade.
+
+spawnfxTick reads 5 seconds at 0x36c21c and scales it by 0.2 for three or
+four local players or multiple rooms intersecting the 0.85 unit bounds.
+The Xbox actor shader uses the unused alpha channel in c27 and the existing
+transparent pass. Opaque and translucent ranges keep their original draws.
+The native pool reserves 14 independent snapshots. The original shares
+14 spawn slots across effect types, so saturation can differ. Timesplitters.log
+records creations, short fades and missed allocations in the death report.
+
+The manual Xbox build compiled. Compile-time checks cover both lifetimes
+and alpha endpoints. Offline checks compared the timing tables, thresholds,
+spawn sites and compiled shader bytes in the XBE. No runtime measurements.
+Verify fade order, actor lighting, room boundaries, freeze timing, transitions
+during respawn, pool pressure and stock-memory headroom during gameplay.

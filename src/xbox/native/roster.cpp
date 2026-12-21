@@ -68,10 +68,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     const unsigned capacity=size+(stand.header.sites ? LastStand::limit : waveCount ? 10 : 0);
     const unsigned modelSlots=2*(size+waveCount+stand.header.sites);
     if (capacity>BodyPool::capacity || setup.modelCount>65535-modelSlots ||
-        setup.dynamic.instances>65535-capacity-flightPieces ||
-        setup.dynamic.links>65535-setup.players*(capacity+flightPieces) ||
+        setup.dynamic.instances>65535-capacity-corpseLimit-flightPieces ||
+        setup.dynamic.links>65535-setup.players*(capacity+corpseLimit+flightPieces) ||
         setup.dynamic.joints>65535-32*capacity) return false;
     actors.reset();
+    corpses.reset();
+    bodiesCreated=shortFades=bodiesSkipped=0;
     objects.reset();
     collectors.reset();
     static_assert(sizeof(Definition)==56);
@@ -107,10 +109,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (auto name:Effects::streakAssets) art[plan.effectCount++]=name;
     plan.effects = art.get();
     extraCapacity = setup.dynamic.instances;
-    plan.dynamic.instances += capacity+flightPieces;
-    plan.dynamic.links += setup.players*(capacity+flightPieces);
+    plan.dynamic.instances += capacity+corpseLimit+flightPieces;
+    plan.dynamic.links += setup.players*(capacity+corpseLimit+flightPieces);
     plan.dynamic.joints += 32*capacity;
     std::unique_ptr<ModelRequest[]> models(new(std::nothrow) ModelRequest[setup.modelCount+modelSlots]);
+    corpses.reset(new(std::nothrow) Corpse[corpseLimit]{});
+    if (!corpses) return false;
     actors.reset(new(std::nothrow) Character[capacity]{});
     objects.reset(new(std::nothrow) Placement[plan.dynamic.instances]{});
     collectors.reset(new(std::nothrow) Collector[capacity]{});
@@ -214,7 +218,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     auto &match = session.game();
     const auto &map = match.map();
     auto &world = match.environment();
-    if (!world.reserveActors(capacity)) { session.end(); return false; }
+    if (!world.reserveActors(capacity+corpseLimit)) { session.end(); return false; }
     if (plan.rules.glassChallenge() && !world.glassCount()) { session.end(); return false; }
     for (unsigned i=0;i<stand.header.sites;++i) {
         const auto *mesh=world.model(stand.models[i].model);
@@ -413,8 +417,8 @@ void Roster::report() const
         notices[0],notices[1],weaponNotices,ammoSwitches);
     if (messageLength>0 && unsigned(messageLength)<sizeof line) xboxLogWrite(line,unsigned(messageLength));
     const int deathLength=std::snprintf(line,sizeof line,
-        "[TS:death] trackingTicks=%u searches=%u messages=%u respawnRequests=%u\n",
-        deathTracks,deathSearches,deathNotices,respawnRequests);
+        "[TS:death] trackingTicks=%u searches=%u messages=%u respawnRequests=%u corpses=%u shortFades=%u poolFull=%u\n",
+        deathTracks,deathSearches,deathNotices,respawnRequests,bodiesCreated,shortFades,bodiesSkipped);
     if (deathLength>0 && unsigned(deathLength)<sizeof line) xboxLogWrite(line,unsigned(deathLength));
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
@@ -798,6 +802,10 @@ bool Roster::simulateTick()
 {
     if (time.elapsed) {
         effects.advance(time.elapsed);
+        for (unsigned i=0;i<corpseLimit;++i) {
+            auto &left=corpses[i].remaining;
+            left-=std::min(left,unsigned(time.elapsed));
+        }
         for (unsigned i=0;i<local;++i) {
             auto &pain=actors[i].painTicks;
             pain-=std::min(pain,unsigned(time.elapsed));
@@ -899,7 +907,6 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     }
     if (advanced) for (unsigned i=0;i<local;++i) session.feedback(i,impacts[i],shots[i]);
     time.elapsed=advanced;
-    if (extraCount) std::copy_n(extra,extraCount,objects.get()+count);
     auto &world=session.game().environment();
     // Collection and switching can change the final choice after pose sampling.
     for (unsigned i=0;i<count;++i) {
@@ -958,7 +965,10 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         ++foreground.carried;
         foreground.pairedActors+=!bag && item.count==2;
     }
-    unsigned placements=count+extraCount;
+    unsigned placements=count;
+    placeBodies(placements);
+    if (extraCount) std::copy_n(extra,extraCount,objects.get()+placements);
+    placements+=extraCount;
     if (!placeFlights(placements)) return false;
     world.clearLights();
     for (unsigned i=0;i<flying && i<20;++i) {

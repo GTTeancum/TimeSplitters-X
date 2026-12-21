@@ -176,6 +176,71 @@ void Roster::advanceDeathView(unsigned slot)
     ++deathTracks;
 }
 
+namespace {
+constexpr unsigned fadeLength(unsigned players,unsigned rooms)
+{
+    return players>=3 || rooms>1 ? 60 : 300;
+}
+
+constexpr unsigned bodyAlpha(unsigned left,unsigned duration)
+{
+    return (127*left+duration/2)/duration;
+}
+static_assert(fadeLength(2,1)==300 && fadeLength(3,1)==60 && fadeLength(1,2)==60);
+static_assert(bodyAlpha(300,300)==127 && bodyAlpha(30,60)==64 && !bodyAlpha(0,60));
+}
+
+bool Roster::leaveBody(unsigned slot)
+{
+    const auto &a=actors[slot];
+    const auto &rooms=session.game().environment().graph();
+    if (slot>=local && !rooms.viewMask(a.room)) return true;
+    unsigned i=0;
+    while (i<corpseLimit && corpses[i].remaining) ++i;
+    if (i==corpseLimit) { ++bodiesSkipped; return true; }
+    auto &body=corpses[i];
+    orient(slot);
+    body.pose=a.pose;
+    const auto *mesh=session.game().environment().model(a.model);
+    if (!mesh || mesh->jointCount>32 ||
+        !body.pose.evaluate(*mesh,body.joints,mesh->jointCount)) return false;
+    body.room=a.room;
+    body.model=a.model;
+    body.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));
+    body.lighting=a.lighting;
+    const auto p=a.feet;
+    unsigned overlaps=0;
+    if (local<3) for (unsigned j=1;j<=rooms.size() && overlaps<2;++j) {
+        const auto &r=rooms.get(j);
+        if (p.x+.85f>=r.lower.x && p.x-.85f<=r.upper.x &&
+            p.y+.85f>=r.lower.y && p.y<=r.upper.y &&
+            p.z+.85f>=r.lower.z && p.z-.85f<=r.upper.z) ++overlaps;
+    }
+    body.remaining=body.duration=fadeLength(local,overlaps);
+    ++bodiesCreated;
+    shortFades+=body.duration==60;
+    return true;
+}
+
+void Roster::placeBodies(unsigned &placements)
+{
+    auto &world=session.game().environment();
+    for (unsigned i=0;i<corpseLimit;++i) {
+        auto &body=corpses[i];
+        if (!body.remaining) continue;
+        const unsigned alpha=bodyAlpha(body.remaining,body.duration);
+        if (!alpha) continue;
+        body.palette.opacity=float(alpha)/127.f;
+        const auto *mesh=world.model(body.model);
+        Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,15,&body.pose};
+        instance.sampled=body.joints;
+        instance.appearance=body.appearance;
+        instance.actor=&body.palette;
+        instance.actorClips=body.clips;
+        objects[placements++]={instance,body.model,&body.room,1,&body.lighting};
+    }
+}
+
 bool Roster::respawn(unsigned slot)
 {
     auto &game = session.game();
@@ -237,14 +302,19 @@ bool Roster::advanceLives()
         auto &a = actors[i];
         if (a.active || !a.deathClip) continue;
         auto &layer = a.pose.current;
-        layer.advance(float(time.elapsed)/60,a.deathClip==599 ? 2.f : 1.f,false);
+        // Copy the pose at the Activate edge before another animation step.
+        if (i>=local || !a.respawnPending)
+            layer.advance(float(time.elapsed)/60,a.deathClip==599 ? 2.f : 1.f,false);
         const bool finished = layer.seconds>=layer.clip->duration();
-        if (a.wave>=0 && finished) {
-            // Release the slot only once its last pose has played through.
-            --waves[a.wave].alive;
-            for (unsigned j=0;j<flying;++j)
-                if (flights[j].source==i) flights[j].source=~0u;
-            a.wave=-1;
+        if (i>=local && finished && rules.mode==7) {
+            if (!leaveBody(i)) return false;
+            // Fixed guards stay dead. Only wave members release a spawn slot.
+            if (a.wave>=0) {
+                --waves[a.wave].alive;
+                for (unsigned j=0;j<flying;++j)
+                    if (flights[j].source==i) flights[j].source=~0u;
+                a.wave=-1;
+            }
             a.deathClip=0;
             continue;
         }
@@ -261,6 +331,7 @@ bool Roster::advanceLives()
             }
         } else {
             if (!finished) continue;
+            if (!leaveBody(i)) return false;
             if (rules.mode==6) {
                 a.deathClip=0;
                 for (unsigned j=0;j<flying;++j)
@@ -268,6 +339,7 @@ bool Roster::advanceLives()
                 continue;
             }
         }
+        if (i<local && !leaveBody(i)) return false;
         if (!respawn(i)) return false;
         changed = true;
     }

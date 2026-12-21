@@ -53,6 +53,7 @@ struct ActorPalette {
     Matrix directions;
     ConstantPacket packet;
     ActorStream *passes=nullptr;
+    float opacity=1;
 };
 struct Joint {
     Matrix world;

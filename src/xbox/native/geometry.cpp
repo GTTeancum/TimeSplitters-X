@@ -189,6 +189,8 @@ bool Geometry::setActor(Commands &out,ActorPalette &palette,const Matrix &colors
             constants(out,35+i,palette.columns+i,i==48 ? 6 : 8);
         constants(out,12,palette.directions.rows,4);
         constants(out,24,colors.rows,4);
+        // k27.w is unused by RGB lighting. Keep the fade in the shared packet.
+        std::memcpy(out.cursor-1,&palette.opacity,sizeof(float));
     });
 }
 
