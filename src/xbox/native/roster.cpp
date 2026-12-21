@@ -528,8 +528,10 @@ void Roster::report() const
         "[TS:timedProps] thrown=%u bursts=%u embers=%u\n",actions.timedThrows,actions.timedBursts,fx.embers);
     if (timed>0 && unsigned(timed)<sizeof line) xboxLogWrite(line,unsigned(timed));
     const int mounts=std::snprintf(line,sizeof line,
-        "[TS:attachments] mounted=%u released=%u remote=%u proximity=%u\n",
-        actions.mounted,actions.released,actions.manual,actions.proximity);
+        "[TS:attachments] mounted=%u released=%u remote=%u proximity=%u "
+        "heldDetonations=%u deathMines=%u emptyDetonators=%u\n",
+        actions.mounted,actions.released,actions.manual,actions.proximity,
+        actions.heldDetonations,actions.deathMines,actions.emptyDetonators);
     if (mounts>0 && unsigned(mounts)<sizeof line) xboxLogWrite(line,unsigned(mounts));
     const int materials=std::snprintf(line,sizeof line,
         "[TS:overlayMaterials] hudCalls=%u effectCalls=%u\n",hudState.materialCalls,fx.materialCalls);

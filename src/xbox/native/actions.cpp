@@ -338,6 +338,52 @@ bool Roster::assist(unsigned slot,Point direction,Point &target)
     return true;
 }
 
+// gunDetonateRemoteMines clears the owner's links immediately. Leave
+// explosion and removal to advanceAttachment so each flight publishes
+// at most one burst, including when damage is already being processed.
+static constexpr unsigned triggerRemote(Flight *flights,unsigned count,unsigned owner)
+{
+    unsigned selected=0;
+    for (unsigned i=0;i<count;++i) {
+        auto &f=flights[i];
+        if (f.kind!=14 || f.source!=owner || !f.attachment.linked) continue;
+        f.attachment.linked=false;
+        f.attachment.triggered=true;
+        ++selected;
+    }
+    return selected;
+}
+
+static constexpr bool detonateInput(bool pressed,bool held,unsigned age,const ActionRule &rule)
+{
+    return (pressed || held) && age>=(pressed ? rule.pressTicks : rule.repeatTicks);
+}
+
+static_assert([] {
+    Flight mines[6]{};
+    for (auto &f:mines) { f.source=1; f.kind=14; }
+    mines[1].source=0;
+    mines[2].kind=15;
+    mines[3].attachment.linked=false;
+    mines[4].settled=true;
+    mines[5].kind=16;
+    if (triggerRemote(mines,6,1)!=2 || triggerRemote(mines,6,1)) return false;
+    for (unsigned i=0;i<6;++i)
+        if (mines[i].attachment.triggered!=(i==0 || i==4)) return false;
+    if (triggerRemote(mines,6,0)!=1) return false;
+    ActionRule rule{};
+    rule.pressTicks=rule.repeatTicks=10;
+    return !detonateInput(true,true,9,rule) && detonateInput(false,true,10,rule) &&
+           !detonateInput(false,false,10,rule) && detonateInput(true,true,10,rule);
+}());
+
+unsigned Roster::detonateRemote(unsigned slot)
+{
+    const unsigned selected=triggerRemote(flights.get(),flying,slot);
+    if (selected) session.effect(195);
+    return selected;
+}
+
 bool Roster::remoteReady(unsigned slot) const
 {
     for (unsigned i=0;i<flying;++i)
@@ -694,18 +740,16 @@ void Roster::act(unsigned slot)
         return;
     }
     if (rule.kind==14 && alternate) {
-        if (pressed && state.age[0]>=rule.pressTicks) {
-            unsigned selected=0;
-            for (unsigned i=0;i<flying;++i) {
-                auto &f=flights[i];
-                if (f.kind!=14 || f.source!=slot || !f.attachment.linked) continue;
-                f.attachment.triggered=true;
-                ++selected;
-            }
-            if (selected) {
-                state.age[0]=0;
-                actions.manual+=selected;
-                session.effect(195);
+        // The secondary action returns before gunPlayerFire resets
+        // the throw clock or charges ammunition. A press made during
+        // stow can still detonate on the first eligible held tick.
+        if (detonateInput(pressed,held,state.age[0],rule)) {
+            const unsigned selected=detonateRemote(slot);
+            actions.manual+=selected;
+            if (selected && !pressed) ++actions.heldDetonations;
+            if (!reserve) {
+                inv.selected=nextLoaded(slot);
+                ++actions.emptyDetonators;
             }
         }
         return;
@@ -1092,9 +1136,12 @@ bool Roster::updateActions()
     for (unsigned i=0; i<count; ++i) if (actors[i].active) act(i);
     unsigned out = 0;
     for (unsigned i=0; i<flying; ++i) {
-        if (!advanceFlight(flights[i])) continue;
-        if (out!=i) flights[out]=flights[i];
-        ++out;
+        const bool keep=advanceFlight(flights[i]);
+        if (keep && out!=i) flights[out]=flights[i];
+        // A later projectile can kill a bot and scan the full array
+        // mid-compaction. Retired or copied mines have no second link.
+        if ((!keep || out!=i) && flights[i].kind==14) flights[i].attachment.linked=false;
+        if (keep) ++out;
     }
     flying = out;
     advanceBursts();

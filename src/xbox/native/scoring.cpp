@@ -107,6 +107,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     session.game().dropBag(equipment(victim),a.feet);
     a.lastSource = source;
     if (victim<local) beginDeathView(victim,source);
+    else actions.deathMines+=detonateRemote(victim);
     a.goal = {};
     a.speed = 0;
     a.respawnPending = false;

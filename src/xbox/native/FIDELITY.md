@@ -1803,3 +1803,23 @@ image. [TS:look] counts sight entries and ticks in each player's sight,
 manual and returning states per segment. Physical stick response,
 respawns, changes during pause and rendered sight alignment remain
 unverified. No runtime or performance measurement was taken.
+
+## Build 112 remote mine controls and bot deaths
+
+The original gunUpdate checks held secondary fire (0x29318c).
+gunPlayerFire branches to detonation at 0x28f088 before spending
+ammunition or restarting the throw timer. A held trigger now works
+when the hand becomes ready after throwing. Detonation clears the
+owner's links, plays cue 195 once for a nonempty selection and switches
+away when out of reserve. The enemyDie call at 0x2c6fc4 also releases
+the dead bot's linked mines. Retired flights lose their links during
+compaction to prevent a second selection. Mines already advanced in
+the death tick publish their burst on the next update.
+
+The manual Xbox build compiled. Compile-time checks cover ownership,
+link state, repeated selection, settled and flying mines and input
+thresholds. Offline checks matched both action timings and ammo group
+across 31 catalogs, original dispatch targets and the installed cue.
+[TS:attachments] adds heldDetonations, deathMines and emptyDetonators.
+Throw transitions, blast timing, sound and switching remain unverified
+in play. No performance measurement was taken.

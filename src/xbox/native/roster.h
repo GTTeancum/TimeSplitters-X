@@ -285,6 +285,7 @@ struct ActionStats {
     unsigned flightPlacements, flightCrossings;
     unsigned throws, settled, faded, timedThrows, timedBursts;
     unsigned mounted, released, manual, proximity;
+    unsigned heldDetonations, deathMines, emptyDetonators;
 };
 
 struct RoundStats {
@@ -489,6 +490,7 @@ class Roster {
     void checkAimVisibility();
     bool assist(unsigned slot,Point direction,Point &target);
     bool remoteReady(unsigned slot) const;
+    unsigned detonateRemote(unsigned slot);
     bool canSelect(unsigned slot,unsigned choice);
     void cycleWeapon(unsigned slot,bool forward);
     unsigned nextLoaded(unsigned slot);
