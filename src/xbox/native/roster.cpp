@@ -441,6 +441,10 @@ void Roster::report() const
         "[TS:windup] started=%u right=%u left=%u late=%u\n",
         actions.windups,actions.windupShots[0],actions.windupShots[1],actions.lateShots);
     if (timingLength>0 && unsigned(timingLength)<sizeof line) xboxLogWrite(line,unsigned(timingLength));
+    const int cycleLength=std::snprintf(line,sizeof line,
+        "[TS:selection] inputs=%u bagChanges=%u restrictedChanges=%u\n",
+        actions.cycleInputs,actions.bagChoices,actions.restrictedChoices);
+    if (cycleLength>0 && unsigned(cycleLength)<sizeof line) xboxLogWrite(line,unsigned(cycleLength));
     const int switchLength=std::snprintf(line,sizeof line,
         "[TS:draw] lowered=%u raised=%u triggerDuringChange=%u staggeredTicks=%u mixedTicks=%u bagLower=%u stows=%u redraws=%u\n",
         actions.lowered,actions.raised,actions.triggerDuringChange,actions.staggeredTicks,actions.mixedTicks,

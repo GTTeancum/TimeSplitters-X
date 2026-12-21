@@ -307,16 +307,69 @@ bool Roster::remoteReady(unsigned slot) const
     return false;
 }
 
+// The original order starts with bare hands. Challenge zero removes
+// that slot from both directions while group 3 has reserve ammunition.
+static constexpr unsigned stepWeapon(unsigned pos,bool forward,unsigned first)
+{
+    return forward ? (pos==32 ? first : pos+1) : (pos<=first ? 32 : pos-1);
+}
+static_assert([] {
+    for (unsigned first=0;first<=1;++first) for (bool forward:{false,true}) {
+        unsigned pos=first;
+        for (unsigned i=1;i<=33-first;++i) {
+            const unsigned next=stepWeapon(pos,forward,first);
+            if (next<first || next>32 || stepWeapon(next,!forward,first)!=pos ||
+                (next==first)!=(i==33-first)) return false;
+            pos=next;
+        }
+    }
+    return true;
+}());
+
+bool Roster::canSelect(unsigned slot,unsigned choice)
+{
+    if (!choice) return true;
+    const auto &inv=equipment(slot);
+    if (!inv.owned[choice]) return false;
+    const auto &map=session.game().map();
+    const auto &item=map.equipment(choice);
+    // 0x294c30 compares right-hand IDs when the left hand is occupied.
+    // Right-hand suppression is applied separately when drawing the gun.
+    if (!inv.leftAvailable && item.primary==map.equipment(inv.selected).primary) return false;
+    return inv.rounds(item.group) || inv.reserve[item.group] ||
+           (choice==19 && remoteReady(slot));
+}
+
+void Roster::cycleWeapon(unsigned slot,bool forward)
+{
+    ++actions.cycleInputs;
+    auto &inv=equipment(slot);
+    const auto &map=session.game().map();
+    const unsigned first=(rules.flags&32) && !rules.challenge && inv.reserve[3];
+    unsigned start=0;
+    while (start<33 && map.weaponAt(start)!=inv.selected) ++start;
+    if (start==33) return;
+    unsigned pos=start;
+    for (unsigned i=first;i<33;++i) {
+        pos=stepWeapon(pos,forward,first);
+        if (pos==start) break;
+        const unsigned candidate=map.weaponAt(pos);
+        if (!canSelect(slot,candidate)) continue;
+        inv.selected=candidate;
+        if (inv.bag!=~0u) ++actions.bagChoices;
+        if (!rules.gunAllowed(inv.bag)) ++actions.restrictedChoices;
+        break;
+    }
+}
+
 unsigned Roster::nextLoaded(unsigned slot)
 {
     const auto &inv=equipment(slot);
     const auto &map=session.game().map();
     unsigned best = 0;
     for (unsigned i=1; i<=32; ++i) {
-        if (!inv.owned[i] || i==inv.selected) continue;
-        const auto &e = map.equipment(i);
-        if ((inv.rounds(e.group) || inv.reserve[e.group]) && e.rank<map.equipment(best).rank)
-            best = i;
+        if (i==inv.selected || map.equipment(i).rank>=map.equipment(best).rank) continue;
+        if (canSelect(slot,i)) best=i;
     }
     return best;
 }
@@ -444,25 +497,9 @@ void Roster::act(unsigned slot)
     if (player) {
         const auto &buttons = session.profile(slot);
         const auto &pad = session.input(slot);
-        const int step = (pad.pressed&buttons.next) ? 1 : (pad.pressed&buttons.previous) ? -1 : 0;
-        if (allowed && step) {
-            unsigned pos=0;
-            while (pos<33 && map.weaponAt(pos)!=inv.selected) ++pos;
-            for (unsigned j=0;j<32 && pos<33;++j) {
-                pos=(pos+33+step)%33;
-                const unsigned candidate=map.weaponAt(pos);
-                if (!inv.owned[candidate]) continue;
-                const auto &item=map.equipment(candidate);
-                if (candidate && !inv.leftAvailable && item.primary==map.equipment(inv.selected).primary)
-                    continue;
-                if (candidate && !inv.rounds(item.group) && !inv.reserve[item.group]) {
-                    // A planted remote mine still needs its detonator.
-                    if (candidate!=19 || !remoteReady(slot)) continue;
-                }
-                inv.selected=candidate;
-                break;
-            }
-        }
+        // gunTick processes both edges in order, even with a bag.
+        if (pad.pressed&buttons.next) cycleWeapon(slot,true);
+        if (pad.pressed&buttons.previous) cycleWeapon(slot,false);
         // gunUpdate tests primary press and repeat before secondary.
         alternate = !(pad.held&buttons.primary) && (pad.held&buttons.secondary);
         const auto button = alternate ? buttons.secondary : buttons.primary;
@@ -474,7 +511,7 @@ void Roster::act(unsigned slot)
         state.aiming = m.aiming;
         dir = view.direction();
         const unsigned sightChoice=(state.recoil[0].pending || foreground.fuse[slot].phase!=TntFuse::Idle) ? state.selected :
-                                   state.recoil[1].pending ? state.leftChoice : inv.selected;
+                                   state.recoil[1].pending ? state.leftChoice : allowed ? inv.selected : 0;
         if (!state.aiming && buttons.autoAim && sightChoice!=6 && sightChoice!=17 && sightChoice)
             assisted=assist(slot,dir,targetPoint);
     }

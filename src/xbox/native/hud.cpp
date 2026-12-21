@@ -1099,6 +1099,10 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     if (a.active) for (unsigned hand=0;hand<2;++hand) {
         const unsigned choice=a.action.weapon(hand);
         if (!choice) continue;
+        // hudGfx checks gunIsLeftGunVisible only for the left readout.
+        // The right readout follows its active hand through lowering.
+        if (hand && (!inv.leftAvailable || game.map().equipment(a.action.selected).primary!=
+                                           game.map().equipment(inv.selected).primary)) continue;
         const auto &gear=game.map().equipment(choice);
         const unsigned group=gear.group;
         if (group>=15 || icons[group]==plain) continue;

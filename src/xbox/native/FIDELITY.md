@@ -1436,3 +1436,26 @@ Still unverified in play are the transition poses, ammo display,
 sound timing, remote detonation and bag pickup during each action.
 Bot carrying still uses its separate suppression path. Exact HUD
 cutover and selection input during restrictions need comparison.
+
+## Build 96 cycling and split ammo displays
+
+gunTick (0x294720) checks next then previous independently. A bag
+can block drawing and firing while leaving both selection inputs
+available. The new selection is used when the bag leaves the hand.
+Manual cycling and empty weapon replacement now share the eligibility
+checks from 0x294c30, including linked remote mines and identical
+right guns while the left is occupied. getnextcombo and getprevcombo
+skip bare hands in Behead the Undead while reserve shells remain.
+The compiler checks wraparound in both directions for both lists.
+
+hudGfx (0x2b33d4) checks gunIsLeftGunVisible on the left only. Hide
+that ammo readout on bag pickup or a mismatch between the requested
+and drawn right gun. Keep right ammo until the right hand is empty.
+The mesh still follows the hand motion. All 31 offline catalogs
+matched the original order, and all paired choices use equal gun IDs.
+
+[TS:selection] counts cycle presses, changes with a bag and changes
+with both guns restricted. Verify actual button edges, HUD cutover,
+delivery, linked mines, and switching during reload on all four pads.
+Input counts are diagnostic only. Original StatsAdd 60 persistence
+has not been established. Bot carrying still needs separate review.

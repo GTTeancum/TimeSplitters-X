@@ -246,6 +246,7 @@ struct Flight {
 
 struct ActionStats {
     unsigned punches=0,punchHits=0;
+    unsigned cycleInputs=0,bagChoices=0,restrictedChoices=0;
     unsigned bagLower=0,stows=0,redraws=0;
     unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
@@ -462,6 +463,8 @@ class Roster {
     void checkAimVisibility();
     bool assist(unsigned slot,Point direction,Point &target);
     bool remoteReady(unsigned slot) const;
+    bool canSelect(unsigned slot,unsigned choice);
+    void cycleWeapon(unsigned slot,bool forward);
     unsigned nextLoaded(unsigned slot);
     bool changeWeapon(unsigned slot,unsigned side,unsigned target);
     void act(unsigned slot);
