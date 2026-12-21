@@ -5,9 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <nxdk/mount.h>
-#define NOMINMAX
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include "save_slot.h"
 #include <algorithm>
 #include <new>
 
@@ -29,6 +27,19 @@ bool validCharacter(char c)
     return c==' ' || std::strchr(keys[0],c) || std::strchr(keys[1],c);
 }
 constexpr unsigned create=16,reload=17;
+enum class Creation { Wait, Revise, Retry, Continue };
+constexpr Creation creationChoice(unsigned keys)
+{
+    if (keys&(Y|B|BackButton)) return Creation::Revise;
+    if (keys&A) return Creation::Retry;
+    if (keys&StartButton) return Creation::Continue;
+    return Creation::Wait;
+}
+static_assert(creationChoice(0)==Creation::Wait && creationChoice(Left|X)==Creation::Wait &&
+              creationChoice(StartButton)==Creation::Continue && creationChoice(A)==Creation::Retry &&
+              creationChoice(A|StartButton)==Creation::Retry &&
+              creationChoice(Y|A)==Creation::Revise && creationChoice(B|StartButton)==Creation::Revise &&
+              creationChoice(BackButton)==Creation::Revise);
 // makesignonmenu links the last name to New Player, then Load Sign Ons.
 constexpr unsigned moveIndex(unsigned index,bool up,unsigned occupied)
 {
@@ -86,9 +97,12 @@ uint32_t SignOn::Bank::digest() const
     return checksumOf(this,offsetof(Bank,checksum));
 }
 
-void SignOn::load(bool mounted)
+bool SignOn::load()
 {
-    if (mounted) readBank();
+    // A damaged settings record must not hide a valid player bank.
+    if (!nxIsDriveMounted('E')) return false;
+    readBank();
+    return writable;
 }
 
 bool SignOn::readBank()
@@ -303,21 +317,14 @@ bool SignOn::writeBank()
 {
     dirty=true;
     if (!writable) return false;
-    CreateDirectoryA("E:\\UDATA",nullptr);
-    CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
-    // Reuse the in-memory bank instead of copying every player's history
-    // onto the game stack. Retry the same slot if a write fails.
-    const auto f=CreateFileA(paths[(bank.generation+1)&1],GENERIC_WRITE,0,nullptr,
-                             CREATE_ALWAYS,FILE_FLAG_WRITE_THROUGH,nullptr);
-    if (f==INVALID_HANDLE_VALUE) return false;
+    // Avoid a second 33 KiB bank on the game stack. A failed attempt
+    // must retry the same slot with the same generation.
+    const auto previous=bank.checksum;
     ++bank.generation;
     bank.checksum=bank.digest();
-    DWORD bytes=0;
-    IO_STATUS_BLOCK io{};
-    const bool written=WriteFile(f,&bank,sizeof bank,&bytes,nullptr) && bytes==sizeof bank &&
-                       NT_SUCCESS(NtFlushBuffersFile(f,&io));
-    if (!CloseHandle(f) || !written) {
+    if (!writeSaveSlot(paths[bank.generation&1],bank)) {
         --bank.generation;
+        bank.checksum=previous;
         return false;
     }
     dirty=false;
@@ -351,6 +358,17 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
     if (!k) return;
     s.error=nullptr;
     const bool back=k&(Y|B|BackButton);
+    bool temporary=false;
+    if (s.page==SaveFailed) {
+        const auto decision=creationChoice(k);
+        if (decision==Creation::Revise) { s.page=Edit; return; }
+        if (decision==Creation::Wait) return;
+        temporary=decision==Creation::Continue;
+        // Another player may have claimed a name or filled the last
+        // slot since the failure. Recheck both before committing.
+        s.page=Edit;
+        k=A;
+    }
     if (back && s.page!=Settings) { s.page=List; return; }
     if (s.page==Ready) return;
     if (s.page==Remove) {
@@ -445,10 +463,28 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             if (!bank.entries[i].base.name[0] && free==create) free=i;
         }
         if (free==create) { s.error="16 Sign Ons reached"; return; }
-        s.index=free;
+        const auto profile=bank.entries[free];
+        const bool wasDirty=dirty;
+        char previous[31];
+        std::memcpy(previous,bank.names[free],sizeof previous);
         std::memcpy(bank.names[free],s.name,sizeof s.name);
         std::memcpy(bank.entries[free].base.name,s.name,15);
-        save();
+        if (!temporary && !save()) {
+            // Leave only the keyboard draft. Another seat's save must
+            // not include this failed creation while a decision is open.
+            bank.entries[free]=profile;
+            std::memcpy(bank.names[free],previous,sizeof previous);
+            dirty=wasDirty;
+            s.page=SaveFailed;
+            s.error="Sign On save failed";
+            logStage("sign on creation pending retry");
+            return;
+        }
+        if (temporary) {
+            dirty=true;
+            logStage("sign on continuing unsaved");
+        }
+        s.index=free;
         s.page=Ready;
         return;
     }
@@ -806,6 +842,14 @@ void SignOn::draw(Menu &menu,unsigned count)
         };
         std::snprintf(p.lines[0],40,"Player %u",i+1);
         const auto name=s.index==reload ? "Load Sign Ons..." : s.index==create ? "New Player..." : bank.names[s.index];
+        if (s.page==SaveFailed) {
+            line(1,s.name);
+            line(2,"Sign On save failed");
+            line(3,"A Retry    Y Edit");
+            line(4,"Start   Continue unsaved");
+            line(5,"Later saves may include it");
+            continue;
+        }
         if (s.page==Ready) {
             line(2,name);
             line(3,"Awaiting other players");

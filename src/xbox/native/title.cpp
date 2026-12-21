@@ -3009,9 +3009,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-116-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-117-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-116-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-117-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -3049,11 +3049,16 @@ int title()
     }
 #endif
     bool first=true;
-    const bool storage=game.story.readProgress();
-    const char *notice=storage ? "Start Game" : "Save unavailable";
+    const bool settings=game.story.readProgress();
+    const bool profiles=game.profiles.load();
+    const char *notice=!profiles ? "Sign On save unavailable" :
+                       !settings ? "Options save unavailable" : "Start Game";
     outputMode.screenX=game.story.av().screenX;
-    logAV(game.story.av(),storage ? "ready" : "unavailable");
-    game.profiles.load(storage);
+    logAV(game.story.av(),settings ? "ready" : "unavailable");
+    char storage[80];
+    const int length=std::snprintf(storage,sizeof storage,
+        "[TS:storage] settings=%u profiles=%u\n",unsigned(settings),unsigned(profiles));
+    if (length>0 && unsigned(length)<sizeof storage) xboxLogWrite(storage,length);
     unsigned nextDemo=1;
     bool title=true,attract=false;
     while (configure(video,mixer,pads,game,title,notice,first,attract)) {

@@ -3,8 +3,7 @@
 #include <cstddef>
 #include <cstring>
 #include <nxdk/mount.h>
-#define NOMINMAX
-#include <windows.h>
+#include "save_slot.h"
 
 namespace tsx {
 namespace {
@@ -71,8 +70,8 @@ uint32_t Campaign::Record::digest() const
 
 bool Campaign::readProgress()
 {
-    mounted=nxIsDriveMounted('E') || nxMountDrive('E',"\\Device\\Harddisk0\\Partition1\\");
-    if (!mounted) return false;
+    writable=nxIsDriveMounted('E') || nxMountDrive('E',"\\Device\\Harddisk0\\Partition1\\");
+    if (!writable) return false;
     bool found=false;
     for (auto path : slots) {
         auto f=std::fopen(path,"rb");
@@ -115,8 +114,8 @@ bool Campaign::readProgress()
         std::fclose(f);
         if (valid && next.generation>record.generation) record=next;
     }
-    if (found && !record.generation) mounted=false;
-    return mounted;
+    if (found && !record.generation) writable=false;
+    return writable;
 }
 
 bool Campaign::playable(const Playable &entry) const
@@ -162,17 +161,12 @@ bool Campaign::challengeUnlocked(unsigned index) const
 
 bool Campaign::save()
 {
-    if (!mounted) return false;
-    CreateDirectoryA("E:\\UDATA",nullptr);
-    CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
+    if (!writable) return false;
     // Keep the previous completed write intact until the next slot closes.
     Record next=record;
     ++next.generation;
     next.checksum=next.digest();
-    auto f=std::fopen(slots[next.generation&1],"wb");
-    if (!f) return false;
-    bool ok=std::fwrite(&next,sizeof next,1,f)==1;
-    if (std::fclose(f) || !ok) return false;
+    if (!writeSaveSlot(slots[next.generation&1],next)) return false;
     record=next;
     avDirty=false;
     return true;

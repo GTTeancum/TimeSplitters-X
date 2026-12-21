@@ -1904,3 +1904,26 @@ ten cycles, paired directions and five transform consumers. Compile-time
 checks cover the threshold and the shared roll offset. Confirm actual
 gun motion, barrel alignment, paired shots, demo routes and frame cost in
 play. No runtime measurements were taken.
+
+## Build 117 independent save recovery
+
+The startup path used the result of validating story0/1.dat to decide
+whether to read players0/1.dat. When both settings slots were invalid,
+valid profiles, controls, times and Challenge results disappeared from
+the menu. Sign-on now checks the mounted E drive independently. Invalid
+settings remain protected. [TS:storage] reports each family's startup
+status separately. Both writers require a complete write, flush and
+close before advancing the saved generation. File layouts are unchanged.
+
+Creating a name previously ignored a failed write. The Xbox recovery
+panel now keeps the draft and restores the previous bank until the player
+chooses A to retry, Y to edit or Start to continue unsaved. Retry and
+continue recheck duplicates and capacity. Continuing puts the profile in
+the live bank, so a later successful save can include it. This panel is
+an Xbox-specific decision for hard disk errors.
+
+The manual build compiled. Static checks covered decision buttons,
+source ordering and compiled prompt text. The offline profile decision
+model and installer checks passed. Read failures, disk-full handling,
+power interruption, recovery and actual progress after reload remain
+unverified on the console. No runtime measurements were taken.

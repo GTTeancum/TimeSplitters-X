@@ -70,7 +70,7 @@ private:
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
-    enum Page { List, Edit, Remove, Ready, Settings, Options };
+    enum Page { List, Edit, Remove, Ready, Settings, Options, SaveFailed };
     struct Seat {
         Page page=List;
         unsigned index=0, key=0, first=0;
@@ -113,7 +113,7 @@ public:
     unsigned handicap(unsigned player) const;
     unsigned team(unsigned player) const;
     bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,const unsigned *teams,unsigned count);
-    void load(bool mounted);
+    bool load();
     void reset();
     bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu,unsigned &cue);
     void draw(Menu &menu,unsigned count);

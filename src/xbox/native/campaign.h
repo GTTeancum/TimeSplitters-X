@@ -81,7 +81,7 @@ private:
         uint32_t checksum=0;
         uint32_t digest() const;
     } record;
-    bool mounted=false, avDirty=false;
+    bool writable=false, avDirty=false;
     bool save();
 };
 }
