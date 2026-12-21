@@ -141,6 +141,9 @@ public:
     const MeshLayer *viewLayers(unsigned choice) const {
         return choice<33 ? world.modelLayers(viewModels[choice]) : nullptr;
     }
+    void pickupOpacity(unsigned i,float opacity) {
+        props[propCount-pickupCount+i].pose.root.world.rows[3].w=opacity;
+    }
     bool available(unsigned i) const {
         return players.count && i<pickupCount && items[propCount-pickupCount+i].object.playerMask;
     }

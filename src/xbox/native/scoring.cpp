@@ -82,6 +82,10 @@ void Roster::notify(unsigned seat,const char *text,bool sliding,const char *seco
 
 void Roster::itemNotice(const ItemEvent &e,const char (*weaponNames)[24])
 {
+    if (e.kind==ItemEvent::Returned) {
+        if (e.variant<4) pickupArrival(e);
+        return;
+    }
     if (e.kind==ItemEvent::Taken) {
         if (e.actor>=local || e.item>=session.game().itemCount()) return;
         const auto &item=session.game().item(e.item);

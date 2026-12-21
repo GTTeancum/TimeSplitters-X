@@ -325,7 +325,7 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
     if (!source.select(object.part)) return false;
     for (unsigned layer=0;layer<2;++layer)
         passes[layer]=source.ranges[layer]->count ? 1 : 0;
-    fading=object.rigid && object.actorClips && object.rigid->root.world.rows[3].w<1;
+    fading=object.rigid && !object.sceneryCall && object.rigid->root.world.rows[3].w<1;
     if (fading) {
         // A fading prop can also have authored translucent parts. Keep
         // those draws and move its opaque span to the same pass.

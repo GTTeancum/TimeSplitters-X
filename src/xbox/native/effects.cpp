@@ -23,7 +23,8 @@ constexpr Arrival arrivals[]={
     {20,138,3,102,60,1,360,-2.4f,-1.2f},
     {35,210,24,180,40,1.2f,300,.9f,.9f},
     {20,108,24,90,40,1.1f,300,0,0},
-    {20,108,24,90,40,1.1f,300,0,0}
+    {20,108,24,90,40,1.1f,300,0,0},
+    {35,210,24,180,20,1,600,.48f,0} // Original manual group 16.
 };
 float rotation[2048];
 
@@ -163,7 +164,7 @@ void Effects::arrivalCloud(Point origin,unsigned style,unsigned color,bool rever
     constexpr unsigned ringColors[][3]={{127,60,30},{100,100,30},{30,30,127},{30,127,30}};
     auto &t=newTrail(style);
     t.origin=origin;
-    t.origin.y+=style>=ring ? 1.2f : .9f;
+    if (style!=pickupStars) t.origin.y+=style>=ring ? 1.2f : .9f;
     t.count=arrivals[style-planet].count/period;
     auto unit=[&]() { return float(random.next())*0x1p-32f; };
     for (unsigned i=0;i<t.count;++i) {
@@ -178,12 +179,22 @@ void Effects::arrivalCloud(Point origin,unsigned style,unsigned color,bool rever
             p.tint=sphereColors[color];
             p.center={origin.x+.17f*(unit()-.5f),t.origin.y+.2f*unit(),origin.z+.17f*(unit()-.5f)};
         } else {
-            if (style==ring) {
-                // Three independent color draws precede the three position draws.
+            if (style==ring || style==pickupStars) {
+                // Pickup variant three shares the first palette.
+                const unsigned palette=style==pickupStars && color==3 ? 0 : color;
                 p.tint=0;
-                for (unsigned channel:ringColors[color])
+                for (unsigned channel:ringColors[palette])
                     p.tint=(p.tint<<8)|unsigned(channel-10*unit());
             } else p.tint=starColors[color];
+            if (style==pickupStars) {
+                const float fraction=float(i)/t.count;
+                const unsigned k=unsigned(fraction*fraction*2048+.5f)&2047;
+                constexpr float radius=.85f*.11f;
+                p.center={origin.x+radius*rotation[(k+512)&2047],origin.y,
+                          origin.z+radius*rotation[k]};
+                p.spin=(1-fraction)*60;
+                continue;
+            }
             p.center={origin.x+.8f*(unit()-.5f),t.origin.y+2.2f*(unit()-.5f),
                       origin.z+.8f*(unit()-.5f)};
         }
@@ -191,6 +202,7 @@ void Effects::arrivalCloud(Point origin,unsigned style,unsigned color,bool rever
     puffCount+=t.count;
     if (style==planet) { ++stats.planetGroups; stats.planetSprites+=t.count; }
     else if (style==sphere) ++stats.sphereGroups;
+    else if (style==pickupStars) ++stats.returnGroups;
     else ++stats.ringGroups;
 }
 
@@ -254,7 +266,9 @@ void Effects::advanceSmoke(unsigned ticks)
             if (t.style>=planet) {
                 // Apply the original incremental scale and yaw once per game update.
                 const auto &d=arrivals[t.style-planet];
-                const float dt=ticks/60.f,angle=t.samples[0].spin*d.turn*.01745329252f*dt;
+                const float dt=ticks/60.f;
+                const float direction=t.style==pickupStars ? 1.f : t.samples[0].spin;
+                const float angle=direction*d.turn*.01745329252f*dt;
                 const float c=std::cos(angle)*(1+d.horizontal*dt),s=std::sin(angle)*(1+d.horizontal*dt);
                 for (unsigned j=0;j<t.count;++j) {
                     auto &p=t.samples[j].center;
@@ -673,7 +687,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         auto &span=frame->spans[list.indices[i]];
         const bool manual=!smoke && i<list.explosions;
         const unsigned style=span.trail<trailLimit ? trails[span.trail].style : 0;
-        const auto binding=manual ? (style==stars ? starBinding : streakBindings[3]) :
+        const auto binding=manual ? (style>=stars ? starBinding : streakBindings[3]) :
                            smoke ? (style==ember ? starBinding : smokeBinding) : sparkBinding;
         const bool layout=!i || i==list.transparent || i==list.explosions;
         if (layout && !Geometry::particlePass(out,list.zoom,smoke || manual)) return false;
@@ -696,7 +710,9 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
             for (unsigned j=0;j<count;++j) {
                 const auto &sample=t.samples[span.first+j];
                 const auto p=sample.center;
-                batch.put(j,p.x,p.y,p.z,1,0,sample.tint);
+                const unsigned k=style==pickupStars ?
+                    unsigned(sample.spin*(t.age/60.f)*(2048.f/360.f)+.5f)&2047 : 0;
+                batch.put(j,p.x,p.y,p.z,rotation[(k+512)&2047],rotation[k],sample.tint);
                 shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,1};
             }
         } else if (!replay && smoke) {
@@ -739,6 +755,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         if (manual) {
             if (style==planet) stats.planetViews+=count;
             else if (style==sphere) stats.sphereViews+=count;
+            else if (style==pickupStars) stats.returnViews+=count;
             else stats.ringViews+=count;
         }
         if (smoke) stats.smokeSubmitted+=count;

@@ -529,6 +529,9 @@ void Roster::report() const
         foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    const int returnsLog=std::snprintf(line,sizeof line,
+        "[TS:pickupFX] groups=%u quads=%u\n",fx.returnGroups,fx.returnViews);
+    if (returnsLog>0 && unsigned(returnsLog)<sizeof line) xboxLogWrite(line,unsigned(returnsLog));
     const int arrivalLog=std::snprintf(line,sizeof line,
         "[TS:arrival] ringGroups=%u ringQuads=%u sphereGroups=%u sphereQuads=%u\n",
         fx.ringGroups,fx.ringViews,fx.sphereGroups,fx.sphereViews);

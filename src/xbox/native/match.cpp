@@ -518,7 +518,7 @@ bool Match::animateProp(unsigned i)
         p.y+=0.075f*std::sin(sample*0.0030679615757712823f);
     }
     const float k=pickup.scale;
-    const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,1}}};
+    const Matrix root{{{c*k,0,-s*k,0},{0,k,0,0},{s*k,0,c*k,0},{p.x,p.y,p.z,entry.pose.root.world.rows[3].w}}};
     entry.pose.root.world=root;
     if (obj.mesh->lighting) entry.pose.root.lightDirections=objectLights(entry.directions,rotation);
     return true;

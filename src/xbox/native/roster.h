@@ -414,6 +414,7 @@ class Roster {
     unsigned bodiesCreated=0, shortFades=0, bodiesSkipped=0;
     unsigned arrivals[5]{}, spawnFull=0, waitTicks=0;
     bool openingSpawns=false;
+    void pickupArrival(const ItemEvent &event);
     void appear(unsigned slot);
     void advanceSpawns();
     bool leaveBody(unsigned slot);

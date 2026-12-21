@@ -228,6 +228,52 @@ static_assert(spawnAlpha(1,45,90)==32 && spawnAlpha(0,0,30)==30 &&
               spawnAlpha(4,36,36)==127 && spawnDelay(2,6)==45 && spawnDelay(0,3)==12);
 }
 
+namespace {
+unsigned spawnRooms(const Rooms &rooms,Point p)
+{
+    unsigned overlaps=0;
+    for (unsigned j=1;j<=rooms.size() && overlaps<2;++j) {
+        const auto &r=rooms.get(j);
+        if (p.x+.85f>=r.lower.x && p.x-.85f<=r.upper.x &&
+            p.y+.85f>=r.lower.y && p.y<=r.upper.y &&
+            p.z+.85f>=r.lower.z && p.z-.85f<=r.upper.z) ++overlaps;
+    }
+    return overlaps;
+}
+constexpr unsigned pickupSlotTicks=241; // spawnfxTick frees type 6 after four seconds.
+constexpr unsigned pickupFade(unsigned players,unsigned rooms)
+{
+    return players>=3 && rooms<2 ? 24 : 120;
+}
+constexpr unsigned pickupAlpha(unsigned age,unsigned duration)
+{
+    const unsigned cube=duration*duration*duration;
+    return age>=duration ? 127 : (127*age*age*age+cube/2)/cube;
+}
+static_assert(pickupFade(2,1)==120 && pickupFade(4,1)==24 && pickupFade(3,2)==120);
+static_assert(!pickupAlpha(0,24) && pickupAlpha(12,24)==16 &&
+              pickupAlpha(60,120)==16 && pickupAlpha(120,120)==127);
+}
+
+void Roster::pickupArrival(const ItemEvent &event)
+{
+    unsigned i=0;
+    while (i<corpseLimit && corpses[i].remaining) ++i;
+    if (i==corpseLimit) { ++spawnFull; return; }
+    auto &game=session.game();
+    const auto &rooms=game.environment().graph();
+    const auto &p=event.position;
+    const unsigned overlaps=local>=3 ? spawnRooms(rooms,p) : 0;
+    auto &fx=corpses[i];
+    fx.style=6;
+    fx.arrival=event.item;
+    fx.remaining=pickupSlotTicks;
+    fx.duration=pickupFade(local,overlaps);
+    game.pickupOpacity(event.item,0);
+    session.effectAt(214,p);
+    effects.pickupCloud(p,event.variant,session.sequence());
+}
+
 void Roster::appear(unsigned slot)
 {
     auto &a=actors[slot];
@@ -319,6 +365,12 @@ void Roster::advanceSpawns()
         if (!fx.remaining) continue;
         fx.remaining-=std::min(fx.remaining,unsigned(time.elapsed));
         if (fx.arrival==~0u) continue;
+        if (fx.style==6) {
+            const unsigned age=pickupSlotTicks-fx.remaining;
+            if (age<fx.duration+time.elapsed)
+                session.game().pickupOpacity(fx.arrival,pickupAlpha(age,fx.duration)/127.f);
+            continue;
+        }
         auto &a=actors[fx.arrival];
         a.spawnWait-=std::min(a.spawnWait,unsigned(time.elapsed));
         if (!a.active) { fx.remaining=0; a.spawnWait=0; }
@@ -351,13 +403,7 @@ bool Roster::leaveBody(unsigned slot)
     body.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));
     body.lighting=a.lighting;
     const auto p=a.feet;
-    unsigned overlaps=0;
-    if (local<3) for (unsigned j=1;j<=rooms.size() && overlaps<2;++j) {
-        const auto &r=rooms.get(j);
-        if (p.x+.85f>=r.lower.x && p.x-.85f<=r.upper.x &&
-            p.y+.85f>=r.lower.y && p.y<=r.upper.y &&
-            p.z+.85f>=r.lower.z && p.z-.85f<=r.upper.z) ++overlaps;
-    }
+    const unsigned overlaps=local<3 ? spawnRooms(rooms,p) : 0;
     body.remaining=body.duration=fadeLength(local,overlaps);
     ++bodiesCreated;
     shortFades+=body.duration==60;

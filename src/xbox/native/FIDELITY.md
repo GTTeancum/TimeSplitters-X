@@ -2134,3 +2134,24 @@ The manual Xbox build compiled. An offline model checked 255 strings
 at six limits with the installed metrics. The panel and HUD logs count
 fitted labels. Actual readability, outlines, vertical alignment and
 split-screen navigation at both resolutions remain unverified.
+
+## Build 129 pickup returns
+
+propMakeVisible at 0x273b5c checks visibility before choosing a color
+and requesting type 6. The Xbox collection path already emitted that
+choice after 900 ticks but discarded it. A visible return now competes
+with character arrivals and corpses for the 14 slots, plays positional
+cue 214 and emits the expanding star pattern from manual group 16.
+Offscreen returns and the Knockout bag event skip this path. The pickup
+remains collectible through the cubic fade. The room overlap test uses
+native bounds and can differ at portals. The slot expires after four
+seconds independently of the 210-tick particle clock.
+
+Spinning models retain their opacity through pose updates. Plain and
+reflective parts now follow the lit shader's alpha convention. The
+compiled resident programs fill 136 of 136 NV2A instruction slots.
+Offline checks covered the linked programs, cue payload (43,064 samples),
+dispatch, fade constants and particle definition. The pickupFX log counts
+groups and submitted quads. Confirm collection during the fade, sound
+position, portal visibility, other model opacity, slot pressure, random
+sequence and performance at both resolutions in play.

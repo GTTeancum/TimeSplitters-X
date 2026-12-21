@@ -65,7 +65,7 @@ private:
     unsigned viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
-    static constexpr unsigned ember=5, impact=6, planet=9, sphere=10, ring=11, stars=12;
+    static constexpr unsigned ember=5, impact=6, planet=9, sphere=10, ring=11, stars=12, pickupStars=13;
     void arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random);
     Trail &newTrail(unsigned style);
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
@@ -118,6 +118,7 @@ public:
         unsigned linePackets, lineCopies, lineCulled, streakWords;
         unsigned embers, impacts, impactSprites, impactViews;
         unsigned planetGroups,planetSprites,planetViews;
+        unsigned returnGroups,returnViews;
         unsigned ringGroups,sphereGroups,ringViews,sphereViews;
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
@@ -127,6 +128,9 @@ public:
     void gunSparks(unsigned slot,Point center,Point movement);
     void planetCloud(Point origin,bool reverse,Random &random) {
         arrivalCloud(origin,planet,0,reverse,random);
+    }
+    void pickupCloud(Point origin,unsigned color,Random &random) {
+        arrivalCloud(origin,pickupStars,color,false,random);
     }
     void ringClouds(Point origin,unsigned color,Random &random) {
         arrivalCloud(origin,ring,color,true,random);

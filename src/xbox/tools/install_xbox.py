@@ -542,6 +542,10 @@ def check_install(stage):
             with (stage / "effects.xsb").open("rb") as fx:
                 fx.seek(16)
                 cues = list(struct.iter_unpack("<III20x", fx.read(32*1215)))
+            for cue in (213, 214):
+                _, samples, loop = cues[cue]
+                if not samples or loop != 0xffffffff:
+                    raise ValueError("Missing arrival sound")
             for cue in (139, 178, 186):
                 _, samples, loop = cues[cue]
                 if not samples or loop != 0xffffffff:
@@ -789,7 +793,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-128-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-129-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
