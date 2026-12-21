@@ -1579,3 +1579,24 @@ Source inspection traced staged records through retries to the existing
 per-seat save prompts, which require release of the decision buttons.
 Live co-op completion, transitions, audio, save persistence and timing
 remain unverified. No emulator or console session ran.
+
+## Build 102 Story co-op death and pause
+
+playerOnGroundDie (0x280638 through 0x280664) opens the Story player's
+menu on death. ingamemenuRoot marks that seat finished at 0x2126bc.
+ingamemenuCheckUnpause skips it during play at 0x212bfc. The native
+death camera previously stayed on screen alone until the round ended.
+
+The HUD now supports a panel in just the eliminated player's viewport.
+It shows Game Over and Awaiting other players (text 451 and 422), with
+Left and Right for statistics and Up and Down for pages. The other
+player keeps playing and can independently pause and resume. Reconnect
+prompts temporarily replace the panel. Final results take over once the
+round ends. Timesplitters.log records the waiting seat mask and tick.
+
+The manual build checks both loss orders, solo death, total loss and
+Last Stand exclusion at compile time. Offline checks matched the original
+dispatch, labels and pause exemption. Live camera and panel timing, tab
+presentation, simultaneous disconnects, sound, progression and performance
+remain unverified. lvTickPlayer's separate Select menu during active play
+(0x226690) is still missing. No emulator or console session ran.

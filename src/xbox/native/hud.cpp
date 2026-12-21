@@ -173,7 +173,10 @@ void Hud::prepare(Roster &r)
     const auto &art=game.environment().art();
     gameplay->used=0;
     gameplay->players=r.local;
-    gameplay->paused=!r.time.elapsed;
+    // A lost Story player can read their own statistics while the
+    // survivor continues. A global pause or the final results cover all views.
+    gameplay->visiblePanels=!r.time.elapsed ? (1u<<r.local)-1 :
+        r.objective.outcome==ObjectiveState::Playing ? gameplay->livePanels : 0;
     gameplay->demo=r.session.demo();
     static_assert(BodyPool::capacity+20<=Radar::capacity);
     if (r.rules.mode==6) {
@@ -1266,7 +1269,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         }
         revision=m.revision;
     }
-    if (!r.time.elapsed) {
+    if (gameplay->visiblePanels&(1u<<slot)) {
         b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
         gameplay->pauseX[slot]=(win.left+win.right)/2;
         gameplay->pauseY[slot]=(win.top+win.bottom)/2;
@@ -1317,7 +1320,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
         }
     }
     if (gameplay->demo) b.text(1,"DEMO",320,32,1);
-    if (gameplay->paused) {
+    if (gameplay->visiblePanels&(1u<<slot)) {
         const auto &panel=gameplay->pause[slot];
         const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;
         b.rect(x-148,y-4,296,103,0x70102038,0x70000814);

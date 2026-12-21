@@ -135,7 +135,8 @@ struct Hud {
         Line<16> challenge,challengeTitle,timeTitle;
         Menu::Panel pause[4]{};
         int pauseX[4],pauseY[4];
-        bool paused=false, demo=false;
+        unsigned livePanels=0, visiblePanels=0;
+        bool demo=false;
         Plan plans[4];
         Readout readouts[24];
         unsigned valid=0,used=0,players=0;

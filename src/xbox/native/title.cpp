@@ -1995,6 +1995,16 @@ static_assert(pauseSeats(1,3,Y|A|Right,false)==1 &&
               pauseSeats(8,3,StartButton,false)==0 &&
               pauseSeats(pauseSeats(1,0,StartButton,false),2,StartButton,false)==4);
 
+// playerOnGroundDie opens a personal menu only in Story. Last Stand
+// also records eliminations, including temporary losses before respawn.
+constexpr unsigned storyWaiting(unsigned mode,unsigned players,unsigned eliminated)
+{
+    const unsigned all=(1u<<players)-1;
+    return mode==7 && (eliminated&all)!=all ? eliminated&all : 0;
+}
+static_assert(storyWaiting(7,2,1)==1 && storyWaiting(7,2,2)==2 &&
+              !storyWaiting(7,2,3) && !storyWaiting(7,1,1) && !storyWaiting(6,2,1));
+
 struct PauseMenu {
     enum Tab { Statistics, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
     struct Seat {
@@ -2006,7 +2016,7 @@ struct PauseMenu {
         bool editing=false, preferences=false, confirming=false, unsaved=false;
         SignOn::Editor editor{};
     } seats[4];
-    unsigned owner=0, browsing=0;
+    unsigned owner=0, browsing=0, finished=0;
     bool active=false;
 
     void report(const Arcade &game) const
@@ -2035,6 +2045,18 @@ struct PauseMenu {
         auto line=[&](unsigned row,const char *text) {
             std::snprintf(p.lines[row],40,"%s",text);
         };
+        if (finished&(1u<<i)) {
+            if (s.tab==Statistics) {
+                s.stats.draw(p,game,roster,i,s.scroll);
+                s.scroll=0;
+                line(5,"Up / Down   Page");
+            } else {
+                line(0,"<  STORY  >");
+                line(2,"Game Over");
+                line(4,"Awaiting other players");
+            }
+            return;
+        }
         if (!(browsing&(1u<<i))) {
             line(0,"Game Paused");
             line(2,"Awaiting other players");
@@ -2129,6 +2151,8 @@ struct PauseMenu {
                 if (active) {
                     for (unsigned i=0;i<game.players;++i) draw(game,roster,i);
                 } else {
+                    for (unsigned i=0;i<game.players;++i)
+                        if (finished&(1u<<i)) draw(game,roster,i);
                     session.pause(false);
                     logStage("controller reconnected and game resumed");
                 }
@@ -2155,12 +2179,36 @@ struct PauseMenu {
     // Only an explicit Confirm on the end page terminates the match.
     bool tick(Arcade &game,Session &session,Roster &roster,const unsigned *keys)
     {
+        const unsigned lost=storyWaiting(game.mode,game.players,roster.objectives().eliminated);
+        const unsigned opened=lost&~finished;
+        if (lost!=finished) {
+            finished=lost;
+            roster.livePanels(finished);
+            char line[96];
+            const int n=std::snprintf(line,sizeof line,"[TS:story] waitingSeats=%x tick=%u\n",
+                                      finished,roster.levelTicks());
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        }
+        for (unsigned i=0;i<game.players;++i) if (finished&(1u<<i)) {
+            auto &s=seats[i];
+            const unsigned key=keys[i];
+            if (opened&(1u<<i)) s.tab=Story;
+            else if (key&(Left|Right)) {
+                s.tab=s.tab==Story ? Statistics : Story;
+                session.menuSound(140);
+            } else if (s.tab==Statistics && (key&(Up|Down))) {
+                s.scroll=key;
+                session.menuSound(140);
+            } else continue;
+            draw(game,roster,i);
+        }
         if (!active) {
-            for (unsigned i=0;i<game.players;++i) if (keys[i]&StartButton) {
+            for (unsigned i=0;i<game.players;++i) if (!(finished&(1u<<i)) && (keys[i]&StartButton)) {
                 owner=i;
                 active=true;
                 browsing=1u<<owner;
-                for (auto &seat:seats) seat=Seat{};
+                for (unsigned j=0;j<game.players;++j)
+                    if (!(finished&(1u<<j))) seats[j]=Seat{};
                 session.pause(true);
                 report(game);
                 break;
@@ -2171,7 +2219,7 @@ struct PauseMenu {
             bool move=false;
             for (unsigned i=0;i<game.players;++i) {
                 const unsigned k=keys[i];
-                if (!k) continue;
+                if (!k || (finished&(1u<<i))) continue;
                 auto &s=seats[i];
                 const unsigned bit=1u<<i;
                 const unsigned next=pauseSeats(browsing,i,k,s.confirming || s.editing);
@@ -2590,9 +2638,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-101-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-102-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-101-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-102-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
