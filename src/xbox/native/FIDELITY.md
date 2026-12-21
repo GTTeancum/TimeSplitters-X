@@ -2380,3 +2380,26 @@ Confirm socket alignment, reveal timing, flash phase relative to the menu
 clock, transparency and simultaneous selection on screen. Character 29's
 separate stage object and the animated props for classes 3 and 4 remain
 outstanding. No runtime performance, visual or audio results yet.
+
+## Build 141 - Selection stage accessories
+
+The previous preview left out props animated independently from the actor.
+Match the selection table to confirmation clips and use the eight referenced
+motion sets from 0x353620. Eleven characters share fourteen rigid tracks.
+Use a separate stationary set piece for character 29. Keep the actor's
+horizontal motion for these paired performances. Reset both clocks on
+cancellation and confirmation, and use the actor's phase for the exit.
+Clip 627 retires its accessory at the original 5.983333-second threshold.
+The stageProps diagnostic counts submissions in each phase.
+
+The installer now validates these nine mesh entries and fourteen clips.
+Offline checks compared all 64 assignments, checked the timing and finite
+transforms of 6,143 keys, and calculated full selection residency of
+5,963,776 mesh bytes, 3,022,848 texture bytes and 4,496,208 motion bytes.
+The manual XBE compiled. Existing converted assets suffice.
+
+Still verify screen placement, depth, root movement and actor-to-prop
+alignment including the original per-character stage offsets. The local
+camera interprets character 29's 1.9 depth relative to a 2.3 stage origin.
+Check visibility transitions, sound sync, cancellation, split-screen
+clipping and live memory use. No emulator or hardware run yet.

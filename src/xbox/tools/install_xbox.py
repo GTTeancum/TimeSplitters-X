@@ -546,6 +546,33 @@ def check_install(stage):
                     layers.add(layer)
                 if layers != {0, 1}:
                     raise ValueError(f"Incomplete preview weapon {gun}")
+            # Each stage prop uses a single rigid animation track, including
+            # meshes whose visible triangles live on the second part.
+            stage_props = {
+                "maleperhor_prop": (630, 664), "fefutcopprop2": (694, 711),
+                "femalehoodprop": (678, 671), "femalerobotprop": (680, 673, 686),
+                "malecopprop": (628,), "maleresdogprop": (632,), "mrbigprop": (),
+                "swampthingprop2": (660, 641), "fespacemarineprop": (712,),
+            }
+            for name, tracks in stage_props.items():
+                key = (f"ob/props/{name}.raw".encode("ascii"), 0)
+                if key not in entries:
+                    raise ValueError(f"Missing stage accessory {name}")
+                src.seek(entries[key])
+                parts, joints, lit, draws = struct.unpack("<4I", src.read(16))
+                if not 1 <= parts == joints <= 2 or lit != 1 or not 1 <= draws <= 7:
+                    raise ValueError(f"Invalid stage accessory {name}")
+                src.seek(entries[key]+32+16*parts)
+                for texture, shader, layer, part in struct.iter_unpack("<I24xBBH", src.read(32*draws)):
+                    if (texture >= ids and texture != 0xffffffff) or shader != 3 or layer or part >= parts:
+                        raise ValueError(f"Invalid stage accessory draw {name}")
+                for track in tracks:
+                    if track not in offsets:
+                        raise ValueError(f"Missing stage accessory clip {track}")
+                    motions.seek(offsets[track])
+                    bones, keys = struct.unpack("<II", motions.read(8))
+                    if bones != 1 or keys < 2:
+                        raise ValueError(f"Invalid stage accessory clip {track}")
             stage_key = (b"ob/props/frontend_stage.raw", 0)
             if stage_key not in entries:
                 raise ValueError("Missing selection stage")
@@ -817,7 +844,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-140-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-141-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

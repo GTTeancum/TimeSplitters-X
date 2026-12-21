@@ -99,6 +99,20 @@ bool MotionClip::valid(unsigned bytes) const
     return cursors[0]==sharedBytes;
 }
 
+// Selection props animate the entire object with one channel, even when
+// the converted mesh has multiple parts. Preserve authored root travel.
+bool MotionClip::rigid(float seconds,float scale,const Matrix &base,Matrix &world) const
+{
+    if (bones!=1) return false;
+    BoneSample s;
+    sample(seconds,&s);
+    s.x*=scale;
+    s.y*=scale;
+    s.z*=scale;
+    world=transform(s,base);
+    return true;
+}
+
 Float4 MotionClip::root(float seconds) const
 {
     const unsigned offset = tracks()[0].position;

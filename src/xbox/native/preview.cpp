@@ -2,12 +2,52 @@
 #include "hud.h"
 #include "../xbox_log.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
 namespace tsx {
 namespace {
+// The selection prop table at 0x353620 supplies idle, confirmation and
+// exit tracks. Slot seven is unreferenced. Use it for the static set piece.
+struct Accessory { const char *name; uint16_t tracks[3]; };
+constexpr Accessory accessories[]={
+    {nullptr,{}},
+    {"ob/props/maleperhor_prop.raw",{0,630,664}},
+    {"ob/props/fefutcopprop2.raw",{0,694,711}},
+    {"ob/props/femalehoodprop.raw",{678,671,678}},
+    {"ob/props/femalerobotprop.raw",{680,673,686}},
+    {"ob/props/malecopprop.raw",{0,628,0}},
+    {"ob/props/maleresdogprop.raw",{0,632,0}},
+    {"ob/props/mrbigprop.raw",{}},
+    {"ob/props/swampthingprop2.raw",{660,641,0}},
+    {"ob/props/fespacemarineprop.raw",{0,712,0}}
+};
+constexpr unsigned accessory(unsigned action)
+{
+    switch (action) {
+    case 629: return 1;
+    case 669: return 2;
+    case 670: return 3;
+    case 672: return 4;
+    case 627: return 5;
+    case 631: return 6;
+    case 635: return 7;
+    case 640: return 8;
+    case 713: return 9;
+    default: return 0;
+    }
+}
+constexpr bool visibleProp(unsigned slot,unsigned phase,float seconds)
+{
+    if (slot==7) return true;
+    if (slot==5 && seconds>=5.983333110809326f) return false;
+    return accessories[slot].tracks[phase]!=0;
+}
+static_assert(!visibleProp(0,1,0) && visibleProp(3,0,0) && !visibleProp(2,0,0) &&
+              visibleProp(2,2,0) && visibleProp(5,1,5.98f) && !visibleProp(5,1,6.f));
+
 // animTick creates class 1 attachments on entry. Class 2 draws them
 // during confirmation and keeps them until the player cancels.
 constexpr unsigned previewGun(unsigned id,bool ready)
@@ -51,6 +91,13 @@ Previews::~Previews()
             "[TS:previewProps] armed=%u paired=%u flashes=%u\n",armedViews,pairedViews,flashes);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }
+    if (propViews[0] || propViews[1] || propViews[2]) {
+        char line[96];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:stageProps] idle=%u action=%u exit=%u\n",propViews[0],propViews[1],propViews[2]);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
+    for (auto *mesh:props) if (mesh) MmFreeContiguousMemory(mesh);
     for (auto *gun:guns) if (gun) MmFreeContiguousMemory(gun);
     if (stage) MmFreeContiguousMemory(stage);
     for (auto &m:models) if (m.mesh) MmFreeContiguousMemory(m.mesh);
@@ -91,7 +138,15 @@ bool Previews::load(const unsigned *ids,unsigned count)
     for (unsigned i=0;i<stage->drawCount;++i)
         if (stage->draws()[i].shader!=Shader::Lit || stage->draws()[i].layer) return false;
     unsigned bytes=8192,n=0,held=0;
-    uint16_t clips[64*3];
+    uint16_t clips[64*3+9*3];
+    auto loadProp=[&](Mesh *&mesh,const char *name) {
+        MeshLocation entry{};
+        if (!archive.find(name,0,entry) || !entry.size || entry.size>(6u<<20)-bytes) return false;
+        const unsigned size=(entry.size+4095)&~4095u;
+        bytes+=size;
+        mesh=static_cast<Mesh *>(MmAllocateContiguousMemoryEx(size,0,0x03ffafffu,4096,PAGE_READWRITE));
+        return mesh && archive.load(entry,mesh,size,false) && Geometry::linkDraws(*mesh) && art.select(*mesh);
+    };
     for (unsigned i=0;i<count;++i) {
         const unsigned id=ids[i];
         if (id>=80) return false;
@@ -114,27 +169,31 @@ bool Previews::load(const unsigned *ids,unsigned count)
         if (gun && !guns[gun]) {
             char name[48];
             std::snprintf(name,sizeof name,"ob/chrgun%u/chrgun%u.raw",gun,gun);
-            MeshLocation entry{};
-            if (!archive.find(name,0,entry) || !entry.size || entry.size>(6u<<20)-bytes) return false;
-            const unsigned size=(entry.size+4095)&~4095u;
-            bytes+=size;
             auto &mesh=guns[gun];
-            mesh=static_cast<Mesh *>(MmAllocateContiguousMemoryEx(size,0,0x03ffafffu,4096,PAGE_READWRITE));
-            if (!mesh || !archive.load(entry,mesh,size,false) || mesh->partCount!=2 ||
-                !Geometry::linkDraws(*mesh) || !art.select(*mesh)) return false;
+            if (!loadProp(mesh,name) || mesh->partCount!=2) return false;
             for (unsigned j=0;j<mesh->drawCount;++j) {
                 const auto &d=mesh->draws()[j];
                 if (d.layer>1 || d.part!=d.layer || d.shader!=(d.layer ? Shader::Plain : Shader::Lit))
                     return false;
             }
         }
+        const unsigned slot=accessory(m.clips[1]);
+        if (slot && !props[slot]) {
+            auto &mesh=props[slot];
+            if (!loadProp(mesh,accessories[slot].name)) return false;
+            for (unsigned j=0;j<mesh->drawCount;++j)
+                if (mesh->draws()[j].shader!=Shader::Lit || mesh->draws()[j].layer) return false;
+        }
         if (!m.clips[2]) ++held;
         for (auto clip:m.clips) if (clip) clips[n++]=clip;
     }
+    const unsigned actors=n;
+    for (unsigned i=1;i<10;++i) if (props[i])
+        for (auto clip:accessories[i].tracks) if (clip) clips[n++]=clip;
     if (!motion.select(clips,n,5u<<20) || !art.loadAfterFence(4u<<20)) return false;
     for (unsigned i=0;i<n;++i) {
         const auto *clip=motion.get(clips[i]);
-        if (!clip || clip->bones<18 || !(clip->duration()>0)) return false;
+        if (!clip || (i<actors ? clip->bones<18 : clip->bones!=1) || !(clip->duration()>0)) return false;
     }
     char line[112];
     int length=std::snprintf(line,sizeof line,"[TS:preview] models=%u mesh=%u textures=%u motion=%u noEnd=%u\n",
@@ -195,7 +254,10 @@ bool Previews::draw(Commands &out,const Menu &menu)
         }
         MotionPose pose{};
         pose.current={clip,previewTime(elapsed,clip->duration(),m.loops&(1u<<phase)),m.scale};
-        pose.consumeTravel=true;
+        // These clips were authored in stage coordinates. Removing X/Z
+        // movement breaks the relative position of the hands and props.
+        const unsigned slot=accessory(m.clips[1]);
+        pose.consumeTravel=!slot;
         const float age=(menu.ticks-seat.changed)/60.f;
         const float angle=age<.3f ? (.3f-age)*3.f : 0.f;
         const float c=std::cos(angle),s=std::sin(angle);
@@ -242,6 +304,23 @@ bool Previews::draw(Commands &out,const Menu &menu)
                     ++flashes;
                 }
             }
+        }
+        if (visibleProp(slot,phase,pose.current.seconds)) {
+            Joint object{};
+            if (slot==7) {
+                // The set piece stays on the floor at depth 1.9, relative
+                // to selectChar's 2.3 depth in the local -Z camera.
+                object.world=floor.world;
+                object.world.rows[3].z=.4f;
+            } else {
+                const auto *track=motion.get(accessories[slot].tracks[phase]);
+                const float when=std::min(pose.current.seconds,track->duration());
+                if (!track->rigid(when,m.scale,pose.base,object.world)) return false;
+            }
+            carriedLighting(object,directions);
+            if (!out.reserve(Geometry::modelWords(true)) ||
+                !Geometry::setModel(out,object,&colors,nullptr) || !draw(*props[slot],0)) return false;
+            ++propViews[phase];
         }
         if (!draw(*m.mesh,1)) return false;
     }

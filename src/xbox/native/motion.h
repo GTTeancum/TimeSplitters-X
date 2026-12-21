@@ -16,6 +16,7 @@ struct MotionClip {
     float duration() const { return timeline()[keys-1]; }
     bool valid(unsigned bytes) const;
     Float4 root(float seconds) const;
+    bool rigid(float seconds,float scale,const Matrix &base,Matrix &world) const;
     void sample(float seconds, BoneSample *out) const;
 };
 

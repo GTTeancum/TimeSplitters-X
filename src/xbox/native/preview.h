@@ -16,6 +16,8 @@ class Previews {
     } seats[4];
     Mesh *stage=nullptr;
     Mesh *guns[23]{};
+    Mesh *props[10]{};
+    unsigned propViews[3]{};
     unsigned armedViews=0,pairedViews=0,flashes=0;
     Textures art;
     MotionBank motion;
