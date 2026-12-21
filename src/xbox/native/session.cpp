@@ -130,7 +130,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         look[i]={};
         resetMovement(i);
     }
-    constexpr uint16_t pickupCues[]{213,214,140,222,133,134,135,183,184,185,223,224,225,226,227,
+    constexpr uint16_t pickupCues[]{207,208,209,210,213,214,140,222,133,134,135,183,184,185,223,224,225,226,227,
                                     228,229,230,231,232,233,171,172,187,137};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
@@ -188,6 +188,18 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     for (unsigned i=0;i<scene.count;++i) cues[total++]=scene.sources[i].cue;
     stage("samples");
     if (!audio.preload(cues.get(),sound.effects>0 ? total : 0,sound.budget)) return false;
+    stage("dialogue");
+    {
+        static_assert(sizeof(lines)==3840);
+        std::unique_ptr<std::FILE,decltype(&std::fclose)> file(
+            std::fopen("D:\\levels\\voices.xvc","rb"),&std::fclose);
+        uint32_t magic=0;
+        if (!file || std::fread(&magic,4,1,file.get())!=1 || magic!=0x31435658 ||
+            std::fread(lines,1,sizeof lines,file.get())!=sizeof lines ||
+            std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+    }
+    lastPain=0;
+    if (sound.effects>0 && !audio.openDialogue()) return false;
     char selection[96];
     const int length=std::snprintf(selection,sizeof selection,
         "[TS:assets] foregroundMask=%08x npcOnlyMask=%08x\n",
@@ -384,6 +396,10 @@ void Session::closeSegment()
             int(v.position.x*100),int(v.position.y*100),int(v.position.z*100));
         if (size>0 && unsigned(size)<sizeof line) xboxLogWrite(line,unsigned(size));
     }
+    const int dialogueBytes=std::snprintf(line,sizeof line,
+        "[TS:dialogue] queued=%u played=%u late=%u dropped=%u errors=%u\n",
+        a.linesQueued,a.linesPlayed,a.linesLate,a.linesDropped,a.lineReadErrors);
+    if (dialogueBytes>0 && unsigned(dialogueBytes)<sizeof line) xboxLogWrite(line,unsigned(dialogueBytes));
     const int mixer=std::snprintf(line,sizeof line,
         "[TS:audio] services=%u avgServiceUs=%u peakServiceUs=%u statusChecks=%u retries=%u "
         "fullPoolChecks=%u musicReturns=%u peakReadUs=%u firstDryPacket=%u pcmPeaks=%u,%u\n",
@@ -608,6 +624,7 @@ FrameTime Session::step()
     }
     time.level += time.elapsed;
     if (!paused) {
+        audio.advanceDialogue(time.level,gain,match.local());
         if (match.advanceDoors(time.elapsed)) effect(45);
         match.advanceVehicles();
         match.environment().graph().advanceLights(random);
@@ -651,6 +668,26 @@ FrameTime Session::step()
 void Session::effect(unsigned cue)
 {
     if (gain>0 && !audio.event(cue,gain,match.local(),nullptr)) ++counters.missedCues;
+}
+
+static constexpr bool lineDue(bool fatal,uint32_t now,uint32_t previous)
+{
+    return fatal || now-previous>60;
+}
+static_assert(!lineDue(false,80,20) && lineDue(false,81,20) && lineDue(true,20,20));
+
+void Session::damageSound(unsigned character,bool fatal,int kind,Point position)
+{
+    if (kind==1) effectAt(207+(random.next()&3),position);
+    if (character>=80 || !lineDue(fatal,time.level,lastPain)) return;
+    lastPain=time.level;
+    const auto &set=lines[character];
+    const auto *list=fatal ? set.death : set.pain;
+    unsigned count=0;
+    while (count<(fatal ? 6u : 18u) && list[count]) ++count;
+    if (!count) return;
+    const unsigned cue=list[random.next()%count];
+    if (gain>0) audio.queueLine(cue,position,time.level);
 }
 
 void Session::effectAt(unsigned cue,Point position)

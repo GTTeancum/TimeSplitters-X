@@ -99,7 +99,8 @@ struct Hit {
     int animationClass = 0;
     unsigned part = 0;
     bool blast = false, fromBehind = false;
-    Point direction{};
+    Point direction{},contact{};
+    bool hasContact=false;
 };
 
 struct HandRecoil {

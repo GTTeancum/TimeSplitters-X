@@ -213,7 +213,7 @@ bool Roster::advanceThrown(Flight &f,const SegmentHit *obstruction)
         }
     } else {
         if (target<count) {
-            damage(target,{f.source,f.power,int(f.kind),region,false,false,f.velocity});
+            damage(target,{f.source,f.power,int(f.kind),region,false,false,f.velocity,end,true});
             ++actions.contacts;
         }
         const auto n=hit.normal;

@@ -889,11 +889,27 @@ def selection_previews(image, roster, target):
             preview.write(struct.pack("<6H", character, idle, action, end, voice, loops))
 
 
+def damage_voices(image, target):
+    # propDamage uses two zero-terminated lists, independent of the
+    # selection voice at +0x30. Preserve repeated IDs and their weights.
+    with (target / "voices.xvc").open("xb") as out:
+        out.write(b"XVC1")
+        for character in range(80):
+            profile, = image.read("I", 0x3650e4+44*character)
+            for offset, capacity in ((0, 18), (36, 6)):
+                ids = image.read(f"{capacity}H", profile+offset)
+                n = ids.index(0) if 0 in ids else capacity
+                if any(cue >= 1215 for cue in ids[:n]):
+                    raise ValueError("Invalid damage voice")
+                out.write(struct.pack(f"<{capacity}H", *(ids[:n]+(0,)*(capacity-n))))
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
     hud_fonts(image, target / "hud.xhf")
+    damage_voices(image, target)
     # The front-end scene has its own music entry and twenty overlapping
     # logo tracks. Keep the user's animation data in the converted set.
     scene, tune = image.read("II", 0x333920+24*32+4)

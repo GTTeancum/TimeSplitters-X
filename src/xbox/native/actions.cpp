@@ -1110,7 +1110,7 @@ bool Roster::advanceFlight(Flight &f)
             constexpr float cap[]{0.1f,0.2f,0.4f};
             power = std::min(power,cap[rules.difficulty]);
         }
-        damage(target,{f.source,power,int(f.kind),region,false,rear,d});
+        damage(target,{f.source,power,int(f.kind),region,false,rear,d,contactPoint,true});
         return false;
     }
     if (target!=~0u) {

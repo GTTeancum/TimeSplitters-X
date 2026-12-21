@@ -8,4 +8,5 @@ void setRunPhase(const char *phase,unsigned frame);
 int guardTitle(int (*entry)());
 using MusicEntry=unsigned long (__stdcall *)(void *);
 unsigned long guardMusic(MusicEntry entry,void *context);
+unsigned long guardDialogue(MusicEntry entry,void *context);
 }

@@ -15,6 +15,7 @@ struct AudioStats {
     unsigned packets, starved, streamErrors, firstDryPacket, peakLeft, peakRight;
     unsigned completions, worstReadUs, statusChecks, retries, pressureChecks;
     unsigned services, peakServiceUs;
+    unsigned linesQueued,linesPlayed,linesLate,linesDropped,lineReadErrors;
     unsigned events, duplicates, positioned, panned, beyondRange;
     unsigned loops, loopUpdates, loopSilent, loopErrors;
     uint64_t eventCycles, peakEventCycles;
@@ -24,6 +25,7 @@ struct AudioStats {
 class Audio {
     struct Mixer;
     std::unique_ptr<Mixer> mixer;
+    uint32_t playSample(unsigned cue,SoundLevel level,unsigned priority,unsigned char *samples);
     SoundLevel spatial(float gain,const LocalPlayers &players,const Point &source,
                        float range,bool ambient);
 public:
@@ -34,6 +36,9 @@ public:
     // Scene changes stop all effects. Budget covers aligned PCM storage.
     bool preload(const uint16_t *cues, unsigned count, unsigned budget);
     using Handle = uint32_t;
+    bool openDialogue();
+    void queueLine(unsigned cue,Point position,uint32_t tick);
+    void advanceDialogue(uint32_t tick,float gain,const LocalPlayers &players);
     void beginFrame();
     bool event(unsigned cue,float gain,const LocalPlayers &players,const Point *source);
     // A tracked position must live until the scene's next preload.

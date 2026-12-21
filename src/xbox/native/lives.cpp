@@ -65,7 +65,9 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     const float absorbed = std::min(inv.armour,amount);
     inv.armour -= absorbed;
     float remaining = amount-absorbed;
+    const Point soundAt=hit.hasContact ? hit.contact : a.feet;
     if (remaining<=0) {
+        session.damageSound(a.settings.character,false,hit.animationClass,soundAt);
         ++a.absorbedHits;
         return true;
     }
@@ -74,6 +76,7 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     if (victim<local)
         a.painTicks=std::min(600u,a.painTicks+unsigned(600*std::min(remaining,1.f)));
     inv.health = std::max(0.f,inv.health-remaining);
+    session.damageSound(a.settings.character,!inv.health,hit.animationClass,soundAt);
     if (!inv.health) fall(victim,hit);
     return true;
 }

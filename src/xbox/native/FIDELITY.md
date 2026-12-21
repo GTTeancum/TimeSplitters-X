@@ -2155,3 +2155,24 @@ dispatch, fade constants and particle definition. The pickupFX log counts
 groups and submitted quads. Confirm collection during the fade, sound
 position, portal visibility, other model opacity, slot pressure, random
 sequence and performance at both resolutions in play.
+
+## Build 130 - damage and death audio
+
+Reconvert levels for voices.xvc. The installer preserves the weighted pain
+and death lists for all 80 characters. Accepted damage includes fully
+absorbed hits. Punches also select an immediate impact from 207 through 210.
+Direct contacts use their collision point. Other hits use the victim's feet.
+The shared pain timer requires more than 60 ticks. Fatal hits bypass the
+timer and both paths request playback 20 unpaused ticks later.
+
+The 794 distinct voice clips total 28,661,192 PCM bytes. A worker reads
+only selected clips into ten slots shared by pending and active lines
+(about 873 KB plus a 32 KiB stack, outside the scene preload budget).
+The dialogue log counts queued, played, late, dropped and failed reads.
+Offline checks matched all 80 lists against the original, checked sample
+payloads and timing constants and found the diagnostics in the manual XBE.
+
+Verify cold reads, slot pressure, voice stealing, delay, pause, positioning,
+random sequence, mix and frame cost on target at both resolutions. Check
+direct deaths outside the damage path separately. Hit reaction animation
+and the conditional cue 217 branch still need review.

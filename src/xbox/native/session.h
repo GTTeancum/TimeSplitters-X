@@ -62,6 +62,9 @@ class Session {
     struct LookStats { unsigned aimEntries, sightTicks, manualTicks, returnTicks; } look[4]{};
     unsigned frozen = 0;
     Random random;
+    struct VoiceSet { uint16_t pain[18],death[6]; };
+    VoiceSet lines[80]{};
+    uint32_t lastPain=0;
     SessionStats counters{};
     FrameTime time{};
     uint32_t lastBlank = 0;
@@ -113,6 +116,7 @@ public:
     void setPersonalMenus(unsigned mask);
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue);
+    void damageSound(unsigned character,bool fatal,int kind,Point position);
     void effectAt(unsigned cue,Point position);
     void assistSight(unsigned slot,float x,float y) {
         // Replace the stick contribution to this tick's smoothing exactly once.

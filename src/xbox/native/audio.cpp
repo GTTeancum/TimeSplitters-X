@@ -76,6 +76,60 @@ struct Voice {
     }
 };
 
+// Delayed character cues have a 20-tick lead. Keep the sample alive
+// until its DirectSound handle retires, including across a pause.
+struct Dialogue {
+    static constexpr unsigned maxSamples=43568;
+    enum State : unsigned { Idle, Requested, Ready, Failed, Playing };
+    struct Slot {
+        std::atomic<unsigned> state{Idle};
+        unsigned cue,offset,count,handle;
+        uint32_t due;
+        Point position;
+        unsigned char bytes[2*maxSamples+127];
+        unsigned char *samples() {
+            return reinterpret_cast<unsigned char *>((uintptr_t(bytes)+127)&~uintptr_t(127));
+        }
+    } slots[10];
+    HANDLE wake=nullptr,worker=nullptr;
+    std::atomic<bool> stopping{false};
+    std::FILE *file=nullptr;
+    ~Dialogue()
+    {
+        if (worker) {
+            stopping.store(true);
+            SetEvent(wake);
+            WaitForSingleObject(worker,INFINITE);
+            CloseHandle(worker);
+        }
+        if (wake) CloseHandle(wake);
+        if (file) std::fclose(file);
+    }
+    static DWORD WINAPI feed(LPVOID context)
+    {
+        auto &d=*static_cast<Dialogue *>(context);
+        while (WaitForSingleObject(d.wake,INFINITE)==WAIT_OBJECT_0) {
+            for (auto &s:d.slots) {
+                if (d.stopping.load()) return 0;
+                if (s.state.load()!=Requested) continue;
+                const bool ok=!std::fseek(d.file,s.offset,SEEK_SET) &&
+                    std::fread(s.samples(),2,s.count,d.file)==s.count;
+                s.state.store(ok ? Ready : Failed);
+            }
+        }
+        return 1;
+    }
+    static DWORD WINAPI guardedFeed(LPVOID context) { return guardDialogue(feed,context); }
+    bool start()
+    {
+        file=std::fopen("D:\\effects.xsb","rb");
+        wake=CreateEventA(nullptr,FALSE,FALSE,nullptr);
+        if (!file || !wake) return false;
+        worker=CreateThread(nullptr,32768,guardedFeed,this,0,nullptr);
+        return worker!=nullptr;
+    }
+};
+
 struct Music {
     std::FILE *file = nullptr;
     Stream *stream = nullptr;
@@ -222,6 +276,7 @@ struct Audio::Mixer {
     unsigned char *data[CueCount]{};
     std::unique_ptr<unsigned char[]> storage;
     std::unique_ptr<Music> song;
+    std::unique_ptr<Dialogue> dialogue;
     Voice voices[VoiceCount], menu;
     struct Acting {
         Voice voice;
@@ -272,6 +327,7 @@ struct Audio::Mixer {
         menu.release();
         for (auto &a:acting) a.clear();
         for (auto &v : voices) v.release();
+        dialogue.reset();
         std::memset(data,0,sizeof data);
         storage.reset();
         stats.active = stats.sampleBytes = 0;
@@ -406,6 +462,59 @@ bool Audio::preload(const uint16_t *ids, unsigned count, unsigned budget)
     return true;
 }
 
+bool Audio::openDialogue()
+{
+    if (!mixer || mixer->dialogue) return false;
+    std::unique_ptr<Dialogue> d(new(std::nothrow) Dialogue);
+    if (!d || !d->start()) return false;
+    mixer->dialogue=std::move(d);
+    return true;
+}
+
+void Audio::queueLine(unsigned cue,Point position,uint32_t tick)
+{
+    if (!mixer || !mixer->dialogue) return;
+    auto &m=*mixer;
+    if (cue>=CueCount || m.table[cue].samples>Dialogue::maxSamples || m.table[cue].loop!=NoLoop) {
+        ++m.stats.missing;
+        return;
+    }
+    for (auto &s:m.dialogue->slots) if (s.state.load()==Dialogue::Idle) {
+        s.cue=cue;
+        s.offset=m.table[cue].offset;
+        s.count=m.table[cue].samples;
+        s.position=position;
+        s.due=tick+20;
+        s.state.store(Dialogue::Requested);
+        SetEvent(m.dialogue->wake);
+        ++m.stats.linesQueued;
+        return;
+    }
+    ++m.stats.linesDropped;
+}
+
+void Audio::advanceDialogue(uint32_t tick,float gain,const LocalPlayers &players)
+{
+    if (!mixer || !mixer->dialogue || mixer->paused) return;
+    auto &m=*mixer;
+    for (auto &s:m.dialogue->slots) {
+        const unsigned state=s.state.load();
+        if (state==Dialogue::Playing) {
+            if (!m.lookup(s.handle)) s.state.store(Dialogue::Idle);
+        } else if (state==Dialogue::Failed) {
+            ++m.stats.lineReadErrors;
+            s.state.store(Dialogue::Idle);
+        } else if (state==Dialogue::Ready && int32_t(tick-s.due)>=0) {
+            if (tick!=s.due) ++m.stats.linesLate;
+            const auto level=spatial(gain,players,s.position,50,false);
+            s.handle=playSample(s.cue,level,1,s.samples());
+            if (s.handle) ++m.stats.linesPlayed;
+            else ++m.stats.linesDropped;
+            s.state.store(s.handle ? Dialogue::Playing : Dialogue::Idle);
+        }
+    }
+}
+
 void Audio::beginFrame()
 {
     if (!mixer || !mixer->distinct) return;
@@ -521,6 +630,12 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     if (!mixer) return 0;
     auto &m = *mixer;
     if (cue>=CueCount || !m.data[cue]) { ++m.stats.missing; return 0; }
+    return playSample(cue,level,priority,m.data[cue]);
+}
+
+Audio::Handle Audio::playSample(unsigned cue,SoundLevel level,unsigned priority,unsigned char *samples)
+{
+    auto &m=*mixer;
     if (m.paused) return 0;
     if (m.stats.active == VoiceCount) {
         // Reclaim any completed voice before priority-based stealing, even
@@ -545,7 +660,7 @@ Audio::Handle Audio::play(unsigned cue, SoundLevel level, unsigned priority)
     best->cue = &c;
     best->frequency=0;
     auto &b = best->buffer;
-    if (IDirectSoundBuffer_SetBufferData(b,m.data[cue],c.samples*2)<0 ||
+    if (IDirectSoundBuffer_SetBufferData(b,samples,c.samples*2)<0 ||
         (c.loop!=NoLoop && IDirectSoundBuffer_SetLoopRegion(b,c.loop*2,(c.samples-c.loop)*2)<0) ||
         !best->apply(level) || IDirectSoundBuffer_SetCurrentPosition(b,0)<0 ||
         IDirectSoundBuffer_Play(b,0,0,c.loop!=NoLoop)<0) {

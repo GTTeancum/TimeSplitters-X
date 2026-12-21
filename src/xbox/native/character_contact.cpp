@@ -252,7 +252,7 @@ void Roster::swipePlayer(unsigned slot)
             if (victim>=count) hitBase(victim-count,.4f);
             else {
                 const bool rear=std::cos((actors[victim].yaw-a.yaw)*.01745329252f)>.5f;
-                if (damage(victim,{slot,rear ? .8f : .5f,1,region,false,rear}))
+                if (damage(victim,{slot,rear ? .8f : .5f,1,region,false,rear,{},impact,true}))
                     ++actions.punchHits;
             }
         }
@@ -287,8 +287,9 @@ void Roster::swipeZombie(unsigned slot)
         }
         if (victim<local) {
             const Point p=actors[victim].feet;
+            const Point contact{origin.x+nearest*delta.x,origin.y+nearest*delta.y,origin.z+nearest*delta.z};
             if (!session.game().environment().collision().blocked(origin,{p.x,p.y+1,p.z},56) &&
-                damage(victim,{slot,.3f,1,region})) {
+                damage(victim,{slot,.3f,1,region,false,false,{},contact,true})) {
                 z.connected=true;
                 ++stand.swipeHits;
             }

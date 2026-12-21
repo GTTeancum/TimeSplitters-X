@@ -120,6 +120,12 @@ unsigned long guardMusic(MusicEntry entry,void *context)
     __except (fault(GetExceptionInformation(),"music")) { return 1; }
 }
 
+unsigned long guardDialogue(MusicEntry entry,void *context)
+{
+    __try { return entry(context); }
+    __except (fault(GetExceptionInformation(),"dialogue")) { return 1; }
+}
+
 bool writeRunLog(const char *data,unsigned length)
 {
     if (journal==INVALID_HANDLE_VALUE) return false;
