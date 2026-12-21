@@ -52,6 +52,9 @@ struct MotionPose {
     Matrix base;
     bool consumeTravel = false;
     MotionLayer strike{};
+    // Remaining 60 Hz steps including the current display step.
+    static constexpr unsigned reactionLength=18;
+    unsigned reactionTicks=0;
     bool evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const;
 };
 }

@@ -20,6 +20,10 @@ bool Roster::damage(unsigned victim, const Hit &hit)
         session.effectAt(217,a.feet);
         return false;
     }
+    if (hit.animationClass<8) {
+        a.pose.reactionTicks=MotionPose::reactionLength;
+        ++actions.reactions;
+    }
     auto &inv = equipment(victim);
     ++a.hits;
     // propDamage records direct contacts before armor absorbs the hit.

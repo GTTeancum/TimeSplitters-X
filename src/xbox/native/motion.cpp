@@ -31,6 +31,29 @@ BoneSample interpolate(const BoneSample &a, const BoneSample &b, float t)
             slerp(a.rotation,b.rotation,t)};
 }
 
+// animHitReactUpdate subtracts a tick before generating both local Z
+// rotations. The second joint reverses direction, then eases out cubically.
+constexpr float reactionAngle(unsigned channel,float seconds)
+{
+    if (channel==2) return .34906587f*(seconds/.30f);
+    if (seconds>.18f) return .29670599f*(2*((seconds-.18f)/.12f)-1);
+    const float t=seconds/.18f;
+    return -.29670599f*t*t*t;
+}
+static_assert(reactionAngle(2,.30f)>.349f && reactionAngle(11,.30f)>.296f &&
+              reactionAngle(11,.18f)<-.296f && reactionAngle(11,.09f)<-.037f &&
+              reactionAngle(11,0)==0);
+
+void rotateLocalZ(Matrix &joint,float angle)
+{
+    // Rotating the two basis rows before evaluating the children preserves
+    // the pivot and passes the rotation down the rig, including attachments.
+    const float s=std::sin(angle),c=std::cos(angle);
+    const auto x=joint.rows[0],y=joint.rows[1];
+    joint.rows[0]={c*x.x+s*y.x,c*x.y+s*y.y,c*x.z+s*y.z,0};
+    joint.rows[1]={c*y.x-s*x.x,c*y.y-s*x.y,c*y.z-s*x.z,0};
+}
+
 Matrix transform(const BoneSample &s, const Matrix &parent)
 {
     const auto q = s.rotation;
@@ -196,7 +219,10 @@ bool MotionPose::evaluate(const Mesh &mesh, Joint *dst, unsigned capacity) const
             s=scaled(upper[r.channel],strike.scale);
         if (consumeTravel && !r.channel && r.parent<0) s.x = s.z = 0;
         const auto &parent = r.parent<0 ? base : dst[rig[r.parent].output].world;
-        dst[r.output].world = transform(s,parent);
+        auto &world=dst[r.output].world;
+        world=transform(s,parent);
+        if (reactionTicks>1 && (r.channel==2 || r.channel==11))
+            rotateLocalZ(world,reactionAngle(r.channel,(reactionTicks-1)/60.f));
         assigned[r.output] = true;
     }
     return true;

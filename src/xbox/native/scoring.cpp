@@ -176,7 +176,9 @@ void Roster::fall(unsigned victim, const Hit &hit)
             clip = 576+rng.next()%3;
     }
     a.deathClip = clip+(clip!=471 && a.clipOffset ? 21 : 0);
+    const unsigned reaction=a.pose.reactionTicks;
     a.pose = {};
+    a.pose.reactionTicks=reaction;
     a.pose.current = {bank.get(a.deathClip),0,a.scale};
     equipment(victim).health = 0;
     session.removeBody(victim);

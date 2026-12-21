@@ -284,7 +284,7 @@ struct ActionStats {
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
     unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
-    unsigned candidates, samples, reused, parts, triangles, contacts;
+    unsigned candidates, samples, reused, parts, triangles, contacts, reactions;
     unsigned contactBlocks, contactPoints;
     unsigned bursts, rebounds, pulses, affected, obstructed;
     unsigned flightPlacements, flightCrossings;

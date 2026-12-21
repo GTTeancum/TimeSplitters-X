@@ -2195,3 +2195,22 @@ the 14,784 sample payload and the linked log field. Verify first and last
 protected frames, team mapping, unteamed appearances, weapon lighting,
 audio, score attribution and four-player frame times in play. The
 separate animHitReact write of 0.3 at prop offset 0xC8 needs tracing.
+
+## Build 132 - character hit reaction
+
+propDamage starts animHitReact for accepted damage classes below 8,
+before armour absorption. The shared motion pose now rotates channels
+2 and 11 around local Z after blending and before evaluating children.
+The 18-tick reaction uses a 20 degree linear decay and a 17 degree
+reversal with a cubic tail. Repeat hits restart the timer. Death retains
+the overlay and respawn clears it. Collision samples taken before a hit
+are refreshed in place for display after the last simulation step.
+The contacts log counts hitReactions.
+
+Offline checks matched the binding jump table and both channels against
+all 66 articulated character models and their converted rigs. The single
+joint chr80 model has no matching channels. Checks compared both curves
+with the original constants over 18 ticks. Verify direction, same-frame
+timing, attached weapons, repeat hits, lethal transitions, collision and
+cost at both resolutions in play. The new timer advances with unpaused
+simulation even when a character is outside all views.

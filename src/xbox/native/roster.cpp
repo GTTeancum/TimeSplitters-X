@@ -496,8 +496,8 @@ void Roster::report() const
         "[TS:punch] swings=%u hits=%u\n",actions.punches,actions.punchHits);
     if (melee>0 && unsigned(melee)<sizeof line) xboxLogWrite(line,unsigned(melee));
     const int traces = std::snprintf(line,sizeof line,
-        "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u\n",
-        actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts);
+        "[TS:contacts] candidates=%u sampled=%u reused=%u parts=%u triangles=%u hits=%u hitReactions=%u\n",
+        actions.candidates,actions.samples,actions.reused,actions.parts,actions.triangles,actions.contacts,actions.reactions);
     if (traces>0 && unsigned(traces)<sizeof line) xboxLogWrite(line,unsigned(traces));
     const int topology=std::snprintf(line,sizeof line,
         "[TS:contactGeometry] blocks=%u posedPoints=%u corners=%u\n",
@@ -827,6 +827,10 @@ static_assert(checkMuzzlePulses());
 bool Roster::simulateTick()
 {
     if (time.elapsed) {
+        for (unsigned i=0;i<count;++i) {
+            auto &ticks=actors[i].pose.reactionTicks;
+            ticks-=std::min(ticks,unsigned(time.elapsed));
+        }
         effects.advance(time.elapsed);
         advanceSpawns();
         for (unsigned i=0;i<local;++i) {
@@ -944,9 +948,10 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         const auto *mesh=a.contactMesh;
         if (a.active && a.pose.strike.clip && !contactPose(i)) return false;
         if (!a.sampled || !a.active) orient(i);
-        // A lethal contact replaced the sampled pose. Reuse its joint slots
-        // for the initial death frame only if this tick reaches the display.
-        if (a.sampled && !a.active && a.deathClip &&
+        // An impact can change a pose already sampled for collision.
+        // Refresh its reserved joints once, after all contacts for this tick.
+        if (a.sampled && ((!a.active && a.deathClip) ||
+                          (time.elapsed && a.pose.reactionTicks==MotionPose::reactionLength)) &&
             !a.pose.evaluate(*mesh,a.sampled,mesh->jointCount)) return false;
         const unsigned mask=!a.active && !a.deathClip ? 0 : i<local ? 15u^(1u<<i) : 15u;
         Instance instance{mesh,{},nullptr,nullptr,{},mesh->jointCount,uint8_t(mask),&a.pose};
