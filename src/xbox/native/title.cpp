@@ -803,6 +803,28 @@ struct CharacterSelection {
     }
 };
 
+// Item IDs follow the six selectable records at 0x354ff0.
+static constexpr unsigned stepGameType(unsigned row,bool up,bool challenge,bool credits)
+{
+    do row=(row+(up ? 5 : 1))%6;
+    while ((row==2 && !challenge) || (row==3 && !credits));
+    return row;
+}
+static_assert([] {
+    for (unsigned flags=0;flags<4;++flags) {
+        unsigned row=0,seen=0;
+        do {
+            if (seen&(1u<<row)) return false;
+            seen|=1u<<row;
+            const unsigned next=stepGameType(row,false,flags&1,flags&2);
+            if (stepGameType(next,true,flags&1,flags&2)!=row) return false;
+            row=next;
+        } while (row);
+        if (seen!=(0x33u|(flags<<2))) return false;
+    }
+    return true;
+}());
+
 struct AVMenu {
     unsigned row=0;
 
@@ -1054,7 +1076,9 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     RuleEditor rules{};
     LifetimeView history{};
     enum Page { Count, SignIn, Type, Setup, Characters, Bots, Weapons, Options, Statistics, AudioVideo, Goodies, Update, ViewCredits, Cheats, Maps };
-    std::unique_ptr<MapMaker> maker;
+    std::unique_ptr<MapMaker> maker,parkedMap;
+    // The last level slot is the MapMaker entry even before a file is loaded.
+    bool mapSlot=bool(game.custom);
     std::unique_ptr<Credits> credits;
     unsigned creditsOpened=0;
     unsigned reward=game.pending.next(),since=0;
@@ -1087,6 +1111,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         if (!menu.title) menu.opening=false;
         menu.calibrating=false;
         menu.seats=menu.available=menu.rows=0;
+        menu.layout=Menu::List;
         menu.brief=nullptr;
         menu.selector=-1;
         menu.previous=menu.next=false;
@@ -1137,6 +1162,15 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         const auto savedRow=menu.row;
         const bool reconnectPanel=page!=Count && (!connected || reconnecting);
         if (page==Count) {
+            // A new set of seats cannot inherit an interrupted editor
+            // or a layout from the previous sign-on.
+            if (mapSlot || parkedMap || maker) {
+                maker.reset();
+                parkedMap.reset();
+                game.custom.reset();
+                mapSlot=false;
+                arenaRow=0;
+            }
             // nplayers_pageTick owns the title. The pad confirming the
             // count owns the first seat, including non-contiguous ports.
             reconnecting=false;
@@ -1367,7 +1401,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     continue;
                 }
             } else if (!maker->update(key)) {
-                page=maker->selecting ? Setup : Type;
+                page=Setup;
+                logStage("MapMaker return to Arcade");
                 maker.reset();
                 continue;
             }
@@ -1377,33 +1412,21 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             const bool creditsOpen=game.story.playable({0,5,0,0,0,{}});
             const bool challengeOpen=game.story.challengeUnlocked(0);
             if (key&(Up|Down)) {
-                do choice=(choice+((key&Up)?6:1))%7;
-                while ((choice==2 && !challengeOpen) || (choice==4 && !creditsOpen));
+                choice=stepGameType(choice,key&Up,challengeOpen,creditsOpen);
                 error=nullptr;
             }
             if (back) {
                 game.profiles.reset();
                 page=SignIn;
+                continue;
             } else if (key&A) {
-                if (choice==3) {
-                    maker.reset(new(std::nothrow) MapMaker);
-                    if (maker && maker->open()) {
-                        page=Maps;
-                        error=nullptr;
-                    } else {
-                        maker.reset();
-                        error="Map load failed";
-                        logStage("MapMaker catalog failed");
-                    }
-                    continue;
-                }
-                if (choice==6) {
+                if (choice==5) {
                     avMenu={};
                     page=AudioVideo;
                     error=nullptr;
                     continue;
                 }
-                if (choice==4) {
+                if (choice==3) {
                     if (!credits) {
                         credits.reset(new(std::nothrow) Credits);
                         if (!credits || !credits->load()) {
@@ -1424,7 +1447,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     logStage("credits start");
                     continue;
                 }
-                if (choice==5) {
+                if (choice==4) {
                     history={};
                     page=Statistics;
                     error=nullptr;
@@ -1450,16 +1473,12 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     logStage("game type confirmed");
                 }
             }
-            menu.row=choice-(!challengeOpen && choice>2)-(!creditsOpen && choice>4);
-            menu.rows=2;
-            std::snprintf(label[0],48,"STORY");
-            std::snprintf(label[1],48,"ARCADE");
-            if (challengeOpen) std::snprintf(label[menu.rows++],48,"CHALLENGE");
-            std::snprintf(label[menu.rows++],48,"MapMaker");
-            if (creditsOpen) std::snprintf(label[menu.rows++],48,"View Credits");
-            std::snprintf(label[menu.rows++],48,"View Statistics");
-            std::snprintf(label[menu.rows++],48,"Audio / Video Options");
-            if (error) std::snprintf(label[menu.rows++],48,"%s",error);
+            menu.layout=Menu::GameType;
+            menu.players=game.players;
+            menu.challengeOpen=challengeOpen;
+            menu.creditsOpen=creditsOpen;
+            menu.row=choice;
+            std::snprintf(label[0],48,"%s",error ? error : "");
             if (page==Setup) {
                 menu.row=game.mode>6 ? 1 : 0;
                 continue;
@@ -1540,54 +1559,73 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 page=Type;
                 choice=1;
                 game.custom.reset();
+                parkedMap.reset();
+                mapSlot=false;
                 error=nullptr;
                 continue;
             }
-            if (key&White) {
-                maker.reset(new(std::nothrow) MapMaker);
-                if (maker && maker->open()) {
-                    if (game.custom && !maker->load(game.custom->selected))
-                        maker->notice="Previous map unavailable";
-                    maker->selecting=true;
-                    page=Maps;
-                    continue;
-                }
-                maker.reset();
-                error="Map load failed";
-            } else if (key&(Left|Right)) {
-                const auto previous=game.map;
-                game.custom.reset();
-                if (!game.cycleMap(key&Left ? -1 : 1,game.map)) return false;
-                if (previous!=game.map) error=nullptr;
+            if (key&(Left|Right)) {
+                // arcade_pageTick wraps over 18 arenas and level 100.
+                // Keep the loaded map when browsing the built-in arenas.
+                unsigned index=mapSlot ? game.count : game.map;
+                if (mapSlot) parkedMap.swap(game.custom);
+                do index=(index+(key&Left ? game.count : 1))%(game.count+1);
+                while (index!=game.count && (!game.available(index) ||
+                       !(game.maps[index].modes&(game.players>2 ? 31u : 63u))));
+                mapSlot=index==game.count;
+                if (mapSlot) {
+                    game.custom.swap(parkedMap);
+                    logStage("Arcade MapMaker slot");
+                } else game.map=index;
+                error=nullptr;
+                arenaRow=0;
             }
             unsigned modes[6];
-            const unsigned size=game.arcadeModes(modes);
-            if (!size) return false;
-            if (arenaRow>=size) arenaRow=size-1;
-            if (key&(Up|Down)) arenaRow=(arenaRow+(key&Up ? size-1 : 1))%size;
+            const unsigned size=mapSlot && !game.custom ? 0 : game.arcadeModes(modes);
+            const unsigned rows=size+(mapSlot ? 2 : 0);
+            if (!rows) return false;
+            if (arenaRow>=rows) arenaRow=rows-1;
+            if (key&(Up|Down)) arenaRow=(arenaRow+(key&Up ? rows-1 : 1))%rows;
             else if ((key&A) && !(key&(Left|Right))) {
-                game.mode=modes[arenaRow];
-                error=nullptr;
-                rules={0,bool(game.story.weapons().armed)};
-                page=Options;
-                char report[112];
-                const int n=std::snprintf(report,sizeof report,
-                    "[TS:arcade] level=%u mode=%u players=%u choices=%u\n",
-                    game.arena().number,game.mode,game.players,size);
-                if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
-                continue;
+                if (arenaRow>=size) {
+                    maker.reset(new(std::nothrow) MapMaker);
+                    if (maker && maker->open()) {
+                        if (game.custom && !maker->load(game.custom->selected))
+                            maker->notice="Previous map unavailable";
+                        maker->selecting=arenaRow==size;
+                        logStage(maker->selecting ? "Arcade Load Map" : "Arcade Edit/Create New Map");
+                        page=Maps;
+                        error=nullptr;
+                        continue;
+                    }
+                    maker.reset();
+                    error="Map load failed";
+                } else {
+                    game.mode=modes[arenaRow];
+                    error=nullptr;
+                    rules={0,bool(game.story.weapons().armed)};
+                    page=Options;
+                    char report[112];
+                    const int n=std::snprintf(report,sizeof report,
+                        "[TS:arcade] level=%u mode=%u players=%u choices=%u\n",
+                        game.arena().number,game.mode,game.players,size);
+                    if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
+                    continue;
+                }
             }
-            menu.row=arenaRow+1;
-            menu.rows=size+2;
-            menu.selector=0;
+            menu.layout=Menu::Arcade;
+            menu.row=arenaRow;
+            menu.modes=size;
+            menu.mapActions=rows-size;
+            menu.rows=rows+1;
             menu.previous=menu.next=true;
-            std::snprintf(label[0],48,"%s",game.arena().name);
+            std::snprintf(label[0],48,"%s",mapSlot && !game.custom ? "MapMaker" : game.arena().name);
             for (unsigned i=0;i<size;++i) std::snprintf(label[i+1],48,"%s",game.modeName(modes[i]));
-            std::snprintf(label[size+1],48,"%s",error ? error :
-                std::strcmp(notice,"Start Game") ? notice : "A Select    White Load Map    Y Back");
+            std::snprintf(label[9],48,"%s",error ? error :
+                std::strcmp(notice,"Start Game") ? notice : "");
         }
         if (page==Setup && game.mode!=8 && !reconnectPanel &&
-            (game.availableCheats()&Arcade::supported) && menu.rows<10 && menu.rows) {
+            (game.availableCheats()&Arcade::supported) && menu.rows<(menu.layout==Menu::Arcade ? 9u : 10u) && menu.rows) {
             std::snprintf(label[menu.rows++],48,"X Cheats Menu%s",game.activeCheats() ? "    ON" : "");
         }
         if (menu.heading!=lastHeading) {
@@ -2383,9 +2421,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-96-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-97-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-96-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-97-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

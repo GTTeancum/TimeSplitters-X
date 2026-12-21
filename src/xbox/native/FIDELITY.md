@@ -1459,3 +1459,27 @@ with both guns restricted. Verify actual button edges, HUD cutover,
 delivery, linked mines, and switching during reload on all four pads.
 Input counts are diagnostic only. Original StatsAdd 60 persistence
 has not been established. Bot carrying still needs separate review.
+
+## Build 97 game type and Arcade navigation
+
+The previous front end inserted MapMaker between Challenge and Credits
+and put map loading behind White on every arena. The table at 0x354ff0
+and gametype_pageTick instead define six actions. Their coordinates,
+conditional rows and the vertical shift when Challenge is locked now
+drive a dedicated page. Player-count restrictions dim Story and
+Challenge. The original Back hint uses the Xbox Y label here.
+
+arcade_pageTick cycles the 18 arenas and level 100 (0x354aa0).
+The last entry offers Load Map... and Edit/Create New Map... below any
+modes available for the loaded map. Both paths return to Arcade.
+Browsing away retains the loaded layout during setup. Selecting a map
+does not start gameplay. An edited file must be loaded again to replace
+the current selection. The Arcade log records entry into each route.
+
+The Xbox compiler checked both navigation directions with all four
+Challenge and Credits combinations. Offline comparisons covered the
+six rows, labels, MapMaker slot, action names and glyph heights.
+Still check visual alignment, disabled appearance, menu sounds,
+transitions, profile changes, loading after editing and cancellation
+with real input. The original front-end effects and page transitions
+are not fully reproduced. This supersedes the earlier MapMaker routes.

@@ -947,6 +947,37 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             }
             if (!m.available) b.text(0,"Connect Controller",320,156,1);
         }
+    } else if (m.layout==Menu::GameType) {
+        // gametype_pageTick shifts the first pair when Challenge is locked.
+        // Coordinates are in the original 640 x 224 front-end canvas.
+        auto item=[&](unsigned id,const char *name,int y,bool enabled=true) {
+            const int x=id<3 ? 256 : 320;
+            if (m.row==id) highlight(x,y,256,id<3 ? 18 : 11);
+            b.text(id<3 ? 0 : 1,name,x,y,1);
+            if (!enabled) b.rect(x-112,y,224,18,0x48000000,0x48000000);
+        };
+        item(0,"STORY",m.challengeOpen ? 40 : 50,m.players<=2);
+        item(1,"ARCADE",m.challengeOpen ? 60 : 70);
+        if (m.challengeOpen) item(2,"CHALLENGE",80,m.players==1);
+        if (m.creditsOpen) item(3,"View Credits",130);
+        item(4,"View Statistics",141);
+        item(5,"Audio / Video Options",152);
+        b.text(1,"Y Back",320,174,1);
+        if (m.labels[0][0]) b.text(1,m.labels[0],320,193,1);
+    } else if (m.layout==Menu::Arcade) {
+        selectors(64);
+        b.text(0,m.labels[0],320,66,1);
+        const unsigned count=m.modes+m.mapActions;
+        for (unsigned i=0;i<count;++i) {
+            const int y=95+11*i+(m.modes && i>=m.modes ? 9 : 0);
+            if (i==m.row) highlight(320,y,320,11);
+            const auto text=i<m.modes ? m.labels[1+i] :
+                            i==m.modes ? "Load Map..." : "Edit/Create New Map...";
+            b.text(1,text,320,y,1);
+        }
+        b.text(1,"Y Back",112,184,1);
+        if (m.rows>count+1) b.text(1,m.labels[count+1],400,184,1);
+        if (m.labels[9][0]) b.text(1,m.labels[9],320,198,1);
     } else if (m.brief) {
         highlight(320,38,320,18);
         selectors(38);
