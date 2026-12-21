@@ -2662,3 +2662,25 @@ sign-on input, undo, cancellation, slot replacement, reload and Arcade
 navigation on the console. The manual Xbox build compiled with keyboard
 and buffer boundary checks. Offline checks covered ten converted headers
 and 5,632 modeled text layouts. No launch or performance result.
+
+## Build 154 - Menu stick response and custom weapon motion
+
+frontControlsTick reads joyGetAxis, then compares against half travel.
+All four original input records have a quarter-range centre zone. The
+menu previously compared raw samples directly. Apply the same rescaling
+as gameplay before the half-travel check. The Xbox reconnect rule still
+requires centring within a quarter of raw travel. Digital edges, repeat
+timing and the physical reset chord are unchanged.
+
+playerTick samples sight turn at 0x281444 and normal turn at 0x28197c.
+During hip fire, horizontal weapon motion uses the former while camera
+yaw uses the latter. Retain normal vertical look and the independent
+manual sight response. The look log counts ticks with distinct horizontal
+bindings and differing stick values outside manual aim. Tracking can
+still override weapon motion.
+
+The manual build checked all 256 normalized samples, digital combinations
+and the four horizontal stick assignments at compile time. Offline checks
+matched the controller records, menu thresholds, turn sources and gains.
+Verify menu repeat, reconnect, custom layouts, hip fire, tracking, IGR
+and manual aim with real controllers. No launch or performance result.

@@ -480,8 +480,8 @@ void Session::closeSegment()
         if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));
         const auto &stats=look[i];
         const int aim=std::snprintf(line,sizeof line,
-            "[TS:look] slot=%u aimEntries=%u sightTicks=%u manualStateTicks=%u returningStateTicks=%u idleCrouchTicks=%u movingCrouchTicks=%u\n",
-            i,stats.aimEntries,stats.sightTicks,stats.manualTicks,stats.returnTicks,stats.idleCrouch,stats.movingCrouch);
+            "[TS:look] slot=%u aimEntries=%u sightTicks=%u splitTurnTicks=%u manualStateTicks=%u returningStateTicks=%u idleCrouchTicks=%u movingCrouchTicks=%u\n",
+            i,stats.aimEntries,stats.sightTicks,stats.splitTurnTicks,stats.manualTicks,stats.returnTicks,stats.idleCrouch,stats.movingCrouch);
         if (aim>0 && unsigned(aim)<sizeof line) xboxLogWrite(line,unsigned(aim));
         look[i]={};
         const int bytes = std::snprintf(line,sizeof line,
@@ -648,6 +648,8 @@ FrameTime Session::step()
             auto &stats=look[i];
             stats.aimEntries+=!aiming && movement[i].aiming;
             stats.sightTicks+=movement[i].aiming;
+            stats.splitTurnTicks+=!movement[i].aiming && profiles[i].normal.yaw!=profiles[i].sight.yaw &&
+                                  stickAxis(pad.lx)!=stickAxis(pad.rx);
             stats.idleCrouch+=movement[i].idleCrouch;
             stats.movingCrouch+=movement[i].crouching && !movement[i].idleCrouch;
             stats.manualTicks+=movement[i].lookahead==Movement::Lookahead::Manual;

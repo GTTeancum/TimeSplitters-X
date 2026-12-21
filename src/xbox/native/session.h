@@ -59,7 +59,7 @@ class Session {
     unsigned pursuitCapacity = 0;
     unsigned waypointFrame = 0, waypointSlot = 0;
     unsigned disconnected[4]{};
-    struct LookStats { unsigned aimEntries, sightTicks, manualTicks, returnTicks, idleCrouch, movingCrouch; } look[4]{};
+    struct LookStats { unsigned aimEntries, sightTicks, splitTurnTicks, manualTicks, returnTicks, idleCrouch, movingCrouch; } look[4]{};
     unsigned frozen = 0;
     Random random;
     struct VoiceSet { uint16_t pain[18],death[6]; };

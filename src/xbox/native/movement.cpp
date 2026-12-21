@@ -5,19 +5,45 @@
 namespace tsx {
 namespace {
 constexpr float radius = Body::radius, height = Body::height, step = 1.01f;
-constexpr float axis(float v, float zone = 0.25f)
+constexpr float readStick(const Pad &pad,StickAxis id)
 {
-    if (v>zone) return (v-zone)/(1-zone);
-    if (v<-zone) return (v+zone)/(1-zone);
+    switch (id) {
+        case StickAxis::LeftX: return pad.lx;
+        case StickAxis::LeftY: return pad.ly;
+        case StickAxis::RightX: return pad.rx;
+        case StickAxis::RightY: return pad.ry;
+    }
     return 0;
 }
+
+// playerTick samples the sight turn axis at 0x281444 before selecting
+// the normal camera turn at 0x28197c. The former drives horizontal
+// weapon motion at 0x281e18 and 0x281e54 when no target is tracked.
+constexpr float hipSightX(const Pad &pad,const ControlProfile &controls)
+{
+    return stickAxis(readStick(pad,controls.sight.yaw))*.33f;
+}
+static_assert([] {
+    ControlProfile profile{};
+    Pad pad{};
+    pad.lx=-1; pad.rx=1;
+    for (auto turn:{StickAxis::LeftX,StickAxis::RightX})
+        for (auto sight:{StickAxis::LeftX,StickAxis::RightX}) {
+            profile.normal.yaw=turn;
+            profile.sight.yaw=sight;
+            if (hipSightX(pad,profile)!=(sight==StickAxis::LeftX ? -.33f : .33f)) return false;
+        }
+    pad.rx=.25f;
+    return !hipSightX(pad,profile);
+}());
+
 // playerTick checks both filtered movement axes before acceleration.
 constexpr float stanceHeight(bool crouch,bool idle)
 {
     return !crouch ? 1.7f : idle ? .9f : 1.3f;
 }
 static_assert(stanceHeight(true,true)==.9f && stanceHeight(true,false)==1.3f &&
-              stanceHeight(false,true)==1.7f && axis(.25f)==0 && axis(-.26f)<0);
+              stanceHeight(false,true)==1.7f && stickAxis(.25f)==0 && stickAxis(-.26f)<0);
 static_assert(Movement::approachEye(1.7f,.9f,1)>1.59f &&
               Movement::approachEye(1.7f,.9f,1)<1.60f);
 float approach(float value, float target, float amount)
@@ -205,28 +231,19 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
     }
     view.advanceZoom(ticks);
     const auto &layout=aiming ? controls.sight : controls.normal;
-    auto read=[&](StickAxis id) {
-        switch (id) {
-            case StickAxis::LeftX: return pad.lx;
-            case StickAxis::LeftY: return pad.ly;
-            case StickAxis::RightX: return pad.rx;
-            case StickAxis::RightY: return pad.ry;
-        }
-        return 0.f;
-    };
-    const float moveX=read(layout.strafe),moveY=read(layout.forward);
-    const float lookX=read(layout.yaw),lookY=read(layout.pitch)*(controls.invert ? -1.f : 1.f);
+    const float moveX=readStick(pad,layout.strafe),moveY=readStick(pad,layout.forward);
+    const float lookX=readStick(pad,layout.yaw),lookY=readStick(pad,layout.pitch)*(controls.invert ? -1.f : 1.f);
     const float speed = crouching ? 0.75f : 1.f;
-    const float run=axis(moveY),side=axis(moveX);
+    const float run=stickAxis(moveY),side=stickAxis(moveX);
     const float target = run*speed;
     idleCrouch=crouching && !run && !side;
-    float yaw = -axis(lookX), pitch = axis(axis(lookY),0.5f);
-    float crossX = -yaw*0.33f, crossY = -axis(lookY)*0.33f;
+    float yaw = -stickAxis(lookX), pitch = stickAxis(stickAxis(lookY),0.5f);
+    float crossX = hipSightX(pad,controls), crossY = -stickAxis(lookY)*0.33f;
     if (aiming) {
         crossX = lookX*std::abs(lookX);
         crossY = -lookY*std::abs(lookY);
-        yaw = -axis(crossX,0.5f);
-        pitch = -axis(crossY,0.5f);
+        yaw = -stickAxis(crossX,0.5f);
+        pitch = -stickAxis(crossY,0.5f);
     }
     desiredX=crossX;
     desiredY=crossY;

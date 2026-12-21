@@ -53,6 +53,22 @@ constexpr bool menuDirectionCheck()
 }
 static_assert(menuDirectionCheck());
 
+static_assert([] {
+    // Exercise all quantized samples on each axis. Digital navigation
+    // must still work while the stick is inside the filtered zone.
+    for (int raw=-128;raw<=127;++raw) {
+        MenuInput horizontal{},vertical{};
+        Pad p{};
+        p.attached=true;
+        p.lx=p.ly=float(raw)/(raw<0 ? 128 : 127);
+        const unsigned expected=raw>79 ? Up|Right : raw<-80 ? Down|Left : 0;
+        if (horizontal.read(p,0)!=expected) return false;
+        p.held=Down;
+        if (vertical.read(p,0)!=(expected|Down)) return false;
+    }
+    return true;
+}());
+
 constexpr bool menuHandoff(unsigned confirm,unsigned other)
 {
     Pad pad{};

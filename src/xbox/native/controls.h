@@ -21,7 +21,15 @@ struct Pad {
         pressed&=~mask;
     }
 };
-// frontControlsTick treats a half-deflected stick as a held direction.
+// joyFixVal scales the part beyond the centre zone back to full travel.
+// Manual sight temporarily uses the unfiltered sample instead.
+constexpr float stickAxis(float v,float zone=.25f)
+{
+    if (v>zone) return (v-zone)/(1-zone);
+    if (v<-zone) return (v+zone)/(1-zone);
+    return 0;
+}
+// frontControlsTick tests the filtered left stick against half travel.
 // Keep navigation repeat independent of the gameplay button edges.
 struct MenuInput {
     unsigned next[4]{}, active=0;
@@ -42,10 +50,11 @@ struct MenuInput {
             return pad.attached ? buttons : 0;
         }
         unsigned directions=pad.held&arrows;
-        if (pad.ly>.5f) directions|=Up;
-        if (pad.ly<-.5f) directions|=Down;
-        if (pad.lx<-.5f) directions|=Left;
-        if (pad.lx>.5f) directions|=Right;
+        const float x=stickAxis(pad.lx), y=stickAxis(pad.ly);
+        if (y>.5f) directions|=Up;
+        if (y<-.5f) directions|=Down;
+        if (x<-.5f) directions|=Left;
+        if (x>.5f) directions|=Right;
         unsigned result=buttons;
         for (unsigned i=0;i<4;++i) {
             const unsigned bit=Up<<i;
