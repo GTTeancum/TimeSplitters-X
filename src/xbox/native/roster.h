@@ -364,13 +364,27 @@ struct RoundStats {
     unsigned life=0, bestLife=0, bestThree=0, spree=0, bestSpree=0;
     unsigned recent[20]{};
     void killed(unsigned tick);
-    void lost() { life=spree=0; }
+    // StatsKillMade records only completed lives. Keep the current
+    // interval separate from the kill streak for this life.
+    unsigned aliveTicks=0, shortest=~0u, longest=0;
+    constexpr void lost() {
+        if (aliveTicks<shortest) shortest=aliveTicks;
+        if (aliveTicks>longest) longest=aliveTicks;
+        aliveTicks=life=spree=0;
+    }
     float accuracy() const { return fired ? float(connected)/fired : 0; }
 };
 
 struct PlayerStats {
     unsigned held[33]{}, earned[2]{}, glass=0;
     unsigned heads=0, punchedOff=0, dispatched=0;
+    unsigned cyclePresses=0, aimedKills=0, creditedKills=0, crouchTicks=0;
+    constexpr bool dodger(unsigned ticks) const {
+        return ticks && float(crouchTicks)/ticks*15.f>=1;
+    }
+    constexpr bool marksman() const {
+        return aimedKills>4 && creditedKills && float(aimedKills)/creditedKills>.3f;
+    }
     float forwardMetres=0,backMetres=0,sideMetres=0,airSeconds=0;
     constexpr void travel(float forward,float strafe,bool airborne) {
         if (forward>0) forwardMetres+=forward*(8.f/60);

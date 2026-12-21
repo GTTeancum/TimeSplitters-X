@@ -66,6 +66,33 @@ static_assert([] {
            !frantic(4.99f,4) && frantic(5,4);
 }());
 
+constexpr unsigned innings(unsigned entrants,bool shortest,unsigned longest)
+{
+    if (entrants<4) return 0;
+    return (shortest ? 1u<<12 : 0u) | (longest>25*60 ? 3u<<13 : 0u);
+}
+static_assert(!innings(3,true,1501) && innings(4,true,1500)==0x1000 &&
+              innings(4,false,1501)==0x6000 && innings(5,true,1501)==0x7000);
+static_assert([] {
+    RoundStats s{};
+    if (s.shortest!=~0u || s.longest) return false;
+    s.aliveTicks=300;
+    s.lost();
+    s.aliveTicks=12;
+    s.lost();
+    if (s.shortest!=12 || s.longest!=300 || s.aliveTicks) return false;
+    PlayerStats p{};
+    p.crouchTicks=300;
+    if (p.dodger(0) || p.dodger(4501) || !p.dodger(4500)) return false;
+    p.aimedKills=p.creditedKills=4;
+    if (p.marksman()) return false;
+    p.aimedKills=6;
+    p.creditedKills=20;
+    if (p.marksman()) return false;
+    --p.creditedKills;
+    return p.marksman();
+}());
+
 constexpr unsigned pickupMedals(unsigned id,unsigned pickups,unsigned maximum,bool first,unsigned ticks)
 {
     // StatsCalcMedals only considers a missed pickup after a leader qualifies.
@@ -93,7 +120,8 @@ void Roster::assignAwards()
         "Maniac","Brain Surgeon","Fists of Fury","Glass Jaw",
         "Decapitator","Fists of Steel","Betrayer","Vandalism Award",
         "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?",
-        nullptr,"Sloth","Most Frantic","Backpeddler","Sidestepper","Ledgehopper"
+        nullptr,"Sloth","Most Frantic","Backpeddler","Sidestepper","Ledgehopper",
+        nullptr,nullptr,"Dodger"
     };
     const unsigned entrants=count;
     float sum=0;
@@ -124,6 +152,7 @@ void Roster::assignAwards()
         const auto &s=actors[j].stats;
         eligible[j]|=movementMedals(playerStats[j],s.metres,average,roundEndTick);
         if (frantic(s.metres,distance)) mark(j,22);
+        if (playerStats[j].dodger(roundEndTick)) mark(j,28);
         if (s.bestLife>=7) mark(j,3);
         if (s.bestThree>=4) mark(j,4);
         if (s.bestSpree>10) mark(j,5);
@@ -173,6 +202,30 @@ void Roster::assignAwards()
     unsigned carrier=0;
     for (unsigned j=1;j<entrants;++j)
         if (equipment(j).captures>=equipment(carrier).captures) carrier=j;
+    // Upper word uses the same indices as the saved awards bitset.
+    constexpr const char *upperNames[]={
+        "Weapons Expert","Porter","Bag Man",nullptr,nullptr,nullptr,nullptr,nullptr,
+        nullptr,nullptr,"Most Manic",nullptr,"Shortest Innings","Longest Innings",
+        "Survivor","Marksmanship Award"
+    };
+    unsigned upper[4]{};
+    unsigned expert=0,marksman=0;
+    for (unsigned j=1;j<local;++j) {
+        if (playerStats[j].cyclePresses>playerStats[expert].cyclePresses) expert=j;
+        if (playerStats[j].aimedKills>playerStats[marksman].aimedKills) marksman=j;
+    }
+    if (playerStats[expert].cyclePresses>=15) upper[expert]|=1u;
+    if (playerStats[marksman].marksman()) upper[marksman]|=1u<<15;
+    const unsigned shortest=leader([](const Character &a){return ~a.stats.shortest;},entrants);
+    const unsigned longest=leader([](const Character &a){return a.stats.longest;},entrants);
+    for (unsigned j=0;j<local;++j) {
+        upper[j]|=innings(entrants,j==shortest && actors[j].stats.shortest!=~0u,
+                         j==longest ? actors[j].stats.longest : 0);
+        if (rules.mode==2 && j==defender && actors[j].stats.secured>=4) upper[j]|=1u<<1;
+        if ((rules.mode==2 || rules.mode==5) && j==carrier && equipment(j).captures>=4)
+            upper[j]|=1u<<2;
+        if (eligible[j]&(1u<<22)) upper[j]|=1u<<10;
+    }
     bool taken[48]{};
     auto &random=session.sequence();
     for (unsigned slot=0;slot<3;++slot) {
@@ -189,12 +242,7 @@ void Roster::assignAwards()
             for (unsigned attempt=0;attempt<24;++attempt) {
                 const unsigned id=random.next()%48;
                 if (taken[id]) continue;
-                if (id==33 && rules.mode==2 && j==defender && actors[j].stats.secured>=4)
-                    awards[slot]="Porter";
-                else if (id==34 && (rules.mode==2 || rules.mode==5) &&
-                         j==carrier && equipment(j).captures>=4)
-                    awards[slot]="Bag Man";
-                else if (id==42 && (eligible[j]&(1u<<22))) awards[slot]="Most Manic";
+                if (id>=32 && (upper[j]&(1u<<(id-32)))) awards[slot]=upperNames[id-32];
                 else if (id<sizeof(names)/sizeof(*names) && (eligible[j]&(1u<<id)))
                     awards[slot]=names[id];
                 if (awards[slot]) {
@@ -209,6 +257,12 @@ void Roster::assignAwards()
         char line[320];
         const auto &awards=playerStats[j].awards;
         const auto &p=playerStats[j];
+        const auto &s=actors[j].stats;
+        const int records=std::snprintf(line,sizeof line,
+            "[TS:innings] player=%u upper=%x shortestTicks=%d longestTicks=%u cycles=%u aimed=%u credited=%u crouchTicks=%u\n",
+            j+1,upper[j],s.shortest==~0u ? -1 : int(s.shortest),s.longest,
+            p.cyclePresses,p.aimedKills,p.creditedKills,p.crouchTicks);
+        if (records>0 && unsigned(records)<sizeof line) xboxLogWrite(line,unsigned(records));
         const int travel=std::snprintf(line,sizeof line,
             "[TS:travel] player=%u metres=%u mean=%u franticMean=%u forward=%u back=%u side=%u airTicks=%u\n",
             j+1,unsigned(actors[j].stats.metres),unsigned(average),unsigned(distance),

@@ -2777,3 +2777,29 @@ base offset as the first store displacement. Checking the base setup
 and both relative displacements separately passed. Verify walking
 against walls, fall timing at ledges, bot paths, selection and saved
 awards in play. Other medals remain incomplete. No runtime timing.
+
+## Build 160 - Six more Arcade awards
+
+gunTick at 294748 and 294788 counts next and previous button edges.
+Weapons Expert requires the leading human to reach 15 presses. Dodger
+uses the crouch share of the match multiplied by 15 (281f44, 222ee8).
+StatsKillMade at 2210b4 records only lives ended by a death. At least
+four participants including bots are required for Shortest Innings,
+Longest Innings and Survivor. The latter two share the same leader
+with a completed life over 25 seconds. No death leaves the minimum
+unset. Use integer simulation ticks for life and crouch duration.
+
+propDamage at 272634 reads the killer's manual sight state on the
+lethal hit. Marksmanship checks the human with the most aimed kills
+against four and a 30 percent share, both strict. Count source credits
+before suicide and team filters, independently of scoreboard kills.
+Keep the existing 48-slot selection and two-word lifetime format.
+TS:innings records upper eligibility, life lengths, weapon cycles,
+aimed kills, credits and crouch ticks.
+
+Xbox compile-time checks covered duration, ratios and participant
+boundaries. Offline checks matched names, thresholds and minimum
+initialization. Verify tied scores, deaths and respawns, crouch, delayed
+explosions, selection and save/reload in play. Integer tick comparisons
+may differ from accumulated float seconds near exact thresholds.
+Outstanding award slots include 20, 26, 27, 29-31 and 35-41.

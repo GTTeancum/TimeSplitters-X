@@ -723,6 +723,7 @@ void Roster::animateLocals()
         const float dy=view.feet.y-a.feet.y;
         a.stats.metres+=std::sqrt(dx*dx+dy*dy+dz*dz);
         playerStats[i].travel(m.forward,m.strafe,m.falling);
+        if (m.crouching) playerStats[i].crouchTicks+=time.elapsed;
         cases.movement[i]={dx,dy,dz};
         a.feet = view.feet;
         a.yaw = view.yaw;
@@ -863,6 +864,8 @@ bool Roster::simulateTick()
 {
     if (time.elapsed) {
         for (unsigned i=0;i<count;++i) {
+            if (actors[i].active && !actors[i].spawnWait && objective.outcome==ObjectiveState::Playing)
+                actors[i].stats.aliveTicks+=time.elapsed;
             auto &ticks=actors[i].pose.reactionTicks;
             ticks-=std::min(ticks,unsigned(time.elapsed));
         }

@@ -600,6 +600,7 @@ bool Roster::canSelect(unsigned slot,unsigned choice)
 void Roster::cycleWeapon(unsigned slot,bool forward)
 {
     ++actions.cycleInputs;
+    ++playerStats[slot].cyclePresses;
     auto &inv=equipment(slot);
     const auto &map=session.game().map();
     const unsigned first=(rules.flags&32) && !rules.challenge && inv.reserve[3];

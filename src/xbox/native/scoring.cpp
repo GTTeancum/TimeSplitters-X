@@ -174,6 +174,13 @@ void Roster::fall(unsigned victim, const Hit &hit)
     a.stats.lost();
     if (source<count) standings.opponents.record(source,victim,local);
     if (source==victim) ++a.stats.suicides;
+    // StatsKillMade increments stat 0 before resolving suicides. The
+    // separate propDamage stat checks manual sight at lethal impact.
+    if (source<local) {
+        auto &p=playerStats[source];
+        ++p.creditedKills;
+        if (session.motion(source).aiming) ++p.aimedKills;
+    }
     if (source<count && victim>=local) {
         if (rules.mode==6 && source<local) actors[source].objectivePoints += 10;
         if (rules.mode==4 && victim==objective.escort) ++actors[source].objectivePoints;
