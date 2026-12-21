@@ -1537,3 +1537,21 @@ and wraparound. Offline checks covered the two action IDs, texture,
 panel bounds and ten zoom steps for each player count. Actual simultaneous
 input, keyboard overlap, save failures, reload, audio and presentation
 remain unverified. No console or emulator session ran.
+
+## Build 100 multiplayer pause readiness
+
+The pause initiator could resume while another player was changing a
+profile. In the original, ingamemenuPause (0x2129e0) marks the other
+seats waiting. main_pageTick (0x2122c0) and ingamemenuExit (0x212b50)
+toggle participation and ingamemenuCheckUnpause waits for all menus
+to close. The native session now resolves all seat changes together.
+Start or Back opens a waiting player's menu. Closing the last menu
+resumes gameplay. The reconnect overlay preserves participation.
+Timesplitters.log records the initiator, controller port and open seats.
+
+The manual Xbox build passed compile-time checks for idle, joining,
+cancel, nested input, last exit and simultaneous exit and join.
+Offline checks matched text IDs 422 and 1121, cue 222 and the compiled
+prompts. The original finished-player exemption, mode-specific tabs,
+live reconnects, simultaneous edits, presentation and audio still need
+verification. No console or emulator session ran.

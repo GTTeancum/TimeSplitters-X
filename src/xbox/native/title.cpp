@@ -1888,6 +1888,22 @@ struct Results {
     }
 };
 
+// Waiting players may join with Start or Back. Cancel only closes a
+// menu already open. An editor or confirmation owns its own input.
+constexpr unsigned pauseSeats(unsigned mask,unsigned seat,unsigned keys,bool nested)
+{
+    const unsigned bit=1u<<seat;
+    if (nested) return mask;
+    if (mask&bit) return keys&(StartButton|BackButton|Y|B) ? mask&~bit : mask;
+    return keys&(StartButton|BackButton) ? mask|bit : mask;
+}
+static_assert(pauseSeats(1,3,Y|A|Right,false)==1 &&
+              pauseSeats(1,3,BackButton,false)==9 &&
+              pauseSeats(9,3,StartButton,true)==9 &&
+              pauseSeats(9,0,Y,false)==8 &&
+              pauseSeats(8,3,StartButton,false)==0 &&
+              pauseSeats(pauseSeats(1,0,StartButton,false),2,StartButton,false)==4);
+
 struct PauseMenu {
     enum Tab { Statistics, Scores, Story, ChallengeInfo, Pause, Setup, EndGame, Count };
     struct Seat {
@@ -1899,8 +1915,17 @@ struct PauseMenu {
         bool editing=false, preferences=false, confirming=false, unsaved=false;
         SignOn::Editor editor{};
     } seats[4];
-    unsigned owner=0;
+    unsigned owner=0, browsing=0;
     bool active=false;
+
+    void report(const Arcade &game) const
+    {
+        char line[96];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:pause] initiator=%u port=%u browsingSeats=%x\n",
+            owner+1,game.ports[owner]+1,browsing);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    }
 
     static bool visible(Tab tab,unsigned mode)
     {
@@ -1919,9 +1944,15 @@ struct PauseMenu {
         auto line=[&](unsigned row,const char *text) {
             std::snprintf(p.lines[row],40,"%s",text);
         };
+        if (!(browsing&(1u<<i))) {
+            line(0,"Game Paused");
+            line(2,"Awaiting other players");
+            line(5,"Start   Menu");
+            return;
+        }
         constexpr const char *titles[]={"STATISTICS","SCORES","STORY","CHALLENGE","PAUSE","SETUP","END GAME"};
         std::snprintf(p.lines[0],40,"<  %s  >",titles[s.tab]);
-        line(5,i==owner ? "Start Resume" : "Game Paused");
+        line(5,game.players==1 ? "Start Resume" : "Start   Ready");
         switch (s.tab) {
         case Pause:
             std::snprintf(p.lines[2],40,"Player %u   %u:%02u",i+1,roster.levelTicks()/3600,
@@ -2037,26 +2068,39 @@ struct PauseMenu {
             for (unsigned i=0;i<game.players;++i) if (keys[i]&StartButton) {
                 owner=i;
                 active=true;
+                browsing=1u<<owner;
                 for (auto &seat:seats) seat=Seat{};
                 session.pause(true);
-                logStage("pause opened");
+                report(game);
                 break;
             }
             if (!active) return false;
         } else {
-            bool resume=false, move=false;
+            const unsigned before=browsing;
+            bool move=false;
             for (unsigned i=0;i<game.players;++i) {
                 const unsigned k=keys[i];
                 if (!k) continue;
                 auto &s=seats[i];
+                const unsigned bit=1u<<i;
+                const unsigned next=pauseSeats(browsing,i,k,s.confirming || s.editing);
+                if (next!=browsing) {
+                    browsing=next;
+                    if (next&bit) {
+                        s=Seat{};
+                        if (i!=owner) s.tab=game.mode==7 ? Story :
+                                            game.mode==8 ? ChallengeInfo : Scores;
+                    }
+                    continue;
+                }
+                if (!(browsing&bit)) continue;
                 const bool back=k&(BackButton|Y|B);
                 if (s.confirming) {
                     if (back || (k&StartButton)) { s.confirming=false; s.row=0; }
                     else if (k&(Left|Right|Up|Down)) { s.row^=1; move=true; }
                     else if (k&A) {
                         if (s.row) { logStage("end game confirmed"); return true; }
-                        s.confirming=false;
-                        s.tab=Pause;
+                        browsing&=~bit;
                     }
                 } else if (s.editing) {
                     const auto result=s.editor.input(k);
@@ -2067,11 +2111,6 @@ struct PauseMenu {
                     }
                     s.editing=result==SignOn::Editor::Editing;
                     move=s.editing || move;
-                } else if ((k&StartButton) && i==owner) {
-                    resume=true;
-                } else if (back) {
-                    if (s.tab==Pause && i==owner) resume=true;
-                    else s.tab=Pause;
                 } else if (s.tab==Setup && (k&(Up|Down))) {
                     s.preferences=!s.preferences;
                     move=true;
@@ -2091,13 +2130,17 @@ struct PauseMenu {
                     }
                 }
             }
-            if (resume) {
+            // Resolve all edges before resuming, including simultaneous
+            // joins and exits from different controllers.
+            if (before!=browsing) report(game);
+            if (!browsing) {
                 active=false;
                 session.pause(false);
                 logStage("pause resumed");
                 return false;
             }
-            if (move) session.menuSound(140);
+            if (before!=browsing) session.menuSound(222);
+            else if (move) session.menuSound(140);
         }
         for (unsigned i=0;i<game.players;++i) draw(game,roster,i);
         return false;
@@ -2456,9 +2499,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-99-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-100-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-99-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-100-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
