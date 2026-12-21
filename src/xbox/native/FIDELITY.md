@@ -3052,3 +3052,29 @@ The long-range grenade branch, exact post-facing limits, co-op target
 switches and reactions under interrupted sight remain incomplete or
 approximate. Verify cover height, the transition out of the crate pose,
 barrel clearance, repeated attacks and combined memory use on hardware.
+
+## Build 171 - Co-op sight checks and story sentry fire
+
+Previously, losing sight of a living player left a fixed guard locked
+on that player. checkCoopTarget (0x2cda28) allows a switch to the other
+active seat after a failed sight check. enemySnipe1, enemyWindow and
+enemyAmbushCrouch use this rule. Rotate through tracked characters,
+reserving one update in four as in aiTickBefore. Reuse the selected
+guard's sight query and do not treat the replacement as already seen.
+Keep hit, warning and death selections separate. Pursuing guards no
+longer use the stationary cover script.
+
+The ordinary story sentry waits 0.5 to 2.5 seconds initially, requests
+one right-hand attempt and waits 1 to 3 seconds after consumption.
+enemySnipe1 sets only the fire bit at 0x2ca870. Window and crouch
+roles retain their weapon bursts. The storyTarget log records co-op
+checks, switches and sentry requests independently.
+
+The ordinary XBE compiled. Compile-time cases cover both directions,
+a visible target, inactive partner and missing target. Offline checks
+confirmed weapons for 61 sentries, 45 crouching guards and nine window
+guards. No game ran. The native room collision ray and actor order
+approximate the original character sight test and scheduling. Verify
+occlusion, intervening characters, simultaneous cover changes, shot
+spacing and both player deaths. Last Stand uses separate spawn and
+objective rules and was outside this story change.

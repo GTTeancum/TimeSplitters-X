@@ -649,6 +649,9 @@ class Roster {
     bool drawPunch(Commands &out,const Camera &camera,unsigned slot);
     void swipeZombie(unsigned slot);
     unsigned aimPair=0;
+    unsigned coopCursor=0, coopPhase=0, coopObserver=~0u;
+    unsigned coopChecks=0, coopSwitches=0, sentryRequests=0;
+    void selectCoopObserver();
     bool aimPoint(unsigned slot,Point &point);
     void checkAimVisibility();
     bool assist(unsigned slot,Point direction,Point &target);

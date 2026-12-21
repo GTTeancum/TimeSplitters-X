@@ -402,6 +402,40 @@ static constexpr bool crateWindow(unsigned clip,float seconds)
 static_assert(!crateWindow(477,.7f) && crateWindow(477,2.f) && !crateWindow(477,2.6f) &&
               !crateWindow(478,.5f) && crateWindow(478,.6f) && !crateWindow(478,1.5f));
 
+// aiTickBefore reserves every fourth update for dormant characters.
+// Only the selected tracking guard may act on a failed sight check.
+// This consumes the normal story sight query, at most once per update.
+void Roster::selectCoopObserver()
+{
+    coopObserver=~0u;
+    coopPhase=(coopPhase+1)%4;
+    if (coopPhase==1) return;
+    for (unsigned i=local;i<count;++i) {
+        if (coopCursor<local || coopCursor>=count) coopCursor=local;
+        const auto slot=coopCursor++;
+        const auto &a=actors[slot];
+        if (!a.active || a.spawnWait || a.storyTarget>=local || !actors[a.storyTarget].active) continue;
+        coopObserver=slot;
+        return;
+    }
+}
+
+static constexpr bool fixedGuard(StoryPost::Role role)
+{
+    return role==StoryPost::Crouch || role==StoryPost::Window || role==StoryPost::Sentry;
+}
+static_assert(fixedGuard(StoryPost::Sentry) && fixedGuard(StoryPost::Window) &&
+              fixedGuard(StoryPost::Crouch) && !fixedGuard(StoryPost::WallLeft) &&
+              !fixedGuard(StoryPost::Patrol) && !fixedGuard(StoryPost::Pursue));
+
+static constexpr unsigned coopTarget(unsigned current,bool visible,bool partnerActive)
+{
+    return current<2 && !visible && partnerActive ? 1u-current : current;
+}
+static_assert(coopTarget(0,false,true)==1 && coopTarget(1,false,true)==0 &&
+              coopTarget(1,true,true)==1 && coopTarget(0,false,false)==0 &&
+              coopTarget(~0u,false,true)==~0u);
+
 void Roster::updateCover(unsigned slot,bool visible)
 {
     using Phase=Character::Cover;
@@ -421,6 +455,19 @@ void Roster::updateCover(unsigned slot,bool visible)
         a.coverDelay=delay;
         a.coverShots=0;
     };
+    // enemySnipe1 sets the fire request without loading a weapon burst.
+    // It waits for the right hand to consume the request before rearming.
+    if (a.settings.post.role==StoryPost::Sentry) {
+        a.coverDelay-=time.elapsed/60.f;
+        if (a.cover==Phase::Idle) enter(Phase::Ready,.5f+2*roll());
+        else if (a.cover==Phase::Ready && a.coverDelay<0) {
+            enter(Phase::Firing,0);
+            a.coverShots=1;
+            ++sentryRequests;
+        } else if (a.cover==Phase::Firing && !a.coverShots)
+            enter(Phase::Ready,1+2*roll());
+        return;
+    }
     if (!window && square<20) {
         enter(Phase::Pursue,0);
         return;
@@ -517,6 +564,9 @@ void Roster::storyDecision(unsigned slot)
     unsigned selected=~0u;
     float nearest=FLT_MAX;
     const bool tracking=a.storyTarget<local;
+    const bool guard=fixedGuard(post.role);
+    const bool checkPartner=local==2 && tracking && slot==coopObserver && guard &&
+                            a.cover!=Character::Cover::Pursue;
     const bool alerted=a.hits || tracking;
     bool byTrigger=false;
     const bool sleeping=!tracking && !a.alerted && !post.awake && !ambush &&
@@ -545,11 +595,22 @@ void Roster::storyDecision(unsigned slot)
             if (!inCone(dx*facingX+dz*facingZ,distance,sightCosine(post.character))) continue;
         }
         if (square>=nearest) continue;
-        if (!triggered && !(ambush && square<16.f) &&
+        if ((checkPartner || !triggered) && !(ambush && square<16.f) &&
             game.environment().collision().blocked(eye,player,56)) continue;
         nearest=square;
         selected=i;
         byTrigger=triggered;
+    }
+    // checkCoopTarget changes the tracked player once per failed check,
+    // even if both are hidden. Do not credit sight of the new player.
+    if (checkPartner) {
+        ++coopChecks;
+        const auto next=coopTarget(a.storyTarget,selected<local,actors[1u-a.storyTarget].active);
+        if (next!=a.storyTarget) {
+            a.storyTarget=next;
+            ++a.choices;
+            ++coopSwitches;
+        }
     }
     // awareOfTarget checks sight, then projectile noise, then proximity.
     if (sleeping && selected<local && !byTrigger) ++sawPlayer;
@@ -582,7 +643,6 @@ void Roster::storyDecision(unsigned slot)
         a.goal={};
         return;
     }
-    const bool guard=post.role==StoryPost::Window || post.role==StoryPost::Crouch;
     if (guard && a.storyTarget>=local) {
         a.cover=Character::Cover::Idle;
         a.coverShots=0;
@@ -597,7 +657,7 @@ void Roster::storyDecision(unsigned slot)
     }
     a.attacking=attacking;
     if (a.storyTarget<local) {
-        a.holdPost=post.role==StoryPost::Sentry || a.guarding() || nearest<4.f;
+        a.holdPost=a.guarding() || nearest<4.f;
         a.goal={Destination::Actor,a.storyTarget};
         return;
     }

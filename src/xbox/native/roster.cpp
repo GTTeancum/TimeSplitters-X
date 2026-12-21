@@ -294,6 +294,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     standings = {};
     actions = {};
     aimPair=0;
+    coopCursor=coopPhase=coopChecks=coopSwitches=sentryRequests=0;
+    coopObserver=~0u;
     foreground = {};
     cases = {};
     bursts.reset(new(std::nothrow) BurstTick[burstHistory]{});
@@ -472,8 +474,9 @@ void Roster::report() const
             "[TS:storyAlert] broadcasts=%u near=%u room=%u\n",warnings,heardNear,heardRoom);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         len=std::snprintf(line,sizeof line,
-            "[TS:storyTarget] carrier=%u nearest=%u redirects=%u attackCalls=%u\n",
-            carrierPicks,nearestPicks,retargets,attackCalls);
+            "[TS:storyTarget] carrier=%u nearest=%u redirects=%u attackCalls=%u "
+            "coopChecks=%u coopSwitches=%u sentryRequests=%u\n",
+            carrierPicks,nearestPicks,retargets,attackCalls,coopChecks,coopSwitches,sentryRequests);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         len=std::snprintf(line,sizeof line,
             "[TS:storyWake] sight=%u projectile=%u close=%u\n",sawPlayer,heardShot,sensedClose);
@@ -1039,6 +1042,7 @@ bool Roster::simulateTick()
         if (rules.mode==6 && objective.outcome==ObjectiveState::Playing && !advanceStand()) return false;
     }
     if (playing && objective.outcome==ObjectiveState::Playing) {
+        if (rules.mode==7 && local==2) selectCoopObserver();
         for (unsigned i=local; i<count; ++i) {
             if (actors[i].spawnWait) { ++waitTicks; continue; }
             decide(i);
