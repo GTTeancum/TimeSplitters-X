@@ -306,6 +306,8 @@ def check_install(stage):
                  "spaceways", "minidisc", "cyberbrain"):
         if textures.get(f"textures/misc/bag_{icon}.qpm".encode()) != (64, 64, 64, 64):
             raise ValueError(f"Missing or malformed objective icon {icon}")
+    if textures.get(b"textures/misc/mm_edge.qpm") != (24, 24, 32, 32):
+        raise ValueError("Invalid sign-on window border")
     for asset in ("font07", "font09", "logoglow", "logoback", "logo10", "logotop1",
                   "itckabelfont", "newsfont", "mm_cursor21", "mm_cursor22", "tunnel", "tunnel2", "tunnel3",
                   "logotop2", "clouds", "back1", "loading1b", "loading2b", "loading3b"):
@@ -750,7 +752,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-98-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-99-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

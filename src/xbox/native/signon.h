@@ -70,7 +70,7 @@ private:
     enum Page { List, Edit, Remove, Ready, Settings, Options };
     struct Seat {
         Page page=List;
-        unsigned index=0, key=0;
+        unsigned index=0, key=0, first=0;
         char name[31]{};
         bool lower=false;
         const char *error=nullptr;
@@ -87,6 +87,10 @@ private:
     std::unique_ptr<Snapshot> prior[16];
     unsigned prompts=0;
     bool writable=false, dirty=false;
+    unsigned dialog=0,opened=0;
+    bool dialogShown=false;
+    bool readBank();
+    bool freeToLeave(unsigned count) const;
     bool taken(unsigned index) const;
     bool save(unsigned approved=16);
     bool writeBank();
@@ -107,8 +111,8 @@ public:
     bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count);
     void load(bool mounted);
     void reset();
-    bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu);
-    void draw(Menu &menu,unsigned count) const;
+    bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu,unsigned &cue);
+    void draw(Menu &menu,unsigned count);
     ControlProfile controls(unsigned player) const;
 };
 }

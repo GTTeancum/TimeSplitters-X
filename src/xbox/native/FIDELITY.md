@@ -1510,3 +1510,30 @@ five nonempty menu samples. Still verify cursor return after sign-on,
 blocked choices, transitions, record alignment and audible timing.
 Sign-on zoom, split panels and exact per-page effects need further
 comparison. No runtime or current performance claim follows.
+
+## Build 99 sign-on list and shared dialogs
+
+signonplr_pageTick 0x23ebf4 checks the seat and every player's state
+before returning to the title. Only player one can leave the list and
+only while every seat is browsing or ready. A ready player can withdraw
+independently. The old code let anyone dismiss another player's editor.
+makesignonmenu and the headers at 0x355150 and 0x3563c0 supply ordering,
+unavailable names and the New Player and Load Sign Ons entries. The
+native list scrolls up to five rows solo and eight in split screen.
+Reserved names dim. Row spacing and panel placement still need review.
+
+Load Sign Ons checks the two Xbox hard disk banks again and imports a
+newer valid generation. The same storage is read automatically on boot.
+The Xbox adaptation keeps 16 slots and omits memory card selection.
+Reload requires all seats browsing and no unsaved edits. Delete and
+reload use soZoomStart and soZoomGfx geometry and the original mm_edge
+border. The initiating controller must confirm deletion after the
+question is submitted. A failed write restores the in-memory profile
+and its history. A reported flush failure can leave the new disk slot
+uncertain until restart. Timesplitters.log records the dialog outcomes.
+
+Compiler checks covered sparse, empty and full lists, scrolling bounds
+and wraparound. Offline checks covered the two action IDs, texture,
+panel bounds and ten zoom steps for each player count. Actual simultaneous
+input, keyboard overlap, save failures, reload, audio and presentation
+remain unverified. No console or emulator session ran.

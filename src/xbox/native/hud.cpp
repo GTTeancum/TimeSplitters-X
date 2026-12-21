@@ -914,6 +914,27 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const auto &p=m.panels[i];
             const int x=m.seats==1 ? 320 : (i%2 ? 480 : 160);
             const int y=m.seats<=2 ? 58 : (i<2 ? 2 : 114);
+            const auto &list=m.signOns[i];
+            if (list.rows) {
+                const int top=y+(108-int(list.rows)*11)/2;
+                b.rect(x-156,y-1,312,110,0x70102038,0x70000814);
+                b.text(1,p.lines[0],x,top-11,1);
+                for (unsigned j=0;j<list.rows;++j) {
+                    const int row=top+11*j;
+                    if (list.focus==j) highlight(x,row,144,11);
+                    b.text(1,list.names[j],x,row,1);
+                    if (list.disabled&(1u<<j)) b.rect(x-108,row,216,11,0x50000000,0x50000000);
+                }
+                const int bottom=top+11*list.rows;
+                if (list.rows<list.total) {
+                    const int h=11*list.rows;
+                    b.rect(x+134,top,3,h,0x40204060,0x40204060);
+                    b.rect(x+134,top+h*list.first/list.total,3,h*list.rows/list.total,
+                           0x7f7f7f7f,0x7f7f7f7f);
+                }
+                b.text(1,p.lines[5],x,bottom,1);
+                continue;
+            }
             b.rect(x-156,y,312,108,0x70102038,0x70000814);
             if (p.highlight>=0) highlight(x,y+2+17*p.highlight,152,16);
             for (int j=0;j<6;++j) {
@@ -934,6 +955,33 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                         b.text(1,actions[k],left+w/2,y+89,1);
                     }
                 } else if (p.lines[j][0]) b.text(p.key>=0 ? 1 : 0,p.lines[j],x,y+4+17*j,1);
+            }
+        }
+        if (m.zoomSeat) {
+            // soZoomStart and soZoomGfx use ten integer steps from the
+            // initiating viewport. zoomboxDraw uses the eight edge tiles.
+            const unsigned seat=m.zoomSeat-1;
+            const auto win=GameWindow::menu(seat,m.seats,false);
+            auto edge=[&](int from,int to) {
+                return m.zoomTick==10 ? to : from+(to-from)/10*int(m.zoomTick);
+            };
+            const int y=win.top-(seat>=2 ? 32 : 0);
+            const int left=edge(m.seats==1 ? 256 : win.left+40,80);
+            const int right=edge(m.seats==1 ? 383 : win.left+280,559);
+            const int top=edge(m.seats==1 ? 88 : y+14,56);
+            const int bottom=edge(m.seats==1 ? 135 : y+98,167);
+            b.rect(left,top,right-left,bottom-top,0x7f280000,0x7f280000);
+            const int xs[]={left-8,left,right,right+8},ys[]={top-4,top,bottom,bottom+4};
+            for (int j=0;j<3;++j) for (int i=0;i<3;++i) {
+                if (i==1 && j==1) continue;
+                b.rect(xs[i],ys[j],xs[i+1]-xs[i],ys[j+1]-ys[j],0x7f7f7f7f,0x7f7f7f7f,
+                       m.edge,i*.25f,j*.25f,(i+1)*.25f,(j+1)*.25f);
+            }
+            if (m.zoomTick==10 && !m.deleting) b.text(0,"Load Sign Ons...",320,104,1);
+            if (m.zoomTick==10 && m.deleting) {
+                b.text(0,"Are you sure you want to delete",320,75,1);
+                b.text(1,m.panels[seat].lines[3],320,102,1);
+                b.text(0,"A Yes    Y No",320,132,1);
             }
         }
     } else if (m.title) {

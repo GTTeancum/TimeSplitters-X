@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <nxdk/mount.h>
 #define NOMINMAX
 #include <windows.h>
 #include <xboxkrnl/xboxkrnl.h>
@@ -27,7 +28,38 @@ bool validCharacter(char c)
 {
     return c==' ' || std::strchr(keys[0],c) || std::strchr(keys[1],c);
 }
-constexpr unsigned create=16;
+constexpr unsigned create=16,reload=17;
+// makesignonmenu links the last name to New Player, then Load Sign Ons.
+constexpr unsigned moveIndex(unsigned index,bool up,unsigned occupied)
+{
+    do index=(index+(up ? 17 : 1))%18;
+    while (index<create && !(occupied&(1u<<index)));
+    return index;
+}
+constexpr unsigned firstVisible(unsigned first,unsigned focus,unsigned total,unsigned limit)
+{
+    if (total<=limit) return 0;
+    return std::min(total-limit,std::clamp(first,focus>=limit ? focus+1-limit : 0u,focus));
+}
+static_assert([] {
+    for (unsigned mask:{0u,1u,0x8421u,0xffffu}) {
+        unsigned id=create,seen=0;
+        do {
+            if (seen&(1u<<id)) return false;
+            seen|=1u<<id;
+            auto next=moveIndex(id,false,mask);
+            if (moveIndex(next,true,mask)!=id) return false;
+            id=next;
+        } while (id!=create);
+        if (seen!=(mask|0x30000)) return false;
+    }
+    for (unsigned limit:{5u,8u}) for (unsigned n=2;n<=18;++n)
+        for (unsigned pos=0;pos<n;++pos) for (unsigned first=0;first<18;++first) {
+            unsigned start=firstVisible(first,pos,n,limit);
+            if (start>pos || start+limit<=pos || start+std::min(n,limit)>n) return false;
+        }
+    return true;
+}());
 struct Binding { uint32_t button; const char *label; };
 constexpr Binding bindings[]={
     {Up,"Up"},{Down,"Down"},{Left,"Left"},{Right,"Right"},
@@ -56,8 +88,12 @@ uint32_t SignOn::Bank::digest() const
 
 void SignOn::load(bool mounted)
 {
-    if (!mounted) return;
-    bool found=false;
+    if (mounted) readBank();
+}
+
+bool SignOn::readBank()
+{
+    bool found=false,current=false;
     for (auto path:paths) {
         auto f=std::fopen(path,"rb");
         if (!f) continue;
@@ -185,6 +221,7 @@ void SignOn::load(bool mounted)
             if (name[30] || std::strncmp(name,prefix,15)) valid=false;
             for (char c:name) if (c && !validCharacter(c)) valid=false;
         }
+        if (valid && b.generation && b.generation>=bank.generation) current=true;
         if (valid && b.generation>bank.generation) {
             b.checksum=b.digest();
             bank=b;
@@ -192,6 +229,7 @@ void SignOn::load(bool mounted)
     }
     writable=!found || bank.generation;
     logStage(writable ? "sign on storage ready" : "invalid sign on storage preserved");
+    return current;
 }
 
 void SignOn::Snapshot::exchange(Bank &b,unsigned id)
@@ -286,7 +324,7 @@ void SignOn::reset()
         prior[i]->exchange(bank,i);
         prior[i].reset();
     }
-    prompts=0;
+    prompts=dialog=0;
     for (auto &s:seat) {
         s=Seat{};
         while (s.index<create && !bank.entries[s.index].base.name[0]) ++s.index;
@@ -309,15 +347,35 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
     if (s.page==Ready) return;
     if (s.page==Remove) {
         if (k&A) {
-            bank.entries[s.index]=Profile{};
-            std::memset(bank.names[s.index],0,sizeof bank.names[s.index]);
-            bank.handicaps[s.index]=3;
-            for (auto &stats:bank.history[s.index]) stats={};
-            for (auto &entry:bank.challenges[s.index]) entry={};
-            std::memset(bank.solo[s.index],0,sizeof bank.solo[s.index]);
-            std::memset(bank.coop[s.index],0,sizeof bank.coop[s.index]);
-            bank.legacyCoop&=~(1u<<s.index);
-            save();
+            // Keep the live slot intact if the bank write fails. A
+            // later preference save must not silently repeat a deletion.
+            const unsigned id=s.index;
+            const auto profile=bank.entries[id];
+            const auto handicap=bank.handicaps[id];
+            const auto legacy=bank.legacyCoop;
+            const bool wasDirty=dirty;
+            char name[31];
+            std::memcpy(name,bank.names[id],sizeof name);
+            Snapshot records{};
+            records.exchange(bank,id);
+            bank.entries[id]=Profile{};
+            bank.handicaps[id]=3;
+            bank.legacyCoop&=~(1u<<id);
+            std::memset(bank.names[id],0,sizeof name);
+            if (save()) {
+                for (auto &other:seat) if (other.index==id && other.page==List) other.index=create;
+                s.index=create;
+                logStage("sign on deletion saved");
+            } else {
+                records.exchange(bank,id);
+                bank.entries[id]=profile;
+                bank.handicaps[id]=handicap;
+                bank.legacyCoop=legacy;
+                std::memcpy(bank.names[id],name,sizeof name);
+                dirty=wasDirty;
+                s.error="Delete failed";
+                logStage("sign on deletion rolled back");
+            }
             s.page=List;
         }
         return;
@@ -384,10 +442,12 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
         return;
     }
     if (k&(Up|Down)) {
-        do { s.index=(s.index+((k&Up)?16:1))%17; }
-        while (s.index<create && !bank.entries[s.index].base.name[0]);
+        unsigned occupied=0;
+        for (unsigned i=0;i<create;++i) if (bank.entries[i].base.name[0]) occupied|=1u<<i;
+        s.index=moveIndex(s.index,k&Up,occupied);
         return;
     }
+    if (s.index==reload) return;
     if (s.index==create) {
         if (k&A) {
             s.page=Edit;
@@ -404,15 +464,84 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
     } else if (k&A) s.page=Ready;
 }
 
-bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu)
+bool SignOn::freeToLeave(unsigned count) const
 {
+    for (unsigned i=0;i<count;++i)
+        if (seat[i].page!=List && seat[i].page!=Ready) return false;
+    return true;
+}
+
+bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,
+                  const Menu &menu,unsigned &cue)
+{
+    constexpr unsigned back=Y|B|BackButton;
+    if (dialog) {
+        // Consume all input during expansion, including a press on
+        // the first tick that can actually draw the full question.
+        if (!dialogShown) return false;
+        const unsigned i=dialog-1;
+        auto &s=seat[i];
+        if (s.index==reload) {
+            const bool ok=nxIsDriveMounted('E') && readBank();
+            s.error=ok ? "Sign Ons loaded" : "No current save found";
+            cue=ok ? 140 : 142;
+            logStage(ok ? "sign on reload complete" : "sign on reload unavailable");
+        } else {
+            const unsigned k=keys[ports[i]];
+            if (!(k&(back|A))) return false;
+            input(s,k,menu);
+            cue=(k&back) || s.error ? 142 : 140;
+        }
+        dialog=0;
+        return false;
+    }
+    // signonplr_pageTick allows only player one to exit. Check before
+    // processing any other changes so simultaneous inputs are atomic.
+    if (seat[0].page==List && (keys[ports[0]]&back) && freeToLeave(count)) {
+        cancel=true;
+        cue=142;
+        return false;
+    }
     unsigned ready=0;
     for (unsigned i=0;i<count;++i) {
         auto &s=seat[i];
         const auto k=keys[ports[i]];
-        if (s.page==List && (k&(Y|B|BackButton))) { cancel=true; return false; }
         if (s.index<create && !bank.entries[s.index].base.name[0]) s.index=create;
+        if (s.page==List && (k&back)) {
+            s.error=i ? "Player 1 can go back" : "Finish editing first";
+            cue=142;
+            continue;
+        }
+        const auto before=s.page;
+        if (before==List && s.index==reload && (k&A) && !(k&(Up|Down))) {
+            // Never replace another player's live draft or reserved name.
+            bool idle=true;
+            for (unsigned j=0;j<count;++j) idle&=seat[j].page==List;
+            if (dirty || !idle) {
+                s.error=dirty ? "Changes unsaved" : "Return all players to list";
+                cue=142;
+                continue;
+            }
+            s.error=nullptr;
+            dialog=i+1;
+            dialogShown=false;
+            opened=menu.ticks;
+            cue=141;
+            logStage("sign on reload opened");
+            return false;
+        }
         input(s,k,menu);
+        if (s.page==Remove) {
+            dialog=i+1;
+            dialogShown=false;
+            opened=menu.ticks;
+            cue=140;
+            logStage("sign on delete opened");
+            return false;
+        }
+        if ((k&back) || (k && s.error)) cue=142;
+        else if (before!=Ready && (k&(Up|Down|Left|Right|A|X|White)))
+            cue=before==List && s.page==Ready ? 140 : k&(A|X|White) ? 141 : 140;
         if (s.page==Ready) ++ready;
     }
     return ready==count;
@@ -636,11 +765,15 @@ void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
     std::snprintf(lines[5],40,"Auto Lookahead  %s",draft.centre ? "Yes" : "No");
 }
 
-void SignOn::draw(Menu &menu,unsigned count) const
+void SignOn::draw(Menu &menu,unsigned count)
 {
     menu.seats=count;
+    menu.zoomSeat=dialog;
+    menu.zoomTick=std::min(menu.ticks-opened,10u);
+    menu.deleting=dialog && seat[dialog-1].page==Remove;
+    dialogShown=dialog && menu.zoomTick==10;
     for (unsigned i=0;i<count;++i) {
-        const auto &s=seat[i];
+        auto &s=seat[i];
         auto &p=menu.panels[i];
         p={};
         p.highlight=p.key=-1;
@@ -648,15 +781,11 @@ void SignOn::draw(Menu &menu,unsigned count) const
             std::snprintf(p.lines[row],sizeof p.lines[row],"%s",text);
         };
         std::snprintf(p.lines[0],40,"Player %u",i+1);
-        const auto name=s.index==create ? "New Player..." : bank.names[s.index];
+        const auto name=s.index==reload ? "Load Sign Ons..." : s.index==create ? "New Player..." : bank.names[s.index];
         if (s.page==Ready) {
             line(2,name);
             line(3,"Awaiting other players");
             line(5,"Y Back");
-        } else if (s.page==Remove) {
-            line(2,"Delete Sign On?");
-            line(3,name);
-            line(5,"A Yes    Y No");
         } else if (s.page==Options) {
             line(0,name);
             line(2,"Setup Controls...");
@@ -671,18 +800,28 @@ void SignOn::draw(Menu &menu,unsigned count) const
             for (unsigned j=0;j<4;++j) std::memcpy(p.lines[j+1],keys[s.lower]+j*11,11);
             line(5,s.lower ? "ABC" : "abc");
         } else {
-            unsigned items[17],n=0,pos=0;
-            for (unsigned j=0;j<=create;++j) {
-                if (j<create && !bank.entries[j].base.name[0]) continue;
+            if (s.page==Remove) line(3,name);
+            unsigned items[18]={create,reload},n=2,pos=s.index==reload;
+            for (unsigned j=0;j<create;++j) {
+                if (!bank.entries[j].base.name[0]) continue;
                 if (j==s.index) pos=n;
                 items[n++]=j;
             }
-            const unsigned start=pos/3*3;
-            for (unsigned j=start;j<n && j<start+3;++j)
-                line(1+j-start,items[j]==create ? "New Player..." : bank.names[items[j]]);
-            p.highlight=1+pos-start;
-            if (s.index!=create) line(4,"White Controls  X Delete");
-            line(5,"A Select   Y Back");
+            auto &list=menu.signOns[i];
+            list={};
+            list.total=n;
+            list.rows=std::min(n,count==1 ? 5u : 8u);
+            s.first=firstVisible(s.first,pos,n,list.rows);
+            list.first=s.first;
+            list.focus=pos-s.first;
+            for (unsigned j=0;j<list.rows;++j) {
+                const unsigned id=items[s.first+j];
+                list.names[j]=id==create ? "New Player..." : id==reload ? "Load Sign Ons..." : bank.names[id];
+                if (id<create && taken(id)) list.disabled|=1u<<j;
+            }
+            if (s.index<create && !taken(s.index)) line(5,"White Controls   X Delete");
+            else if (s.index<create) line(5,"Already in use");
+            else line(5,i ? "A Select" : "A Select   Y Back");
         }
         if (s.page==Edit) {
             if (s.error) line(0,s.error);

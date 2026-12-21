@@ -1001,6 +1001,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         id=art.find(name);
         if (id==Textures::None || !art.select(id)) return false;
     }
+    menu.edge=art.find("textures/misc/mm_edge.qpm");
+    if (menu.edge==Textures::None || !art.select(menu.edge)) return false;
     // Briefings and name entry are also reachable after a match.
     if (!art.select(fonts.atlas[1]) || !art.select(fonts.atlas[4])) return false;
     // guiPreload numbers the cursor files from 1. Image IDs 20 and 21
@@ -1115,6 +1117,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         if (!menu.title) menu.opening=false;
         menu.calibrating=false;
         menu.seats=menu.available=menu.rows=0;
+        menu.zoomSeat=0;
+        for (auto &list:menu.signOns) list.rows=0;
         menu.layout=Menu::List;
         menu.brief=nullptr;
         menu.selector=-1;
@@ -1157,9 +1161,9 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         unsigned key=keys[owner];
         const bool back=key&(BackButton|B|Y);
-        if (page!=Count && page!=AudioVideo && page!=Characters && connected && !reconnecting) {
+        if (page!=Count && page!=AudioVideo && page!=Characters && page!=SignIn && connected && !reconnecting) {
             unsigned feedback=page==Update ? keys[game.ports[updateSeat]] : key;
-            if (page==SignIn || page==Statistics)
+            if (page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
             // pageIn owns the entry cue. Ignore Start on pages where
             // it is not an action and avoid a second click before entry.
@@ -1315,7 +1319,10 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
         } else if (page==SignIn) {
             bool cancel=false;
-            if (game.profiles.tick(keys,game.ports,game.players,cancel,menu)) {
+            unsigned cue=0;
+            const bool done=game.profiles.tick(keys,game.ports,game.players,cancel,menu,cue);
+            sound.play(cue);
+            if (done) {
                 if (!game.profiles.combine(game.story,game.players)) return false;
                 game.logAvailability();
                 game.pending={};
@@ -2449,9 +2456,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-98-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-99-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-98-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-99-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -52,6 +52,13 @@ struct Menu {
     int selector=-1;
     bool previous=false, next=false;
     unsigned seats=0, available=0;
+    struct ProfileList {
+        const char *names[8]{};
+        unsigned rows=0,disabled=0,focus=0,first=0,total=0;
+    } signOns[4]{};
+    unsigned zoomSeat=0,zoomTick=0;
+    uint32_t edge=0;
+    bool deleting=false;
     struct Panel {
         char lines[6][40];
         int highlight, key;
