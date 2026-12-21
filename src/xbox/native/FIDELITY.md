@@ -2469,3 +2469,22 @@ Check visual alignment in both hands, occlusion at walls, weapon swaps,
 paused frames, pose residency and four-player frame intervals in play.
 The marker change does not establish the cause of a persistent flash.
 No hardware or emulator run.
+
+## Build 145 - Arcade setup
+
+The native rule editor now checks for starts belonging to two distinct
+teams on custom maps before opening character selection. This follows
+checkOkToGo at 0x235890. The start mask is separate from paired bases.
+Team BagTag and Deathmatch can disable team starts. The shorter warning
+focuses that option when present. Capture and Knockout still require bases.
+
+Left and right change fields. A opens an editor or selects GO. Start can
+advance from a field. The existing directional repeat now uses held time
+to raise numeric steps every 32 ticks, clamped at 0 and 120 minutes or
+1,000,000 points, following frontControlsTick, menutick and gvSetValue.
+The options log includes peak step and custom start mask.
+
+The manual XBE compiled with checks for 384 team, mode and mask cases,
+direction changes, tick rollover and bounds. Offline checks found the
+warning and diagnostics in the XBE. Verify warning layout, held input,
+team assignment and spawn positions in play. No game launch or FPS claim.

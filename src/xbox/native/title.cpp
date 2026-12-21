@@ -70,6 +70,11 @@ struct Arcade {
     Challenge scenario{};
     unsigned challenge=0;
     Arena maps[18],customArena{};
+    unsigned customStarts=0;
+    static constexpr bool missingStarts(unsigned mode,bool teams,bool useStarts,unsigned mask) {
+        const bool required=mode==2 || mode==5 || ((mode==1 || mode==3) && useStarts);
+        return teams && required && !(mask&(mask-1));
+    }
     std::unique_ptr<MapMaker> custom;
     const Arena &arena() const { return custom ? customArena : maps[map]; }
     void selectLayout(std::unique_ptr<MapMaker> &maker) {
@@ -80,6 +85,7 @@ struct Arcade {
             if (k>=1 && k<=4) starts|=1u<<(k-1);
             if (k>=5 && k<=8) bases|=1u<<(k-5);
         }
+        customStarts=starts;
         const unsigned teams=starts&bases;
         customArena={100,m.info.modes|(teams*0x111100u)};
         std::snprintf(customArena.name,sizeof customArena.name,"%s",m.info.name);
@@ -403,7 +409,41 @@ constexpr const char *botSetName(unsigned id)
     return names[id];
 }
 
+struct LimitRepeat {
+    unsigned direction=0, since=0;
+    constexpr unsigned step(unsigned held,unsigned now) {
+        const unsigned axis=held&(Left|Right);
+        if ((held&(Up|Down)) || axis==(Left|Right) || !axis) {
+            direction=0;
+            return 0;
+        }
+        if (axis!=direction) { direction=axis; since=now; }
+        return 1+(now-since)/32;
+    }
+    static constexpr unsigned adjust(unsigned value,unsigned maximum,unsigned delta,bool left) {
+        if (left) return delta>=value ? 0 : value-delta;
+        return delta>=maximum-value ? maximum : value+delta;
+    }
+};
+static_assert([] {
+    LimitRepeat r{};
+    for (unsigned i=0;i<16;++i) {
+        const bool few=i==0 || i==1 || i==2 || i==4 || i==8;
+        for (unsigned m=1;m<=6;++m) for (unsigned flags=0;flags<4;++flags) {
+            const bool required=(flags&1) && (m==2 || m==5 || (flags==3 && (m==1 || m==3)));
+            if (Arcade::missingStarts(m,flags&1,flags&2,i)!=(few && required)) return false;
+        }
+    }
+    return r.step(Right,0xfffffff0u)==1 && r.step(Right,15)==1 && r.step(Right,16)==2 &&
+           r.step(Right,49)==3 && r.step(Left,50)==1 && !r.step(0,51) && r.step(Left,99)==1 &&
+           !r.step(Up|Left,100) && !r.step(Left|Right,101) &&
+           r.adjust(119,120,3,false)==120 && r.adjust(1,1000000,3,true)==0 &&
+           r.adjust(150,1000000,4,true)==146;
+}());
+
 struct RuleEditor {
+    LimitRepeat repeat{};
+    unsigned peakStep=0;
     enum Field { End, Time, Score, Method, Carrier, Teams, Starts, Friendly, Armed, Radar, OneShot, Handicap };
     static constexpr Field fields[7][11]={
         {}, {Time,Carrier,Teams,Starts,Friendly,Armed,Radar,Handicap},
@@ -427,10 +467,12 @@ struct RuleEditor {
     }
     void open(const Arcade &game) {
         sync(game);
+        peakStep=0;
         row=fieldsFor(game.mode)+(game.mode==6 ? 0 : 2);
     }
     enum Action { Stay, Return, Weapons, Bots, Characters };
-    Action tick(Arcade &game,unsigned key,Menu &menu,const char *&error) {
+    Action tick(Arcade &game,unsigned key,unsigned held,Menu &menu,const char *&error) {
+        const unsigned step=repeat.step(held,menu.ticks);
         auto &o=game.options[game.mode];
         const auto *list=fields[game.mode];
         auto enabled=[&](Field f) { return o.teams || (f!=Starts && f!=Friendly); };
@@ -453,6 +495,12 @@ struct RuleEditor {
                 else if (game.selectTeams() && game.players+game.botCount(selected)<2)
                     error="Add a bot or another player";
                 if (error) { row=last-1; action=Stay; }
+                else if (game.custom && Arcade::missingStarts(game.mode,o.teams,game.teamStarts,game.customStarts)) {
+                    error="Map needs starts for two different teams";
+                    for (unsigned i=0;i<count;++i) if (list[i]==Starts) row=i;
+                    logStage("MapMaker needs starts for two teams");
+                    action=Stay;
+                }
             }
         } else if (row>=count && row<last && (key&(Left|Right))) {
             error=nullptr;
@@ -480,10 +528,10 @@ struct RuleEditor {
                 if (!game.story.saveBots(selected)) saved=false;
             }
             if (!saved) error="Options unsaved";
-            char report[112];
+            char report[160];
             const int n=std::snprintf(report,sizeof report,
-                "[TS:options] mode=%u row=%u weapons=%u bots=%u action=%u saved=%u\n",
-                game.mode,row,weapon,bots,unsigned(action),unsigned(saved));
+                "[TS:options] mode=%u row=%u weapons=%u bots=%u action=%u saved=%u peakStep=%u starts=%x\n",
+                game.mode,row,weapon,bots,unsigned(action),unsigned(saved),peakStep,game.custom ? game.customStarts : 0);
             if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
             return action;
         }
@@ -492,14 +540,15 @@ struct RuleEditor {
         constexpr const char *names[]={"","Time limit","Score limit","Score method",
             "Bag carrier can shoot","Teamplay","Use team starts","Friendly fire damage",
             "Always start with gun","Display Radar","One shot kill","Handicaps"};
-        if (row<count && !(key&(Up|Down)) && (key&(Left|Right|A))) {
+        if (row<count && step && (key&repeat.direction) && !(key&(Up|Down|StartButton))) {
+            error=nullptr;
             const Field f=list[row];
             if (values[f]) *values[f]=!*values[f];
             else {
                 auto &limit=f==Time ? o.minutes : o.score;
                 const unsigned maxValue=f==Time ? 120 : 1000000;
-                if (key&Left) { if (limit) --limit; }
-                else if (limit<maxValue) ++limit;
+                limit=LimitRepeat::adjust(limit,maxValue,step,repeat.direction==Left);
+                if (step>peakStep) peakStep=step;
             }
         }
         menu.layout=Menu::Options;
@@ -1624,6 +1673,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             connected=pads.get(game.ports[updateSeat]).attached;
         }
         unsigned key=keys[owner];
+        if (page!=Options || !connected || reconnecting) rules.repeat={};
         if (page==Goodies) {
             // Notices are shared. Pass only acknowledgement to the first
             // connected seat, leaving ownership and all save ports intact.
@@ -1830,8 +1880,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
             game.profiles.draw(menu,game.players);
         } else if (page==Options) {
-            const auto action=rules.tick(game,key,menu,error);
-            if (action==RuleEditor::Stay && (key&(A|StartButton|Left|Right)))
+            const auto action=rules.tick(game,key,navigation[owner].active,menu,error);
+            if (action==RuleEditor::Stay && ((key&(StartButton|Left|Right)) || ((key&A) && error)))
                 sound.play(error ? 142 : (key&(Up|Down)) ? 140 : 141);
             if (action!=RuleEditor::Stay) {
                 if (action!=RuleEditor::Return) sound.play(143);
@@ -3198,9 +3248,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-144-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-145-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-144-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-145-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
