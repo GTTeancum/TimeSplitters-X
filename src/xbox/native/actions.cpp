@@ -149,6 +149,8 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 
 void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand)
 {
+    actors[slot].quietTicks=0;
+    if (rules.mode==7 && slot<local) noise[slot]={{},time.level,0};
     // playerFireShots counts projectiles, including the three-rocket salvo.
     const unsigned n = rule.kind==4 ? 6 : rule.kind==9 ? 3 : 1;
     actors[slot].stats.fired+=n;
@@ -944,7 +946,6 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
     const auto &rule=gear.actions[r.alternate];
     Point p=handPoint(slot,hand,map.viewModel(choice).shotOrigin);
     ++foreground.launches[hand];
-    actors[slot].quietTicks=0;
     if (target) {
         const auto delta=minus(*target,p);
         const float d2=length2(delta);
@@ -1094,6 +1095,7 @@ bool Roster::advanceFlight(Flight &f)
     const bool smoke=f.kind<=4;
     const bool blocked=world.collision().blocked(f.origin,end,114,&wall);
     const Point contactPoint=add(f.origin,minus(end,f.origin),wall.fraction);
+    recordNoise(f.source,f.kind,contactPoint);
     if (checkGlass) hitGlass(f.origin,contactPoint,f.power,f.source,f.kind);
     if (blocked && wall.fraction<1) {
         if (smoke) effects.impactSmoke(contactPoint,session.sequence());
@@ -1168,6 +1170,8 @@ bool Roster::updateActions()
     unsigned out = 0;
     for (unsigned i=0; i<flying; ++i) {
         const bool keep=advanceFlight(flights[i]);
+        if (keep && flights[i].kind>=8)
+            recordNoise(flights[i].source,flights[i].kind,flights[i].origin);
         if (keep && out!=i) flights[out]=flights[i];
         // A later projectile can kill a bot and scan the full array
         // mid-compaction. Retired or copied mines have no second link.

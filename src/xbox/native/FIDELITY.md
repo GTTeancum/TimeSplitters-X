@@ -2318,3 +2318,25 @@ branches, hit and warning reasons, timer fields and the XBE log marker.
 Still verify co-op handoffs, pursuit behind cover, attack calls and returns
 to patrol. Initial detection still uses native vision. Other original
 retarget events and non-firing timer resets need further comparison.
+
+## Build 138 - Story guard perception
+
+enemyGetTargetPad reads the current actor waypoint. Keep followActor
+for pursuit. The previous four-unit facing exception let sleeping guards
+see behind themselves and ignored projectile noise entirely.
+
+Use checkInFront's normalized direction test with chrRespawn class
+thresholds. For ordinary sleeping posts, test visibility first, then
+awareOfTarget's per-player projectile position and finally strict
+two-unit feet proximity. Placement option 1 disables projectile hearing.
+Use the 20 original squared radii at 0x381fa8 and gunTick's 0.6-second
+window. Reset on spawn and use an expired record rather than treating
+world origin as a sound. Move the fire timer reset into emit so AI shots
+also restart the attack call clock. storyWake logs each detection reason.
+
+Offline checks matched the original radius table, timer, placement bit,
+class thresholds, contact writes and XBE log marker. Compile-time checks
+cover boundaries. Ambush and pillar detection still use separate logic.
+Verify co-op shooter attribution, projectile endpoints, blast contacts,
+visibility around cover, hearing through doors and shot timing in play.
+No performance or gameplay results from this build yet.

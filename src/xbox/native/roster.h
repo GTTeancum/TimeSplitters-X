@@ -590,6 +590,12 @@ class Roster {
     unsigned storySuggestion(unsigned slot,unsigned proposed);
     unsigned carrierPicks=0, nearestPicks=0, retargets=0, attackCalls=0;
     unsigned warnings=0, heardNear=0, heardRoom=0;
+    struct StoryNoise {
+        Point point{};
+        unsigned fired=0,kind=0;
+    } noise[4]{};
+    unsigned heardShot=0, sensedClose=0, sawPlayer=0;
+    void recordNoise(unsigned source,unsigned kind,Point point);
     bool storyEntrance(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);

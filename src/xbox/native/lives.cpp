@@ -9,6 +9,8 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     if (victim>=count || !actors[victim].active || !(hit.amount>0) ||
         !std::isfinite(hit.amount) || objective.outcome!=ObjectiveState::Playing) return false;
     auto &a = actors[victim];
+    if (hit.hasContact && hit.animationClass>0)
+        recordNoise(hit.source,unsigned(hit.animationClass),hit.contact);
     if (hit.source<count && hit.source!=victim && (rules.flags&9)==1 &&
         actors[hit.source].settings.team==a.settings.team) {
         ++a.blockedHits;
@@ -105,6 +107,7 @@ bool Roster::damage(unsigned victim, const Hit &hit)
 
 void Roster::equipStart(unsigned slot)
 {
+    if (slot<local) noise[slot]={};
     auto &inv = equipment(slot);
     const auto &map = session.game().map();
     unsigned choice = actors[slot].settings.startingChoice;

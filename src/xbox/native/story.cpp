@@ -337,6 +337,34 @@ void Roster::informOthers(unsigned slot)
     }
 }
 
+namespace {
+constexpr float hearingSquare(unsigned kind)
+{
+    return !kind || kind>16 ? 0.f : kind<=6 ? 9.f : 36.f;
+}
+constexpr float sightCosine(unsigned character)
+{
+    return character>=69 && character<=72 ? .25f :
+           character>=79 || storyAppearance(character) ? 0.f : .5f;
+}
+constexpr bool inCone(float forward,float square,float cosine)
+{
+    return forward>0 && forward*forward>square*cosine*cosine;
+}
+static_assert(hearingSquare(0)==0 && hearingSquare(6)==9 && hearingSquare(7)==36 &&
+              hearingSquare(16)==36 && hearingSquare(17)==0);
+static_assert(!inCone(1,4,sightCosine(1)) && inCone(1,4,sightCosine(69)) &&
+              !inCone(-1,1,sightCosine(40)) && inCone(.1f,1,sightCosine(79)));
+}
+
+void Roster::recordNoise(unsigned source,unsigned kind,Point point)
+{
+    if (rules.mode!=7 || source>=local) return;
+    auto &n=noise[source];
+    n.point=point;
+    n.kind=kind;
+}
+
 void Roster::storyDecision(unsigned slot)
 {
     using Phase=Character::Entrance;
@@ -369,6 +397,13 @@ void Roster::storyDecision(unsigned slot)
     const bool tracking=a.storyTarget<local;
     const bool alerted=a.hits || tracking;
     bool byTrigger=false;
+    const bool sleeping=!tracking && !a.alerted && !post.awake && !ambush &&
+                        post.role!=StoryPost::Pillar;
+    const float yaw=a.yaw*0.01745329252f;
+    const float facingX=sleeping ? std::sin(yaw) : 0.f;
+    const float facingZ=sleeping ? std::cos(yaw) : 0.f;
+    unsigned closePlayer=~0u;
+    float closest=4.f;
     for (unsigned i=0;i<local;++i) {
         if (!actors[i].active || (tracking && i!=a.storyTarget)) continue;
         const Point player=game.local().views[i].eye;
@@ -380,9 +415,12 @@ void Roster::storyDecision(unsigned slot)
         }
         const bool triggered=post.trigger!=65535 && session.waypoint(i)==post.trigger;
         if (!alerted && ambush && !triggered && square>=16.f) continue;
-        if (!alerted && !ambush && !triggered && !post.awake) {
-            const float yaw=a.yaw*0.01745329252f;
-            if (square>=16.f && x*std::sin(yaw)+z*std::cos(yaw)<=0) continue;
+        if (sleeping && !triggered) {
+            const auto &feet=actors[i].feet;
+            const float dx=feet.x-a.feet.x,dy=feet.y-a.feet.y,dz=feet.z-a.feet.z;
+            const float distance=dx*dx+dy*dy+dz*dz;
+            if (distance<closest) { closest=distance; closePlayer=i; }
+            if (!inCone(dx*facingX+dz*facingZ,distance,sightCosine(post.character))) continue;
         }
         if (square>=nearest) continue;
         if (!triggered && !(ambush && square<16.f) &&
@@ -390,6 +428,23 @@ void Roster::storyDecision(unsigned slot)
         nearest=square;
         selected=i;
         byTrigger=triggered;
+    }
+    // awareOfTarget checks sight, then projectile noise, then proximity.
+    if (sleeping && selected<local && !byTrigger) ++sawPlayer;
+    if (sleeping && selected>=local && !(post.options&1)) {
+        for (unsigned i=0;i<local;++i) {
+            const auto &n=noise[i];
+            if (!actors[i].active || !n.kind || time.level-n.fired>36) continue;
+            const float dx=n.point.x-a.feet.x,dy=n.point.y-a.feet.y,dz=n.point.z-a.feet.z;
+            if (dx*dx+dy*dy+dz*dz>=hearingSquare(n.kind)) continue;
+            ++heardShot;
+            selected=i;
+            break;
+        }
+    }
+    if (sleeping && selected>=local && closePlayer<local) {
+        ++sensedClose;
+        selected=closePlayer;
     }
     if (selected<local) {
         if (a.storyTarget!=selected) ++a.choices;
