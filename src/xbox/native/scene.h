@@ -11,6 +11,47 @@ struct Camera {
     Float4 planes[6]; // inward facing world-space planes
 };
 
+inline void carriedTransform(Matrix &world,const Matrix &socket,bool left,bool bag)
+{
+    const auto &hand=socket.rows;
+    auto &r=world.rows;
+    if (bag) {
+        // propAttachUpdate type 0x40, ZXY rotation (X=90, Y=-74).
+        constexpr float c=.27580516f,s=-.96121356f;
+        auto rotated=[&](float x,float z) {
+            return Float4{x*hand[0].x+z*hand[2].x,x*hand[0].y+z*hand[2].y,
+                          x*hand[0].z+z*hand[2].z,0};
+        };
+        r[0]=rotated(c,-s);
+        r[1]=rotated(s,c);
+        r[2]={-hand[1].x,-hand[1].y,-hand[1].z,0};
+    } else {
+        r[0]=hand[2];
+        r[1]={-hand[1].x,-hand[1].y,-hand[1].z,0};
+        r[2]=hand[0];
+    }
+    const float side=left ? -.00251f : .00251f;
+    auto origin=[&](float x,float y,float z,float w) {
+        return bag ? w+.148f*x-.02415f*y-.026f*z : w+.115f*x-.0431f*y+side*z;
+    };
+    r[3]={origin(hand[0].x,hand[1].x,hand[2].x,hand[3].x),
+          origin(hand[0].y,hand[1].y,hand[2].y,hand[3].y),
+          origin(hand[0].z,hand[1].z,hand[2].z,hand[3].z),1};
+}
+
+inline void carriedLighting(Joint &joint,const Matrix &directions)
+{
+    const auto &l=directions.rows;
+    auto &rows=joint.lightDirections.rows;
+    for (unsigned axis=0;axis<3;++axis) {
+        const auto &v=joint.world.rows[axis];
+        rows[axis]={v.x*l[0].x+v.y*l[1].x+v.z*l[2].x,
+                    v.x*l[0].y+v.y*l[1].y+v.z*l[2].y,
+                    v.x*l[0].z+v.y*l[1].z+v.z*l[2].z,0};
+    }
+    rows[3]=l[3];
+}
+
 void packActor(ActorPalette &palette,const Mesh &mesh,const Joint *pose,
                const Matrix &lights,Float4 direction,bool dynamic);
 

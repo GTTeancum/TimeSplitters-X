@@ -7,8 +7,51 @@
 #include <cstring>
 
 namespace tsx {
+namespace {
+// animTick creates class 1 attachments on entry. Class 2 draws them
+// during confirmation and keeps them until the player cancels.
+constexpr unsigned previewGun(unsigned id,bool ready)
+{
+    switch (id) {
+    case 13: return 20;
+    case 1: return 1;
+    case 30: case 49: return 8;
+    case 6: return 7;
+    case 51: case 53: return 2;
+    case 3: case 26: return ready ? 11 : 0;
+    case 58: return ready ? 22 : 0;
+    default: return 0;
+    }
+}
+constexpr unsigned previewFlash(unsigned clip,float seconds,unsigned tick)
+{
+    if (clip==695 && seconds>=.7f && seconds<1.7f && tick%6==0) return 1;
+    if (clip==667 && seconds>=3.f && seconds<5.4f)
+        return tick%10==0 ? 1 : tick%10==5 ? 2 : 0;
+    if (clip==674 && tick%4==0) {
+        constexpr float bursts[][2]={{9.166849f,9.6168585f},{10.116868f,10.783548f},
+            {11.133555f,11.450229f},{11.766901f,12.083574f},{12.400248f,13.033593f}};
+        for (const auto &window:bursts)
+            if (seconds>=window[0] && seconds<window[1]) return 1;
+    }
+    return 0;
+}
+static_assert(previewGun(13,false)==20 && previewGun(58,false)==0 && previewGun(58,true)==22);
+static_assert(previewFlash(695,.7f,42)==1 && !previewFlash(695,1.7f,102) &&
+              previewFlash(667,3,180)==1 && previewFlash(667,3.1f,185)==2 &&
+              !previewFlash(667,3.1f,186) && !previewFlash(667,5.4f,330) &&
+              previewFlash(674,10.5f,632)==1 && !previewFlash(674,11.f,660));
+}
+
 Previews::~Previews()
 {
+    if (armedViews) {
+        char line[112];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:previewProps] armed=%u paired=%u flashes=%u\n",armedViews,pairedViews,flashes);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
+    for (auto *gun:guns) if (gun) MmFreeContiguousMemory(gun);
     if (stage) MmFreeContiguousMemory(stage);
     for (auto &m:models) if (m.mesh) MmFreeContiguousMemory(m.mesh);
 }
@@ -67,6 +110,24 @@ bool Previews::load(const unsigned *ids,unsigned count)
         for (unsigned j=0;j<m.mesh->drawCount;++j)
             if (m.mesh->draws()[j].shader!=Shader::Actor || m.mesh->draws()[j].layer>1) return false;
         m.scale=d.scale*(d.female ? 1.03999f : 1.f);
+        const unsigned gun=previewGun(id,true);
+        if (gun && !guns[gun]) {
+            char name[48];
+            std::snprintf(name,sizeof name,"ob/chrgun%u/chrgun%u.raw",gun,gun);
+            MeshLocation entry{};
+            if (!archive.find(name,0,entry) || !entry.size || entry.size>(6u<<20)-bytes) return false;
+            const unsigned size=(entry.size+4095)&~4095u;
+            bytes+=size;
+            auto &mesh=guns[gun];
+            mesh=static_cast<Mesh *>(MmAllocateContiguousMemoryEx(size,0,0x03ffafffu,4096,PAGE_READWRITE));
+            if (!mesh || !archive.load(entry,mesh,size,false) || mesh->partCount!=2 ||
+                !Geometry::linkDraws(*mesh) || !art.select(*mesh)) return false;
+            for (unsigned j=0;j<mesh->drawCount;++j) {
+                const auto &d=mesh->draws()[j];
+                if (d.layer>1 || d.part!=d.layer || d.shader!=(d.layer ? Shader::Plain : Shader::Lit))
+                    return false;
+            }
+        }
         if (!m.clips[2]) ++held;
         for (auto clip:m.clips) if (clip) clips[n++]=clip;
     }
@@ -161,7 +222,28 @@ bool Previews::draw(Commands &out,const Menu &menu)
             return true;
         };
         if (!draw(*stage,0) || !out.reserve(Geometry::actorWords) ||
-            !Geometry::setActor(out,palette,colors) || !draw(*m.mesh,0) || !draw(*m.mesh,1)) return false;
+            !Geometry::setActor(out,palette,colors) || !draw(*m.mesh,0)) return false;
+        const unsigned gun=previewGun(id,seat.ready);
+        if (gun) {
+            const unsigned hands=gun==22 && seconds>=2.f ? 2 : 1;
+            const unsigned pulse=phase==1 && elapsed<=clip->duration() ?
+                previewFlash(m.clips[1],pose.current.seconds,menu.ticks) : 0;
+            ++armedViews;
+            pairedViews+=hands==2;
+            Joint prop{};
+            for (unsigned side=0;side<hands;++side) {
+                const auto &hand=joints[m.mesh->rig()[side ? 6 : 10].output].world;
+                carriedTransform(prop.world,hand,side,false);
+                carriedLighting(prop,directions);
+                if (!out.reserve(Geometry::modelWords(true)) ||
+                    !Geometry::setModel(out,prop,&colors,nullptr) || !draw(*guns[gun],0)) return false;
+                if (pulse&(1u<<side)) {
+                    if (!draw(*guns[gun],1)) return false;
+                    ++flashes;
+                }
+            }
+        }
+        if (!draw(*m.mesh,1)) return false;
     }
     return Geometry::overlay(out);
 }

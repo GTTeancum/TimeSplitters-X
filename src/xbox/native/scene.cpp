@@ -55,31 +55,10 @@ void placeCarried(Instance &body,Bounds &bounds)
         const auto &b=item.mesh[i]->bounds();
         auto &pose=item.hands[i];
         pose.packet={};
-        const auto &hand=body.sampled[body.mesh->rig()[(i+item.first) ? 6 : 10].output].world.rows;
-        auto &r=pose.root.world.rows;
-        const bool bag=item.bag && i+1==item.count;
-        if (bag) {
-            // propAttachUpdate type 0x40, ZXY rotation (X=90, Y=-74).
-            constexpr float c=.27580516f,s=-.96121356f;
-            auto rotated=[&](float x,float z) {
-                return Float4{x*hand[0].x+z*hand[2].x,x*hand[0].y+z*hand[2].y,
-                              x*hand[0].z+z*hand[2].z,0};
-            };
-            r[0]=rotated(c,-s);
-            r[1]=rotated(s,c);
-            r[2]={-hand[1].x,-hand[1].y,-hand[1].z,0};
-        } else {
-            r[0]=hand[2];
-            r[1]={-hand[1].x,-hand[1].y,-hand[1].z,0};
-            r[2]=hand[0];
-        }
-        const float side=(i+item.first) ? -.00251f : .00251f;
-        auto origin=[&](float x,float y,float z,float w) {
-            return bag ? w+.148f*x-.02415f*y-.026f*z : w+.115f*x-.0431f*y+side*z;
-        };
-        r[3]={origin(hand[0].x,hand[1].x,hand[2].x,hand[3].x),
-              origin(hand[0].y,hand[1].y,hand[2].y,hand[3].y),
-              origin(hand[0].z,hand[1].z,hand[2].z,hand[3].z),1};
+        const bool left=i+item.first!=0;
+        const auto &hand=body.sampled[body.mesh->rig()[left ? 6 : 10].output].world;
+        carriedTransform(pose.root.world,hand,left,item.bag && i+1==item.count);
+        const auto &r=pose.root.world.rows;
         auto extend=[&](float x,float y,float z,float t,float &lo,float &hi) {
             lo=std::min(lo,t+std::min(x*b.minX,x*b.maxX)+std::min(y*b.minY,y*b.maxY)+
                         std::min(z*b.minZ,z*b.maxZ));
@@ -446,18 +425,10 @@ bool Scene::include(unsigned id, unsigned views, Animate animate, void *context,
             packActor(*object.actor,*object.mesh,dst,*object.lightDirections,direction,dynamic);
             if (object.appearance) applyAppearance(*object.actor,object.appearance);
             if (auto *item=object.carried) {
-                const auto &l=object.actor->directions.rows;
                 for (unsigned i=0;i<item->count;++i) {
                     auto &pose=item->hands[i];
                     pose.packet.shared=(mask&(mask-1))!=0;
-                    auto &rows=pose.root.lightDirections.rows;
-                    for (unsigned axis=0;axis<3;++axis) {
-                        const auto &v=pose.root.world.rows[axis];
-                        rows[axis]={v.x*l[0].x+v.y*l[1].x+v.z*l[2].x,
-                                    v.x*l[0].y+v.y*l[1].y+v.z*l[2].y,
-                                    v.x*l[0].z+v.y*l[1].z+v.z*l[2].z,0};
-                    }
-                    rows[3]=l[3];
+                    carriedLighting(pose.root,object.actor->directions);
                 }
             }
             entry.source.pose=dst;

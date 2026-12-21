@@ -528,6 +528,24 @@ def check_install(stage):
             offsets = {key: pos for key, pos in struct.iter_unpack("<II56x", motions.read(64*clips))}
             definitions = roster.read_bytes()
             remaining = seen.copy()
+            # Hand props use the same two-part guns as gameplay. Never
+            # bake their translucent muzzle parts into the always-visible root.
+            for gun in (1, 2, 7, 8, 11, 20, 22):
+                key = (f"ob/chrgun{gun}/chrgun{gun}.raw".encode("ascii"), 0)
+                if key not in entries:
+                    raise ValueError(f"Missing preview weapon {gun}")
+                src.seek(entries[key])
+                parts, joints, lit, draws = struct.unpack("<4I", src.read(16))
+                if (parts, joints, lit) != (2, 2, 1) or not 2 <= draws <= 64:
+                    raise ValueError(f"Invalid preview weapon {gun}")
+                src.seek(entries[key]+32+16*parts)
+                layers = set()
+                for texture, shader, layer, part in struct.iter_unpack("<I24xBBH", src.read(32*draws)):
+                    if (texture >= ids and texture != 0xffffffff) or (shader, layer, part) not in ((3, 0, 0), (0, 1, 1)):
+                        raise ValueError(f"Invalid preview weapon draw {gun}")
+                    layers.add(layer)
+                if layers != {0, 1}:
+                    raise ValueError(f"Incomplete preview weapon {gun}")
             stage_key = (b"ob/props/frontend_stage.raw", 0)
             if stage_key not in entries:
                 raise ValueError("Missing selection stage")
@@ -799,7 +817,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-139-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-140-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

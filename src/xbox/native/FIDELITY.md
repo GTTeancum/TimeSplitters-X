@@ -2359,3 +2359,24 @@ opening gate, 5400-tick idle timer, pump timing and manual XBE markers.
 The handoff uses the original neutral threshold as a native reconnect
 rule. Hardware shoulder mapping, dashboard return, held movement during
 pause, normal title progression and visible recoil still need live checks.
+
+## Build 140 - Character selection weapons
+
+Previews previously drew the actor and stage alone. Use animTick's
+handgun and long gun assignments for the ten armed preview characters.
+Seven share their weapon across idle and ready. Three equip on confirmation,
+including character 58's second weapon after two seconds. Use the gameplay
+socket and lighting transforms for both hands. Submit muzzle parts only
+inside the action windows for clips 695, 674 and 667. previewProps counts
+armed views, paired views and flash submissions when previews retire.
+
+The installer checks the seven two-part meshes and their root and flash
+draws. All 64 converted actors plus the stage and shared guns require
+5,795,840 mesh bytes and 2,936,832 packed texture bytes by offline layout.
+These fit the 6 MiB and 4 MiB limits respectively. The manual XBE compiled
+and the catalog checks passed. No asset conversion change was required.
+
+Confirm socket alignment, reveal timing, flash phase relative to the menu
+clock, transparency and simultaneous selection on screen. Character 29's
+separate stage object and the animated props for classes 3 and 4 remain
+outstanding. No runtime performance, visual or audio results yet.

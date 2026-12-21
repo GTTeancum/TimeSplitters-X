@@ -15,6 +15,8 @@ class Previews {
         bool ready=false;
     } seats[4];
     Mesh *stage=nullptr;
+    Mesh *guns[23]{};
+    unsigned armedViews=0,pairedViews=0,flashes=0;
     Textures art;
     MotionBank motion;
     Joint joints[32];
