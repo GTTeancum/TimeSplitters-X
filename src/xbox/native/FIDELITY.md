@@ -2984,3 +2984,22 @@ comparison. The ordinary Xbox build compiled. Offline checks covered
 damage extremes, volley sizes, original constants and the diagnostic
 marker. No game was launched. Check transitions between cameras, match
 balance, audio and performance on hardware before claiming parity.
+
+## Build 168 - Independent NPC trigger checks
+
+enemyGunUpdate checks the right hand first and can also release the left
+on the same tick. The ordinary movement path now uses animMake's firing
+permissions (0x218628 through 0x2187c4 and subsequent clip overrides).
+Each hand checks its own press interval and barrel clearance. The unseen
+pair path remains right-only. Player trigger selection is unchanged.
+The npcFire log distinguishes pose waits, left and paired attempts from
+emitted projectiles.
+
+An offline comparison of the two movement banks including 80 individual
+overrides found 176 clips with neither hand enabled, 192 right-only and
+72 permitting both hands. Compile-time checks cover cooldown boundaries,
+one occupied hand and transition clips. The ordinary XBE compiled and
+passed installer checks. No launch. Verify simultaneous muzzle effects,
+sound, blend timing and cover in play. Special movement and scripted
+poses still use a right-hand approximation. Burst limits and the original
+class-specific early return after a right-hand shot remain open.

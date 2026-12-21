@@ -504,8 +504,9 @@ void Roster::report() const
         botSkillTotal,actions.hiddenVolleys,actions.hiddenContacts,actions.hiddenAccepted,actions.hiddenStorySkips);
     if (hiddenLength>0 && unsigned(hiddenLength)<sizeof line) xboxLogWrite(line,unsigned(hiddenLength));
     const int volleyLength=std::snprintf(line,sizeof line,
-        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u\n",
-        actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots);
+        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u\n",
+        actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots,
+        actions.poseWait,actions.leftAttempts,actions.pairedAttempts);
     if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
     const int reflectionLength=std::snprintf(line,sizeof line,
         "[TS:ricochet] lines=%u pulses=%u glassDisabled=%u\n",
@@ -717,6 +718,15 @@ void Roster::report() const
     }
 }
 
+bool Roster::specialMovement(const Character &a) const
+{
+    const unsigned id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+    const bool undead=undeadClass(id) && (rules.mode==7 || (rules.flags&0x100) ||
+                        (rules.mode==6 && stand.header.level==8));
+    const bool splitter=splitterClass(id) && (rules.mode==7 || (rules.flags&0x400));
+    return undead || splitter || id>=79;
+}
+
 unsigned Roster::locomotion(unsigned slot,unsigned clip)
 {
     auto &a=actors[slot];
@@ -733,11 +743,7 @@ unsigned Roster::locomotion(unsigned slot,unsigned clip)
             raised=actors[i].active && (actors[i].seenBy&(1u<<slot));
         stance=playerStance(choice!=0,dual,bag,raised,flags);
     } else {
-        const unsigned id=rules.mode==7 ? a.settings.post.character : a.settings.character;
-        const bool undead=undeadClass(id) && (rules.mode==7 || (rules.flags&0x100) ||
-                            (rules.mode==6 && stand.header.level==8));
-        const bool splitter=splitterClass(id) && (rules.mode==7 || (rules.flags&0x400));
-        if (undead || splitter || id>=79) {
+        if (specialMovement(a)) {
             a.stance=0;
             ++actions.stances[0];
             return clip;

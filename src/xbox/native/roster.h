@@ -333,6 +333,7 @@ struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
+    unsigned poseWait, leftAttempts, pairedAttempts;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
@@ -702,6 +703,7 @@ class Roster {
     unsigned heardShot=0, sensedClose=0, sawPlayer=0;
     void recordNoise(unsigned source,unsigned kind,Point point);
     bool storyEntrance(unsigned slot);
+    bool specialMovement(const Character &a) const;
     unsigned locomotion(unsigned slot,unsigned clip);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);

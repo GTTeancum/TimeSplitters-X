@@ -840,6 +840,27 @@ static_assert(hiddenDamage(1,0,0,0,1)==.125f &&
               hiddenDamage(1,4,1,9,10)<.32f &&
               hiddenDamage(1,2,.5f,0,4)>hiddenDamage(1,2,.5f,3,4));
 
+// animMake sets the firing bits for both movement banks after loading
+// the raw keys. Each stance has eleven clips including two transitions.
+static constexpr unsigned movementFireMask(unsigned id)
+{
+    if (id<3 || id>=443) return 0;
+    const unsigned index=(id-3)%110,stance=index/11;
+    if (stance==5 || stance==6) return index%11<9 ? 3 : 1;
+    return stance==2 || stance==4 || stance==8 || stance==9 ? 1 : 0;
+}
+static constexpr unsigned readyHands(unsigned mask,unsigned hands,unsigned interval,
+                                     unsigned right,unsigned left)
+{
+    return mask & ((right>=interval ? 1u : 0u) |
+                   (hands==2 && left>=interval ? 2u : 0u));
+}
+static_assert(movementFireMask(3)==0 && movementFireMask(25)==1 &&
+              movementFireMask(58)==3 && movementFireMask(67)==1 &&
+              movementFireMask(69+330)==3 && movementFireMask(80)==0);
+static_assert(readyHands(3,2,10,10,10)==3 && readyHands(3,2,10,9,10)==2 &&
+              readyHands(1,2,10,9,10)==0 && readyHands(3,1,10,10,10)==1);
+
 // enemyGunUpdate owns character fire timing. Player magazine transfers,
 // trigger repeats and empty-weapon auto-selection belong to gunPlayerFire.
 void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
@@ -850,7 +871,6 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     if (!a.settings.autonomous) return;
     const auto &goal = a.goal;
     const auto &rule=gear.actions[0];
-    unsigned hand=state.hand%hands;
     bool hidden=false;
     Point p{},dir{};
     unsigned target = ~0u;
@@ -894,50 +914,66 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     if (state.reaction>time.elapsed) { state.reaction-=time.elapsed; return; }
     state.reaction=0;
     const bool bothHidden=hidden && !a.palette.visibleViews;
-    if (bothHidden) hand=0;
-    if (state.age[hand]<rule.pressTicks) return;
-    if (!rule.supported()) { ++actions.specialRequests; return; }
-    state.age[hand]=0;
-    if (!bothHidden) state.hand=(hand+1)%hands;
-    if (hidden) {
-        // gunChrFire handles unseen character targets directly. There is
-        // no muzzle effect, shot sound, flight, or body region selection.
-        if (rules.mode==7) { ++actions.hiddenStorySkips; return; }
-        const auto &mode=gear.actions[unit(session.sequence())<=.1f];
-        const unsigned shots=fullVolley(mode.kind);
-        const auto skill=std::min(a.settings.skill,4u);
-        const float strength=botSkillTotal/40.f;
-        const float amount=hiddenDamage(mode.power,skill,strength,slot-local,count-local);
-        ++actions.hiddenVolleys;
-        a.quietTicks=0;
-        for (unsigned i=0;i<shots;++i) {
-            ++actions.hiddenContacts;
-            if (damage(target,{slot,amount,-1,0,false,false,dir,aim,true}))
-                ++actions.hiddenAccepted;
-        }
-        state.age[hand]=unsigned(strength*8*unit(session.sequence()));
-        return;
+    unsigned mask=1;
+    if (!bothHidden) {
+        const unsigned clip=a.movementId+a.clipOffset;
+        if (!specialMovement(a) && a.pose.current.clip==bank.get(clip))
+            mask=movementFireMask(clip);
+        if (!mask) { ++actions.poseWait; return; }
     }
-    if (length2(carriedBarrel[state.selected])>0) {
-        Point muzzle{},axis{};
-        if (!carriedMuzzle(slot,hand,muzzle,axis)) return;
-        const auto ray=minus(aim,muzzle);
-        const float distance2=length2(ray);
-        if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
-        const auto shot=add({},ray,1.f/std::sqrt(distance2));
-        const bool splitter=(rules.mode==7 || (rules.flags&0x400)) &&
-            splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character);
-        const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
-        if (!splitter && !barrelAligned(axis,shot,dx)) {
-            ++actions.alignmentWait;
+    const unsigned ready=readyHands(mask,hands,rule.pressTicks,state.age[0],state.age[1]);
+    if (!ready) return;
+    if (!rule.supported()) { ++actions.specialRequests; return; }
+    // Start each ray at the same sight origin, even if the other hand
+    // already fired or failed its muzzle clearance check.
+    auto release=[&](unsigned hand,Point p,Point dir) {
+        state.age[hand]=0;
+        if (hidden) {
+            // gunChrFire handles unseen character targets directly. There is
+            // no muzzle effect, shot sound, flight, or body region selection.
+            if (rules.mode==7) { ++actions.hiddenStorySkips; return; }
+            const auto &mode=gear.actions[unit(session.sequence())<=.1f];
+            const unsigned shots=fullVolley(mode.kind);
+            const auto skill=std::min(a.settings.skill,4u);
+            const float strength=botSkillTotal/40.f;
+            const float amount=hiddenDamage(mode.power,skill,strength,slot-local,count-local);
+            ++actions.hiddenVolleys;
+            a.quietTicks=0;
+            for (unsigned i=0;i<shots;++i) {
+                ++actions.hiddenContacts;
+                if (damage(target,{slot,amount,-1,0,false,false,dir,aim,true}))
+                    ++actions.hiddenAccepted;
+            }
+            state.age[hand]=unsigned(strength*8*unit(session.sequence()));
             return;
         }
-        p=muzzle;
-        dir=shot;
-        ++actions.muzzleShots;
+        if (length2(carriedBarrel[state.selected])>0) {
+            Point muzzle{},axis{};
+            if (!carriedMuzzle(slot,hand,muzzle,axis)) return;
+            const auto ray=minus(aim,muzzle);
+            const float distance2=length2(ray);
+            if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
+            const auto shot=add({},ray,1.f/std::sqrt(distance2));
+            const bool splitter=(rules.mode==7 || (rules.flags&0x400)) &&
+                splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character);
+            const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
+            if (!splitter && !barrelAligned(axis,shot,dx)) {
+                ++actions.alignmentWait;
+                return;
+            }
+            p=muzzle;
+            dir=shot;
+            ++actions.muzzleShots;
+        }
+        state.muzzle.fire(time.level,hand,rule.kind);
+        emit(slot,hand,p,dir,rule,false,false);
+    };
+    if (ready&1) release(0,p,dir);
+    if ((ready&2) && (target>=count || actors[target].active)) {
+        ++actions.leftAttempts;
+        if (ready&1) ++actions.pairedAttempts;
+        release(1,p,dir);
     }
-    state.muzzle.fire(time.level,hand,rule.kind);
-    emit(slot,hand,p,dir,rule,false,false);
 }
 
 void Roster::act(unsigned slot)
