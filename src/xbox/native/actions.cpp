@@ -528,6 +528,11 @@ unsigned Roster::nextLoaded(unsigned slot)
     return best;
 }
 
+static_assert(WeaponChange{WeaponChange::Lower}.sight(6)==6 &&
+              WeaponChange{WeaponChange::Draw}.sight(17)==0 &&
+              WeaponChange{WeaponChange::Raise,20}.sight(17)==0 &&
+              WeaponChange{}.sight(17)==17 && WeaponChange{}.sight(0)==0);
+
 // gunTick updates the right gun first. A hand can be reloading the old
 // weapon while its partner exchanges magazines and raises the next gun.
 bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
@@ -737,7 +742,7 @@ void Roster::act(unsigned slot)
             discharge(slot,side,dir,assisted ? &targetPoint : nullptr);
             pose.translation(r,mode);
         }
-        inv.drawn=state.selected;
+        inv.drawn=state.change[0].sight(state.selected);
         if (state.selected && state.leftChoice && state.selected!=state.leftChoice) ++actions.mixedTicks;
         if ((state.reload[0].duration && state.change[1].busy()) ||
             (state.reload[1].duration && state.change[0].busy())) ++actions.staggeredTicks;

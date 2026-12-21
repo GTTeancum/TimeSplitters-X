@@ -2525,3 +2525,25 @@ Manual XBE compiler assertions cover timing, hand isolation and partial
 drums. Offline checks compared transition thresholds against the supplied
 data. Verify lever motion over multiple shots, pump ejection, reloads,
 rumble and recoil in play. No runtime test or confirmed flash diagnosis.
+
+## Build 148 - Zoomed weapon visibility
+
+gunGfx at 0x2949fc skips first-person gun rendering below 13.5 degrees
+of current field of view. playerTick at 0x28178c approaches the target
+by two degrees per tick. Use the interpolated value per camera and keep
+the reticle, shot simulation, sound and other players' carried meshes
+independent. The zoom log counts hidden views by seat and hidden shot
+views. The previous renderer showed the gun throughout magnification.
+
+gunUpdate installs zoom when the raise completes at 0x2934b8. The
+native sight now stays at the unarmed setting through draw and raise,
+then uses the new weapon default if aim is held. The previous sight
+remains active during lowering.
+
+Manual XBE compile-time checks cover the cutoff and weapon phases.
+Compared all 33 zoom pairs across 31 catalogs with the supplied data.
+Only choices 6 and 17 reach the cutoff. The mesh audit found no other
+translucent draws sharing a first-person muzzle pass. Verify switching
+while aiming, reticle alignment, firing, recoil and flash duration in
+each viewport in play. This does not explain persistent unzoomed flashes.
+No game launch.

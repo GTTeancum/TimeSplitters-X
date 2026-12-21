@@ -306,12 +306,24 @@ void Roster::releaseShells(unsigned slot,unsigned hand)
     foreground.ejected+=2;
 }
 
+// gunGfx compares the interpolated field of view at 0x2949fc. The
+// reticle and carried weapon in another camera are independent draws.
+static constexpr bool showFirstPersonGun(float fov) { return fov>=13.5f; }
+static_assert(!showFirstPersonGun(5) && !showFirstPersonGun(8) &&
+              !showFirstPersonGun(13.49f) && showFirstPersonGun(13.5f) &&
+              showFirstPersonGun(14) && showFirstPersonGun(60));
+
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &a=actors[slot];
     if (!a.active) return true;
     const auto &state=a.action;
     if (!state.armed()) return !a.pose.strike.clip || drawPunch(out,camera,slot);
+    if (!showFirstPersonGun(session.game().local().views[slot].fov)) {
+        ++foreground.zoomHidden[slot];
+        foreground.zoomPulses+=bool(state.muzzle.visible(time.level,time.elapsed));
+        return true;
+    }
     ++foreground.views;
     foreground.paired+=state.selected && state.leftChoice;
     if (state.selected && state.leftChoice && state.selected!=state.leftChoice) {

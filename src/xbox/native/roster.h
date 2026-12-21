@@ -203,6 +203,11 @@ struct WeaponChange {
         return ++tick==24;
     }
     bool busy() const { return phase!=Ready; }
+    // gunUpdate installs the new sight at the end of the raise.
+    // A weapon being lowered still owns the previous sight.
+    constexpr unsigned sight(unsigned weapon) const {
+        return phase==Draw || phase==Raise ? 0 : weapon;
+    }
 };
 // gunUpdate states 15 through 19. Release is checked only after both
 // ignition motions. The projectile clock includes time spent holding it.
@@ -404,6 +409,7 @@ class Roster {
     struct Foreground {
         unsigned carried=0, pairedActors=0, carriedBags=0, clearPixels=0;
         unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
+        unsigned zoomHidden[4]{}, zoomPulses=0;
         unsigned skippedMuzzles=0, previousHands=0, currentHands=0, repeatedHands=0;
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{}, wave=0;
