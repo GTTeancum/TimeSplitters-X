@@ -511,7 +511,7 @@ bool Roster::placeSpawns(unsigned &placements,unsigned &used)
 {
     // Sample once for the display. All cameras share the resulting poses.
     for (unsigned i=0;i<meshCount;++i) {
-        const auto &piece=spawnMeshes[i];
+        auto &piece=spawnMeshes[i];
         if (piece.age<=0) continue;
         constexpr float pi=3.14159265359f;
         const auto phase=pi*float(piece.age)/piece.duration;
@@ -528,6 +528,21 @@ bool Roster::placeSpawns(unsigned &placements,unsigned &used)
         auto &entry=flightPoses[used++];
         if (!session.game().placeSpawn(objects[placements],entry.pose,entry.windows,
                                        piece.room,piece.model,root)) return false;
+        if (piece.model==294) {
+            // Original bottom/top RGB pairs, packed as Xbox vertex BGRA.
+            constexpr float ramps[][6]={{.931f,.69f,.958f,1,.9f,1},
+                                        {1,.3f,.1f,1,.65f,.4f},{1,1,.2f,1,1,.4f}};
+            auto pack=[](const float *rgb,float opacity) {
+                const unsigned alpha=unsigned(int(opacity*127.f))&255u;
+                return (alpha<<24)|(unsigned(rgb[0]*127)<<16)|
+                       (unsigned(rgb[1]*127)<<8)|unsigned(rgb[2]*127);
+            };
+            const auto *rgb=ramps[piece.gradient];
+            const float bottom=Effects::wave((piece.age/60.f-.2f)*pi);
+            piece.colors={{},pack(rgb,1.1f*bottom),pack(rgb+3,1.1f*wave)};
+            objects[placements].object.column=&piece.colors;
+            ++columnFrames[piece.gradient];
+        }
         ++placements;
         ++meshDraws;
     }

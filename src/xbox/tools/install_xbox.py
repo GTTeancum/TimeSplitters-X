@@ -410,6 +410,16 @@ def check_install(stage):
                 for child in children:
                     if struct.unpack("<I24xBBH", src.read(32)) != (texture, shader, 1, child):
                         raise ValueError(f"Invalid spawn draw for {name}")
+                if name == "planetspawn":
+                    # The shared fade packet draws one indexed cylinder with two endpoints.
+                    src.seek(entries[key]+16)
+                    vertices = struct.unpack("<I", src.read(4))[0]
+                    src.seek(entries[key]+32+parts*16+16)
+                    if struct.unpack("<I4xHH", src.read(12)) != (0, 24, 48):
+                        raise ValueError("Invalid planet spawn vertex range")
+                    src.seek(entries[key]+vertices)
+                    if {y for y, in struct.iter_unpack("<4xf20x", src.read(24*28))} != {0., 4.}:
+                        raise ValueError("Invalid planet spawn gradient endpoints")
                 art.seek(16+20*texture)
                 size, *dims = struct.unpack("<4xI4H4x", art.read(20))
                 if not size or dims != [64, 64, 64, 64]:
@@ -779,7 +789,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-124-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-125-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

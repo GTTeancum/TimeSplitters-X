@@ -278,7 +278,8 @@ void Roster::emitSpawn(unsigned slot,unsigned type)
         if (meshCount==spawnLimit) { ++meshDrops; return; }
         Point p=a.feet;
         p.y+=height;
-        spawnMeshes[meshCount++]={p,a.room,uint16_t(id),-int(delay),duration,yaw};
+        spawnMeshes[meshCount++]={p,a.room,uint16_t(id),-int(delay),duration,yaw,
+                                  id==294 ? unsigned(random.next()%3) : 0u};
     };
     switch (type) {
     case 0: add(304+color,0,90,1.2f); break;

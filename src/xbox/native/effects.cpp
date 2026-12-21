@@ -102,7 +102,7 @@ bool Effects::open(const World &world,unsigned players)
 // The shared table is initialized once when opening the match.
 float Effects::wave(float radians)
 {
-    return rotation[unsigned(radians*325.9493103027344f+.5f)&2047];
+    return rotation[unsigned(int(radians*325.9493103027344f+.5f))&2047];
 }
 
 void Effects::trail(Point center,unsigned kind,unsigned age,Random &random,

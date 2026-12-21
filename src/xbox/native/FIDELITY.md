@@ -2073,3 +2073,17 @@ Still missing the particle systems around the meshes, the planet glow,
 animated planet vertex colors and exact original random consumption.
 Confirm the orientation, phase, color, room clipping, texture mapping,
 memory budget and runtime cost in play. No game was launched.
+
+## Build 125 planet column colors
+
+Both planet arrival styles choose one of three original gradients per
+column. The two endpoint alpha waves use separate clocks. The native
+draw shares a fenced packet between views and keeps the resident mesh
+immutable. The spawn log reports prepared column frames per gradient.
+The installer checks the two endpoint heights and draw sizes.
+
+The manual Xbox build and offline checks passed for the installed column,
+the source gradient table, fade constants and diagnostic marker. No game
+was launched. Verify the negative part of the alpha cycle, blending,
+split-screen replay and cost in motion. The glow, surrounding particles
+and exact random sequence remain open.

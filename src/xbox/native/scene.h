@@ -32,6 +32,7 @@ struct Instance {
     Carried *carried=nullptr;
     uint32_t sceneryCall=0;
     uint16_t appearance=0;
+    ColumnColors *column=nullptr;
 };
 
 struct SceneStats {
@@ -136,6 +137,7 @@ struct DrawSource {
     uint32_t sceneryCall=0;
     uint16_t appearance=0;
     bool movingLight=false;
+    ColumnColors *column=nullptr;
     bool select(unsigned part);
 };
 struct Carried {

@@ -508,9 +508,9 @@ bool Geometry::BillboardBatch::submit(Commands &out,unsigned count,ConstantPacke
     });
 }
 
-void Geometry::spriteLayout(Commands &out)
+void Geometry::spriteLayout(Commands &out,Shader shader)
 {
-    set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(Shader::Room));
+    set(out,NV097_SET_TRANSFORM_PROGRAM_START,program(shader));
     header(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT,16);
     for (unsigned i=0; i<16; ++i) {
         unsigned format = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
@@ -665,6 +665,28 @@ bool Geometry::linkNext(Mesh &mesh,const Draw &previous,Draw &next,
     std::memcpy(entry,material,words*sizeof(uint32_t));
     *tail=(uint32_t(reinterpret_cast<uintptr_t>(entry))&0x03ffffffu)|1u;
     return true;
+}
+
+bool Geometry::column(Commands &out,const Mesh &mesh,const Draw &d,ColumnColors &colors)
+{
+    // Each column owns its fade. Never edit the common mesh under an in-flight draw.
+    if (mesh.drawCount!=1 || d.shader!=Shader::Plain || d.vertexCount!=24 ||
+        d.indexCount!=48) return false;
+    return sharedCommands(out,&colors.packet,columnWords,[&] {
+        spriteLayout(out,Shader::Plain);
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_TRIANGLES);
+        header(out,0x40000000u|0x1818u,7*d.indexCount);
+        for (unsigned i=0;i<d.indexCount;++i) {
+            const auto *v=mesh.vertices(d)+28*mesh.index(d,i);
+            float y;
+            std::memcpy(&y,v+4,4);
+            std::memcpy(out.cursor,v,12);
+            out.cursor[3]=y>0 ? colors.top : colors.bottom;
+            std::memcpy(out.cursor+4,v+12,12);
+            out.cursor+=7;
+        }
+        set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
+    });
 }
 
 bool Geometry::glass(Commands &out,const Mesh &mesh,const Draw &d,GlassGroup &group)

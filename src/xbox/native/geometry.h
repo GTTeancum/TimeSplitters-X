@@ -23,6 +23,10 @@ struct ConstantPacket {
     uint16_t words;
     bool shared;
 };
+struct ColumnColors {
+    ConstantPacket packet{};
+    uint32_t bottom,top;
+};
 struct GlassGroup {
     ConstantPacket packet{};
     const Draw *draw=nullptr;
@@ -123,11 +127,13 @@ struct Geometry {
     }
     static bool outlined(Commands &out,const Float4 *vertices,unsigned count,int x,int y,
                          ConstantPacket &packet,bool switchLayout);
-    static void spriteLayout(Commands &out);
+    static void spriteLayout(Commands &out,Shader shader=Shader::Room);
+    static constexpr unsigned layoutWords=19;
+    static constexpr unsigned columnWords=layoutWords+5+7*48;
+    static bool column(Commands &out,const Mesh &mesh,const Draw &d,ColumnColors &colors);
     static bool install(Commands &out,bool variableLight);
     static bool linkDraws(Mesh &mesh);
     // A program selection (2 words) and the complete vertex format (17).
-    static constexpr unsigned layoutWords=19;
     static constexpr unsigned linkedPrefix(const Draw &previous,const Draw &next) {
         return previous.vertexOffset==next.vertexOffset ? Draw::prefixWords-2 : layoutWords;
     }

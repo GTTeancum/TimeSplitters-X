@@ -512,7 +512,8 @@ bool Scene::submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
         1+(object.movingLight ? Geometry::movingLightWords+3 : 0) : Geometry::modelWords(lit)+3;
     const unsigned poseWords=loadModel ? modelWords : 0;
     const unsigned geometryWords=sequence.words;
-    if (!commands.reserve(30+ResidentState::maxWords+poseWords+geometryWords)) return false;
+    if (!commands.reserve(30+ResidentState::maxWords+poseWords+
+                          (object.column ? Geometry::columnWords+3 : geometryWords))) return false;
     Commands pending = commands;
     ResidentState state = materials;
     if (currentCamera != visit.camera && !Geometry::setView(pending, cameras[visit.camera].view))
@@ -542,7 +543,10 @@ bool Scene::submit(Commands &commands,const MeshLayer &layer,const Visit &visit,
     }
     // The live command owner handles any rewind during a filtered draw.
     commands=pending;
-    if (layer.panes) {
+    if (object.column) {
+        object.column->packet.shared=packet && packet->shared;
+        if (!Geometry::column(commands,mesh,d,*object.column)) return false;
+    } else if (layer.panes) {
         if (!layer.panes->emit(commands,mesh,sequence,stats)) return false;
     } else {
         std::memcpy(commands.cursor,sequence.calls,geometryWords*sizeof(uint32_t));

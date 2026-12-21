@@ -318,6 +318,7 @@ bool Prepared::plan(const Instance &object,SceneStats &stats)
 {
     source.mesh=object.mesh;
     source.colors=&object.lightColors;
+    source.column=object.column;
     source.actor=object.actor;
     source.packet=object.rigid ? &object.rigid->packet : nullptr;
     source.jointCount=object.jointCount;
