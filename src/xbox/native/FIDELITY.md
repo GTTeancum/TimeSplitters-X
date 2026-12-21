@@ -1948,3 +1948,23 @@ boundary. Offline checks compared condition and display dispatch across
 27 installed entries and verified compiled labels. Actual HUD layout,
 audibility, completion timing, retry and saved records remain unverified.
 No runtime measurements were taken.
+
+## Build 119 Arcade countdown, scoring and Knockout bags
+
+gameLevelTick at 0x21e584 checks remaining time before subtracting elapsed
+ticks. Use strict thresholds and issue at most one warning per update.
+gmDeathmatchTick at 0x21d4ec requires a positive net score for First kill.
+The round log includes the first scoring slot (-1 until awarded).
+gmCtfTick and gmKnockOutTick compare each team to the exact bag limit.
+Deathmatch keeps its at-least comparison. Ties retain entry order.
+
+Knockout now assigns an inactive bag to a free spawn pad independently.
+A dropped bag no longer teleports when its former pad is selected. Pads
+supply position and yaw. The native pool still has one object per authored
+pad, so exhaustion with many simultaneous carriers needs verification.
+
+Manual Xbox build compiled. Compile-time checks cover the final 3600 ticks,
+ties and exact bag thresholds. Offline checks compared original branches,
+labels and cue IDs and checked the compiled diagnostic. Countdown sound,
+HUD timing, simultaneous deliveries, bag pickup and radar behavior remain
+unverified in play. No runtime measurements were taken.

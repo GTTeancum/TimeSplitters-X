@@ -61,18 +61,19 @@ void World::shadeRigid(Instance &object,unsigned home)
     object.lightColors.rows[3]=ambient(p,home);
 }
 
-bool Match::place(unsigned index, const Point *drop)
+bool Match::place(unsigned index, const Point *drop, const PickupLocation *pad)
 {
     auto &entry = props[index];
     const Pickup *pickup = entry.pickup;
     auto &item = items[index];
     const Mesh *mesh = world.model(item.model);
     if (!mesh || !mesh->jointCount || *mesh->shapeCount()) return false;
-    Point p = pickup ? level.waypoint(pickup->location->waypoint).position : entry.source->position;
+    if (pickup && !pad) pad=pickup->location;
+    Point p = pickup ? level.waypoint(pad->waypoint).position : entry.source->position;
     if (drop) p = *drop;
     const Point anchor = p;
     if (pickup) p.y += pickup->height;
-    const float angle = (pickup ? pickup->location->transform[0] : entry.source->yaw)*0.017453292519943295f;
+    const float angle = (pickup ? pad->transform[0] : entry.source->yaw)*0.017453292519943295f;
     const float c = std::cos(angle), s = std::sin(angle);
     const float roll = pickup ? pickup->roll*0.017453292519943295f : 0;
     const float a = std::cos(roll), bRoll = std::sin(roll);
@@ -100,7 +101,7 @@ bool Match::place(unsigned index, const Point *drop)
         auto &state = states[index-(propCount-pickupCount)];
         const float y = anchor.y;
         state = {y+box.minY-0.4f,y+box.maxY+0.4f,0,anchor,
-                 drop ? unsigned(level.nearest(anchor)) : pickup->location->waypoint,false,drop!=nullptr};
+                 drop ? unsigned(level.nearest(anchor)) : pad->waypoint,false,drop!=nullptr};
     }
     if (pickup && spins(*pickup,story)) {
         // Keep every orientation in the original room list throughout the cycle.

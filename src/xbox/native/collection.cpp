@@ -133,7 +133,7 @@ bool take(const Level &level, const Pickup &p, Inventory &inv, bool local, ItemE
 }
 }
 
-void Match::moveBag(unsigned i, const Point *drop)
+void Match::moveBag(unsigned i, const Point *drop, const PickupLocation *pad)
 {
     if (placementFailed) return;
     const unsigned index = propCount-pickupCount+i;
@@ -142,7 +142,7 @@ void Match::moveBag(unsigned i, const Point *drop)
     std::copy_n(items[index].rooms,count,previous);
     // A failed drop returns to the authored location. Publish just the
     // final placement so the old room links survive the intermediate try.
-    if (!place(index,drop) && (!drop || !place(index))) {
+    if (!place(index,drop,pad) && (!drop || !place(index))) {
         placementFailed=true;
         return;
     }
@@ -166,21 +166,31 @@ void Match::spawnBag(Random &rng, ItemNotify notify, void *context)
     // The Knockout timer advances once per update with fewer than two bags in play.
     if (bagDelay) { --bagDelay; return; }
     const unsigned start = rng.next()%bagCount;
+    // A dropped bag may have left its original pad. Allocate an inactive
+    // object independently so spawning never relocates a live bag.
+    unsigned id=~0u;
+    for (unsigned i=0;i<bagCount;++i) {
+        const unsigned candidate=bagLocations[i];
+        if (!available(candidate) && !states[candidate].carried) {
+            id=candidate;
+            break;
+        }
+    }
+    if (id==~0u) return;
     for (unsigned j=0; j<bagCount; ++j) {
-        const unsigned id = bagLocations[(start+j)%bagCount];
-        if (states[id].carried) continue;
-        const auto &p = pickups[id];
+        const auto *pad=pickups[bagLocations[(start+j)%bagCount]].location;
         bool occupied = false;
         for (unsigned i=0; i<bagCount; ++i) {
             const unsigned other = bagLocations[i];
-            if (available(other) && itemWaypoint(other)==p.location->waypoint)
+            if (available(other) && itemWaypoint(other)==pad->waypoint)
                 occupied = true;
         }
         if (occupied) continue;
-        moveBag(id);
+        moveBag(id,nullptr,pad);
+        if (placementFailed) return;
         bagDelay = 180;
-        Point pos = level.waypoint(p.location->waypoint).position;
-        pos.y += p.height;
+        Point pos = itemPosition(id);
+        pos.y += pickups[id].height;
         notify({ItemEvent::Returned,id,~0u,200,~0u,pos,false},context);
         return;
     }

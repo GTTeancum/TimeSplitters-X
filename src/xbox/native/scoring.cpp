@@ -4,7 +4,7 @@
 namespace tsx {
 namespace {
 // Equal scores keep the order in which the slots or teams entered the match.
-void order(Standing *rows, unsigned count)
+constexpr void order(Standing *rows, unsigned count)
 {
     for (unsigned i=1; i<count; ++i) {
         const Standing row = rows[i];
@@ -16,6 +16,47 @@ void order(Standing *rows, unsigned count)
         rows[j] = row;
     }
 }
+
+// gameLevelTick checks the previous timer, then consumes this update.
+constexpr unsigned arcadeWarning(unsigned before,unsigned sent)
+{
+    if (!before || before>=3600) return 0;
+    if (!(sent&1)) return 60;
+    if (before<600)
+        for (unsigned i=10;i;--i)
+            if (before<i*60 && !(sent&(1u<<i))) return i;
+    return 0;
+}
+
+constexpr bool countdownSequence()
+{
+    unsigned sent=0;
+    for (unsigned ticks=3600;ticks;--ticks) {
+        const unsigned notice=arcadeWarning(ticks,sent);
+        const unsigned expected=ticks==3599 ? 60 :
+            ticks<600 && ticks%60==59 ? ticks/60+1 : 0;
+        if (notice!=expected) return false;
+        if (notice) sent |= notice==60 ? 1u : 1u<<notice;
+    }
+    return sent==2047 && !arcadeWarning(0,0);
+}
+static_assert(countdownSequence());
+
+constexpr bool bagLimit(const Standing *teams,unsigned count,unsigned limit)
+{
+    for (unsigned i=0;i<count;++i)
+        if (teams[i].score>=0 && unsigned(teams[i].score)==limit) return true;
+    return false;
+}
+
+constexpr bool tiedOrder()
+{
+    Standing rows[]={{2,3},{4,4},{1,4},{3,3}};
+    order(rows,4);
+    return rows[0].id==4 && rows[1].id==1 && rows[2].id==2 && rows[3].id==3 &&
+           bagLimit(rows,4,3) && !bagLimit(rows,4,2);
+}
+static_assert(tiedOrder());
 }
 
 const char *Roster::actorName(unsigned slot) const
@@ -212,7 +253,7 @@ void Roster::scoreRound()
     }
     rankRound();
     if (rules.mode==3 && s.firstPoint==~0u) {
-        for (unsigned i=0;i<count;++i) if (actors[i].kills) {
+        for (unsigned i=0;i<count;++i) if (actors[i].score>0) {
             s.firstPoint=i;
             char name[48];
             std::snprintf(name,sizeof name,"%.46s!",actorName(i));
@@ -221,38 +262,41 @@ void Roster::scoreRound()
         }
     }
     if (objective.deadline) {
+        const unsigned before=s.remainingTicks;
         s.remainingTicks = time.level<objective.deadline ? objective.deadline-time.level : 0;
         // The Challenge condition table owns both the time boundary
         // and its HUD warning. Arcade countdown sounds use a separate timer.
         if (scenario) return;
-        if (!s.remainingTicks) {
-            objective.outcome = ObjectiveState::TimeExpired;
-            session.countdownCue(198);
-            return;
-        }
-        const unsigned seconds = (s.remainingTicks-1)/60+1;
-        if (seconds<=60 && seconds>10 && !(s.timeWarnings&1)) {
+        const unsigned seconds=arcadeWarning(before,s.timeWarnings);
+        s.secondsNotice=seconds;
+        if (seconds==60) {
             s.timeWarnings |= 1;
-            s.secondsNotice = 60;
             notify(~0u,"1 minute left");
             session.countdownCue(199);
-        }
-        if (seconds<=10 && !(s.timeWarnings&(1u<<seconds))) {
+        } else if (seconds) {
             s.timeWarnings |= 1u<<seconds;
-            s.secondsNotice = seconds;
             char message[24];
             std::snprintf(message,sizeof message,"%u...",seconds);
             notify(~0u,seconds==10 ? "10 seconds left!" : message);
             session.countdownCue();
         }
+        if (!s.remainingTicks) {
+            objective.outcome = ObjectiveState::TimeExpired;
+            session.countdownCue(198);
+            return;
+        }
     }
     if (!s.scoreLimit || (rules.mode!=2 && rules.mode!=3 && rules.mode!=5)) return;
     const int leader = s.teams[0].score;
+    if (rules.mode!=3) {
+        if (bagLimit(s.teams,s.teamCount,s.scoreLimit))
+            objective.outcome=ObjectiveState::ScoreReached;
+        return;
+    }
     if (leader>=0 && unsigned(leader)>=s.scoreLimit) {
         objective.outcome = ObjectiveState::ScoreReached;
         return;
     }
-    if (rules.mode!=3) return;
     const unsigned left = s.scoreLimit-unsigned(leader);
     if (left>1) s.scoreWarnings &= ~(1u<<1);
     if (left==1 && leader>0 && !(s.scoreWarnings&(1u<<1))) {

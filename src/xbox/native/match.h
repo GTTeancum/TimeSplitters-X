@@ -116,8 +116,8 @@ class Match {
     void route(unsigned a,unsigned b,bool enable=false);
     unsigned bagLocations[20]{}, bagCount = 0, bagDelay = 0;
     void spawnBag(Random &rng, ItemNotify notify, void *context);
-    bool place(unsigned index, const Point *drop = nullptr);
-    void moveBag(unsigned i, const Point *drop = nullptr);
+    bool place(unsigned index, const Point *drop = nullptr, const PickupLocation *pad = nullptr);
+    void moveBag(unsigned i, const Point *drop = nullptr, const PickupLocation *pad = nullptr);
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     bool advanceDoors(unsigned ticks);

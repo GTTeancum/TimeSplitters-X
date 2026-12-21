@@ -581,8 +581,8 @@ void Roster::report() const
         const auto &s = standings;
         const int length = std::snprintf(line,sizeof line,
             "[TS:round] mode=%u outcome=%u ranksUpdated=%u teams=%u bestScore=%d "
-            "remaining=%u timeWarnings=%u scoreWarnings=%u\n",rules.mode,unsigned(objective.outcome),
-            s.revisions,s.teamCount,s.teams[0].score,s.remainingTicks,s.timeWarnings,s.scoreWarnings);
+            "remaining=%u timeWarnings=%u scoreWarnings=%u firstPoint=%d\n",rules.mode,unsigned(objective.outcome),
+            s.revisions,s.teamCount,s.teams[0].score,s.remainingTicks,s.timeWarnings,s.scoreWarnings,int(s.firstPoint));
         if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
     }
     if (rules.mode==6) {
