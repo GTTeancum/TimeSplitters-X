@@ -844,7 +844,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-141-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-142-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

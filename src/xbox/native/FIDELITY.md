@@ -2403,3 +2403,20 @@ alignment including the original per-character stage offsets. The local
 camera interprets character 29's 1.9 depth relative to a 2.3 stage origin.
 Check visibility transitions, sound sync, cancellation, split-screen
 clipping and live memory use. No emulator or hardware run yet.
+
+## Build 142 character browsing
+
+Each seat moves its own stage, swaps the character at the outer edge and
+returns to center. The timing follows fxSelectCharTick and uses the physical
+port's held directions for continued scrolling. chrplayer_pageTick queues
+accept during arrival. Here a queued selection takes precedence over further
+scrolling at center. The host still needs a fresh press to launch.
+Preview motion retains authored root travel and uses the character offsets
+from tlhAdjustChrPosition. The temporary arrival spin is gone.
+
+The normal Xbox build compiled with checks for separate seats, tick wrap,
+held movement, release, cancellation and queued selection. Offline checks
+covered 6,143 prop keys and the carousel log marker in the XBE. No runtime
+test yet. Check direction, framing, clipping, root motion, repeated selection
+and sound against the original, including held direction plus accept and
+reconnect during motion. The camera remains fixed during the slide.

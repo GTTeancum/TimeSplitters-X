@@ -11,7 +11,7 @@ class Previews {
         float scale=1;
     } models[80]{};
     struct Seat {
-        unsigned id=80, changed=0, started=0;
+        unsigned id=80, started=0;
         bool ready=false;
     } seats[4];
     Mesh *stage=nullptr;

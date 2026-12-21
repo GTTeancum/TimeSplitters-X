@@ -230,14 +230,14 @@ bool Previews::draw(Commands &out,const Menu &menu)
     const Matrix colors{{{.65f,.61f,.56f,0},{.26f,.32f,.44f,0},{0,0,0,0},{.48f,.48f,.5f,0}}};
     // The local camera looks down -Z. The stage rear wall is at z=-.98
     // and the floor shares the character root at the same camera depth.
-    const Joint floor{{{{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}},directions};
+    Joint floor{{{{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}},directions};
     MaterialState state{};
     for (unsigned i=0;i<menu.seats;++i) {
         auto &seat=seats[i];
         const unsigned id=menu.character[i];
         if (id>=80 || !models[id].mesh) return false;
         const auto &m=models[id];
-        if (seat.id!=id) seat={id,menu.ticks,menu.ticks,false};
+        if (seat.id!=id) seat={id,menu.ticks,false};
         if (seat.ready!=menu.ready[i]) {
             seat.ready=menu.ready[i];
             seat.started=menu.ticks;
@@ -257,11 +257,16 @@ bool Previews::draw(Commands &out,const Menu &menu)
         // These clips were authored in stage coordinates. Removing X/Z
         // movement breaks the relative position of the hands and props.
         const unsigned slot=accessory(m.clips[1]);
-        pose.consumeTravel=!slot;
-        const float age=(menu.ticks-seat.changed)/60.f;
-        const float angle=age<.3f ? (.3f-age)*3.f : 0.f;
-        const float c=std::cos(angle),s=std::sin(angle);
-        pose.base={{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{0,0,0,1}}};
+        pose.consumeTravel=false;
+        // tlhAdjustChrPosition and drawChar use a +Z camera and 180
+        // degree base yaw. Rotate the stage into the local -Z view.
+        const bool wide=id==2 || id==27 || id==28 || id==62;
+        const bool turned=id==40 || id==46 || id==60;
+        const float c=turned ? .95105652f : 1.f,s=turned ? .30901699f : 0.f;
+        floor.world.rows[3].x=menu.slide[i];
+        const float x=menu.slide[i]+(wide ? .95f : 0.f);
+        const float depthOffset=wide ? -.30f : turned ? -.29f : 0.f;
+        pose.base={{{c,0,-s,0},{0,1,0,0},{s,0,c,0},{x,0,depthOffset,1}}};
         if (!pose.evaluate(*m.mesh,joints,m.mesh->jointCount)) return false;
         packActor(palette,*m.mesh,joints,directions,{},false);
         const int left=menu.seats==1 ? 20 : (i%2)*320+4;

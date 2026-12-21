@@ -20,7 +20,7 @@ struct Menu {
     Previews *previews=nullptr;
     unsigned character[4]{};
     bool ready[4]{};
-    float flash[4]{};
+    float flash[4]{},slide[4]{};
     const Credits *credits=nullptr;
     unsigned creditTicks=0,rewardAge=0,rewardSweep=0;
     uint32_t tunnels[3]{};

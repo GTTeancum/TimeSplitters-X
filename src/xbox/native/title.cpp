@@ -919,6 +919,53 @@ struct CharacterSelection {
             return false;
         }
     } seat[4];
+    // fxSelectCharTick moves the outgoing stage offscreen before switching
+    // actors. An accept during the incoming half belongs to that actor.
+    struct Carousel {
+        unsigned direction=0,last=0;
+        float travel=0,curve=1;
+        bool incoming=false,fast=false,pending=false;
+        constexpr float offset() const {
+            const float x=fast ? travel : travel*travel*curve;
+            return (direction==Left ? 2.7f : -2.7f)*(incoming ? -x : x);
+        }
+        constexpr unsigned update(unsigned now,unsigned key,unsigned held,Seat &s,unsigned count) {
+            if (key&back) { *this={}; return key; }
+            if (s.stage!=Character || count<2) return key;
+            if (!direction) {
+                if (!(key&(Left|Right))) return key;
+                direction=key&Left ? Left : Right;
+                last=now;
+                return 0;
+            }
+            const float step=(now-last)*(fast ? .075f : .05f);
+            last=now;
+            if (!incoming) {
+                travel+=step;
+                if (travel<1) return 0;
+                s.index=(s.index+(direction==Left ? count-1 : 1))%count;
+                travel=1;
+                incoming=true;
+                fast=held&direction;
+            } else {
+                travel-=step;
+                if (fast && !(held&direction)) {
+                    fast=false;
+                    if (travel>0) curve=1/travel;
+                }
+            }
+            pending|=bool(key&accept);
+            if (travel>0) return 0;
+            if (fast && !pending) {
+                incoming=false;
+                travel=0;
+                return 0;
+            }
+            const bool select=pending;
+            *this={};
+            return select ? A : 0;
+        }
+    } slides[4];
     unsigned teamChoices=0;
     unsigned available[64]{}, count=0;
     unsigned flashStart[4]{};
@@ -979,7 +1026,8 @@ struct CharacterSelection {
         }
     }
     enum Result { Choosing, Cancel, Launch };
-    Result tick(Arcade &game,const unsigned *keys,Menu &menu,FrontSound &sound)
+    Result tick(Arcade &game,const unsigned *keys,Menu &menu,FrontSound &sound,
+                const MenuInput *navigation)
     {
         // A fresh host press after the last player is ready starts play.
         const bool canStart=confirmed;
@@ -989,7 +1037,16 @@ struct CharacterSelection {
         unsigned readyMask=0;
         for (unsigned i=0;i<game.players;++i) {
             auto &s=seat[i];
-            const auto k=keys[game.ports[i]];
+            const unsigned port=game.ports[i],old=s.index;
+            const auto k=slides[i].update(menu.ticks,keys[port],navigation[port].active,s,count);
+            if (old!=s.index) {
+                feedback|=slides[i].direction;
+                char line[96];
+                const int n=std::snprintf(line,sizeof line,
+                    "[TS:carousel] seat=%u char=%u fast=%u tick=%u\n",
+                    i+1,game.cast[available[s.index]].id,unsigned(slides[i].fast),menu.ticks);
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+            }
             const auto before=s.stage;
             if (s.input(k,i==0,count,handicaps,teamChoices)) {
                 sound.play(142);
@@ -1034,6 +1091,7 @@ struct CharacterSelection {
             menu.flash[i]=!flashing[i] ? 0 : t<.5f ? 2*t : 2-2*t;
             const auto &c=game.cast[available[s.index]];
             menu.character[i]=c.id;
+            menu.slide[i]=slides[i].offset();
             menu.ready[i]=s.stage!=Character;
             p={};
             p.key=-1;
@@ -1085,6 +1143,22 @@ struct CharacterSelection {
 
 static_assert([] {
     using C=CharacterSelection;
+    C::Carousel a{},b{};
+    C::Seat one{},two{};
+    a.update(~9u,Right,Right,one,3);
+    b.update(0,Left,Left,two,3);
+    if (a.update(0,A,0,one,3) || a.offset()>=0 || one.index) return false;
+    if (a.update(10,0,0,one,3) || a.offset()<=0 || one.index!=1) return false;
+    if (a.update(11,StartButton,0,one,3) || a.update(30,0,0,one,3)!=A ||
+        a.direction || a.offset()!=0) return false;
+    b.update(20,Left,Left,two,3);
+    if (!b.fast || b.offset()>=0 || two.index!=2) return false;
+    b.update(34,0,Left,two,3);
+    b.update(48,0,Left,two,3);
+    if (two.index!=1 || !b.incoming) return false;
+    b.update(52,0,0,two,3);
+    if (b.fast || b.offset()<-1.891f || b.offset()>-1.889f) return false;
+    if (b.update(53,Y,0,two,3)!=Y || b.direction || b.pending) return false;
     C::Performance p{};
     if (p.cue(0,true,true) || p.cue(1,true,false) || p.cue(1,false,false) ||
         !p.cue(2,false,false) || p.cue(3,false,false) || p.cue(4,false,true) ||
@@ -1617,6 +1691,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 break;
             }
         } else if (!connected || reconnecting) {
+            if (page==Characters)
+                for (auto &slide:selection.slides) slide.last=menu.ticks;
             reconnecting=!connected;
             updateArmed=false;
             rewardLast=menu.ticks;
@@ -1774,7 +1850,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
         } else if (page==Characters) {
             menu.previews=previews.get();
-            const auto result=selection.tick(game,keys,menu,sound);
+            const auto result=selection.tick(game,keys,menu,sound,navigation);
             if (result==CharacterSelection::Cancel) {
                 page=game.mode<=6 ? Options : Setup;
                 menu.row=game.mode==7 ? game.story.difficulty+2 : 1;
@@ -3113,9 +3189,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-141-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-142-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-141-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-142-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
