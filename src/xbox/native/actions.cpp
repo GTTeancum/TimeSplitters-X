@@ -944,6 +944,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
     const auto &rule=gear.actions[r.alternate];
     Point p=handPoint(slot,hand,map.viewModel(choice).shotOrigin);
     ++foreground.launches[hand];
+    actors[slot].quietTicks=0;
     if (target) {
         const auto delta=minus(*target,p);
         const float d2=length2(delta);

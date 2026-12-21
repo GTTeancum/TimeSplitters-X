@@ -361,6 +361,8 @@ struct Character {
     bool active = true, falling = false, detached=false;
     unsigned headModel=~0u;
     unsigned patrolStep=0, storyTarget=~0u;
+    unsigned quietTicks=0;
+    bool attacking=false;
     bool holdPost=false, patrolled=false, triggered=false, alerted=false;
     int wave=-1;
     unsigned defenseTarget=~0u;
@@ -585,6 +587,8 @@ class Roster {
     void decide(unsigned slot);
     void storyDecision(unsigned slot);
     void informOthers(unsigned slot);
+    unsigned storySuggestion(unsigned slot,unsigned proposed);
+    unsigned carrierPicks=0, nearestPicks=0, retargets=0, attackCalls=0;
     unsigned warnings=0, heardNear=0, heardRoom=0;
     bool storyEntrance(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);

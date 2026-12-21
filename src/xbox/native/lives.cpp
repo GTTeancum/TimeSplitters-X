@@ -94,7 +94,9 @@ bool Roster::damage(unsigned victim, const Hit &hit)
         if ((a.alerted || post.awake) && post.ordinaryGuard() &&
             (post.role==StoryPost::Pursue || post.role==StoryPost::Patrol)) {
             a.alerted=true;
-            a.storyTarget=hit.source;
+            const unsigned target=storySuggestion(victim,hit.source);
+            if (a.storyTarget!=target) ++a.choices;
+            a.storyTarget=target;
             informOthers(victim);
         }
     }

@@ -2296,3 +2296,25 @@ Native roles approximate the original state mask. Hit targeting uses the
 attacker directly and still needs co-op target selection verification.
 Check live patrol interruption, room transitions, warning overlap, dialogue
 capacity, attack-only calls and ambush timing. No runtime results yet.
+
+## Build 137 - Story co-op target selection and attack calls
+
+Previously each decision replaced the hit or warning target with the nearest
+visible player. Use suggestTarget (0x2c5e68) on a first-player hit proposal
+or target death. Prefer the first active objective carrier, otherwise use
+squared feet distance with ties in seat order. Preserve second-player hits
+and warning handoffs. An exposed guard updates its firing goal on target
+death. With no active players the native guard stops targeting until it can
+acquire a living player, instead of ranking inactive bodies as a fallback.
+
+For pursuit and patrol transitions into attack, request the activation cue
+once after more than five seconds without firing (attack 0x2c1c6c).
+storyTarget counts carrier and distance picks, redirections and attack
+call requests. The latter do not prove audible playback.
+
+Compile-time cases cover inactive carriers, vertical distance, ties, first
+carrier order and the timer boundary. Offline checks matched original Story
+branches, hit and warning reasons, timer fields and the XBE log marker.
+Still verify co-op handoffs, pursuit behind cover, attack calls and returns
+to patrol. Initial detection still uses native vision. Other original
+retarget events and non-firing timer resets need further comparison.

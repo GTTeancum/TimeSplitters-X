@@ -251,6 +251,61 @@ static_assert(listens(false,StoryPost::Sentry,0) && listens(true,StoryPost::Patr
 static_assert(nearby({3,4,0}) && !nearby({0,6,0}));
 }
 
+namespace {
+constexpr bool callOnAttack(bool attacking,unsigned quietTicks)
+{
+    return !attacking && quietTicks>5*60;
+}
+static_assert(!callOnAttack(false,300) && callOnAttack(false,301) && !callOnAttack(true,301));
+
+struct StoryChoice {
+    unsigned index=~0u;
+    float distance=FLT_MAX;
+    bool carrier=false;
+
+    constexpr void consider(unsigned player,Point from,Point to,bool active,bool carrying) {
+        if (!active || carrier) return;
+        const float x=to.x-from.x,y=to.y-from.y,z=to.z-from.z;
+        const float square=x*x+y*y+z*z;
+        if (carrying || square<distance) {
+            index=player;
+            distance=square;
+            carrier=carrying;
+        }
+    }
+};
+constexpr bool checkStoryChoice()
+{
+    StoryChoice c;
+    c.consider(0,{},{0,0,1},false,true);
+    if (c.index!=~0u) return false;
+    c.consider(0,{},{0,5,0},true,false);
+    c.consider(1,{},{3,0,4},true,false);
+    if (c.index!=0) return false;
+    c.consider(1,{},{0,0,3},true,false);
+    if (c.index!=1) return false;
+    c.consider(0,{},{0,0,9},true,true);
+    c.consider(1,{},{0,0,1},true,true);
+    return c.index==0 && c.carrier;
+}
+static_assert(checkStoryChoice());
+}
+
+// suggestTarget resolves only a first-player proposal on hit or reselection.
+// A warning passes the caller's chosen player through unchanged.
+unsigned Roster::storySuggestion(unsigned slot,unsigned proposed)
+{
+    if (proposed || local<2) return proposed;
+    StoryChoice choice;
+    for (unsigned i=0;i<local;++i)
+        choice.consider(i,actors[slot].feet,actors[i].feet,actors[i].active,equipment(i).bag!=~0u);
+    if (choice.index>=local) return proposed;
+    if (choice.carrier) ++carrierPicks;
+    else ++nearestPicks;
+    if (choice.index!=proposed) ++retargets;
+    return choice.index;
+}
+
 void Roster::informOthers(unsigned slot)
 {
     const auto &source=actors[slot];
@@ -288,6 +343,7 @@ void Roster::storyDecision(unsigned slot)
     auto &a=actors[slot];
     const auto &post=a.settings.post;
     auto &game=session.game();
+    a.quietTicks+=time.elapsed;
     const bool ambush=post.role==StoryPost::Left || post.role==StoryPost::Right ||
                       post.role==StoryPost::WallLeft || post.role==StoryPost::WallRight;
     if (a.entrance==Phase::Waiting && !a.alerted) {
@@ -295,19 +351,26 @@ void Roster::storyDecision(unsigned slot)
         a.postYaw=a.yaw;
     }
     if (!ambush && post.role!=StoryPost::Pillar) a.entrance=Phase::Mobile;
+    if (a.storyTarget<local && !actors[a.storyTarget].active) {
+        const unsigned next=storySuggestion(slot,0);
+        a.storyTarget=next<local && actors[next].active ? next : ~0u;
+        if (a.storyTarget<local) ++a.choices;
+    }
     if (a.entrance!=Phase::Mobile && a.entrance!=Phase::Waiting) {
-        if (a.storyTarget<local && !actors[a.storyTarget].active) a.storyTarget=~0u;
-        if (a.entrance!=Phase::Exposed || a.storyTarget>=local) a.goal={};
+        if (a.entrance==Phase::Exposed && a.storyTarget<local)
+            a.goal={Destination::Actor,a.storyTarget};
+        else a.goal={};
         return;
     }
     Point eye=a.feet;
     eye.y+=1.5f;
     unsigned selected=~0u;
     float nearest=FLT_MAX;
-    const bool alerted=a.hits || a.storyTarget<local;
+    const bool tracking=a.storyTarget<local;
+    const bool alerted=a.hits || tracking;
     bool byTrigger=false;
     for (unsigned i=0;i<local;++i) {
-        if (!actors[i].active) continue;
+        if (!actors[i].active || (tracking && i!=a.storyTarget)) continue;
         const Point player=game.local().views[i].eye;
         const float x=player.x-eye.x,y=player.y-eye.y,z=player.z-eye.z;
         const float square=x*x+y*y+z*z;
@@ -337,12 +400,18 @@ void Roster::storyDecision(unsigned slot)
             if (!post.awake) informOthers(slot);
         }
     }
-    else if (a.storyTarget<local && !actors[a.storyTarget].active) a.storyTarget=~0u;
     a.holdPost=false;
     if (a.entrance!=Phase::Mobile) {
         a.goal={};
         return;
     }
+    const bool attacking=a.storyTarget<local &&
+        (post.role==StoryPost::Pursue || post.role==StoryPost::Patrol);
+    if (attacking && callOnAttack(a.attacking,a.quietTicks)) {
+        session.guardCall(a.settings.character,post.ordinaryGuard(),a.feet);
+        ++attackCalls;
+    }
+    a.attacking=attacking;
     if (a.storyTarget<local) {
         a.holdPost=post.role==StoryPost::Sentry || post.role==StoryPost::Window ||
                    post.role==StoryPost::Crouch || nearest<4.f;
