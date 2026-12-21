@@ -85,6 +85,7 @@ private:
         Lifetime history[3];
         uint32_t solo[9][3],coop[9][3];
         ChallengeRecord challenges[27];
+        bool staged=false;
         void exchange(Bank &bank,unsigned id);
     };
     std::unique_ptr<Snapshot> prior[16];
@@ -102,6 +103,7 @@ public:
     const char *name(unsigned player) const;
     unsigned character(unsigned player) const;
     ChallengeRecord challengeRecord(unsigned index) const;
+    bool reserveResults(unsigned players);
     bool stageResults(unsigned players);
     unsigned nextUpdate() const { return prompts ? __builtin_ctz(prompts) : 4; }
     bool update(unsigned player,bool accept);

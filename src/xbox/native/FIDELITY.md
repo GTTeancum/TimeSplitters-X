@@ -2254,3 +2254,26 @@ native additive blending. Verify its brightness and phase, text contrast,
 timing, audio, consecutive awards and the subsequent update/save flow.
 Offline checks covered all seven linked messages, font dimensions, timing
 and hold instructions, the 30,996-sample cue and front-end preload size.
+
+## Build 135 - preserve pending results through controller loss
+
+The generic reconnect path could reset every sign-on before the update
+page if a controller was lost during unlock notices. The first connected
+signed-in seat now acknowledges shared notices and a change of controller
+consumes the input edge. With all seats absent the notices wait. Reconnect
+shortcuts cannot sign out players with an outstanding update. Each save
+still requires that seat's own port. The explicit absent-seat skip now
+requires the matching prompt to have been displayed first.
+
+Reserve each snapshot before loading a playable level. Validate all seats
+before staging, retain declined baselines across retries, and exclude
+unused reservations from settings writes and sign-out. An unsuccessful
+result write restores the previous settings dirty flag. No on-disk format
+change. The rewardInput log uses one-based physical ports and seats,
+with zero for absent or none.
+
+Compile-time checks cover all 16 connection masks with reordered ports.
+An offline decision model checked 69,904 two-match sequences for one to
+four seats. It does not execute Xbox storage calls. Verify reconnects,
+failed saves, retries, later settings changes and actual persistence across
+relaunch. Reservation failure stops match entry before gameplay.

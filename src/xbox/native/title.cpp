@@ -1287,6 +1287,38 @@ struct LifetimeView {
     }
 };
 
+// Changing the acknowledgement controller consumes the transition edge.
+// Physical ports can be sparse and the first seat need not be on port 0.
+struct RewardInput {
+    unsigned port=4;
+    constexpr unsigned read(unsigned present,const unsigned (&ports)[4],const unsigned (&keys)[4])
+    {
+        unsigned seat=0;
+        while (seat<4 && !(present&(1u<<seat))) ++seat;
+        const unsigned next=seat<4 ? ports[seat] : 4;
+        const bool changed=next!=port;
+        port=next;
+        return !changed && port<4 ? keys[port]&A : 0;
+    }
+};
+constexpr bool rewardInputChecks()
+{
+    const unsigned ports[]={2,0,3,1};
+    for (unsigned mask=0;mask<16;++mask) {
+        RewardInput input;
+        unsigned keys[]={A,A,A,A};
+        if (input.read(mask,ports,keys)) return false;
+        for (unsigned i=0;i<4;++i) {
+            for (unsigned j=0;j<4;++j) keys[ports[j]]=StartButton|Y|(i==j ? A : 0);
+            const bool first=(mask&(1u<<i)) && !(mask&((1u<<i)-1));
+            if (bool(input.read(mask,ports,keys))!=first) return false;
+        }
+        if (input.read(0,ports,keys) || input.read(mask,ports,keys)) return false;
+    }
+    return true;
+}
+static_assert(rewardInputChecks());
+
 // goodies_pageTick uses a two-unit clock. Each fresh press can skip
 // only the current stage, with a short guard after the text arrives.
 constexpr unsigned rewardStep(unsigned age,bool accept)
@@ -1429,6 +1461,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     using Rewards=Arcade::Rewards;
     auto reward=game.pending.next();
     unsigned rewardAge=0,rewardLast=0,rewardSweep=0;
+    RewardInput rewardInput;
+    unsigned missingUpdateSeat=4;
     menu.opening=title;
     auto afterGoodies=[&]() { return game.profiles.nextUpdate()<4 ? Update : Setup; };
     Page page=title ? Count : reward!=Rewards::End ? Goodies : afterGoodies();
@@ -1493,7 +1527,11 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             keys[i]=navigation[i].read(pads.get(i),menu.ticks);
         }
         bool connected=true;
-        for (unsigned i=0;i<game.players;++i) connected&=pads.get(game.ports[i]).attached;
+        unsigned present=0;
+        for (unsigned i=0;i<game.players;++i) {
+            if (pads.get(game.ports[i]).attached) present|=1u<<i;
+            else connected=false;
+        }
         // Save decisions belong to the current seat alone. A missing
         // controller must not prevent another seat from saving.
         const unsigned updateSeat=game.profiles.nextUpdate();
@@ -1502,6 +1540,20 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             connected=pads.get(game.ports[updateSeat]).attached;
         }
         unsigned key=keys[owner];
+        if (page==Goodies) {
+            // Notices are shared. Pass only acknowledgement to the first
+            // connected seat, leaving ownership and all save ports intact.
+            connected=present!=0;
+            const unsigned previous=rewardInput.port;
+            key=rewardInput.read(present,game.ports,keys);
+            if (previous!=rewardInput.port) {
+                char line[96];
+                const int n=std::snprintf(line,sizeof line,
+                    "[TS:rewardInput] seats=%x port=%u pendingSeat=%u\n",
+                    present,connected ? rewardInput.port+1 : 0,updateSeat<4 ? updateSeat+1 : 0);
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+            }
+        }
         const bool back=key&(BackButton|B|Y);
         if (page!=Count && page!=Goodies && page!=AudioVideo && page!=Characters && page!=Weapons && page!=Bots && page!=SignIn && connected && !reconnecting) {
             unsigned feedback=page==Update ? keys[game.ports[updateSeat]] : key;
@@ -1519,6 +1571,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         const auto savedRow=menu.row;
         const bool reconnectPanel=page!=Count && (!connected || reconnecting);
+        if (page!=Update || connected) missingUpdateSeat=4;
         if (page==Count) {
             // A new set of seats cannot inherit an interrupted editor
             // or a layout from the previous sign-on.
@@ -1578,16 +1631,20 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 if (!connected) {
                     menu.rows=2;
                     std::snprintf(label[1],48,"Hold Back + Y to skip Player %u",updateSeat+1);
-                    for (unsigned i=0;i<4;++i) {
+                    // Display this specific seat's notice before accepting a skip.
+                    const bool shown=missingUpdateSeat==updateSeat;
+                    missingUpdateSeat=updateSeat;
+                    for (unsigned i=0;shown && i<4;++i) {
                         const auto &p=pads.get(i);
-                        if (!(p.held&BackButton) || !(p.pressed&Y)) continue;
+                        if (!p.attached || !(p.held&BackButton) || !(p.pressed&Y)) continue;
                         if (!game.profiles.update(updateSeat,false)) return false;
                         updateFailed=false;
                         page=afterGoodies();
                         break;
                     }
                 }
-            } else {
+            } else if (page!=Goodies && updateSeat>=4) {
+                // No reconnect shortcut can sign out a group with pending results.
                 if (!connected && back) { game.profiles.reset(); page=Count; }
                 if (!pads.get(owner).attached)
                     for (unsigned i=0;i<4;++i)
@@ -2738,6 +2795,10 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
           const TitleDemo *demo=nullptr)
 {
     if (!measure && !demo && game.mode<=6 && !game.custom && !game.available(game.map)) return false;
+    if (!measure && !demo && !game.profiles.reserveResults(game.players)) {
+        logStage("result snapshot reservation failed");
+        return false;
+    }
     MatchSetup setup{};
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
@@ -3044,9 +3105,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-134-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-135-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-134-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-135-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -262,21 +262,37 @@ void SignOn::Snapshot::exchange(Bank &b,unsigned id)
     std::swap(challenges,b.challenges[id]);
 }
 
+// Reserve space before loading the level. The result screen can then
+// capture every signed-in player's records without allocating under load.
+bool SignOn::reserveResults(unsigned players)
+{
+    if (!players || players>4) return false;
+    unsigned members=0;
+    for (unsigned i=0;i<players;++i) {
+        const auto id=seat[i].index;
+        if (seat[i].page!=Ready || id>=16 || (members&(1u<<id))) return false;
+        members|=1u<<id;
+        if (!prior[id]) prior[id].reset(new(std::nothrow) Snapshot);
+        if (!prior[id]) return false;
+    }
+    return true;
+}
+
 bool SignOn::stageResults(unsigned players)
 {
     if (!players || players>4) return false;
+    for (unsigned i=0;i<players;++i)
+        if (seat[i].page!=Ready || seat[i].index>=16 || !prior[seat[i].index]) return false;
     for (unsigned i=0;i<players;++i) {
         const auto id=seat[i].index;
-        if (seat[i].page!=Ready || id>=16) return false;
-        // A retry can add more results before returning to the front end.
-        if (prior[id]) continue;
-        auto *p=new(std::nothrow) Snapshot;
-        if (!p) return false;
+        auto *p=prior[id].get();
+        // Keep the last confirmed baseline across retries and declined saves.
+        if (p->staged) continue;
         std::memcpy(p->history,bank.history[id],sizeof p->history);
         std::memcpy(p->solo,bank.solo[id],sizeof p->solo);
         std::memcpy(p->coop,bank.coop[id],sizeof p->coop);
         std::memcpy(p->challenges,bank.challenges[id],sizeof p->challenges);
-        prior[id].reset(p);
+        p->staged=true;
     }
     prompts=(1u<<players)-1;
     return true;
@@ -286,15 +302,19 @@ bool SignOn::update(unsigned player,bool accept)
 {
     if (player>=4 || player!=nextUpdate()) return false;
     const unsigned id=seat[player].index;
-    if (id>=16 || !prior[id]) return false;
+    if (id>=16 || !prior[id] || !prior[id]->staged) return false;
+    const bool wasDirty=dirty;
     const bool ok=!accept || save(id);
+    // A failed result write remains pending in prompts. It must not mark
+    // unchanged profile settings dirty or prevent reloading after sign-out.
+    if (!ok) dirty=wasDirty;
     char line[112];
     const int n=std::snprintf(line,sizeof line,
         "[TS:update] seat=%u accept=%u success=%u generation=%u\n",
         player+1,unsigned(accept),unsigned(ok),unsigned(bank.generation));
     if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     if (!ok) return false;
-    if (accept) prior[id].reset();
+    if (accept) prior[id]->staged=false;
     prompts&=~(1u<<player);
     return true;
 }
@@ -305,7 +325,7 @@ bool SignOn::save(unsigned approved)
     // for the duration of the synchronous write, even on a controls save.
     auto exchange=[&]() {
         for (unsigned id=0;id<16;++id)
-            if (prior[id] && id!=approved) prior[id]->exchange(bank,id);
+            if (prior[id] && prior[id]->staged && id!=approved) prior[id]->exchange(bank,id);
     };
     exchange();
     const bool ok=writeBank();
@@ -336,7 +356,7 @@ void SignOn::reset()
     // Declined updates remain playable until sign-out. Re-selecting the
     // name starts from its last confirmed results.
     for (unsigned i=0;i<16;++i) if (prior[i]) {
-        prior[i]->exchange(bank,i);
+        if (prior[i]->staged) prior[i]->exchange(bank,i);
         prior[i].reset();
     }
     prompts=dialog=0;
