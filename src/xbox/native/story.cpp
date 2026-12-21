@@ -152,6 +152,15 @@ bool Roster::advanceWaves()
     return true;
 }
 
+// enemyGunUpdate reads the third field in the weapon attack record.
+static constexpr unsigned coverBurst(int weapon)
+{
+    constexpr uint8_t shots[]{2,6,6,1,6,6,15,6,1,3,15,1,1,1,1,1,1,1,1,6,2,10,1,2,2,1};
+    return unsigned(weapon)<sizeof shots ? shots[weapon] : 0;
+}
+static_assert(coverBurst(-1)==0 && coverBurst(24)==2 && coverBurst(5)==6 &&
+              coverBurst(21)==10 && coverBurst(26)==0);
+
 bool Roster::storyEntrance(unsigned slot)
 {
     using Phase=Character::Entrance;
@@ -200,7 +209,8 @@ bool Roster::storyEntrance(unsigned slot)
     }
     const float dt=time.elapsed/60.f;
     if (a.entrance==Phase::Exposed) {
-        if (a.storyTarget<local && a.action.target==a.storyTarget && a.action.reaction) return true;
+        if (a.storyTarget<local && a.action.target==a.storyTarget && a.coverShots) return true;
+        a.coverShots=0;
         beginClip(outward+1);
         auto random=[&]() { return session.sequence().next()*0x1p-32f; };
         const float base=random()>0.25f ? 1.f : 2.f;
@@ -210,10 +220,18 @@ bool Roster::storyEntrance(unsigned slot)
     }
     if (a.entrance==Phase::Returning) a.coverDelay-=dt;
     if (!layer.clip) return false;
+    const float previous=layer.seconds;
     const auto delta=layer.travel(dt,1,false);
     if (!applyTravel(slot,delta)) return false;
     if (wall && a.entrance==Phase::Moving && a.storyTarget<local &&
-        layer.seconds>0.86f*layer.clip->duration()) a.goal={Destination::Actor,a.storyTarget};
+        layer.seconds>0.86f*layer.clip->duration()) {
+        // Preserve the outward clip's firing window across multi-tick updates.
+        if (!a.coverShots && previous<=.86f*layer.clip->duration()) {
+            a.coverShots=coverBurst(session.game().map().equipment(equipment(slot).selected).primary);
+            if (a.coverShots) ++wallBursts;
+        }
+        if (a.coverShots) a.goal={Destination::Actor,a.storyTarget};
+    }
     if (layer.seconds<layer.clip->duration()) return true;
     if (a.entrance==Phase::Returning) {
         if (a.coverDelay>0) return true;
@@ -229,10 +247,11 @@ bool Roster::storyEntrance(unsigned slot)
         const float x=p.x-a.feet.x,y=p.y-a.feet.y,z=p.z-a.feet.z;
         if (session.sequence().next()*0x1p-32f<0.8f || x*x+y*y+z*z>36) {
             a.entrance=Phase::Exposed;
-            a.goal={Destination::Actor,a.storyTarget};
+            if (a.coverShots) a.goal={Destination::Actor,a.storyTarget};
             return true;
         }
     }
+    a.coverShots=0;
     a.entrance=Phase::Mobile;
     return true;
 }

@@ -287,7 +287,8 @@ struct ActionState {
     unsigned weapon(unsigned side) const { return side ? leftChoice : selected; }
     bool armed() const { return selected || leftChoice; }
     bool needsCycle=false;
-    unsigned selected = 0, target = ~0u, reaction = 0;
+    unsigned selected = 0, target = ~0u, sightTicks = 0;
+    bool reacted=false;
     unsigned age[2]{}, hand = 0;
     HandRecoil recoil[2]{};
     MuzzlePulse muzzle{};
@@ -416,6 +417,7 @@ struct Character {
     RoundStats stats{};
     enum class Entrance { Waiting, Moving, Exposed, Returning, Mobile };
     Entrance entrance=Entrance::Waiting;
+    unsigned coverShots=0;
     float coverDelay=0, postYaw=0;
     Point postFeet{};
     Participant settings;
@@ -540,6 +542,7 @@ class Roster {
     LastStand stand{};
     bool advanceStand();
     bool spawnStand(unsigned group,unsigned target,bool extra);
+    unsigned wallBursts=0, wallAttempts=0;
     unsigned entrances=0, returnsToCover=0, transformations=0;
     bool loadWaves(unsigned level,unsigned difficulty);
     int waveStart(const StoryWave::Record &data);

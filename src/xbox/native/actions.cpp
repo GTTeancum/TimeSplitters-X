@@ -861,6 +861,24 @@ static_assert(movementFireMask(3)==0 && movementFireMask(25)==1 &&
 static_assert(readyHands(3,2,10,10,10)==3 && readyHands(3,2,10,9,10)==2 &&
               readyHands(1,2,10,9,10)==0 && readyHands(3,1,10,10,10)==1);
 
+// attack compares elapsed sight time against a fresh enemyReactTime
+// sample until the attack is requested. Story uses mission difficulty.
+static constexpr float reactionSeconds(bool story,unsigned difficulty,unsigned skill,float roll)
+{
+    if (story) {
+        constexpr float delay[]{.5f,.2f,.1f};
+        const auto t=delay[std::min(difficulty,2u)];
+        return t+t*roll;
+    }
+    constexpr float base[]{1.75f,.35f,.1f,.05f,.005f};
+    constexpr float range[]{1,.6f,.4f,.2f,.03f};
+    const auto rank=std::min(skill,4u);
+    return base[rank]+range[rank]*roll;
+}
+static_assert(reactionSeconds(true,0,1,0)==.5f && reactionSeconds(true,0,1,1)==1 &&
+              reactionSeconds(true,1,2,1)==.4f && reactionSeconds(true,2,3,0)==.1f &&
+              reactionSeconds(false,0,0,1)==2.75f && reactionSeconds(false,0,4,0)==.005f);
+
 // enemyGunUpdate owns character fire timing. Player magazine transfers,
 // trigger repeats and empty-weapon auto-selection belong to gunPlayerFire.
 void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
@@ -905,14 +923,21 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     if (dir.x*std::sin(yaw)+dir.z*std::cos(yaw)<=0 ||
         game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
     if (state.target!=target) {
-        constexpr float base[]{1.75f,0.35f,0.1f,0.05f,0.005f};
-        constexpr float range[]{1,0.6f,0.4f,0.2f,0.03f};
-        const unsigned skill = std::min(a.settings.skill,4u);
-        state.reaction = unsigned(60*(base[skill]+range[skill]*unit(session.sequence())));
-        state.target = target;
+        state.sightTicks=0;
+        state.reacted=false;
+        state.target=target;
     }
-    if (state.reaction>time.elapsed) { state.reaction-=time.elapsed; return; }
-    state.reaction=0;
+    const bool wall=rules.mode==7 && (a.entrance==Character::Entrance::Moving ||
+                    a.entrance==Character::Entrance::Exposed) &&
+                    (a.settings.post.role==StoryPost::WallRight || a.settings.post.role==StoryPost::WallLeft);
+    if (wall) {
+        if (!a.coverShots) return;
+    } else if (!state.reacted) {
+        state.sightTicks+=time.elapsed;
+        const float delay=reactionSeconds(rules.mode==7,rules.difficulty,a.settings.skill,unit(session.sequence()));
+        if (state.sightTicks/60.f<=delay) return;
+        state.reacted=true;
+    }
     const bool bothHidden=hidden && !a.palette.visibleViews;
     unsigned mask=1;
     if (!bothHidden) {
@@ -968,7 +993,10 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         state.muzzle.fire(time.level,hand,rule.kind);
         emit(slot,hand,p,dir,rule,false,false);
     };
-    if (ready&1) release(0,p,dir);
+    if (ready&1) {
+        if (wall) { --a.coverShots; ++wallAttempts; }
+        release(0,p,dir);
+    }
     if ((ready&2) && (target>=count || actors[target].active)) {
         ++actions.leftAttempts;
         if (ready&1) ++actions.pairedAttempts;

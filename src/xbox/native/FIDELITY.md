@@ -3003,3 +3003,27 @@ passed installer checks. No launch. Verify simultaneous muzzle effects,
 sound, blend timing and cover in play. Special movement and scripted
 poses still use a right-hand approximation. Burst limits and the original
 class-specific early return after a right-hand shot remain open.
+
+## Build 169 - Wall ambush bursts and reaction time
+
+Both story wall ambushes now request fire as the outward clip crosses
+86 percent. The guard stays exposed until the right-hand attempts run
+out or the target is lost. The count comes from the original weapon
+records at 0x380920, consumed at the press interval even if the barrel
+fails alignment. The returning clip has no fire request. The storyMotion
+log counts wall bursts and attempts separately from actual projectiles.
+
+Ordinary acquisition now compares elapsed sight time to a fresh sample
+as in attack and enemyReactTime. Story uses difficulty (0.5 to 1 second,
+0.2 to 0.4 or 0.1 to 0.2). Multiplayer uses the five skill ranges.
+The native sight test starts the clock, so acquisition timing still
+depends on differences in visibility and AI state transitions.
+
+Offline checks matched all 26 weapon counts and the 26 wall posts in
+the converted cast. Those guards use bursts of 2, 3, 6 or 10 attempts.
+Both outward clips last 1.25 seconds. The ordinary XBE compiled and
+passed installer checks. No launch. Verify muzzle clearance, target
+loss, repeat ambushes, firing audio and return to cover in play.
+Other scripts, including window and crouch attacks, still need their
+own request and release rules. This change adds no universal pause
+between bursts in continuous pursuit.

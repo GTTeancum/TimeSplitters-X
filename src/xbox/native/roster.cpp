@@ -78,6 +78,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         setup.rules.mode!=scenario->mode || setup.number!=scenario->level)) return false;
     waves.reset();
     waveCount=wavePeak=missedSpawns=0;
+    wallBursts=wallAttempts=0;
     entrances=returnsToCover=transformations=0;
     warnings=heardNear=heardRoom=0;
     for (auto &n:noise) n={};
@@ -456,8 +457,8 @@ void Roster::report() const
             waveCount,activated,spawns,wavePeak,missedSpawns);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         len=std::snprintf(line,sizeof line,
-            "[TS:storyMotion] entrances=%u returns=%u transformations=%u\n",
-            entrances,returnsToCover,transformations);
+            "[TS:storyMotion] entrances=%u returns=%u transformations=%u wallBursts=%u wallAttempts=%u\n",
+            entrances,returnsToCover,transformations,wallBursts,wallAttempts);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         len=std::snprintf(line,sizeof line,
             "[TS:storyAlert] broadcasts=%u near=%u room=%u\n",warnings,heardNear,heardRoom);
