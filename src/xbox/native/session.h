@@ -69,7 +69,7 @@ class Session {
     };
     struct {
         Impact pending[10];
-        unsigned immediate, queued, dispatched, dropped;
+        unsigned immediate, queued, dispatched, dropped, tagged;
     } impacts{};
     struct VoiceSet { uint16_t pain[18],death[6]; };
     VoiceSet lines[80]{};
@@ -126,7 +126,8 @@ public:
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue);
     void guardCall(unsigned character,bool ordinary,Point position);
-    void shotImpact(unsigned kind,bool actor,Point position);
+    void actorImpact(Point position);
+    void surfaceImpact(unsigned kind,Point position,unsigned family,unsigned draw);
     void damageSound(unsigned character,bool fatal,int kind,Point position);
     void effectAt(unsigned cue,Point position);
     void assistSight(unsigned slot,float x,float y) {

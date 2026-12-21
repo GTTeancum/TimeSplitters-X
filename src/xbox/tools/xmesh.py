@@ -486,13 +486,17 @@ def mesh(data, textures, obj, character=None, room=0, world_space=False, tile=Fa
                     raise ValueError("Multi-joint draw requires a character palette")
                 shader = 1 if world_space else 5 if pose and mode in (3, 4) else mode
                 if world_space:
-                    # The last native room material word indexes mutable glass groups.
-                    tag = 0
+                    # Texture byte 12 selects the impact sound family. Keep the
+                    # lower bits for glass IDs and the map editor's seal mask.
+                    family = texture[3] & 255
+                    if family > 34:
+                        raise ValueError("Invalid room impact family")
+                    tag = family << 24
                     if tile:
                         seal, = struct.unpack_from("<H", data, p+68)
                         if seal > 255:
                             raise ValueError("Invalid tile seal")
-                        tag = 0x80000000 | seal << 16
+                        tag |= 0x80000000 | seal << 16
                     texture = (*texture[:3], tag)
                 key = (texture, mode)
                 added = 3 * (sum(lengths) - 2 * len(lengths))
@@ -799,7 +803,7 @@ def build(folder, output):
         for entry in sorted(directory):
             out.write(struct.pack("<48sIII4x", *entry))
         out.seek(0)
-        out.write(struct.pack("<4sIII", b"XMS3", len(directory), offset, 64))
+        out.write(struct.pack("<4sIII", b"XMS4", len(directory), offset, 64))
     with output.with_name("roster.xrc").open("xb") as out:
         out.write(struct.pack("<4sI", b"XRC1", 80))
         for i in range(80):

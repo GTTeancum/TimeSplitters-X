@@ -23,8 +23,9 @@ struct Draw {
     uint16_t part;
     static constexpr uint32_t tileTag=0x80000000u;
     static constexpr uint8_t hidden=2;
+    unsigned impactFamily() const { return (material[2]>>24)&127; }
     unsigned glassGroup() const {
-        return shader==Shader::Room && !(material[2]&tileTag) ? material[2] : 0;
+        return shader==Shader::Room && !(material[2]&tileTag) ? (material[2]&0xffffffu) : 0;
     }
     unsigned stride() const {
         return shader == Shader::Actor ? 44 : shader == Shader::Lit ? 40 : 28;

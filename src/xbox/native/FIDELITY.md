@@ -2882,3 +2882,27 @@ Special surface tags are absent from native collision results. Tagged
 contacts still use default audio instead of the original five-tick
 material variants. Verify sound timing, pause behavior, slot reuse,
 blocked muzzles and simultaneous shots in play. No runtime results.
+
+## Build 164 room impact materials
+
+Reconvert geometry with the matching installer before deploying this
+XBE. XMS4 stores the original texture record's byte 12 in bits 24
+through 30 of each room material word. Tile placement preserves this
+field when resolving seals. The archive comparison against XMS3 found
+7,073 tagged records across the archive and no changes outside the
+version and tag bytes. Offline checks matched 17,304 non-glass room
+draws to source materials and checked all 35 sound lists.
+
+For line shots use the closest opaque triangle covering the contact
+in the existing decal projection. Adjacent triangles receiving a
+fragment cannot claim the sound just by overlapping the mark. Tagged
+hits use a five-tick delay. Pulse and character rules are unchanged.
+The impact log counts tagged contacts. Sample budget failures report
+the resident bytes and next requested cue in Timesplitters.log.
+
+This uses native decal receivers as the surface query. Seams, faces
+outside the projection tolerance, transparent surfaces and moving
+objects still need comparison in play. Some supplied cues including
+403 are 56-sample silent entries. Peak extra padded samples for one
+stock level were 338,176 bytes before other bank sharing. Combined
+loadouts, custom maps and hardware playback remain unverified.

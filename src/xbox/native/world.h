@@ -133,6 +133,7 @@ class World {
     std::unique_ptr<PaneBlock[]> paneBlocks;
     unsigned paneQueries=0,paneCandidates=0;
     std::unique_ptr<GlassGroup[]> glass;
+    uint64_t impactMask=0;
     unsigned glassGroups=0, paneCount=0, intact=0, shattered=0, crossings=0;
     bool loadGlass(unsigned &budget);
     std::unique_ptr<Instance[]> objects;
@@ -172,7 +173,7 @@ public:
                         const char *const *effects, unsigned effectCount, Limits limits,
                         const char *skyName,unsigned players,bool paint,
                         const MapMaker *map=nullptr,const MapRoutes *routes=nullptr);
-    void markSurface(Point center,Point normal,unsigned kind,Random &random);
+    unsigned markSurface(Point center,Point normal,unsigned kind,Random &random);
     const DecalStats &decalReport() const { return decalStats; }
     bool bindProps(const Placement *items, unsigned count, Scene::Animate animate, void *context);
     bool relocatePickup(unsigned slot,const uint16_t *previous,unsigned count);
@@ -190,6 +191,7 @@ public:
     void addLight(MovingLight light) { scene.addLight(light); }
     Joint *sample(const MotionPose &pose, const Mesh &mesh);
     bool draw(Commands &out, unsigned camera);
+    uint64_t impactFamilies() const { return impactMask; }
     unsigned glassCount() const { return paneCount; }
     unsigned glassLeft() const { return intact; }
     unsigned glassBreaks() const { return shattered; }

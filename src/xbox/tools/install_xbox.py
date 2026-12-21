@@ -100,7 +100,7 @@ def check_tile_graphs(src, entries, sizes, routes):
                     if shader != 1 or not n or layer > 1:
                         raise ValueError(f"Expected native tile geometry for {name}")
                     if tag & 0x80000000:
-                        if tag & 0xff00ffff != 0x80000000 or offset or pool not in (0, n) or glass:
+                        if (tag >> 24 & 127) > 34 or tag & 0xffff or offset or pool not in (0, n) or glass:
                             raise ValueError(f"Invalid tile vertex pool for {name}")
                         pool = n
                         seals |= (tag >> 16) & 255
@@ -376,7 +376,7 @@ def check_install(stage):
     if fonts.stat().st_size != 4+5*889:
         raise ValueError("Invalid HUD metrics")
     geometry = stage / "geometry.xms"
-    count, offset, stride = header(geometry, "<4sIII", b"XMS3")
+    count, offset, stride = header(geometry, "<4sIII", b"XMS4")
     if not count or stride != 64 or offset+count*stride != geometry.stat().st_size:
         raise ValueError("Invalid geometry directory")
     with geometry.open("rb") as src:
@@ -834,6 +834,9 @@ def check_install(stage):
                         raise ValueError(f"Unassigned room draws in {path.name} room {room}")
                     groups = 0
                     for group, verts, indices, layer, part in struct.iter_unpack("<12xI8xHHxBH", data):
+                        if group >> 24 > 34:
+                            raise ValueError("Invalid room impact family")
+                        group &= 0xffffff
                         if not group:
                             continue
                         groups += 1
@@ -866,7 +869,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-163-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-164-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

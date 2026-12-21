@@ -93,6 +93,10 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
             for (unsigned j=0;j<slot.mesh->drawCount;++j) {
                 const auto &d=slot.mesh->draws()[j];
                 if (d.layer==Draw::hidden) ++hidden;
+                if (entry.slot<n && !d.layer) {
+                    if (d.impactFamily()>34) return false;
+                    impactMask|=uint64_t(1)<<d.impactFamily();
+                }
                 indexPayload+=2u*d.indexCount;
                 if (d.glassGroup()) {
                     ++glassGroups;
@@ -137,6 +141,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     paneBlocks.reset();
     paneQueries=paneCandidates=0;
     glass.reset();
+    impactMask=0;
     glassGroups=paneCount=intact=shattered=crossings=0;
     actorPasses.reset();
     actorCalls.reset();

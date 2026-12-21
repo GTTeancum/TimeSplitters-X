@@ -1,6 +1,7 @@
 #include "run_log.h"
 #include "audio.h"
 #include "audio_device.h"
+#include "../xbox_log.h"
 #include "level.h"
 #include <algorithm>
 #include <atomic>
@@ -431,7 +432,14 @@ bool Audio::preload(const uint16_t *ids, unsigned count, unsigned budget)
         }
         if (seen) continue;
         unsigned padded = (c.samples*2+127)&~127u;
-        if (padded > budget-bytes) return false;
+        if (padded > budget-bytes) {
+            char line[128];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:samples] limit=%u resident=%u next=%u cue=%u requested=%u\n",
+                budget,bytes,padded,unsigned(ids[i]),count);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+            return false;
+        }
         bytes += padded;
     }
     if (!bytes) return true;

@@ -10,6 +10,26 @@
 
 namespace tsx {
 namespace {
+// The two mixed families reverse their first two entries. The rest
+// of each list uses the same twelve ordinary ricochets.
+constexpr unsigned familyCount(unsigned family)
+{
+    return !family ? 12 : family==3 || family==27 ? 14 : family==12 ? 3 : family==14 ? 2 : 1;
+}
+constexpr unsigned surfaceCue(unsigned family,unsigned draw)
+{
+    const unsigned i=draw%familyCount(family);
+    if (!family) return 121+i;
+    if ((family==3 || family==27) && i>=2) return 119+i;
+    if (!i) return 384+family;
+    if (family==12) return 406+i;
+    if (family==14) return 410;
+    return family==3 ? 411 : 387;
+}
+static_assert(surfaceCue(3,1)==411 && surfaceCue(27,1)==387 &&
+              surfaceCue(12,5)==408 && surfaceCue(14,3)==410 &&
+              surfaceCue(3,13)==132 && surfaceCue(27,14)==411);
+
 // frontTick clears the current player's buttons and sticks after the page
 // reads them. Keep attachment intact and leave the other controllers alone.
 constexpr Pad gameplayPad(Pad pad,bool browsing)
@@ -137,7 +157,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=5+32*2+2+4+4+4+6+5+5+2+1+17+Audio::sourceLimit;
+    constexpr unsigned extraCues=5+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -190,7 +210,19 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
             rebound|=a.kind==10 || ActionRule::timedThrow(a.kind);
         }
     if (lineShots || pulses) cues[total++]=404;
-    if (lineShots) for (unsigned id=121;id<=132;++id) cues[total++]=uint16_t(id);
+    if (lineShots) {
+        for (unsigned id=121;id<=132;++id) cues[total++]=uint16_t(id);
+        const auto mask=match.environment().impactFamilies();
+        bool loaded[35]{};
+        for (unsigned family=1;family<=34;++family) if (mask&(uint64_t(1)<<family)) {
+            for (unsigned i=0;i<familyCount(family);++i) {
+                const auto id=surfaceCue(family,i);
+                if (id<385 || loaded[id-384]) continue;
+                loaded[id-384]=true;
+                cues[total++]=uint16_t(id);
+            }
+        }
+    }
     if (pulses) for (unsigned id=174;id<=177;++id) cues[total++]=uint16_t(id);
     if (thrown) cues[total++]=136;
     if (attached) for (unsigned id=191;id<=195;++id) cues[total++]=uint16_t(id);
@@ -366,8 +398,8 @@ void Session::closeSegment()
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     const int impact=std::snprintf(line,sizeof line,
-        "[TS:impact] immediate=%u queued=%u dispatched=%u queueFull=%u\n",
-        impacts.immediate,impacts.queued,impacts.dispatched,impacts.dropped);
+        "[TS:impact] immediate=%u queued=%u dispatched=%u queueFull=%u tagged=%u\n",
+        impacts.immediate,impacts.queued,impacts.dispatched,impacts.dropped,impacts.tagged);
     if (impact>0 && unsigned(impact)<sizeof line) xboxLogWrite(line,unsigned(impact));
     const int clock = std::snprintf(line,sizeof line,
         "[TS:clock] simulationTicks=%u catchupTicks=%u pendingTicks=%u peakPending=%u\n",
@@ -722,25 +754,24 @@ void Session::damageSound(unsigned character,bool fatal,int kind,Point position)
     if (gain>0) audio.queueLine(cue,position,time.level);
 }
 
-void Session::shotImpact(unsigned kind,bool actor,Point position)
+void Session::actorImpact(Point position)
+{
+    ++impacts.immediate;
+    effectAt(404,position);
+}
+
+void Session::surfaceImpact(unsigned kind,Point position,unsigned family,unsigned draw)
 {
     static_assert([] {
         Impact hit{{},121,15};
         for (unsigned i=1;i<15;++i) if (hit.due()) return false;
         return hit.due() && !hit.due();
     }());
-    if (kind<2 || kind>7) return;
-    if (actor) {
-        ++impacts.immediate;
-        effectAt(404,position);
-        return;
-    }
-    // bulletTick selects the cue before soundDelayStartEx tries to reserve
-    // a slot. Preserve that draw even with muted effects or a full queue.
-    const unsigned draw=random.next();
-    const unsigned cue=kind<=4 ? 121+draw%12 : 174+(draw&3);
+    if (kind>=5) family=0;
+    if (family) ++impacts.tagged;
+    const unsigned cue=kind<=4 ? surfaceCue(family,draw) : 174+(draw&3);
     for (auto &hit:impacts.pending) if (!hit.ticks) {
-        hit={position,cue,kind<=4 ? 15u : 20u};
+        hit={position,cue,family ? 5u : kind<=4 ? 15u : 20u};
         ++impacts.queued;
         return;
     }

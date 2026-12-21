@@ -241,9 +241,11 @@ void World::fadeGlass(Pane &pane,unsigned remaining)
     }
 }
 
-void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
+unsigned World::markSurface(Point center,Point normal,unsigned kind,Random &random)
 {
-    if (!loaded || !decals) return;
+    if (!loaded || !decals) return 0;
+    unsigned family=0;
+    float nearest=.051f;
     ++decalStats.contacts;
     const unsigned before=decalStats.fragments;
     const unsigned turn=random.next()&3;
@@ -291,6 +293,24 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
                 const float alignment=dot(face,normal),square=dot(face,face);
                 if (!square || alignment*alignment<.94f*square ||
                     std::fabs(dot(face,difference(center,a)))>tolerance*std::fabs(alignment)) continue;
+                // Only the face under the contact owns its sound. Adjacent
+                // triangles can receive a piece of the same mark.
+                if (kind>=2 && kind<=4) {
+                    const float distance=std::fabs(dot(face,difference(center,a))/alignment);
+                    if (distance<nearest) {
+                        bool negative=false,positive=false;
+                        for (unsigned k=0;k<3;++k) {
+                            const auto *u=polygon[k].uv,*v=polygon[(k+1)%3].uv;
+                            const float side=(u[0]-.5f)*(v[1]-.5f)-(u[1]-.5f)*(v[0]-.5f);
+                            negative|=side<-.00001f;
+                            positive|=side>.00001f;
+                        }
+                        if (!(negative && positive)) {
+                            family=draw.impactFamily();
+                            nearest=distance;
+                        }
+                    }
+                }
                 const unsigned count=clipFace(polygon,3);
                 if (!count) continue;
                 auto &d=newDecal(id);
@@ -300,11 +320,12 @@ void World::markSurface(Point center,Point normal,unsigned kind,Random &random)
             }
         }
     }
-    if (decalStats.fragments==before) { ++decalStats.missed; return; }
+    if (decalStats.fragments==before) { ++decalStats.missed; return family; }
     if (paintball) ++decalStats.paintSurfaces;
     // Fade the next ten entries approaching eviction. Opacity changes
     // only on insertion, so every camera can use the same immutable fan.
     for (unsigned group=0;group<=rooms.size()/8;++group) fadeGroup(group);
+    return family;
 }
 
 bool World::drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip)

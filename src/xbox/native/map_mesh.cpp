@@ -40,12 +40,12 @@ bool TileTransform::place(Mesh &mesh,unsigned seals) const
             continue;
         }
         if (d.vertexOffset || (pool && pool!=d.vertexCount) || end>28*pool ||
-            (d.material[2]&0xff00ffffu)!=Draw::tileTag) return false;
+            (d.material[2]&0x8000ffffu)!=Draw::tileTag) return false;
         pool=d.vertexCount;
         end=28*pool;
         const unsigned mask=(d.material[2]>>16)&255;
         if (mask && !(mask&seals)) d.layer=Draw::hidden;
-        d.material[2]=0;
+        d.material[2]&=0x7f000000u;
     }
     transform(0,pool,true);
     auto box=[&](LocalBounds &b) {
