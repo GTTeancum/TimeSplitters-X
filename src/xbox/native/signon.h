@@ -50,7 +50,8 @@ public:
         unsigned row=0, profile=16;
     };
     Editor edit(unsigned player,bool preferences) const;
-    bool apply(unsigned player,const Editor &editor);
+    bool apply(unsigned player,const Editor &editor,bool defer);
+    bool flushControls() { return !dirty || save(); }
 private:
     struct Bank {
         uint32_t format=0x424e5354, generation=0;

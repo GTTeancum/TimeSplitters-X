@@ -35,7 +35,8 @@ class Session {
     // menu until released, even when the profile binds it to fire.
     unsigned menuHeld[4]{};
     void captureMenuButtons();
-    Pad sampled[4]{};
+    Pad sampled[4]{}, navigation[4]{};
+    unsigned personalMenus=0;
     unsigned measurementRead=0;
     const DemoSample *recording=nullptr;
     unsigned duration=0;
@@ -97,6 +98,8 @@ public:
     bool moreTicks() const { return remaining!=0; }
     FrameTime nextTick();
     const Pad &input(unsigned slot) const { return sampled[slot]; }
+    const Pad &menuInput(unsigned slot) const { return navigation[slot]; }
+    void setPersonalMenus(unsigned mask);
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue);
     void effectAt(unsigned cue,Point position);

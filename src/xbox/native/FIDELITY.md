@@ -1600,3 +1600,26 @@ dispatch, labels and pause exemption. Live camera and panel timing, tab
 presentation, simultaneous disconnects, sound, progression and performance
 remain unverified. lvTickPlayer's separate Select menu during active play
 (0x226690) is still missing. No emulator or console session ran.
+
+## Build 103 personal in-game menus
+
+lvTickPlayer routes Start to ingamemenuPause (0x226668) and Select to
+ingamemenuStart (0x22669c). frontTick clears gameplay input after reading
+the page at 0x22cc74. Back now opens an individual Xbox menu without
+stopping the simulation. The session keeps navigation separate from
+weapon, movement and respawn input. Closing the page consumes held buttons
+only on that controller. The physical reset chord precedes both paths.
+
+A Start press from another player preserves existing pages during global
+pause. Reconnect restores the individual panels and Story death replaces
+the lost player's menu. Live control edits take effect immediately. To
+avoid write-through saves during play, persistence waits for global pause
+or round exit. A power loss before then can lose those edits. Failed
+flushes are logged. Existing result snapshots stay excluded from the save.
+
+Compile-time checks covered all 16 seat masks, simultaneous Start and
+Back, nested input, neutral sticks and buttons, and attachment state.
+Offline checks covered the original dispatch, input clearing, manual
+XBE hints and diagnostics. The initial tab in solo play, live controller
+routing, reconnects, saves, reset, audio and frame times need verification.
+Neither emulator nor console was launched.

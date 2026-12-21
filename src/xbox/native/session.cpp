@@ -10,6 +10,29 @@
 
 namespace tsx {
 namespace {
+// frontTick clears the current player's buttons and sticks after the page
+// reads them. Keep attachment intact and leave the other controllers alone.
+constexpr Pad gameplayPad(Pad pad,bool browsing)
+{
+    if (browsing || (pad.pressed&BackButton)) {
+        const bool attached=pad.attached;
+        pad={};
+        pad.attached=attached;
+    }
+    return pad;
+}
+constexpr bool personalInputCheck()
+{
+    Pad p{1,-1,1,-1,A|RightTrigger,A,Left,true};
+    const Pad quiet=gameplayPad(p,true);
+    if (!quiet.attached || quiet.lx || quiet.ly || quiet.rx || quiet.ry ||
+        quiet.held || quiet.pressed || quiet.released) return false;
+    if (gameplayPad(p,false).held!=p.held || gameplayPad(Pad{},true).attached) return false;
+    p.pressed|=BackButton;
+    return !gameplayPad(p,false).held;
+}
+static_assert(personalInputCheck());
+
 // Authored lvSoundsRestart sources. Repeated cue IDs share PCM but have
 // distinct playback positions and independent listener gains.
 struct LevelSound { unsigned map; uint16_t cue; Point source; float range; };
@@ -93,7 +116,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Drop the old sample pool before reserving the next level's GPU pages.
     stage("match");
     if (!audio.preload(nullptr,0,0) || !match.load(display,setup,random)) return false;
-    frozen = 0;
+    frozen = personalMenus = 0;
     bodies={};
     std::fill_n(arriving,BodyPool::capacity,false);
     bodyCount = setup.players;
@@ -275,6 +298,14 @@ int Session::followItem(unsigned slot, unsigned item, Point &destination)
     const int id = follow(slot,int(target),destination);
     if (id==-1) destination = match.itemPosition(item);
     return id;
+}
+
+void Session::setPersonalMenus(unsigned mask)
+{
+    const unsigned closed=personalMenus&~mask;
+    if (closed) for (unsigned i=0;i<match.local().count;++i)
+        if (closed&(1u<<i)) menuHeld[i]=pads.get(profiles[i].port).held;
+    personalMenus=mask;
 }
 
 void Session::captureMenuButtons()
@@ -510,6 +541,11 @@ FrameTime Session::begin(bool playing)
         if (sampled[i].attached) continue;
         ++disconnected[i];
         pause(true);
+    }
+    for (unsigned i=0;i<match.local().count;++i) {
+        navigation[i]=sampled[i];
+        if (!paused && playing && !recording)
+            sampled[i]=gameplayPad(sampled[i],personalMenus&(1u<<i));
     }
     time.interfaceTicks = elapsed;
     remaining=0;

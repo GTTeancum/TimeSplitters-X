@@ -589,14 +589,15 @@ SignOn::Editor SignOn::edit(unsigned player,bool preferences) const
     return editor;
 }
 
-bool SignOn::apply(unsigned player,const Editor &editor)
+bool SignOn::apply(unsigned player,const Editor &editor,bool defer)
 {
     const auto &s=seat[player];
     if (s.page!=Ready || s.index!=editor.profile || !editor.draft.valid()) return false;
     auto &p=bank.entries[s.index];
     if (std::strcmp(p.base.name,editor.draft.base.name)) return false;
     p=editor.draft;
-    return save();
+    dirty=true;
+    return defer || save();
 }
 
 bool SignOn::Profile::valid() const
