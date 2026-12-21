@@ -114,21 +114,24 @@ def weapon_pivots(archive):
 
 
 def carried_origins(image, target):
-    # playerFireShots uses marker zero on the held model for other cameras.
+    # Shared carried barrel positions and chrPropTick stance flags.
+    flags = bytearray(33)
     with (target / "barrels.xbr").open("xb") as out:
-        out.write(b"XBR1")
+        out.write(b"XBR2")
         for choice in range(33):
             right, = image.read("h", 0x3690f8+8*choice+4)
             point = (0., 0., 0.)
             if right >= 0:
                 base = 0x366218+400*right
                 model, = image.read("I", base+4)
+                flags[choice] = image.read("I", base+28)[0] & 6
                 points = image.pivots[image.model(model)[2]]
-                if any(2 <= image.read("I", base+off)[0] <= 7 for off in (52, 188)):
+                if points or any(2 <= image.read("I", base+off)[0] <= 7 for off in (52, 188)):
                     if len(points) != 1 or not all(-2 <= v <= 2 for v in points[0]):
                         raise ValueError("Invalid carried barrel marker")
                     point = points[0]
             out.write(struct.pack("<3f", *point))
+        out.write(flags)
 
 
 def pickup_catalog(image, number):

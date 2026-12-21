@@ -305,6 +305,45 @@ static_assert([] {
     return target.x==-.5f && target.y==1.5f && target.z==2;
 }());
 
+bool Roster::carriedMuzzle(unsigned slot,unsigned hand,Point &origin,Point &forward)
+{
+    const auto &actor=actors[slot];
+    const auto choice=slot<local ? actor.action.weapon(hand) : actor.action.selected;
+    const auto *joints=contactPose(slot);
+    if (!joints) return false;
+    const auto joint=actor.contactMesh->rig()[hand ? 6 : 10].output;
+    Matrix carried{};
+    carriedTransform(carried,joints[joint].world,hand!=0,false);
+    const auto &r=carried.rows;
+    const auto p=carriedBarrel[choice];
+    origin={r[3].x+p.x*r[0].x+p.y*r[1].x+p.z*r[2].x,
+            r[3].y+p.x*r[0].y+p.y*r[1].y+p.z*r[2].y,
+            r[3].z+p.x*r[0].z+p.y*r[1].z+p.z*r[2].z};
+    forward={r[2].x,r[2].y,r[2].z};
+    return true;
+}
+
+constexpr bool aimLow(int weapon,Point feet,Point target)
+{
+    const float x=target.x-feet.x,z=target.z-feet.z;
+    return (weapon==8 || weapon==11 || weapon==13 || (weapon>=14 && weapon<=18) ||
+            weapon==25) && target.y<feet.y-.1f && x*x+z*z>25;
+}
+
+constexpr bool barrelAligned(Point barrel,Point direction,float dx)
+{
+    // gunChrFire 28fc9c uses the same X delta in all three terms.
+    // Preserve the original close-range exception, including its axis.
+    const float square=dx*dx;
+    return barrel.x*direction.x+barrel.y*direction.y+barrel.z*direction.z>.98f ||
+           square+square+square<6.25f;
+}
+static_assert(aimLow(8,{0,1,0},{0,0,6}) && !aimLow(8,{0,1,0},{0,0,5}) &&
+              !aimLow(4,{0,1,0},{0,0,6}) && !aimLow(25,{0,0,0},{0,0,6}));
+static_assert(barrelAligned({0,0,1},{0,0,1},3) &&
+              !barrelAligned({0,0,1},{0,0,.98f},3) &&
+              barrelAligned({0,0,1},{1,0,0},1));
+
 void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool converged,unsigned blockedHand)
 {
     actors[slot].quietTicks=0;
@@ -340,24 +379,12 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
             }
         }
     }
-    // gunFire gives the shooter a camera-space tracer and all other
-    // views a second tracer from the carried weapon. Sample once per
-    // release, before the pellet loop. Collision stays on the original ray.
+    // NPC collision and tracers already share the posed muzzle.
+    // A local player also has a camera-space gun for their own view.
     Point observerOffset{};
-    if (rule.kind>=2 && rule.kind<=7 && (!view || local>1)) {
-        const auto &actor=actors[slot];
-        const auto choice=view ? actor.action.weapon(hand) : actor.action.selected;
-        const auto *joints=contactPose(slot);
-        if (joints) {
-            const auto joint=actor.contactMesh->rig()[hand ? 6 : 10].output;
-            Matrix carried{};
-            carriedTransform(carried,joints[joint].world,hand!=0,false);
-            const auto &r=carried.rows;
-            const auto p=carriedBarrel[choice];
-            observerOffset=minus({r[3].x+p.x*r[0].x+p.y*r[1].x+p.z*r[2].x,
-                                  r[3].y+p.x*r[0].y+p.y*r[1].y+p.z*r[2].y,
-                                  r[3].z+p.x*r[0].z+p.y*r[1].z+p.z*r[2].z},origin);
-        }
+    if (view && local>1 && rule.kind>=2 && rule.kind<=7) {
+        Point muzzle{},axis{};
+        if (carriedMuzzle(slot,hand,muzzle,axis)) observerOffset=minus(muzzle,origin);
     }
     const bool tnt=view && ActionRule::timedThrow(rule.kind);
     // Primary releases inside the hand update, before the common age
@@ -502,8 +529,7 @@ void Roster::checkAimVisibility()
         target.seenBy&=~(1u<<slot);
         // playerTick consumes the clear-sight flag independently of aim
         // assistance. Reuse the existing rotating query for local opponents.
-        if (other==slot || !actors[slot].active || !target.active ||
-            (!session.profile(slot).autoAim && other>=local)) continue;
+        if (other==slot || !actors[slot].active || !target.active) continue;
         if (((rules.flags&1) || rules.mode==7 || rules.mode==6) &&
             target.settings.team==actors[slot].settings.team) continue;
         Point point{};
@@ -1098,8 +1124,15 @@ void Roster::act(unsigned slot)
         if (goal.kind==Destination::Actor && goal.index<count && actors[goal.index].active &&
             (!(rules.flags&1) || actors[goal.index].settings.team!=a.settings.team)) {
             target = goal.index;
-            aim = actors[target].feet;
-            aim.y += target<local && session.motion(target).crouching ? 0.85f : 1.2f;
+            const auto feet=actors[target].feet;
+            if (aimLow(gear.primary,a.feet,feet)) {
+                aim=feet;
+                aim.y+=.4f;
+                ++actions.lowTargets;
+            } else {
+                if (!aimPoint(target,aim)) return;
+                ++actions.posedTargets;
+            }
         } else if (goal.kind==Destination::Base && goal.index<game.defenseCount()) {
             target = count+goal.index;
             aim = game.defensePosition(goal.index);
@@ -1124,6 +1157,25 @@ void Roster::act(unsigned slot)
         pressed = state.reaction!=0;
         state.reaction = 0;
         held = true;
+        if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
+        if (length2(carriedBarrel[state.selected])>0) {
+            Point muzzle{},axis{};
+            if (!carriedMuzzle(slot,hand,muzzle,axis)) return;
+            const auto ray=minus(aim,muzzle);
+            const float distance2=length2(ray);
+            if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
+            const auto shot=add({},ray,1.f/std::sqrt(distance2));
+            const bool splitter=(rules.mode==7 || (rules.flags&0x400)) &&
+                splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character);
+            const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
+            if (!splitter && !barrelAligned(axis,shot,dx)) {
+                ++actions.alignmentWait;
+                return;
+            }
+            p=muzzle;
+            dir=shot;
+            ++actions.muzzleShots;
+        }
     }
     if (!held && !pressed) return;
     if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;

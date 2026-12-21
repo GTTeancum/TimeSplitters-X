@@ -331,6 +331,7 @@ struct ActionStats {
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
     unsigned bodyQueries, bodySlots, bodyCandidates;
+    unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
@@ -426,7 +427,9 @@ struct Character {
     ActorLighting lighting{};
     Inventory inventory{};
     float alignment[4]{};
-    unsigned seenBy=0;
+    unsigned seenBy=0, stance=0;
+    uint16_t movementId=3, incomingId=0;
+    float movementBlend=.1f;
     unsigned painTicks=0;
     float impact=0, impactDecay=0;
     ActionState action{};
@@ -595,6 +598,7 @@ class Roster {
     void advanceCase(SpentCase &piece);
     void tickCases();
     Point carriedBarrel[33]{};
+    uint8_t stanceFlags[33]{};
     std::unique_ptr<Flight[]> flights;
     struct FlightPose { RigidPose pose; Clip windows[4]; };
     std::unique_ptr<FlightPose[]> flightPoses;
@@ -649,6 +653,7 @@ class Roster {
     void crossGlass(unsigned slot,const SlidePath &path);
     struct ShotContact { float fraction=2; unsigned target=~0u,region=0; };
     ShotContact shotContact(unsigned source,Point origin,Point delta);
+    bool carriedMuzzle(unsigned slot,unsigned hand,Point &origin,Point &forward);
     bool manualTarget(unsigned slot,Point ray,Point &target);
     void discharge(unsigned slot,unsigned hand,Point direction,const Point *target);
     void emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool converged,unsigned blockedHand=0);
@@ -694,6 +699,7 @@ class Roster {
     unsigned heardShot=0, sensedClose=0, sawPlayer=0;
     void recordNoise(unsigned source,unsigned kind,Point point);
     bool storyEntrance(unsigned slot);
+    unsigned locomotion(unsigned slot,unsigned clip);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);
     bool applyTravel(unsigned slot,Float4 move);

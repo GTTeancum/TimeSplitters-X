@@ -15,6 +15,24 @@ float approach(float value, float target, float step)
 {
     return value+std::clamp(target-value,-step,step);
 }
+// chrPropTick groups the movement clips in sets of eleven. Dual
+// wield and bag carry each reserve the left hand for a distinct prop.
+constexpr unsigned playerStance(bool armed,bool dual,bool bag,bool raised,unsigned flags)
+{
+    const bool rifle=flags&2;
+    const unsigned occupied=bag ? 7 : dual ? 5 : 0;
+    if (!armed) return bag ? 7 : 0;
+    if (!occupied) return (rifle ? 3 : 1)+unsigned(raised);
+    if (!raised && !(rifle && (flags&4))) return bag ? 7 : 0;
+    return occupied+unsigned(bag)+unsigned(rifle);
+}
+static_assert(playerStance(true,false,false,true,2)==4 &&
+              playerStance(true,true,false,true,0)==5 &&
+              playerStance(true,true,false,false,6)==6 &&
+              playerStance(false,false,true,false,0)==7 &&
+              playerStance(true,false,true,true,0)==8 &&
+              playerStance(true,false,true,true,2)==9);
+
 unsigned stride(float forward, float right, bool crouching)
 {
     const bool lateral = std::abs(right)>std::abs(forward);
@@ -104,8 +122,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
     file.reset();
     file.reset(std::fopen("D:\\levels\\barrels.xbr","rb"));
-    if (!file || std::fread(h.magic,4,1,file.get())!=1 || std::memcmp(h.magic,"XBR1",4) ||
+    if (!file || std::fread(h.magic,4,1,file.get())!=1 || std::memcmp(h.magic,"XBR2",4) ||
         std::fread(carriedBarrel,sizeof carriedBarrel,1,file.get())!=1 ||
+        std::fread(stanceFlags,sizeof stanceFlags,1,file.get())!=1 ||
         std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
     for (auto p:carriedBarrel)
         if (!(std::abs(p.x)<=2 && std::abs(p.y)<=2 && std::abs(p.z)<=2)) return false;
@@ -192,13 +211,20 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (!registerModel(site.character,stand.models[i],site.character)) return false;
         if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
-    uint16_t ids[96];
+    uint16_t ids[432];
     unsigned n = 0;
     ids[n++] = 471;
     for (unsigned set=0; set<2; ++set) {
         if (!sets[set]) continue;
         ids[n++]=set ? 503 : 465;
-        for (unsigned id : movementClips) ids[n++] = uint16_t(id+220*set);
+        // Both banks store ten eleven-clip stances per movement. NPCs
+        // use only idle and forward travel unless sharing a local set.
+        bool human=false;
+        for (unsigned i=0;i<local;++i) human|=actors[i].clipOffset==220*set;
+        for (unsigned stance=0;stance<10;++stance) for (unsigned id:movementClips) {
+            if (stance && !human && id!=3 && id!=4 && id!=8) continue;
+            ids[n++]=uint16_t(id+11*stance+220*set);
+        }
         for (unsigned id=566; id<=585; ++id) ids[n++] = uint16_t(id+21*set);
     }
     if (stand.header.level==8) {
@@ -463,6 +489,12 @@ void Roster::report() const
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const auto &st=actions.stances;
+    const int poseLength=std::snprintf(line,sizeof line,
+        "[TS:stance] ticks=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u muzzle=%u posed=%u low=%u alignmentWait=%u\n",
+        st[0],st[1],st[2],st[3],st[4],st[5],st[6],st[7],st[8],st[9],
+        actions.muzzleShots,actions.posedTargets,actions.lowTargets,actions.alignmentWait);
+    if (poseLength>0 && unsigned(poseLength)<sizeof line) xboxLogWrite(line,unsigned(poseLength));
     const int volleyLength=std::snprintf(line,sizeof line,
         "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u\n",
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots);
@@ -677,13 +709,82 @@ void Roster::report() const
     }
 }
 
+unsigned Roster::locomotion(unsigned slot,unsigned clip)
+{
+    auto &a=actors[slot];
+    const auto &inv=equipment(slot);
+    const bool player=slot<local,bag=inv.bag!=~0u;
+    const unsigned choice=player ? a.action.selected : rules.gunAllowed(inv.bag) ? inv.selected : 0;
+    const bool dual=!bag && (player ? a.action.leftChoice!=0 :
+                    choice && session.game().map().equipment(choice).hands==2);
+    const unsigned flags=stanceFlags[choice];
+    unsigned stance=0;
+    if (player) {
+        bool raised=session.motion(slot).aiming;
+        for (unsigned i=0;i<count && !raised;++i)
+            raised=actors[i].active && (actors[i].seenBy&(1u<<slot));
+        stance=playerStance(choice!=0,dual,bag,raised,flags);
+    } else {
+        const unsigned id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+        const bool undead=undeadClass(id) && (rules.mode==7 || (rules.flags&0x100) ||
+                            (rules.mode==6 && stand.header.level==8));
+        const bool splitter=splitterClass(id) && (rules.mode==7 || (rules.flags&0x400));
+        if (undead || splitter || id>=79) {
+            a.stance=0;
+            ++actions.stances[0];
+            return clip;
+        }
+        const bool raised=a.goal.kind==Destination::Actor || a.goal.kind==Destination::Base;
+        const auto old=a.stance;
+        auto roll=[&] { return float(session.sequence().next())*0x1p-32f; };
+        const bool rifle=flags&2;
+        if (!choice) stance=bag ? 7 : 0;
+        else if (bag) {
+            if (!rifle) stance=raised ? 8 : old==7 || old==8 ? old : roll()>.5f ? 7 : 8;
+            else if (raised) stance=old>=8 ? old : roll()>.5f ? 8 : 9;
+            else if (old>=7) stance=old;
+            else { const float t=roll(); stance=t<.33f ? 7 : t<.66f ? 8 : 9; }
+        } else if (dual && rifle) {
+            if (flags&4) stance=6;
+            else if (old==6 || old==9 || (raised ? old==5 : old<2)) stance=old;
+            else {
+                const float t=roll();
+                stance=raised ? (t<.33f ? 6 : t<.66f ? 9 : 5) :
+                                (t<.25f ? 0 : t<.5f ? 1 : t<.75f ? 6 : 9);
+            }
+        } else if (raised) {
+            if (dual) stance=old==2 || old==5 ? old : roll()>.9f ? 2 : 5;
+            else if (!rifle) stance=2;
+            else if (flags&4) stance=4;
+            else if (old==2 || old==4) stance=old;
+            else stance=(rules.mode==7 && a.settings.post.role==StoryPost::Sentry) || roll()<=.5f ? 4 : 2;
+        } else if (rifle) {
+            stance=flags&4 ? 3 : old==1 || old==3 ? old : roll()<.5f ? 1 : 3;
+        } else stance=old<2 ? old : roll()>.5f ? 0 : 1;
+    }
+    a.stance=stance;
+    ++actions.stances[stance];
+    return clip+11*stance;
+}
+
 Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
 {
     MotionPose &pose = a.pose;
     const MotionClip *desired = bank.get(clip+a.clipOffset);
     if (desired!=(pose.incoming.clip ? pose.incoming.clip : pose.current.clip)) {
-        if (pose.blend>=0.5f) pose.current = pose.incoming;
-        pose.incoming = {desired,0,a.scale};
+        if (pose.blend>=0.5f) {
+            pose.current = pose.incoming;
+            a.movementId=a.incomingId;
+        }
+        // chrPropTick changes the stance in the same stride with a .3 s
+        // blend. Keep the leg cycle instead of restarting at each aim change.
+        const bool sameStride=(clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
+                              pose.current.clip==bank.get(a.movementId+a.clipOffset);
+        a.incomingId=uint16_t(clip);
+        const float duration=pose.current.clip->duration();
+        const float phase=sameStride && duration>0 ? pose.current.seconds/duration : 0;
+        pose.incoming = {desired,phase*desired->duration(),a.scale};
+        a.movementBlend=sameStride ? .3f : .1f;
         pose.blend = 0;
     }
     const float dt = float(time.elapsed)/60;
@@ -699,11 +800,12 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
     Float4 result = advance(pose.current);
     if (pose.incoming.clip) {
         const auto next = advance(pose.incoming);
-        pose.blend = std::min(1.f,pose.blend+dt/0.1f);
+        pose.blend = std::min(1.f,pose.blend+dt/a.movementBlend);
         result.x += (next.x-result.x)*pose.blend;
         result.z += (next.z-result.z)*pose.blend;
         if (pose.blend>=1) {
             pose.current = pose.incoming;
+            a.movementId=a.incomingId;
             pose.incoming = {};
             pose.blend = 0;
         }
@@ -739,7 +841,7 @@ void Roster::animateLocals()
         a.yaw = view.yaw;
         a.room = uint16_t(view.room);
         const float f = m.forward*8, r = m.strafe*7;
-        animate(a,stride(f,r,m.crouching),std::max(std::abs(f),std::abs(r)),0);
+        animate(a,locomotion(i,stride(f,r,m.crouching)),std::max(std::abs(f),std::abs(r)),0);
         if (m.path.count) crossGlass(i,m.path);
     }
 }
@@ -803,7 +905,7 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
                         run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
     const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
-    return applyTravel(slot,animate(a,stride(a.speed,0,false),a.speed,turn));
+    return applyTravel(slot,animate(a,locomotion(slot,stride(a.speed,0,false)),a.speed,turn));
 }
 
 bool Roster::applyTravel(unsigned slot,Float4 move)

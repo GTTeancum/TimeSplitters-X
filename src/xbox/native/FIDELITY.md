@@ -2931,3 +2931,37 @@ gates, target lead and posed NPC collision origin are still outstanding.
 Verify the mapping of Story roles to active animation states, random
 draw order, hit rates, paired weapons, respawns and mix in play.
 No runtime performance or gameplay results.
+
+## Build 166 carried weapons, movement and enemy aim
+
+Reconvert levels/barrels.xbr with the matching installer. XBR2 adds
+the full set of available carried markers and both stance flags for
+each equipment choice. No other converted level files changed.
+
+The previous locomotion selector used the unarmed clips for every
+weapon. chrPropTick (26e098 through 26e8b8) and curAnim (215838)
+select variants eleven clips apart. Use the ten stance families for
+standing and crouched movement in both banks. Preserve stride phase
+when changing pose and blend over 0.3 seconds. Use the local sight
+and shared visibility results even with assistance disabled. Bots
+select a stable variant according to their current engagement, weapon
+flags and occupied hands. Special enemy classes still have separate
+animation needs. The native engagement test approximates enemyTick.
+
+gunChrFire (28f5a8 through 28f724) aims at a posed head minus 0.2,
+or 0.4 above the feet for specified downhill shots beyond five units.
+Use the carried weapon transform for NPC launch, cover and alignment
+when a marker exists. Match the 0.98 direction test and original
+X-only near exception at 28fc9c. Keep the local camera gun separate.
+The stance log records use of each variant and the release checks.
+
+Offline comparison checked the 33 flag records and barrel markers.
+The 422-clip superset uses 4,454,336 padded bytes. The first key of
+36 raised idle, forward walk and run clips put the right barrel within
+the alignment gate for a forward target. These checks do not establish
+in-play posture, combined memory residency or cost. Verify both hands,
+cover, stairs, large height differences, changing stance during a stride
+and firing after a respawn. Offscreen combat, special animation gates,
+unmarked throws and enemy targeting during scripted attacks still need
+comparison. No general target prediction was evident in the ordinary
+posed-target branch. No Xbox or emulator session ran.

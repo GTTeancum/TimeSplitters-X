@@ -541,6 +541,9 @@ bool Roster::respawn(unsigned slot)
     a.falling = a.respawnPending = false;
     for (auto &dot:a.alignment) dot=0;
     a.seenBy=0;
+    a.stance=0;
+    a.movementId=3;
+    a.incomingId=0;
     if (player) for (unsigned j=0;j<count;++j) {
         actors[j].alignment[slot]=0;
         actors[j].seenBy&=~(1u<<slot);
