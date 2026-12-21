@@ -20,6 +20,22 @@ void RoundStats::killed(unsigned tick)
 }
 
 namespace {
+static_assert([] {
+    RoundStats s{};
+    if (s.maniac() || s.fallenRatio()!=0) return false;
+    s.fired=30;
+    for (unsigned i=0;i<10;++i) s.shotContact(1,i==0);
+    if (s.maniac() || s.body!=10 || s.fallenHits!=1) return false;
+    s.fired=31;
+    if (s.maniac()) return false;
+    s.shotContact(2,true);
+    if (!s.maniac() || s.connected!=11 || s.head!=1) return false;
+    s.fired=30;
+    if (s.maniac()) return false;
+    for (unsigned i=0;i<20;++i) s.shotContact(6,false);
+    return s.connected==30 && s.legs==20 && s.fallenHits==2;
+}());
+
 constexpr unsigned pickupMedals(unsigned id,unsigned pickups,unsigned maximum,bool first,unsigned ticks)
 {
     // StatsCalcMedals only considers a missed pickup after a leader qualifies.
@@ -43,7 +59,7 @@ void Roster::assignAwards()
     constexpr const char *names[]={
         "Most Lethal","Most Losses","Lemming Award","Most Professional",
         "Multi Kill","Longest Spree","Most Effective","Pathetic Shot",
-        nullptr,"Brain Surgeon","Fists of Fury","Glass Jaw",
+        "Maniac","Brain Surgeon","Fists of Fury","Glass Jaw",
         "Decapitator","Fists of Steel","Betrayer","Vandalism Award",
         "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?"
     };
@@ -81,6 +97,9 @@ void Roster::assignAwards()
     };
     i=leader(misses,local);
     if (actors[i].stats.fired>20 && misses(actors[i])>.7f) mark(i,7);
+    // Stat 22 ranks all local players before testing the winner's shot count.
+    i=leader([](const Character &a){return a.stats.fallenRatio();},local);
+    if (actors[i].stats.maniac()) mark(i,8);
     i=leader([](const Character &a){return a.stats.head;},local);
     const auto &s=actors[i].stats;
     if (s.fired>15 && s.connected && float(s.head)/s.connected>.1f) mark(i,9);

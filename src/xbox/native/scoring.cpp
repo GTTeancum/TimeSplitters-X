@@ -223,6 +223,8 @@ void Roster::fall(unsigned victim, const Hit &hit)
     a.pose.reactionTicks=reaction;
     a.pose.current = {bank.get(a.deathClip),0,a.scale};
     equipment(victim).health = 0;
+    // Later pellets in this same tick can still hit the falling actor.
+    trackFalling(victim);
     session.removeBody(victim);
 }
 

@@ -15,9 +15,21 @@ static_assert(fatalRemoval(40,7,1,1) && fatalRemoval(64,3,0x123,1) &&
 
 bool Roster::damage(unsigned victim, const Hit &hit)
 {
-    if (victim>=count || !actors[victim].active || !(hit.amount>0) ||
+    if (victim>=count || !(hit.amount>0) ||
         !std::isfinite(hit.amount) || objective.outcome!=ObjectiveState::Playing) return false;
     auto &a = actors[victim];
+    if (!a.active) {
+        // propDamage records contact and hit region before the zero-health
+        // return. Stat 12 additionally requires a weapon and excludes class 1.
+        if (a.deathClip && hit.hasContact && !hit.blast && hit.animationClass>1 &&
+            hit.source<count && hit.source!=victim) {
+            const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+            const bool undead=victim>=local &&
+                fatalRemoval(id,rules.mode,rules.flags,session.game().map().number());
+            actors[hit.source].stats.shotContact(hit.part,!undead && equipment(hit.source).selected);
+        }
+        return false;
+    }
     if (hit.hasContact && hit.animationClass>0)
         recordNoise(hit.source,unsigned(hit.animationClass),hit.contact);
     const bool friendly=hit.source<count && hit.source!=victim && (rules.flags&1) &&
@@ -48,13 +60,7 @@ bool Roster::damage(unsigned victim, const Hit &hit)
             ++stats.punches;
             ++a.stats.punched;
         } else if (hit.part && !hit.blast) {
-            if (stats.connected<stats.fired) ++stats.connected;
-            switch (hit.part) {
-            case 1: ++stats.body; break;
-            case 2: ++stats.head; break;
-            case 3: case 4: ++stats.arms; break;
-            case 5: case 6: ++stats.legs; break;
-            }
+            stats.shotContact(hit.part,false);
         }
     }
     // propDamage requires a player attacker and a non-player victim.

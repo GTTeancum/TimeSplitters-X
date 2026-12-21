@@ -345,6 +345,19 @@ struct ActionStats {
 
 struct RoundStats {
     unsigned fired=0, connected=0, head=0, body=0, arms=0, legs=0;
+    unsigned fallenHits=0;
+    constexpr void shotContact(unsigned part,bool fallen) {
+        if (connected<fired) ++connected;
+        if (fallen) ++fallenHits;
+        switch (part) {
+        case 1: ++body; break;
+        case 2: ++head; break;
+        case 3: case 4: ++arms; break;
+        case 5: case 6: ++legs; break;
+        }
+    }
+    constexpr float fallenRatio() const { return connected ? float(fallenHits)/connected : 0; }
+    constexpr bool maniac() const { return fired>30 && fallenRatio()>.1f; }
     unsigned punches=0, punched=0, suicides=0, secured=0;
     unsigned friendlyHits=0, healthPickups=0, armourPickups=0;
     unsigned life=0, bestLife=0, bestThree=0, spree=0, bestSpree=0;
@@ -481,6 +494,9 @@ class Roster {
     std::unique_ptr<Collector[]> collectors;
     unsigned local = 0, count = 0, extraCapacity = 0;
     float contactRadius=1;
+    // Dying actors have left the movement grid. Only direct rays need them.
+    BodyPool::Candidates fallingTargets{};
+    void trackFalling(unsigned i) { fallingTargets.bits[i/32]|=1u<<(i%32); }
     BodyPool::Candidates contactCandidates(Point from,Point to,float radius);
     std::unique_ptr<StoryWave[]> waves;
     unsigned waveCount=0, fixedCount=0, wavePeak=0, missedSpawns=0;

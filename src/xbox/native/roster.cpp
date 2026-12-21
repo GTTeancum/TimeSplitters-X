@@ -518,8 +518,8 @@ void Roster::report() const
     for (unsigned i=0;i<local;++i) {
         const auto &s=actors[i].stats;
         const int stats=std::snprintf(line,sizeof line,
-            "[TS:stats] player=%u shots=%u contacts=%u head=%u life=%u three=%u spree=%u favorite=%u\n",
-            i+1,s.fired,s.connected,s.head,s.bestLife,s.bestThree,s.bestSpree,playerStats[i].favorite());
+            "[TS:stats] player=%u shots=%u contacts=%u head=%u life=%u three=%u spree=%u favorite=%u fallenHits=%u\n",
+            i+1,s.fired,s.connected,s.head,s.bestLife,s.bestThree,s.bestSpree,playerStats[i].favorite(),s.fallenHits);
         if (stats>0 && unsigned(stats)<sizeof line) xboxLogWrite(line,unsigned(stats));
     }
     const int melee=std::snprintf(line,sizeof line,
@@ -894,6 +894,7 @@ bool Roster::simulateTick()
     auto &world=session.game().environment();
     world.beginSampling();
     contactRadius=1;
+    fallingTargets={};
     const auto &graph=world.graph();
     for (unsigned i=0; i<count; ++i) {
         auto &a=actors[i];
@@ -908,6 +909,7 @@ bool Roster::simulateTick()
         }
         a.sampled=nullptr;
         const auto p=a.feet;
+        if (!a.active && a.deathClip) trackFalling(i);
         if (a.active) contactRadius=std::max(contactRadius,(p.x+a.contactWidth)-p.x);
         collectors[i].feet=p;
         collectors[i].active=a.active;

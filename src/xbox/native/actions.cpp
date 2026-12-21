@@ -187,13 +187,15 @@ Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d)
     unsigned region = 0;
     auto &game = session.game();
     auto nearby=contactCandidates(origin,add(origin,d,1),contactRadius);
+    for (unsigned w=0;w<BodyPool::words;++w) nearby.bits[w]|=fallingTargets.bits[w];
     for (unsigned i=nearby.next();i<count;i=nearby.next()) {
         ++actions.bodyCandidates;
-        if (!actors[i].active || i==source) continue;
+        if (i==source || (!actors[i].active && !actors[i].deathClip)) continue;
         const auto &a = actors[i];
         const auto &b = a.contactMesh->bounds();
         const auto feet = a.feet;
-        const float r = std::max(1.f,(feet.x+a.contactWidth)-feet.x);
+        // A falling torso can extend horizontally by the standing height.
+        const float r = std::max(a.active ? 1.f : 2.5f,(feet.x+a.contactWidth)-feet.x);
         const float y = std::min(feet.y-0.5f,feet.y+b.minY);
         const float h = std::max(feet.y+2.5f,feet.y+b.maxY)-y;
         const float entry = contact(origin,d,{feet.x,y,feet.z},h,r*r);

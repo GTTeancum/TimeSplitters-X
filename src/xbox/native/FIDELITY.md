@@ -2619,3 +2619,26 @@ original strings and checked the threshold constants. Verify actual
 contact attribution, award draws and persistence in play. Other award
 rules including Maniac (hits on bodies after death) remain incomplete.
 No runtime or performance claim.
+
+## Build 152 - Direct hits during the death animation
+
+propDamage handles type 8 characters at 0x271aa0. It credits contact
+and body part before the zero-health return. For an armed attacker
+against a character outside class 1 it also adds stat 12 at 0x271f68.
+propNewCorpse instead creates type 0x1000. The native movement grid
+removed an actor immediately on death, losing these direct contacts.
+
+Maintain a separate mask for characters in their death animation. Merge
+it with the grid for direct shots and manual sight only. Keep movement,
+auto aim, explosives and disconnected fading bodies independent. Later
+pellets in a tick can hit the same target without another kill or damage.
+The pose sampled before a fatal hit is reused until the final pose update
+for that tick. The stats log now includes fallenHits.
+
+StatsCalc divides stat 12 by connected shots. StatsCalcMedals selects
+the first local maximum and requires over 30 shots fired and a ratio
+above 10 percent for Maniac. The Xbox build checked boundaries and hit
+accounting at compile time. Offline checks matched the original constants
+and the new executable labels. Verify occlusion, simultaneous pellets,
+the transition to a fading body and the award in play. No launch or
+timing result.
