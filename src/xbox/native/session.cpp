@@ -10,6 +10,20 @@
 
 namespace tsx {
 namespace {
+// A replacement can appear absent for just one poll. Preserve both
+// loading polls until the first gameplay sample, in physical port order.
+static_assert([] {
+    Pad ports[4]{};
+    for (unsigned assigned=1;assigned<16;++assigned)
+        for (unsigned lost=0;lost<16;++lost) {
+            for (unsigned i=0;i<4;++i) ports[i].attached=!(lost&(1u<<i));
+            const unsigned first=Controllers::missingPorts(ports,assigned);
+            for (auto &pad:ports) pad.attached=true;
+            if ((first|Controllers::missingPorts(ports,assigned))!=(lost&assigned)) return false;
+        }
+    return true;
+}());
+
 // The two mixed families reverse their first two entries. The rest
 // of each list uses the same twelve ordinary ricochets.
 constexpr unsigned familyCount(unsigned family)
@@ -133,6 +147,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     stage("controllers");
     pads.poll();
     if (pads.dashboardRequested()) return false;
+    missingOnLoad=pads.missingPorts(used);
     display.resetMeasurements();
     // Drop the old sample pool before reserving the next level's GPU pages.
     stage("match");
@@ -261,6 +276,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     listener = notify;
     recipient = context;
     pads.poll();
+    missingOnLoad|=pads.missingPorts(used);
     captureMenuButtons();
     time = {};
     debt = remaining = 0;
@@ -583,7 +599,9 @@ FrameTime Session::begin(bool playing,unsigned waiting)
         sampled[0].attached=true;
     } else for (unsigned i=0;i<match.local().count;++i) {
         auto &p=sampled[i];
-        p=pads.get(profiles[i].port);
+        const unsigned port=profiles[i].port;
+        p=pads.get(port);
+        if (missingOnLoad&(1u<<port)) p={};
         if (!paused && playing && menuHeld[i]) p.consumeMenuHold(menuHeld[i]);
     }
 #ifdef TSX_HARNESS
@@ -607,6 +625,14 @@ FrameTime Session::begin(bool playing,unsigned waiting)
         }
     }
 #endif
+    if (missingOnLoad) {
+        if (!recording && !measurementRead) {
+            char line[64];
+            const int n=std::snprintf(line,sizeof line,"[TS:loadPads] missingPorts=%x\n",missingOnLoad);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+        }
+        missingOnLoad=0;
+    }
     // Check the assigned seats after harness substitution, before advancing
     // doors, movement or catch-up ticks. Completion effects must still finish.
     if (playing) for (unsigned i=0;i<match.local().count;++i) {

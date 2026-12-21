@@ -137,6 +137,15 @@ public:
     void feedback(unsigned port,float hit,float fire);
     void silence();
     bool dashboardRequested() const { return resetRequested; }
+    constexpr unsigned missingPorts(unsigned assigned) const {
+        return missingPorts(pads,assigned);
+    }
+    static constexpr unsigned missingPorts(const Pad (&ports)[4],unsigned assigned) {
+        unsigned missing=0;
+        for (unsigned i=0;i<4;++i)
+            if (!ports[i].attached) missing|=1u<<i;
+        return missing&assigned;
+    }
     const Pad &get(unsigned port) const { return pads[port]; }
 };
 }

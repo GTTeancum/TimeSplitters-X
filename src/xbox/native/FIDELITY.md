@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 173
+## Current player path audit through build 174
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3148,3 +3148,19 @@ come from the previous submission. A room collision ray to the player's
 eye minus 0.2 approximates the original character query. Scripted poses
 finish before sleep. Verify occlusion, ambush triggers, waking through a
 second camera, warning chains and return to patrol in play.
+
+## Build 174 - Controller loss during loading
+
+The session polled before and after loading but only acted on a missing
+controller at the first gameplay poll. A replacement could be reported
+missing for just one loading poll and then take over a signed-in seat.
+The session now remembers missing assigned ports across both polls.
+It clears those samples on the first frame so the existing pause and
+reconnect path runs before movement or firing. The physical reset chord
+still takes precedence. The loadPads log uses physical port bits.
+
+The Xbox build checks every nonempty assignment mask against every
+disconnect mask followed by full reconnection. Verify on hardware with
+a pad swapped during loading, including a non-first port, a held trigger,
+release and explicit Start to resume. A disconnect invisible to all
+controller polls cannot be detected by this check.

@@ -42,7 +42,7 @@ class Session {
     Controllers &pads;
     // A button used to confirm launch, retry or resume belongs to the
     // menu until released, even when the profile binds it to fire.
-    unsigned menuHeld[4]{};
+    unsigned menuHeld[4]{}, missingOnLoad=0;
     void captureMenuButtons();
     Pad sampled[4]{}, navigation[4]{};
     unsigned personalMenus=0, startOwner=4;
