@@ -25,6 +25,30 @@ static_assert([] {
     return pose.pitch==-18 && pose.kick==.225f && !pose.shake && !pose.motor;
 }());
 
+// Check the actual single-precision simulation clock including the
+// transition tick. No input can release TNT before ignition finishes.
+static_assert([] {
+    for (unsigned release=0;release<=128;++release) {
+        TntFuse f{TntFuse::Strike};
+        ReloadMotion pose{};
+        for (unsigned t=1;t<=127;++t) {
+            const auto event=f.advance(pose,t<release,t==release,true);
+            if (t==12) { if (event!=TntFuse::Scratch) return false; }
+            else if (t==24) { if (event!=TntFuse::Ignite) return false; }
+            else if (t==127 || (t>24 && t>=release)) {
+                if (event!=(t==127 ? TntFuse::Expire : TntFuse::Throw)) return false;
+                break;
+            } else if (event!=TntFuse::None) return false;
+        }
+        if (f.phase!=TntFuse::Stow) return false;
+        for (unsigned t=1;t<=45;++t) {
+            f.advance(pose,false,false,true);
+            if (f.phase!=(t<24 ? TntFuse::Stow : t<45 ? TntFuse::Raise : TntFuse::Idle)) return false;
+        }
+    }
+    return true;
+}());
+
 constexpr float radians = 0.01745329252f;
 Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
@@ -76,6 +100,11 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         direction=add(add(direction,side,-m.reticleX*plane.x),up,-m.reticleY*plane.y);
         if (m.aiming) ++actions.manualSightShots;
     }
+    const bool tnt=view && ActionRule::timedThrow(rule.kind);
+    // Primary releases inside the hand update, before the common age
+    // increment. Alternate fires immediately with the age reset to zero.
+    const float fuseAge=tnt ? (actors[slot].action.age[0]+unsigned(!alternate))/60.f-.4f : 0.f;
+    const bool expired=tnt && fuseAge>=(alternate ? 1.f : 1.7f);
     auto &rng = session.sequence();
     for (unsigned i=0; i<n; ++i) {
         if (flying==flightLimit) { actions.exhausted += n-i; break; }
@@ -84,6 +113,10 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         auto &flight=flights[flying++];
         flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
         flight.blockedHand=uint8_t(blockedHand);
+        if (tnt) {
+            flight.elapsedSeconds=fuseAge;
+            if (expired) flight.velocity={};
+        }
         if (ActionRule::movingModel(rule.kind)) {
             const auto &a=actors[slot];
             flight.room=uint16_t(session.game().environment().graph().follow(a.room,a.feet,minus(origin,a.feet)));
@@ -116,6 +149,7 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         ++actions.emitted;
     }
     actions.peak = std::max(actions.peak,flying);
+    if (expired) return;
     if (slot<local) session.effect(rule.sound(rules));
     else session.effectAt(rule.sound(rules),origin);
 }
@@ -354,7 +388,13 @@ void Roster::act(unsigned slot)
     const bool player = slot<local;
     if (!rules.gunAllowed(inv.bag)) {
         state.flashes=0;
-        if (player) for (auto &pose:foreground.recoil[slot]) pose={};
+        if (player) {
+            for (auto &pose:foreground.recoil[slot]) pose={};
+            if (foreground.fuse[slot].phase!=TntFuse::Idle) {
+                foreground.fuse[slot]={};
+                state.reload[0]={};
+            }
+        }
         for (auto &hand:state.recoil) {
             // Carrying a bag suppresses motion without refilling the drum
             // or discarding the revolver cases still in the cylinder.
@@ -404,7 +444,7 @@ void Roster::act(unsigned slot)
         const auto &m = session.motion(slot);
         state.aiming = m.aiming;
         dir = view.direction();
-        const unsigned sightChoice=state.recoil[0].pending ? state.selected :
+        const unsigned sightChoice=(state.recoil[0].pending || foreground.fuse[slot].phase!=TntFuse::Idle) ? state.selected :
                                    state.recoil[1].pending ? state.leftChoice : inv.selected;
         if (!state.aiming && buttons.autoAim && sightChoice!=6 && sightChoice!=17 && sightChoice)
             assisted=assist(slot,dir,targetPoint);
@@ -421,6 +461,32 @@ void Roster::act(unsigned slot)
             // An ordinary trigger is accepted after this tick's pose. Its
             // full impulse must survive until the next simulation tick.
             pose.sample(r,mode);
+            auto &fuse=foreground.fuse[slot];
+            if (!side && fuse.phase!=TntFuse::Idle) {
+                busy[side]=true;
+                const auto &weapon=map.viewModel(state.selected);
+                const auto &item=map.equipment(state.selected);
+                const unsigned triggers=session.profile(slot).primary|session.profile(slot).secondary;
+                const auto &pad=session.input(slot);
+                const auto phase=fuse.phase;
+                const float progress=phase==TntFuse::Burning ? fuse.seconds/1.7f : 0;
+                const auto event=fuse.advance(state.reload[side],pad.held&triggers,
+                                              pad.released&triggers,inv.reserve[item.group]!=0);
+                if ((phase==TntFuse::Lift || phase==TntFuse::Burning) && time.level%3) {
+                    const auto tip=weapon.pivots[0].origin,base=weapon.pivots[1].origin;
+                    effects.gunSparks(slot,handPoint(slot,side,add(tip,minus(base,tip),progress)),{});
+                }
+                if (event==TntFuse::Scratch) session.effect(186);
+                if (event==TntFuse::Ignite) session.effect(178);
+                if ((phase==TntFuse::Burning || event==TntFuse::Ignite) && !(time.level&3)) pose.motor=1;
+                if (event==TntFuse::Throw || event==TntFuse::Expire) {
+                    if (event==TntFuse::Throw) ++foreground.released;
+                    else ++foreground.expired;
+                    discharge(slot,side,dir,assisted ? &targetPoint : nullptr);
+                }
+                continue;
+            }
+            if (!side && map.equipment(state.selected).primary==18) state.reload[side]={};
             if (!r.pending) {
                 busy[side]=changeWeapon(slot,side,side && hands!=2 ? 0 : inv.selected);
                 continue;
@@ -674,6 +740,16 @@ void Roster::act(unsigned slot)
     r.alternate=alternate;
     r.spinSpeed=view.spin[alternate].speed;
     if (view.stages) r.stage=1;
+    if (gear.primary==18) {
+        auto &fuse=foreground.fuse[slot];
+        if (!alternate) {
+            fuse={TntFuse::Strike};
+            ++foreground.primed;
+            return;
+        }
+        fuse={TntFuse::Stow,.4f};
+        ++foreground.quick;
+    }
     if (view.windup) {
         r.pending=true;
         ++actions.windups;
@@ -690,7 +766,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
     const auto &map=session.game().map();
     const auto &gear=map.equipment(choice);
     const auto &rule=gear.actions[r.alternate];
-    Point p=shotOrigin(slot,hand);
+    Point p=handPoint(slot,hand,map.viewModel(choice).shotOrigin);
     ++foreground.launches[hand];
     if (target) {
         const auto delta=minus(*target,p);

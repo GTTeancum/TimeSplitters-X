@@ -222,6 +222,7 @@ bool Roster::respawn(unsigned slot)
         deathViews[slot]={};
         notify(slot,"",false);
         foreground.phase[slot]=0;
+        foreground.fuse[slot]={};
         for (auto &pose:foreground.recoil[slot]) pose={};
         game.local().views[slot] = start.view;
         session.resetMovement(slot);

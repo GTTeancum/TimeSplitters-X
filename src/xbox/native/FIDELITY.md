@@ -1389,3 +1389,29 @@ byte for byte. The installer compares the expanded equipment region.
 Check close walls, glass, angled cover, crouching, paired fire, rocket
 bursts and mine attachment in play. Camera and hand pose agreement,
 actual impact positions and the cost of the extra query remain unverified.
+
+## Build 94 local TNT
+
+The previous player weapon path threw both kinds of TNT immediately.
+gunPlayerFire starts primary fire in state 15. gunUpdate states 15 to 19
+now drive the two hand motions, ignition cues 186 and 178, motor pulses,
+hold, release, expiry, stow and redraw. Ammo is spent at trigger acceptance.
+Alternate fire still throws immediately. gunFire subtracts 0.4 seconds
+from hand age for both projectile clocks. An expired charge has zero
+launch speed and skips the throw sound. NPC timing is unchanged.
+
+XLVN and XMP4 store the two updateFuse markers in TNT's unused root
+pivots. Regenerate levels and MapMaker data with the installer. The fuse
+emits two groups per three ticks into the shooter's view. Thirteen group
+slots per local player cover twelve concurrent fuse groups plus a gun
+spark. The owner shares one material and projection for these groups.
+
+The Xbox compiler checked 129 release schedules, both cues, expiry and
+the 24 plus 21 ticks of stow and redraw with a spare charge. Offline
+checks covered both markers in all 31 catalogs and sample presence for
+139, 178 and 186. Other catalog bytes apart from tags matched build 93.
+[TS:fuse] counts priming, release, expiry and alternate throws.
+Verify hand motion, sounds, motor pulse, close cover, self damage,
+last charge, bag pickup and all four players lighting fuses together.
+Current bag suppression cancels the local animation without a refund.
+Original behavior for that interruption still needs comparison.

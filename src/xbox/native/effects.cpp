@@ -61,7 +61,8 @@ bool Effects::open(const World &world,unsigned players)
     active=trailCount=serial=puffCount=0;
     stats={};
     variation={};
-    for (auto &g:guns) g={};
+    guns.reset(new(std::nothrow) GunList[players]);
+    if (!guns) return false;
     materials=&world.materials();
     auto resolve=[&](const char *name,MaterialKey &key) {
         const auto id=world.art().find(name);
@@ -348,7 +349,12 @@ void Effects::update(Group &g)
 void Effects::gunSparks(unsigned slot,Point center,Point movement)
 {
     if (slot>=viewCount) return;
-    auto &g=guns[slot];
+    auto &list=guns[slot];
+    if (list.count==13) {
+        list.first=(list.first+1)%13;
+        --list.count;
+    }
+    auto &g=list.at(list.count++);
     g.age=0;
     g.count=10/period;
     g.rows[0]={center.x,center.y,center.z,127.f/255};
@@ -364,9 +370,13 @@ void Effects::advance(unsigned ticks)
 {
     if (!ticks) return;
     advanceSmoke(ticks);
-    for (auto &g:guns) if (g.count) {
-        g.age+=ticks;
-        if (g.age>=18) g.count=0;
+    for (unsigned i=0;i<viewCount;++i) {
+        auto &list=guns[i];
+        for (unsigned j=0;j<list.count;++j) list.at(j).age+=ticks;
+        while (list.count && list.at(0).age>=18) {
+            list.first=(list.first+1)%13;
+            --list.count;
+        }
     }
     for (unsigned i=0;i<active;) {
         auto &g=groups[i];
@@ -490,20 +500,23 @@ bool Effects::drawViews(Commands &out,const Camera *cameras,unsigned players)
     }
     bool loaded=false;
     for (unsigned v=0;v<players;++v) {
-        auto &g=guns[v];
-        if (!g.count) continue;
-        const float t=g.age/60.f,tail=t-.06f;
-        g.rows[0].w=(.3f-t)*127.f/(.3f*255);
-        g.rows[1]={t,tail,-1.5f*t*t,-1.5f*tail*tail};
+        auto &list=guns[v];
+        if (!list.count) continue;
         ResidentState state{};
         if (!Geometry::beginStreaks(out,cameras[v].view,frame->lists[v].zoom) ||
             !out.reserve(ResidentState::maxWords) ||
             !state.bind(out,*materials,gunBinding,materials->raster[MaterialBank::Additive],
-                        cameras[v].viewport,stats.materialCalls) ||
-            !Geometry::gunSparks(out,g.rows,g.count,!loaded)) return false;
-        loaded=true;
-        ++stats.gunDraws;
-        stats.gunQuads+=g.count;
+                        cameras[v].viewport,stats.materialCalls)) return false;
+        for (unsigned i=0;i<list.count;++i) {
+            auto &g=list.at(i);
+            const float t=g.age/60.f,tail=t-.06f;
+            g.rows[0].w=(.3f-t)*127.f/(.3f*255);
+            g.rows[1]={t,tail,-1.5f*t*t,-1.5f*tail*tail};
+            if (!Geometry::gunSparks(out,g.rows,g.count,!loaded)) return false;
+            loaded=true;
+            ++stats.gunDraws;
+            stats.gunQuads+=g.count;
+        }
         stats.gunMask|=1u<<v;
     }
     if (!particles && !longest && !loaded) return true;

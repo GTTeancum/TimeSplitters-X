@@ -68,12 +68,18 @@ private:
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
     MaterialKey streakBindings[4], gunBinding;
-    // The single-shot weapon cannot fire again for 60 ticks. Its
-    // 18-tick spark group therefore fits in one slot per local player.
+    // updateFuse emits twice per three ticks. Twelve groups span its
+    // 18-tick lifetime, with one spare for a gun spark during a change.
     struct GunGroup {
         Float4 rows[12]{}; // origin/alpha, endpoint times/gravity, velocities
         unsigned age=0,count=0;
-    } guns[4];
+    };
+    struct GunList {
+        GunGroup groups[13];
+        unsigned first=0,count=0;
+        GunGroup &at(unsigned i) { return groups[(first+i)%13]; }
+    };
+    std::unique_ptr<GunList[]> guns;
     Random variation{};
     // All views reference the same ordered set of world-space segments.
     std::unique_ptr<Geometry::Streak[]> segments;

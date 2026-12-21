@@ -119,7 +119,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
     }
     auto *h = reinterpret_cast<Header *>(data.get());
     static_assert(sizeof(EquipmentRule)==144 && sizeof(ViewModel)==236 && sizeof(ShotgunShell)==80 && sizeof(CartridgeRule)==40 && sizeof(Catalog)==18200);
-    if (std::memcmp(h->magic,"XLVM",4) || h->level!=number || h->story!=story || h->sky[47] ||
+    if (std::memcmp(h->magic,"XLVN",4) || h->level!=number || h->story!=story || h->sky[47] ||
         h->routes>2 || h->spans>128 ||
         h->escortCount>65535 || (settings.mode==4 && !h->escortCount) ||
         !(h->zone.radius>=0 && h->zone.graceSeconds>=0 && h->zone.graceSeconds<=60) ||
@@ -175,6 +175,8 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
         if (!(e.minFov>0 && e.minFov<=e.zoom && e.zoom<=60)) return false;
         if (e.primary<0) continue;
         const auto &v=table->views[i];
+        if (e.primary==18 && (v.articulated() || v.pivots[0].origin.y<=v.pivots[1].origin.y ||
+            e.hands!=1 || e.actions[0].kind!=17 || e.actions[1].kind!=18)) return false;
         if (v.flashPart>=16 || v.windup>60 || v.reloadGuard>60 || v.stages>2) return false;
         for (auto point:{v.muzzle,v.shotOrigin})
             for (float c:{point.x,point.y,point.z}) if (!(c>=-2 && c<=2)) return false;

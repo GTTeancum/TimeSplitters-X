@@ -158,6 +158,48 @@ struct WeaponChange {
     float depth=0;
     bool busy() const { return phase!=Ready; }
 };
+// gunUpdate states 15 through 19. Release is checked only after both
+// ignition motions. The projectile clock includes time spent holding it.
+struct TntFuse {
+    enum Phase { Idle, Strike, Lift, Burning, Stow, Raise } phase=Idle;
+    enum Event { None, Scratch, Ignite, Throw, Expire };
+    float seconds=0;
+    constexpr Event advance(ReloadMotion &pose,bool held,bool released,bool spare) {
+        const float tick=1.f/60;
+        pose={};
+        if (phase==Strike || phase==Lift) {
+            const float depth=phase==Strike ? seconds/.2f : 1-seconds/.2f;
+            pose.drop=.1f*depth;
+            pose.roll=-50*depth;
+            seconds+=tick;
+            if (seconds<.2f) return None;
+            seconds=0;
+            phase=phase==Strike ? Lift : Burning;
+            return phase==Lift ? Scratch : Ignite;
+        }
+        if (phase==Burning) {
+            seconds+=tick;
+            if (seconds<1.7f && held && !released) return None;
+            const auto event=seconds>=1.7f ? Expire : Throw;
+            phase=Stow;
+            seconds=.4f;
+            return event;
+        }
+        if (phase==Stow) {
+            pose.drop=.4f;
+            pose.pitch=90;
+            seconds-=tick;
+            if (seconds<=0) { seconds=0; phase=spare ? Raise : Idle; }
+        } else if (phase==Raise) {
+            const float depth=1-seconds/.35f;
+            pose.drop=.4f*depth;
+            pose.pitch=90*depth;
+            seconds+=tick;
+            if (seconds>=.35f) *this={};
+        }
+        return None;
+    }
+};
 struct ActionState {
     WeaponChange change[2]{};
     ReloadMotion reload[2]{};
@@ -292,6 +334,8 @@ class Roster {
         unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{};
         RecoilPose recoil[4][2]{};
+        TntFuse fuse[4]{};
+        unsigned primed=0, released=0, expired=0, quick=0;
         SegmentHit muzzleHit[4][2]{};
         unsigned launches[2]{}, obstructed=0;
         float peakKick[2]{}, peakLift[2]{};
@@ -299,7 +343,7 @@ class Roster {
         unsigned ejected=0, inserted=0, shellDraws=0, dryClicks=0;
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
     } foreground;
-    Point shotOrigin(unsigned slot,unsigned hand) const;
+    Point handPoint(unsigned slot,unsigned hand,Point marker) const;
     void sparkGun(unsigned slot,unsigned hand);
     void releaseShells(unsigned slot,unsigned hand);
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);

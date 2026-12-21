@@ -113,7 +113,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=1+32*2+2+4+4+4+6+5+5+2+Audio::sourceLimit;
+    constexpr unsigned extraCues=3+32*2+2+4+4+4+6+5+5+2+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -137,12 +137,14 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // NPCs need the same sound bank even when their equipment never
     // appears in local hands. Pickups are already in the foreground set.
     const uint32_t audible=match.foregroundChoices()|setup.npcStarts;
-    bool launcher=false, breakAction=false;
+    bool launcher=false, breakAction=false, tnt=false;
     for (unsigned i=1;i<=32;++i) if (match.foregroundChoices()&(1u<<(i-1))) {
         const auto weapon=match.map().equipment(i).primary;
         launcher|=weapon==8;
+        tnt|=weapon==18;
         breakAction|=weapon==24;
     }
+    if (tnt) { cues[total++]=186; cues[total++]=178; }
     if (launcher) cues[total++]=215;
     if (breakAction) cues[total++]=197;
     bool burst=match.defenseCount()!=0, rebound=false, thrown=false, attached=false;

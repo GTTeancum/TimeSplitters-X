@@ -201,7 +201,7 @@ bool Roster::drawPunch(Commands &out,const Camera &camera,unsigned slot)
     return true;
 }
 
-Point Roster::shotOrigin(unsigned slot,unsigned hand) const
+Point Roster::handPoint(unsigned slot,unsigned hand,Point marker) const
 {
     const auto &state=actors[slot].action;
     const auto &game=session.game();
@@ -211,7 +211,7 @@ Point Roster::shotOrigin(unsigned slot,unsigned hand) const
     const GunFrame frame(view,session.motion(slot),local,game.map().equipment(choice).primary,
                          foreground.phase[slot],time.level);
     const auto gun=frame.pose(hand,weapon.offset,foreground.recoil[slot][hand],state.reload[hand]);
-    const auto port=seatShell(gun,weapon.shotOrigin).rows[3];
+    const auto port=seatShell(gun,marker).rows[3];
     const auto world=seatShell(viewBasis(view),{port.x,port.y,port.z}).rows[3];
     return {view.eye.x+world.x,view.eye.y+world.y,view.eye.z+world.z};
 }

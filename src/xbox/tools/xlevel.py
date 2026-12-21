@@ -229,9 +229,18 @@ def pickup_catalog(image, number):
             markers[1:], parts[1:] = [1, 2], [5, 4]
         if right == 24:
             markers[1], parts[1] = 3, 2
-        for marker, piece in zip(markers, parts):
+        # TNT has no articulated pieces. Its first two root markers
+        # describe the burning fuse from tip to base (updateFuse).
+        if right == 18 and (markers != [-1]*3 or len(points) != 2 or
+                            points[0] == points[1] or
+                            not all(-2 <= c <= 2 for p in points for c in p)):
+            raise ValueError("Invalid TNT fuse markers")
+        for index, (marker, piece) in enumerate(zip(markers, parts)):
             if marker < 0:
-                catalog.extend(bytes(16))
+                if right == 18 and index < 2:
+                    catalog.extend(struct.pack("<I3f", 0, *points[index]))
+                else:
+                    catalog.extend(bytes(16))
                 continue
             if not 0 <= marker < len(points) or not 0 < piece < 16:
                 raise ValueError("Invalid weapon rotation")
@@ -524,7 +533,7 @@ def level_file(image, number, story, setup, data, path, boxes):
     sky_asset = image.model(sky)[2] if sky >= 0 else b""
     clear = 0xff000000 | (color >> 8)
     routes, spans = vehicle_paths(image, number, story, setup)
-    header = struct.pack("<4s5I9I4f48sII", b"XLVM", number, int(story), title, tune, clear,
+    header = struct.pack("<4s5I9I4f48sII", b"XLVN", number, int(story), title, tune, clear,
                          glow, setup[0], setup[1], len(ids), len(arcs)//8,
                          len(starts)//12, len(props)//108, len(pickups)//44, len(escort)//4,
                          *zone, sky_asset, len(routes)//72, len(spans)//76)
@@ -954,7 +963,7 @@ def build(source, target):
         # lvCreateTileSetSetup and lvGetPropNum use the custom level ID
         # and choose bag and armour models by tile theme.
         with (target / "mapplay.xmp").open("wb") as out:
-            out.write(struct.pack("<4s2f", b"XMP3", *image.read("2f", 0x3ae770)))
+            out.write(struct.pack("<4s2f", b"XMP4", *image.read("2f", 0x3ae770)))
             for table in (0x3a1470, 0x3a1490, 0x3a14b0):
                 for pc in image.read("5I", table):
                     inst, = image.read("I", pc+4)

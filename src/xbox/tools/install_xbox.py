@@ -151,7 +151,7 @@ def check_install(stage):
     music = stage / "music"
     play = (levels / "mapplay.xmp").read_bytes()
     if (len(play) != 18368 or struct.unpack_from("<4s2f15I", play) !=
-            (b"XMP3", .5, 1., 324, 333, 335, 334, 337, 240, 356, 354, 358, 358, 241, 357, 355, 359, 359)):
+            (b"XMP4", .5, 1., 324, 333, 335, 334, 337, 240, 356, 354, 358, 358, 241, 357, 355, 359, 359)):
         raise ValueError("Invalid MapMaker pickup rules")
     points = {}
     with (levels / "mapitems.xmi").open("rb") as catalog:
@@ -507,6 +507,10 @@ def check_install(stage):
             with (stage / "effects.xsb").open("rb") as fx:
                 fx.seek(16)
                 cues = list(struct.iter_unpack("<III20x", fx.read(32*1215)))
+            for cue in (139, 178, 186):
+                _, samples, loop = cues[cue]
+                if not samples or loop != 0xffffffff:
+                    raise ValueError("Missing TNT sound")
             for character, *sequence, voice in struct.iter_unpack("<5H", previews[4:]):
                 if voice:
                     if voice >= len(cues):
@@ -560,7 +564,7 @@ def check_install(stage):
         checked_levels = set()
         for number, story in maps:
             path = levels / f"{'s' if story else 'a'}{number}.xlv"
-            n, mode, _, tune = header(path, "<4s4I", b"XLVM")
+            n, mode, _, tune = header(path, "<4s4I", b"XLVN")
             if n != number or mode != story or (tune and not (music / f"{1000+tune}.xmu").is_file()):
                 raise ValueError(f"Invalid level or music reference in {path.name}")
             with path.open("rb") as level_file:
@@ -607,6 +611,11 @@ def check_install(stage):
                 if (any(layer and index != flash for layer, index in layers) or
                         (flash and sum(index == flash for _, index in layers) != 1)):
                     raise ValueError(f"Unexpected flash layout for choice {choice}")
+                if choice == 21:
+                    tip, base, _ = struct.iter_unpack("<I3f", pivots)
+                    if tip[0] or base[0] or tip == base or not all(
+                            -2 <= c <= 2 for c in tip[1:]+base[1:]):
+                        raise ValueError("Invalid TNT fuse path")
                 for piece, x, y, z in struct.iter_unpack("<I3f", pivots):
                     if not piece:
                         continue
@@ -741,7 +750,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-93-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"TSX-NATIVE-94-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

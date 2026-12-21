@@ -429,6 +429,10 @@ void Roster::report() const
         "[TS:origin] right=%u left=%u obstructed=%u\n",
         foreground.launches[0],foreground.launches[1],foreground.obstructed);
     if (originLength>0 && unsigned(originLength)<sizeof line) xboxLogWrite(line,unsigned(originLength));
+    const int fuseLength=std::snprintf(line,sizeof line,
+        "[TS:fuse] primed=%u released=%u expiredInHand=%u alternate=%u\n",
+        foreground.primed,foreground.released,foreground.expired,foreground.quick);
+    if (fuseLength>0 && unsigned(fuseLength)<sizeof line) xboxLogWrite(line,unsigned(fuseLength));
     const int muzzleLength=std::snprintf(line,sizeof line,
         "[TS:muzzle] opaque=%u rotated=%u hiddenChambers=%u\n",
         foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden);
