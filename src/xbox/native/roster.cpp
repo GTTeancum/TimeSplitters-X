@@ -344,7 +344,11 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     count = size;
     rules = setup.rules;
     rankRound();
-    for (unsigned i=local;i<count;++i) rollBotSkill(i);
+    botSkillTotal=0;
+    for (unsigned i=local;i<count;++i) {
+        botSkillTotal+=std::min(actors[i].settings.skill,4u);
+        rollBotSkill(i);
+    }
     time = {};
     roundEndTick=0;
     report();
@@ -495,6 +499,10 @@ void Roster::report() const
         st[0],st[1],st[2],st[3],st[4],st[5],st[6],st[7],st[8],st[9],
         actions.muzzleShots,actions.posedTargets,actions.lowTargets,actions.alignmentWait);
     if (poseLength>0 && unsigned(poseLength)<sizeof line) xboxLogWrite(line,unsigned(poseLength));
+    const int hiddenLength=std::snprintf(line,sizeof line,
+        "[TS:offscreen] skillTotal=%u volleys=%u contacts=%u accepted=%u storySkips=%u\n",
+        botSkillTotal,actions.hiddenVolleys,actions.hiddenContacts,actions.hiddenAccepted,actions.hiddenStorySkips);
+    if (hiddenLength>0 && unsigned(hiddenLength)<sizeof line) xboxLogWrite(line,unsigned(hiddenLength));
     const int volleyLength=std::snprintf(line,sizeof line,
         "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u\n",
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots);

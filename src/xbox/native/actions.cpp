@@ -173,9 +173,13 @@ constexpr Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z
 constexpr float length2(Point a) { return a.x*a.x+a.y*a.y+a.z*a.z; }
 float unit(Random &rng) { return float(rng.next())*0x1p-32f; }
 
+constexpr unsigned fullVolley(unsigned kind)
+{
+    return kind==4 ? 6 : kind==9 ? 3 : 1;
+}
 constexpr unsigned volleyCount(bool player,bool splitter,unsigned kind)
 {
-    if (player) return kind==4 ? 6 : kind==9 ? 3 : 1;
+    if (player) return fullVolley(kind);
     return !splitter && kind==4 ? 3 : 1;
 }
 constexpr float aimError(bool story,StoryPost::Role role,float recovery)
@@ -823,6 +827,119 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
     return true;
 }
 
+// gameRestart totals the opponent skills. spawn stores an attenuation
+// per bot, based on its zero-based position in the opponent roster.
+static constexpr float hiddenDamage(float power,unsigned skill,float strength,unsigned index,unsigned bots)
+{
+    constexpr float factors[]{.25f,.75f,1.05f,1.75f,2.25f};
+    const float attenuation=(1-strength)*.45f+.05f+float(index)/bots*(strength*.8f+.1f);
+    return power*factors[skill]*(1-attenuation);
+}
+static_assert(hiddenDamage(1,0,0,0,1)==.125f &&
+              hiddenDamage(1,4,1,0,10)>2.13f &&
+              hiddenDamage(1,4,1,9,10)<.32f &&
+              hiddenDamage(1,2,.5f,0,4)>hiddenDamage(1,2,.5f,3,4));
+
+// enemyGunUpdate owns character fire timing. Player magazine transfers,
+// trigger repeats and empty-weapon auto-selection belong to gunPlayerFire.
+void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
+{
+    auto &game=session.game();
+    auto &a=actors[slot];
+    auto &state=a.action;
+    if (!a.settings.autonomous) return;
+    const auto &goal = a.goal;
+    const auto &rule=gear.actions[0];
+    unsigned hand=state.hand%hands;
+    bool hidden=false;
+    Point p{},dir{};
+    unsigned target = ~0u;
+    Point aim{};
+    if (goal.kind==Destination::Actor && goal.index<count && actors[goal.index].active &&
+        (!(rules.flags&1) || actors[goal.index].settings.team!=a.settings.team)) {
+        target = goal.index;
+        const auto feet=actors[target].feet;
+        hidden=target>=local && !actors[target].palette.visibleViews;
+        if (hidden) {
+            aim=feet;
+            aim.y+=1.4f;
+        } else if (aimLow(gear.primary,a.feet,feet)) {
+            aim=feet;
+            aim.y+=.4f;
+            ++actions.lowTargets;
+        } else {
+            if (!aimPoint(target,aim)) return;
+            ++actions.posedTargets;
+        }
+    } else if (goal.kind==Destination::Base && goal.index<game.defenseCount()) {
+        target = count+goal.index;
+        aim = game.defensePosition(goal.index);
+    } else { state.target=~0u; return; }
+    p = a.feet;
+    p.y += 1.5f;
+    const auto delta = minus(aim,p);
+    const float square = length2(delta);
+    if (square<=0 || square>rule.speed*rule.speed*14400.f) { state.target=~0u; return; }
+    dir = add({},delta,1.f/std::sqrt(square));
+    const float yaw = a.yaw*radians;
+    if (dir.x*std::sin(yaw)+dir.z*std::cos(yaw)<=0 ||
+        game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
+    if (state.target!=target) {
+        constexpr float base[]{1.75f,0.35f,0.1f,0.05f,0.005f};
+        constexpr float range[]{1,0.6f,0.4f,0.2f,0.03f};
+        const unsigned skill = std::min(a.settings.skill,4u);
+        state.reaction = unsigned(60*(base[skill]+range[skill]*unit(session.sequence())));
+        state.target = target;
+    }
+    if (state.reaction>time.elapsed) { state.reaction-=time.elapsed; return; }
+    state.reaction=0;
+    const bool bothHidden=hidden && !a.palette.visibleViews;
+    if (bothHidden) hand=0;
+    if (state.age[hand]<rule.pressTicks) return;
+    if (!rule.supported()) { ++actions.specialRequests; return; }
+    state.age[hand]=0;
+    if (!bothHidden) state.hand=(hand+1)%hands;
+    if (hidden) {
+        // gunChrFire handles unseen character targets directly. There is
+        // no muzzle effect, shot sound, flight, or body region selection.
+        if (rules.mode==7) { ++actions.hiddenStorySkips; return; }
+        const auto &mode=gear.actions[unit(session.sequence())<=.1f];
+        const unsigned shots=fullVolley(mode.kind);
+        const auto skill=std::min(a.settings.skill,4u);
+        const float strength=botSkillTotal/40.f;
+        const float amount=hiddenDamage(mode.power,skill,strength,slot-local,count-local);
+        ++actions.hiddenVolleys;
+        a.quietTicks=0;
+        for (unsigned i=0;i<shots;++i) {
+            ++actions.hiddenContacts;
+            if (damage(target,{slot,amount,-1,0,false,false,dir,aim,true}))
+                ++actions.hiddenAccepted;
+        }
+        state.age[hand]=unsigned(strength*8*unit(session.sequence()));
+        return;
+    }
+    if (length2(carriedBarrel[state.selected])>0) {
+        Point muzzle{},axis{};
+        if (!carriedMuzzle(slot,hand,muzzle,axis)) return;
+        const auto ray=minus(aim,muzzle);
+        const float distance2=length2(ray);
+        if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
+        const auto shot=add({},ray,1.f/std::sqrt(distance2));
+        const bool splitter=(rules.mode==7 || (rules.flags&0x400)) &&
+            splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character);
+        const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
+        if (!splitter && !barrelAligned(axis,shot,dx)) {
+            ++actions.alignmentWait;
+            return;
+        }
+        p=muzzle;
+        dir=shot;
+        ++actions.muzzleShots;
+    }
+    state.muzzle.fire(time.level,hand,rule.kind);
+    emit(slot,hand,p,dir,rule,false,false);
+}
+
 void Roster::act(unsigned slot)
 {
     auto &a = actors[slot];
@@ -841,7 +958,7 @@ void Roster::act(unsigned slot)
     if (!player && !allowed) return;
     bool assisted=false;
     bool pressed = false, held = false, alternate = false, reload = false;
-    Point p{}, dir{}, targetPoint{};
+    Point dir{}, targetPoint{};
     if (player) {
         const auto &buttons = session.profile(slot);
         const auto &pad = session.input(slot);
@@ -997,16 +1114,20 @@ void Roster::act(unsigned slot)
         if (player && !state.armed() && a.pose.strike.clip) swipePlayer(slot);
         return;
     }
+    if (!player) {
+        enemyFire(slot,gear,hands);
+        return;
+    }
     const unsigned group = gear.group;
     unsigned &loaded = inv.loaded[group], &reserve = inv.reserve[group];
     const auto &view=map.viewModel(inv.selected);
-    const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity)*(player ? 1 : hands) : 0;
+    const unsigned capacity = gear.capacity>0 ? unsigned(gear.capacity) : 0;
     auto magazine=[&](unsigned side) -> unsigned & { return side ? inv.leftRounds : loaded; };
     auto refill=[&](unsigned side) {
         return loadMagazine(magazine(side),reserve,capacity);
     };
     const auto &rule = gear.actions[alternate];
-    if (player && busy[0] && (hands!=2 || busy[1])) {
+    if (busy[0] && (hands!=2 || busy[1])) {
         if ((held || pressed) && (state.change[0].busy() || state.change[1].busy()))
             ++actions.triggerDuringChange;
         return;
@@ -1041,7 +1162,7 @@ void Roster::act(unsigned slot)
         state.reload[side].duration=gear.primary==24 ? 1380 : gear.primary==8 ? 800 : 840;
         session.effect(gear.primary==8 ? 215 : 138);
     };
-    if (player) {
+    {
         // Manual reload and released triggers are evaluated per hand.
         // A fresh press belongs only to the gun selected below.
         for (unsigned i=0;i<hands;++i) {
@@ -1066,15 +1187,11 @@ void Roster::act(unsigned slot)
             if ((right || left) && state.age[1-hand]<
                 (pressed ? primary.pressTicks : primary.repeatTicks)/2) return;
         } else if (busy[0]) return;
-    } else if (loaded<rule.cost && refill(0)) {
-        ++actions.reloads;
-        state.age[0]=state.age[1]=0;
-        return;
     }
-    unsigned &stock = capacity ? magazine(player ? hand : 0) : reserve;
+    unsigned &stock = capacity ? magazine(hand) : reserve;
     if (stock<rule.cost) {
-        if (player && rule.kind==14 && remoteReady(slot)) return;
-        if (player && (capacity || stock) && (held || pressed || reload)) {
+        if (rule.kind==14 && remoteReady(slot)) return;
+        if ((capacity || stock) && (held || pressed || reload)) {
             // A dry trigger keeps the gun in hand. Never apply a shot
             // impulse, spend ammo or show a flash for this contact.
             if ((!held && !pressed) ||
@@ -1108,88 +1225,21 @@ void Roster::act(unsigned slot)
             }
             return;
         }
-        if (player && !held && !pressed && state.recoil[hand].guarded(delay)) return;
-        if (!player || !inv.keepEmpty) {
+        if (!held && !pressed && state.recoil[hand].guarded(delay)) return;
+        if (!inv.keepEmpty) {
             const unsigned best=nextLoaded(slot);
             inv.selected = best;
-            if (!player && !best && a.goal.kind==Destination::Actor) a.goal = {};
         }
         return;
-    }
-    if (!player) {
-        if (!a.settings.autonomous) return;
-        const auto &goal = a.goal;
-        unsigned target = ~0u;
-        Point aim{};
-        if (goal.kind==Destination::Actor && goal.index<count && actors[goal.index].active &&
-            (!(rules.flags&1) || actors[goal.index].settings.team!=a.settings.team)) {
-            target = goal.index;
-            const auto feet=actors[target].feet;
-            if (aimLow(gear.primary,a.feet,feet)) {
-                aim=feet;
-                aim.y+=.4f;
-                ++actions.lowTargets;
-            } else {
-                if (!aimPoint(target,aim)) return;
-                ++actions.posedTargets;
-            }
-        } else if (goal.kind==Destination::Base && goal.index<game.defenseCount()) {
-            target = count+goal.index;
-            aim = game.defensePosition(goal.index);
-        } else { state.target=~0u; return; }
-        p = a.feet;
-        p.y += 1.5f;
-        const auto delta = minus(aim,p);
-        const float square = length2(delta);
-        if (square<=0 || square>rule.speed*rule.speed*14400.f) { state.target=~0u; return; }
-        dir = add({},delta,1.f/std::sqrt(square));
-        const float yaw = a.yaw*radians;
-        if (dir.x*std::sin(yaw)+dir.z*std::cos(yaw)<=0 ||
-            game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
-        if (state.target!=target) {
-            constexpr float base[]{1.75f,0.35f,0.1f,0.05f,0.005f};
-            constexpr float range[]{1,0.6f,0.4f,0.2f,0.03f};
-            const unsigned skill = std::min(a.settings.skill,4u);
-            state.reaction = unsigned(60*(base[skill]+range[skill]*unit(session.sequence())));
-            state.target = target;
-        }
-        if (state.reaction>time.elapsed) { state.reaction-=time.elapsed; return; }
-        pressed = state.reaction!=0;
-        state.reaction = 0;
-        held = true;
-        if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
-        if (length2(carriedBarrel[state.selected])>0) {
-            Point muzzle{},axis{};
-            if (!carriedMuzzle(slot,hand,muzzle,axis)) return;
-            const auto ray=minus(aim,muzzle);
-            const float distance2=length2(ray);
-            if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
-            const auto shot=add({},ray,1.f/std::sqrt(distance2));
-            const bool splitter=(rules.mode==7 || (rules.flags&0x400)) &&
-                splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character);
-            const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
-            if (!splitter && !barrelAligned(axis,shot,dx)) {
-                ++actions.alignmentWait;
-                return;
-            }
-            p=muzzle;
-            dir=shot;
-            ++actions.muzzleShots;
-        }
     }
     if (!held && !pressed) return;
     if (state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
     state.age[hand] = 0;
     if (!rule.supported()) { ++actions.specialRequests; return; }
     // gunPlayerFire skips only the debit. An empty gun still needs ammunition.
-    if (!player || (!(rules.cheats&Rules::InfiniteAmmo) && !(rules.flags&0x80)))
+    if (!(rules.cheats&Rules::InfiniteAmmo) && !(rules.flags&0x80))
         stock -= rule.cost;
     state.hand = (hand+1)%hands;
-    if (!player) {
-        state.muzzle.fire(time.level,hand,rule.kind);
-        emit(slot,hand,p,dir,rule,alternate,false);
-        return;
-    }
     // gunPlayerFire starts the mechanism and repeat clock at trigger
     // acceptance. Only playerFireShots releases the projectile and kick.
     auto &r=state.recoil[hand];

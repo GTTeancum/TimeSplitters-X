@@ -541,6 +541,7 @@ bool Roster::respawn(unsigned slot)
     a.falling = a.respawnPending = false;
     for (auto &dot:a.alignment) dot=0;
     a.seenBy=0;
+    a.palette.visibleViews=15;
     a.stance=0;
     a.movementId=3;
     a.incomingId=0;

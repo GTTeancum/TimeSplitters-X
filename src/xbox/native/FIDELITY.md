@@ -2965,3 +2965,22 @@ and firing after a respawn. Offscreen combat, special animation gates,
 unmarked throws and enemy targeting during scripted attacks still need
 comparison. No general target prediction was evident in the ordinary
 posed-target branch. No Xbox or emulator session ran.
+
+## Build 167 - Character fire and offscreen damage
+
+The native character fire path now uses per-hand press intervals without
+player magazine transfers or automatic weapon changes. Following gunChrFire
+(0x28f384 through 0x28f5a4), an unseen NPC target receives direct contacts
+outside story mode. Each volley uses the chosen fire mode, skill and roster
+attenuation from gameRestart and spawn. It creates no projectile, muzzle
+flash or gunshot. Story skips these contacts. Local players, visible NPCs
+and defence objectives retain physical shots. Timesplitters.log records
+[TS:offscreen] totals for volleys, contacts, accepted hits and story skips.
+
+The previous scene's final camera mask approximates original visibility.
+New and respawned actors start visible. The separate original flag 0x80,
+dual-hand scheduling, scripted attacks and exact sight gates still need
+comparison. The ordinary Xbox build compiled. Offline checks covered
+damage extremes, volley sizes, original constants and the diagnostic
+marker. No game was launched. Check transitions between cameras, match
+balance, audio and performance on hardware before claiming parity.

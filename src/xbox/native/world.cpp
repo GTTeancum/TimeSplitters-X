@@ -586,6 +586,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
         if (object.actor) {
             if (i>=actorSlots) return false;
             object.actor->passes=actorPasses.get()+2*i;
+            object.actor->visibleViews=0;
         }
         if (object.actorClips) {
             if (item.roomCount!=1 || !item.rooms[0] || item.rooms[0]>n) return false;
@@ -601,6 +602,7 @@ bool World::prepare(const Camera *cameras, const RoomCamera *origins, unsigned p
             if (object.rigid && object.mesh->lighting) shadeRigid(object,home);
             if (!scene.include(base+i,mask)) return false;
             mask=prepared[base+i].views;
+            if (object.actor) object.actor->visibleViews=uint8_t(mask);
             for (unsigned v=0;v<players;++v) {
                 if (!(mask&(1u<<v))) continue;
                 unsigned group=0;

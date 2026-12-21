@@ -58,6 +58,8 @@ struct ActorPalette {
     ConstantPacket packet;
     ActorStream *passes=nullptr;
     float opacity=1;
+    // Until the first frame is submitted, assume the actor can be seen.
+    uint8_t visibleViews=15;
 };
 struct Joint {
     Matrix world;

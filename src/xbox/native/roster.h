@@ -332,6 +332,7 @@ struct ActionStats {
     unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
+    unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
@@ -527,6 +528,7 @@ class Roster {
     std::unique_ptr<Placement[]> objects;
     std::unique_ptr<Collector[]> collectors;
     unsigned local = 0, count = 0, extraCapacity = 0;
+    unsigned botSkillTotal=0;
     float contactRadius=1;
     // Dying actors have left the movement grid. Only direct rays need them.
     BodyPool::Candidates fallingTargets{};
@@ -648,6 +650,7 @@ class Roster {
     unsigned nextLoaded(unsigned slot);
     bool changeWeapon(unsigned slot,unsigned side,unsigned target);
     void act(unsigned slot);
+    void enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands);
     bool advanceFlight(Flight &flight);
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false,bool *touched=nullptr);
     void crossGlass(unsigned slot,const SlidePath &path);
