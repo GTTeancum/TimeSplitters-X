@@ -62,6 +62,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     waves.reset();
     waveCount=wavePeak=missedSpawns=0;
     entrances=returnsToCover=transformations=0;
+    warnings=heardNear=heardRoom=0;
     fixedCount=size;
     stand={};
     if (setup.rules.mode==6 && (size!=setup.players ||
@@ -416,6 +417,9 @@ void Roster::report() const
         len=std::snprintf(line,sizeof line,
             "[TS:storyMotion] entrances=%u returns=%u transformations=%u\n",
             entrances,returnsToCover,transformations);
+        if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
+        len=std::snprintf(line,sizeof line,
+            "[TS:storyAlert] broadcasts=%u near=%u room=%u\n",warnings,heardNear,heardRoom);
         if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
     }
     const int lives = std::snprintf(line,sizeof line,

@@ -116,6 +116,7 @@ public:
     void setPersonalMenus(unsigned mask);
     const ControlProfile &profile(unsigned slot) const { return profiles[slot]; }
     void effect(unsigned cue);
+    void guardCall(unsigned character,bool ordinary,Point position);
     void damageSound(unsigned character,bool fatal,int kind,Point position);
     void effectAt(unsigned cue,Point position);
     void assistSight(unsigned slot,float x,float y) {

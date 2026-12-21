@@ -88,6 +88,16 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     inv.health = std::max(0.f,inv.health-remaining);
     session.damageSound(a.settings.character,!inv.health,hit.animationClass,soundAt);
     if (!inv.health) fall(victim,hit);
+    else if (rules.mode==7 && victim>=local && hit.source<local &&
+             a.settings.team!=actors[hit.source].settings.team) {
+        const auto &post=a.settings.post;
+        if ((a.alerted || post.awake) && post.ordinaryGuard() &&
+            (post.role==StoryPost::Pursue || post.role==StoryPost::Patrol)) {
+            a.alerted=true;
+            a.storyTarget=hit.source;
+            informOthers(victim);
+        }
+    }
     return true;
 }
 
@@ -222,11 +232,6 @@ static_assert(bodyAlpha(300,300)==127 && bodyAlpha(30,60)==64 && !bodyAlpha(0,60
 }
 
 namespace {
-// chrNew classifies the original Story character before costume changes.
-constexpr bool storyAppearance(unsigned id)
-{
-    return (id>=40 && id<=44) || id==60 || id==61 || id==64 || (id>=69 && id<=72);
-}
 static_assert(storyAppearance(40) && storyAppearance(72) && !storyAppearance(1) &&
               !storyAppearance(45) && !storyAppearance(73));
 

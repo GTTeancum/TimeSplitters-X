@@ -2277,3 +2277,22 @@ An offline decision model checked 69,904 two-match sequences for one to
 four seats. It does not execute Xbox storage calls. Verify reconnects,
 failed saves, retries, later settings changes and actual persistence across
 relaunch. Reservation failure stops match entry before gameplay.
+
+## Build 136 - Story guard warnings
+
+The previous decision loop acquired targets independently. Restore
+enemyInformOthers (0x2cb908) on waking and on surviving player damage to
+ordinary active pursuit or patrol guards. A listener must be sleeping or
+patrolling and allow warnings. Use squared feet distance below 36 or
+follow the room graph at a 1.6-unit eye offset. Hand off the current player
+without another broadcast and preserve the ambush origin. Patrols returning
+to their routes can hear another warning. Play the caller's activation
+sound (0x2cb5b8), with 20 ticks of delay for characters 78 and 79.
+The storyAlert log counts broadcasts and recipients by hearing path.
+
+Compile-time checks cover the radius boundary and placement filters.
+Offline checks matched source constants and three non-looping samples.
+Native roles approximate the original state mask. Hit targeting uses the
+attacker directly and still needs co-op target selection verification.
+Check live patrol interruption, room transitions, warning overlap, dialogue
+capacity, attack-only calls and ambush timing. No runtime results yet.

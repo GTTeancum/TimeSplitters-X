@@ -237,6 +237,51 @@ bool Roster::storyEntrance(unsigned slot)
     return true;
 }
 
+namespace {
+constexpr bool listens(bool awake,StoryPost::Role role,unsigned options)
+{
+    return !(options&2) && (!awake || role==StoryPost::Patrol);
+}
+constexpr bool nearby(Point delta)
+{
+    return delta.x*delta.x+delta.y*delta.y+delta.z*delta.z<36.f;
+}
+static_assert(listens(false,StoryPost::Sentry,0) && listens(true,StoryPost::Patrol,0) &&
+              !listens(true,StoryPost::Pursue,0) && !listens(false,StoryPost::Patrol,2));
+static_assert(nearby({3,4,0}) && !nearby({0,6,0}));
+}
+
+void Roster::informOthers(unsigned slot)
+{
+    const auto &source=actors[slot];
+    const auto &rooms=session.game().environment().graph();
+    Point eye=source.feet;
+    eye.y+=1.6f;
+    ++warnings;
+    for (unsigned i=local;i<count;++i) {
+        auto &other=actors[i];
+        const auto &post=other.settings.post;
+        const bool onRoute=post.role==StoryPost::Patrol && other.storyTarget>=local;
+        if (i==slot || !other.active || (other.alerted && !onRoute) ||
+            !listens(post.awake,post.role,post.options)) continue;
+        const Point delta{other.feet.x-source.feet.x,other.feet.y-source.feet.y,
+                          other.feet.z-source.feet.z};
+        if (nearby(delta)) ++heardNear;
+        else if (rooms.follow(source.room,eye,delta)==other.room) ++heardRoom;
+        else continue;
+        // A warning can arrive before this guard's first decision.
+        if (other.entrance==Character::Entrance::Waiting) {
+            other.postFeet=other.feet;
+            other.postYaw=other.yaw;
+        }
+        other.storyTarget=source.storyTarget;
+        other.alerted=true;
+        ++other.choices;
+        const auto &caller=source.settings.post;
+        session.guardCall(source.settings.character,caller.ordinaryGuard(),source.feet);
+    }
+}
+
 void Roster::storyDecision(unsigned slot)
 {
     using Phase=Character::Entrance;
@@ -285,9 +330,12 @@ void Roster::storyDecision(unsigned slot)
     }
     if (selected<local) {
         if (a.storyTarget!=selected) ++a.choices;
-        if (!a.alerted) a.triggered=byTrigger;
-        a.alerted=true;
         a.storyTarget=selected;
+        if (!a.alerted) {
+            a.triggered=byTrigger;
+            a.alerted=true;
+            if (!post.awake) informOthers(slot);
+        }
     }
     else if (a.storyTarget<local && !actors[a.storyTarget].active) a.storyTarget=~0u;
     a.holdPost=false;

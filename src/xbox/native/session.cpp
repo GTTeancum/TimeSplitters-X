@@ -137,7 +137,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=3+32*2+2+4+4+4+6+5+5+2+Audio::sourceLimit;
+    constexpr unsigned extraCues=5+32*2+2+4+4+4+6+5+5+2+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -149,6 +149,10 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     }
     if (match.environment().glassCount())
         for (unsigned id=201;id<=204;++id) cues[total++]=uint16_t(id);
+    if (setup.rules.mode==7) {
+        cues[total++]=188;
+        cues[total++]=655;
+    }
     if (setup.rules.mode==7 && setup.number==27) cues[total++]=45;
     if (setup.rules.mode==7 && setup.number==14) cues[total++]=9;
     if (setup.rules.mode==7 && setup.number==8 && setup.rules.difficulty) cues[total++]=43;
@@ -677,6 +681,15 @@ static constexpr bool lineDue(bool fatal,uint32_t now,uint32_t previous)
     return fatal || now-previous>60;
 }
 static_assert(!lineDue(false,80,20) && lineDue(false,81,20) && lineDue(true,20,20));
+
+void Session::guardCall(unsigned character,bool ordinary,Point position)
+{
+    if (!time.level || !gain) return;
+    if (character==78 || character==79)
+        audio.queueLine(character==78 ? 816 : 655,position,time.level);
+    else if (character==49) effectAt(655,position);
+    else if (ordinary) effectAt(188,position);
+}
 
 void Session::damageSound(unsigned character,bool fatal,int kind,Point position)
 {

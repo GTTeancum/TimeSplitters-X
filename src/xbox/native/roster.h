@@ -31,6 +31,12 @@ struct Standings {
     unsigned timeWarnings = 0, scoreWarnings = 0, revisions = 0;
 };
 
+// chrNew classifies the original Story character before costume changes.
+constexpr bool storyAppearance(unsigned id)
+{
+    return (id>=40 && id<=44) || id==60 || id==61 || id==64 || (id>=69 && id<=72);
+}
+
 struct StoryPost {
     enum Role : uint8_t { Pursue, Patrol, Right, Left, Crouch, Sentry, WallRight, WallLeft, Window, Pillar };
     uint16_t start, trigger;
@@ -38,6 +44,7 @@ struct StoryPost {
     Role role;
     uint8_t options, awake, length, ordinal;
     uint16_t route[8];
+    bool ordinaryGuard() const { return character<79 && !storyAppearance(character); }
 };
 
 struct StoryWave {
@@ -577,6 +584,8 @@ class Roster {
     Destination choose(unsigned slot, Destination rejected);
     void decide(unsigned slot);
     void storyDecision(unsigned slot);
+    void informOthers(unsigned slot);
+    unsigned warnings=0, heardNear=0, heardRoom=0;
     bool storyEntrance(unsigned slot);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);
