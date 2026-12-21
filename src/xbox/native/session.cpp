@@ -127,6 +127,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         profiles[i] = controls ? controls[i] : ControlProfile{i};
         match.equipment(i).autoSwitch=profiles[i].autoSwitch;
         disconnected[i] = 0;
+        look[i]={};
         resetMovement(i);
     }
     constexpr uint16_t pickupCues[]{140,222,133,134,135,183,184,185,223,224,225,226,227,
@@ -457,6 +458,12 @@ void Session::closeSegment()
             p.aim,p.zoomIn,p.zoomOut,
             p.primary,p.secondary,p.reload,p.crouch,p.interact,p.previous,p.next);
         if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));
+        const auto &stats=look[i];
+        const int aim=std::snprintf(line,sizeof line,
+            "[TS:look] slot=%u aimEntries=%u sightTicks=%u manualStateTicks=%u returningStateTicks=%u\n",
+            i,stats.aimEntries,stats.sightTicks,stats.manualTicks,stats.returnTicks);
+        if (aim>0 && unsigned(aim)<sizeof line) xboxLogWrite(line,unsigned(aim));
+        look[i]={};
         const int bytes = std::snprintf(line,sizeof line,
             "[TS:player] slot=%u port=%u disconnectedPolls=%u contacts=%u landings=%u "
             "room=%u falling=%u\n",i,profiles[i].port,disconnected[i],m.contacts,
@@ -601,8 +608,14 @@ FrameTime Session::step()
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);
             const unsigned choice=match.equipment(i).drawn;
             if (choice>32) return {};
+            const bool aiming=movement[i].aiming;
             intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed),
                                        choice,match.map().equipment(choice));
+            auto &stats=look[i];
+            stats.aimEntries+=!aiming && movement[i].aiming;
+            stats.sightTicks+=movement[i].aiming;
+            stats.manualTicks+=movement[i].lookahead==Movement::Lookahead::Manual;
+            stats.returnTicks+=profiles[i].centre && movement[i].lookahead==Movement::Lookahead::Returning;
             moving|=1u<<i;
         }
         if (moving) Movement::resolvePlayers(match.environment(),players,movement,bodies,

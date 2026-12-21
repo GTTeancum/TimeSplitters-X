@@ -1783,3 +1783,23 @@ the converted model, ammo group and quantity for each pickup variant.
 Controller profiles route through assigned ports and Session captures
 held menu buttons after loading. Runtime handoff, inventory, sounds,
 models and memory use with these selections remain unverified.
+
+## Build 111 manual aim and automatic lookahead
+
+playerTick at 0x282050 tracks idle, manual and returning states. The
+old boolean immediately pulled pitch toward level when a moving player
+released the look stick. A manual adjustment now inhibits lookahead
+until longitudinal movement returns to neutral. An automatic return
+already underway continues through a stop, decaying five percent per
+tick until within half a degree. The profile switch gates that correction.
+Hold aim now starts on a fresh press as at 0x28162c. If a menu consumed
+the release, the absence of a held button also clears hold aim. Toggle
+aim survives release. Hold crouch still follows the button level.
+
+The manual XBE compiled. Static checks covered both directions, run
+threshold, interruption, neutral, disabled correction and hold/toggle
+edges. Offline checks matched rates, masks and thresholds to the game
+image. [TS:look] counts sight entries and ticks in each player's sight,
+manual and returning states per segment. Physical stick response,
+respawns, changes during pause and rendered sight alignment remain
+unverified. No runtime or performance measurement was taken.

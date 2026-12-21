@@ -17,7 +17,9 @@ struct Movement {
     float desiredX=0, desiredY=0;
     XZ momentum{};
     Ground floor{};
-    bool crouching = false, aiming = false, falling = false, centring = false;
+    bool crouching = false, aiming = false, falling = false;
+    enum class Lookahead : uint8_t { Idle, Manual, Returning };
+    Lookahead lookahead=Lookahead::Idle;
     unsigned contacts = 0, landings = 0;
     void start(const World &world, const PlayerView &view);
     unsigned zoomChoice=~0u;

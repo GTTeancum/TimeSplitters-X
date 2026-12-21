@@ -15,10 +15,87 @@ float approach(float value, float target, float amount)
 {
     return value+std::clamp(target-value,-amount,amount);
 }
-bool action(const Pad &pad, unsigned button, bool toggle, bool active)
+constexpr bool action(const Pad &pad, unsigned button, bool toggle, bool active)
 {
     return toggle ? active!=bool(pad.pressed&button) : bool(pad.held&button);
 }
+
+// playerTick enters aim on a new press. Crouch in hold mode instead
+// follows the current button level. A held trigger carried through a
+// respawn must not start a new sight session.
+constexpr bool aimActive(const Pad &pad,unsigned button,bool toggle,bool active)
+{
+    if (pad.pressed&button) return !toggle || !active;
+    // A menu can consume the release while simulation is paused.
+    return active && (toggle || ((pad.held&button) && !(pad.released&button)));
+}
+
+using Lookahead=Movement::Lookahead;
+// playerTick 0x282050..0x282294. Manual pitch while running locks out
+// automatic centring until the longitudinal stick returns to neutral.
+constexpr float advancePitch(Lookahead &state,float pitch,float input,float run,
+                             float zoom,float ticks,bool enabled)
+{
+    if (state==Lookahead::Idle) {
+        if (input!=0) {
+            if (run!=0) state=Lookahead::Manual;
+        } else if (run>.75f || run<-.75f) state=Lookahead::Returning;
+    } else if (state==Lookahead::Manual) {
+        if (run==0) state=Lookahead::Idle;
+    } else if (input!=0) state=Lookahead::Manual;
+
+    if (state==Lookahead::Returning && enabled) {
+        pitch-=pitch*.05f*ticks;
+        if (pitch>-.5f && pitch<.5f) state=Lookahead::Manual;
+    } else pitch+=input*(100.f/60)*zoom*ticks;
+    return std::clamp(pitch,-50.f,50.f);
+}
+
+static_assert([] {
+    Pad pad{};
+    pad.held=LeftTrigger;
+    if (aimActive(pad,LeftTrigger,false,false) || !action(pad,LeftTrigger,false,false)) return false;
+    pad.pressed=LeftTrigger;
+    for (bool toggle:{false,true}) {
+        if (!aimActive(pad,LeftTrigger,toggle,false)) return false;
+        Pad repeat{};
+        repeat.held=LeftTrigger;
+        if (!aimActive(repeat,LeftTrigger,toggle,true)) return false;
+        repeat.held=0;
+        repeat.released=LeftTrigger;
+        if (aimActive(repeat,LeftTrigger,toggle,true)!=toggle) return false;
+        if (aimActive(pad,LeftTrigger,toggle,true)==toggle) return false;
+    }
+    return true;
+}());
+static_assert([] {
+    for (float sign:{-1.f,1.f}) {
+        Lookahead state=Lookahead::Idle;
+        float pitch=20*sign;
+        auto step=[&](float look,float run,bool enabled=true) {
+            pitch=advancePitch(state,pitch,look,run,.6f,1,enabled);
+        };
+        step(0,.75f*sign);
+        if (pitch!=20*sign || state!=Lookahead::Idle) return false;
+        step(0,sign);
+        if (pitch!=19*sign || state!=Lookahead::Returning) return false;
+        step(0,0);
+        if (state!=Lookahead::Returning || pitch*sign>=19) return false;
+        step(sign,sign);
+        const float chosen=pitch;
+        for (unsigned i=0;i<60;++i) step(0,sign);
+        if (pitch!=chosen || state!=Lookahead::Manual) return false;
+        step(0,0);
+        step(0,sign,false);
+        if (pitch!=chosen) return false;
+        for (unsigned i=0;i<120;++i) step(0,sign);
+        if (state!=Lookahead::Manual || pitch*sign>=.5f || pitch*sign<.475f) return false;
+        step(0,0);
+        step(sign,sign);
+        if (state!=Lookahead::Manual) return false;
+    }
+    return true;
+}());
 
 struct PlayerMoves {
     const World &world;
@@ -105,7 +182,7 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
 {
     crouching = action(pad,controls.crouch,controls.toggleCrouch,crouching);
     const bool wasAiming=aiming;
-    aiming = action(pad,controls.aim,controls.toggleAim,aiming);
+    aiming = aimActive(pad,controls.aim,controls.toggleAim,aiming);
     const bool changed=zoomChoice!=choice;
     if (changed) {
         zoomChoice=choice;
@@ -148,10 +225,7 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
     view.yaw += yaw*(200.f/60)*speed*ticks*zoom;
     if (view.yaw<0) view.yaw += 360;
     if (view.yaw>=360) view.yaw -= 360;
-    if (pitch!=0 || !target || !controls.centre) centring = false;
-    else if (std::abs(target)>0.75f) centring = true;
-    if (centring) view.pitch *= 1-0.05f*ticks;
-    else view.pitch = std::clamp(view.pitch+pitch*(100.f/60)*ticks*zoom,-50.f,50.f);
+    view.pitch=advancePitch(lookahead,view.pitch,pitch,target,zoom,ticks,controls.centre);
     eyeHeight += 0.4f*std::clamp((crouching ? 1.3f : 1.7f)-eyeHeight,
                                  -ticks*(16.f/60),ticks*(16.f/60));
 
