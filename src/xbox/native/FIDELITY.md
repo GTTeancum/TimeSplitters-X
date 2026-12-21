@@ -2722,3 +2722,20 @@ The Xbox build and offline installer checks passed. Disc labels
 107-110, 455, 456, 458, 460 and 463 matched. Still verify actual
 HUD timing, competing messages, dead versus respawning co-op scores,
 retry transitions, audio and frame pacing in play.
+
+## Build 157 - Insufficient secondary ammunition
+
+gunPlayerFire at 28f090 resets the mechanism age. The partial reserve
+branch at 28f1ac checks the six-tick click cooldown and clears the cycle
+flag even if sound is suppressed. gunReload at 28dc14 checks that flag
+before starting the next reload. The native code previously used the
+magazine dry-fire path and could leave a cycle queued after a failed
+secondary shot. Preserve the remaining ammunition and existing slide
+motion. Count audible requests in the reload log as reserveClicks.
+
+The manual Xbox build passed the compile-time cooldown checks. Offline
+checks found just one reserve-fed multi-round action among all 32
+choices, weapon 8 secondary at three rounds per shot. Verify one and
+two rounds remaining, trigger release, click audio, no reload, and a
+subsequent primary shot in play. This change makes no claim about
+visible recoil or the reported persistent flashes.

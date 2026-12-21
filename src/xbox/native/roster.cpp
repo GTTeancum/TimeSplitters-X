@@ -462,9 +462,9 @@ void Roster::report() const
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
     const int reloadLength=std::snprintf(line,sizeof line,
-        "[TS:reload] manual=%u idle=%u press=%u heldDryWithReserve=%u mechanism=%u,%u leverReturns=%u\n",
+        "[TS:reload] manual=%u idle=%u press=%u heldDryWithReserve=%u mechanism=%u,%u leverReturns=%u reserveClicks=%u\n",
         actions.manualRefills,actions.idleRefills,actions.pressRefills,actions.heldDry,
-        actions.mechanismResets[0],actions.mechanismResets[1],actions.leverReturns);
+        actions.mechanismResets[0],actions.mechanismResets[1],actions.leverReturns,actions.reserveClicks);
     if (reloadLength>0 && unsigned(reloadLength)<sizeof line) xboxLogWrite(line,unsigned(reloadLength));
     const int recoilLength=std::snprintf(line,sizeof line,
         "[TS:recoil] rightKickMilli=%u leftKickMilli=%u rightLiftMilliDeg=%u leftLiftMilliDeg=%u swings=%u,%u\n",

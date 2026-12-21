@@ -22,6 +22,25 @@ static_assert([] {
     return !loadMagazine(left,reserve,10) && right+left+reserve==17;
 }());
 
+// A reserve-fed weapon with some, but insufficient, rounds clicks
+// without moving the slide. gunPlayerFire also cancels the pending
+// cycle even when the click sound is still on cooldown.
+constexpr bool reserveClick(unsigned &age,bool &needsCycle)
+{
+    needsCycle=false;
+    if (age<6) return false;
+    age=0;
+    return true;
+}
+static_assert([] {
+    bool cycle=true;
+    unsigned age=5;
+    if (reserveClick(age,cycle) || cycle || age!=5) return false;
+    ++age;
+    cycle=true;
+    return reserveClick(age,cycle) && !cycle && !age && !reserveClick(age,cycle);
+}());
+
 // gunPlayerFire only requests a magazine refill on a new trigger
 // press. A repeat attempt with the same empty magazine is a dry shot.
 constexpr bool pressRefill(bool pressed,unsigned age,unsigned minimum,
@@ -974,16 +993,23 @@ void Roster::act(unsigned slot)
             if ((!held && !pressed) ||
                 state.age[hand]<(pressed ? rule.pressTicks : rule.repeatTicks)) return;
             auto &r=state.recoil[hand];
-            if (capacity) {
-                r.shotAge=-1;
-                r.pumpPending=false;
-                if (pressRefill(pressed,state.age[hand],rule.pressTicks,stock,reserve,rule.cost)) {
-                    ++actions.pressRefills;
-                    beginReload(hand,false);
-                    return;
+            if (!capacity) {
+                r.shotAge=0;
+                if (reserveClick(state.age[hand],state.needsCycle)) {
+                    session.effect(187);
+                    ++foreground.dryClicks;
+                    ++actions.reserveClicks;
                 }
-                if (!pressed && reserve>=rule.cost) ++actions.heldDry;
+                return;
             }
+            r.shotAge=-1;
+            r.pumpPending=false;
+            if (pressRefill(pressed,state.age[hand],rule.pressTicks,stock,reserve,rule.cost)) {
+                ++actions.pressRefills;
+                beginReload(hand,false);
+                return;
+            }
+            if (!pressed && reserve>=rule.cost) ++actions.heldDry;
             r.dry=true;
             if (gear.primary!=8 && gear.primary!=11 && gear.primary!=13)
                 r.slide=.4f*view.travel;

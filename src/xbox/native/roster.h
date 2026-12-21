@@ -323,7 +323,7 @@ struct Flight {
 
 struct ActionStats {
     unsigned punches=0,punchHits=0;
-    unsigned pressRefills=0, idleRefills=0, manualRefills=0, heldDry=0;
+    unsigned pressRefills=0, idleRefills=0, manualRefills=0, heldDry=0, reserveClicks=0;
     unsigned cycleInputs=0,bagChoices=0,restrictedChoices=0;
     unsigned bagLower=0,stows=0,redraws=0;
     unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;
