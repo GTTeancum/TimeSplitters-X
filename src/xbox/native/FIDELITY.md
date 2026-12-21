@@ -1483,3 +1483,30 @@ Still check visual alignment, disabled appearance, menu sounds,
 transitions, profile changes, loading after editing and cancellation
 with real input. The original front-end effects and page transitions
 are not fully reproduced. This supersedes the earlier MapMaker routes.
+
+## Build 98 page navigation and Story
+
+The title records at 0x356460 link only left and right. Endpoints
+are silent. The initial item in Select Game Type is Arcade. Story
+starts on Easy and retains the confirmed difficulty when returning.
+The three links at 0x354d48 cycle among difficulties. The mission
+name is outside that cycle. Left and right still browse missions.
+The native Story page uses separate difficulty and record columns,
+the original -- for no time and dimming on unavailable choices.
+A on an available difficulty enters character selection. A separate
+confirmation is still required to start play. Start remains restricted
+outside the title to prevent an unintended launch.
+
+frontTick copies the destination page's saved cursor. The original
+frontfxPageIn and frontfxPageOut return immediately. pageIn plays
+143 and pageOut plays 142. Major setup entries now play the page
+cue instead of a generic button click. Only the match launch needs
+to preserve that sound during sample pool replacement. [TS:pages]
+counts entry cue requests separately from back or denial requests.
+
+Compiler checks cover difficulty wrapping. Offline checks compared
+both initial cursors, title and Story links, difficulty names and
+five nonempty menu samples. Still verify cursor return after sign-on,
+blocked choices, transitions, record alignment and audible timing.
+Sign-on zoom, split panels and exact per-page effects need further
+comparison. No runtime or current performance claim follows.

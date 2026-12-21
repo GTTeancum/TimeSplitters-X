@@ -43,7 +43,7 @@ public:
     Handle play(unsigned cue, SoundLevel level, unsigned priority);
     bool update(Handle sound, SoundLevel level);
     void stop(Handle sound);
-    bool menuCue(unsigned cue,float gain);
+    bool menuCue(unsigned cue,float gain,bool throughLoad=false);
     bool selectionVoice(unsigned seat,unsigned cue,float gain);
     void pause(bool paused);
     bool music(unsigned track, float level);

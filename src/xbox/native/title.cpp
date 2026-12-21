@@ -323,7 +323,7 @@ struct Fence {
 struct FrontSound {
     Audio &audio;
     AVSettings settings;
-    unsigned cues=0, failed=0, voices=0;
+    unsigned cues=0, failed=0, voices=0, entries=0, departures=0;
     unsigned openingFrames=0, openingLast=0, openingGap=0;
     bool start(unsigned tune)
     {
@@ -341,11 +341,13 @@ struct FrontSound {
                            buttons&(Up|Down|Left|Right) ? 140 : 0;
         play(cue);
     }
-    void play(unsigned cue)
+    void play(unsigned cue,bool throughLoad=false)
     {
         if (!cue) return;
         ++cues;
-        if (!audio.menuCue(cue,settings.effectsGain())) ++failed;
+        if (cue==143 && !throughLoad) ++entries;
+        if (cue==142) ++departures;
+        if (!audio.menuCue(cue,settings.effectsGain(),throughLoad)) ++failed;
     }
     void acting(unsigned seat,unsigned cue)
     {
@@ -362,6 +364,9 @@ struct FrontSound {
             cues,failed,voices,stats.packets,stats.completions,stats.starved,
             stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+        const int nav=std::snprintf(line,sizeof line,
+            "[TS:pages] entered=%u backOrDenied=%u\n",entries,departures);
+        if (nav>0 && unsigned(nav)<sizeof line) xboxLogWrite(line,unsigned(nav));
         if (openingFrames) {
             const int len=std::snprintf(line,sizeof line,
                 "[TS:opening] submitted=%u lastTick=%u largestGap=%u\n",
@@ -612,55 +617,54 @@ struct BotEditor {
     }
 };
 
-// story_pageTick presents the mission and all three difficulty records.
-// The mission row moves focus to the highest available difficulty on A.
-static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice)
+// story_pageTick and the links at 0x354d28. The mission title
+// is a horizontal selector. Only the difficulty rows form a cycle.
+static constexpr unsigned storyRow(unsigned row,bool up)
+{
+    return 2+(row-2+(up ? 2 : 1))%3;
+}
+static_assert(storyRow(2,true)==4 && storyRow(4,false)==2 &&
+              storyRow(2,false)==3 && storyRow(4,true)==3);
+static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice,FrontSound &sound)
 {
     auto &story=game.story;
     auto open=[&](unsigned d) { return story.unlocked(game.players,story.index,d); };
     auto canMove=[&](int step) {
         return story.unlocked(game.players,(story.index+9+step)%9,0);
     };
-    if (menu.row<1 || menu.row>4) menu.row=1;
+    if (menu.row<2 || menu.row>4) menu.row=2+story.difficulty;
     if (key&(Left|Right)) {
         const int step=(key&Left) ? -1 : 1;
         if (canMove(step)) {
             story.index=(story.index+9+step)%9;
-            if (!open(story.difficulty)) story.difficulty=0;
-        }
+            sound.play(140);
+        } else sound.play(142);
     } else if (key&(Up|Down)) {
-        menu.row=1+(menu.row+((key&Up) ? 2 : 0))%4;
+        menu.row=storyRow(menu.row,key&Up);
+        sound.play(140);
     } else if (key&A) {
-        if (menu.row==1) {
-            menu.row=open(2) ? 4 : open(1) ? 3 : 2;
-        } else if (open(menu.row-2)) {
+        if (open(menu.row-2)) {
             story.difficulty=menu.row-2;
             return true;
         }
+        sound.play(142);
     }
     const auto &m=story.missions[story.index];
     auto &label=menu.labels;
-    menu.rows=6;
-    std::snprintf(label[0],48,"STORY     %s",game.players==1 ? "Solo" : "Co-operative");
-    menu.selector=1;
+    menu.layout=Menu::Story;
+    menu.rows=5;
     menu.previous=canMove(-1);
     menu.next=canMove(1);
     std::snprintf(label[1],48,"%s",m.name);
-    constexpr const char *names[]={"EASY","NORMAL","HARD"};
+    menu.difficulties=0;
     for (unsigned d=0;d<3;++d) {
-        // story_pageDraw reads statsGetPlayer for solo and statsGet for co-op.
-        unsigned t=game.players==1 ? game.profiles.soloBest(story.index,d) : story.best(2,d);
-        if (!open(d)) std::snprintf(label[2+d],48,"%s     Locked",names[d]);
-        else if (!t) std::snprintf(label[2+d],48,"%s     Best: --",names[d]);
-        else {
-            char duration[32];
-            formatGameTime(duration,t);
-            std::snprintf(label[2+d],48,"%s     Best: %s",names[d],duration);
-        }
+        if (open(d)) menu.difficulties|=1u<<d;
+        const unsigned t=game.players==1 ? game.profiles.soloBest(story.index,d) : story.best(2,d);
+        char duration[32]="--";
+        if (t) formatGameTime(duration,t);
+        std::snprintf(label[2+d],48,"%s",duration);
     }
-    std::snprintf(label[5],48,"%s",menu.row==1 ? "A Difficulty    Y Back" :
-                  open(menu.row-2) ? "A Select Characters    Y Back" : "Y Back");
-    if (std::strcmp(notice,"Start Game")) std::snprintf(label[menu.rows++],48,"%s",notice);
+    std::snprintf(label[9],48,"%s",std::strcmp(notice,"Start Game") ? notice : "");
     return false;
 }
 
@@ -786,7 +790,7 @@ struct CharacterSelection {
                 confirmed && !i ? "A Start Game    Y Back" : "Y Back");
         }
         if (canStart && confirmed && (keys[game.ports[0]]&A)) {
-            sound.play(143);
+            sound.play(143,true);
             if (game.mode==8) return Launch;
             for (unsigned i=0;i<game.players;++i) {
                 game.character[i]=game.cast[available[seat[i].index]].id;
@@ -1157,6 +1161,14 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             unsigned feedback=page==Update ? keys[game.ports[updateSeat]] : key;
             if (page==SignIn || page==Statistics)
                 for (unsigned i=1;i<game.players;++i) feedback|=keys[game.ports[i]];
+            // pageIn owns the entry cue. Ignore Start on pages where
+            // it is not an action and avoid a second click before entry.
+            if (page==Type || page==Setup || page==Options) {
+                feedback&=~StartButton;
+                if (!back && ((page==Type && (key&A)) ||
+                    (page==Setup && (game.mode==7 || (key&(A|X)))) ||
+                    (page==Options && (key&A)))) feedback=0;
+            }
             sound.input(feedback);
         }
         const auto savedRow=menu.row;
@@ -1183,10 +1195,10 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 logStage("title idle, opening recording");
                 menu.loadingLevel=true;
             } else if ((!menu.opening || menu.ticks>=138) && attached) for (unsigned i=0;i<4;++i) {
-                const auto buttons=keys[i]&(Left|Right|Up|Down|A|StartButton);
+                const auto buttons=keys[i]&(Left|Right|A|StartButton);
                 if (!buttons) continue;
-                sound.input(buttons);
                 if (buttons&(A|StartButton)) {
+                    sound.play(143);
                     owner=i;
                     game.players=menu.row+1;
                     game.ports[0]=owner;
@@ -1196,9 +1208,12 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     game.profiles.reset();
                     page=SignIn;
                     logStage("title player count confirmed");
-                } else if (buttons&(Left|Up)) {
-                    if (menu.row) --menu.row;
-                } else if (menu.row+1<attached) ++menu.row;
+                } else if (buttons&Left) {
+                    if (menu.row) { --menu.row; sound.play(140); }
+                } else if ((buttons&Right) && menu.row+1<attached) {
+                    ++menu.row;
+                    sound.play(140);
+                }
                 break;
             }
         } else if (!connected || reconnecting) {
@@ -1314,7 +1329,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     game.challenge=0;
                 }
                 page=Type;
-                choice=game.players>2 ? 1 : 0;
+                choice=1; // gametype initial item 2, Arcade
                 error=nullptr;
                 logStage("all players signed on");
             } else if (cancel) {
@@ -1324,7 +1339,10 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             game.profiles.draw(menu,game.players);
         } else if (page==Options) {
             const auto action=rules.tick(game,key,menu,error);
+            if (action==RuleEditor::Stay && (key&A))
+                sound.play(error ? 142 : (key&(Up|Down)) ? 140 : 141);
             if (action!=RuleEditor::Stay) {
+                if (action!=RuleEditor::Return) sound.play(143);
                 if (action==RuleEditor::Return) page=Setup;
                 else if (action==RuleEditor::Weapons) { weapons.open(game); page=Weapons; }
                 else if (action==RuleEditor::Bots) { editor.open(game); page=Bots; }
@@ -1421,6 +1439,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 continue;
             } else if (key&A) {
                 if (choice==5) {
+                    sound.play(143);
                     avMenu={};
                     page=AudioVideo;
                     error=nullptr;
@@ -1448,6 +1467,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     continue;
                 }
                 if (choice==4) {
+                    sound.play(143);
                     history={};
                     page=Statistics;
                     error=nullptr;
@@ -1470,9 +1490,11 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                         if (!game.cycleMap(1,(game.map+game.count-1)%game.count)) return false;
                     }
                     page=Setup;
+                    sound.play(143);
                     logStage("game type confirmed");
                 }
             }
+            if ((key&A) && error) sound.play(142);
             menu.layout=Menu::GameType;
             menu.players=game.players;
             menu.challengeOpen=challengeOpen;
@@ -1480,7 +1502,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             menu.row=choice;
             std::snprintf(label[0],48,"%s",error ? error : "");
             if (page==Setup) {
-                menu.row=game.mode>6 ? 1 : 0;
+                menu.row=game.mode==7 ? 2+game.story.difficulty : 0;
                 continue;
             }
         } else if (page==Cheats || (game.mode!=8 && (key&X) && !back &&
@@ -1489,6 +1511,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 previousRow=menu.row;
                 cheatRow=0;
                 page=Cheats;
+                sound.play(143);
                 continue;
             }
             if (back || (key&X)) {
@@ -1530,6 +1553,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             } else if ((key&A) && game.story.challengeUnlocked(game.challenge)) {
                 if (!openCharacters()) return false;
                 page=Characters;
+                sound.play(143);
                 logStage("challenge character confirmation");
                 continue;
             }
@@ -1548,7 +1572,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 error=nullptr;
                 continue;
             }
-            if (storySetup(game,menu,key,notice)) {
+            if (storySetup(game,menu,key,notice,sound)) {
+                sound.play(143);
                 if (!openCharacters()) return false;
                 page=Characters;
                 logStage("story character selection");
@@ -1593,14 +1618,17 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                         if (game.custom && !maker->load(game.custom->selected))
                             maker->notice="Previous map unavailable";
                         maker->selecting=arenaRow==size;
+                        sound.play(140);
                         logStage(maker->selecting ? "Arcade Load Map" : "Arcade Edit/Create New Map");
                         page=Maps;
                         error=nullptr;
                         continue;
                     }
                     maker.reset();
+                    sound.play(142);
                     error="Map load failed";
                 } else {
+                    sound.play(143);
                     game.mode=modes[arenaRow];
                     error=nullptr;
                     rules={0,bool(game.story.weapons().armed)};
@@ -2421,9 +2449,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-97-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-98-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-97-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-98-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

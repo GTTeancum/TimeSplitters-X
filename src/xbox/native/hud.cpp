@@ -964,6 +964,23 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         item(5,"Audio / Video Options",152);
         b.text(1,"Y Back",320,174,1);
         if (m.labels[0][0]) b.text(1,m.labels[0],320,193,1);
+    } else if (m.layout==Menu::Story) {
+        // story_pageDraw uses the mission selector and a separate
+        // right-aligned record for each of the three difficulty boxes.
+        selectors(100);
+        b.text(0,m.labels[1],320,100,1);
+        constexpr const char *names[]={"EASY","NORMAL","HARD"};
+        for (unsigned d=0;d<3;++d) {
+            const int y=115+11*d;
+            if (m.row==2+d) highlight(320,y,320,11);
+            b.text(1,names[d],320,y,1);
+            b.text(1,m.labels[2+d],540,y,2);
+            if (!(m.difficulties&(1u<<d))) b.rect(224,y,320,11,0x48000000,0x48000000);
+        }
+        b.text(1,"Y Back",112,174,1);
+        if (m.difficulties&(1u<<(m.row-2))) b.text(1,"A Select",256,174,1);
+        if (m.rows>5) b.text(1,m.labels[5],464,174,1);
+        if (m.labels[9][0]) b.text(1,m.labels[9],320,194,1);
     } else if (m.layout==Menu::Arcade) {
         selectors(64);
         b.text(0,m.labels[0],320,66,1);

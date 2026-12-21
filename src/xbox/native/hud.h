@@ -43,9 +43,9 @@ struct Menu {
     bool title, opening=false, calibrating=false, loadingLevel=false;
     unsigned row, rows;
     char labels[10][48];
-    enum Layout { List, GameType, Arcade } layout=List;
+    enum Layout { List, GameType, Arcade, Story } layout=List;
     bool challengeOpen=false, creditsOpen=false;
-    unsigned players=0, modes=0, mapActions=0;
+    unsigned players=0, modes=0, mapActions=0, difficulties=0;
     const char *brief=nullptr;
     const char *heading=nullptr;
     uint32_t arrows[2]{};

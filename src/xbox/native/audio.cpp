@@ -607,10 +607,10 @@ static bool playMenuSample(Voice &v,Cue &c,unsigned char *data,float gain,AudioS
     return true;
 }
 
-bool Audio::menuCue(unsigned cue,float gain)
+bool Audio::menuCue(unsigned cue,float gain,bool throughLoad)
 {
     if (!mixer || cue>=CueCount || !mixer->data[cue]) return false;
-    if (cue==143) {
+    if (throughLoad) {
         // The front end retires its entire sample pool as soon as the
         // host confirms. Keep this final one-shot alive through level load.
         auto &tail=mixer->transition;
