@@ -173,6 +173,36 @@ constexpr Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z
 constexpr float length2(Point a) { return a.x*a.x+a.y*a.y+a.z*a.z; }
 float unit(Random &rng) { return float(rng.next())*0x1p-32f; }
 
+constexpr unsigned volleyCount(bool player,bool splitter,unsigned kind)
+{
+    if (player) return kind==4 ? 6 : kind==9 ? 3 : 1;
+    return !splitter && kind==4 ? 3 : 1;
+}
+constexpr float aimError(bool story,StoryPost::Role role,float recovery)
+{
+    if (!story) return .02f*(recovery+.25f);
+    return role==StoryPost::Sentry || role==StoryPost::Window ? .005f : .02f;
+}
+// gunChrFire reuses the preceding pellet velocity. The lateral adjustment
+// to Z reads the already scaled X component, even on the first pellet.
+constexpr Point botPellet(Point v,float inverse,float speed,float lateral,float vertical)
+{
+    const float z=v.z*inverse;
+    const float x=(v.x*inverse+lateral*z)*speed;
+    return {x,(v.y*inverse+vertical)*speed,(z-lateral*(x*inverse))*speed};
+}
+static_assert(volleyCount(true,false,4)==6 && volleyCount(false,false,4)==3 &&
+              volleyCount(true,false,9)==3 && volleyCount(false,false,9)==1 &&
+              volleyCount(false,true,4)==1);
+static_assert(aimError(true,StoryPost::Window,0)==.005f &&
+              aimError(true,StoryPost::Patrol,0)==.02f &&
+              aimError(false,StoryPost::Pursue,0)==.005f);
+static_assert([] {
+    const auto v=botPellet({0,0,1},1,2,.25f,-.125f);
+    const auto w=botPellet({0,0,2},.5f,2,.25f,0);
+    return v.x==.5f && v.y==-.25f && v.z==1.75f && w.z==1.875f;
+}());
+
 // Intersect a finite vertical cylinder with the segment of this simulation update.
 float contact(Point p, Point d, Point feet, float height, float radius2)
 {
@@ -279,11 +309,17 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
 {
     actors[slot].quietTicks=0;
     if (rules.mode==7 && slot<local) noise[slot]={{},time.level,0};
-    // playerFireShots counts projectiles, including the three-rocket salvo.
-    const unsigned n = rule.kind==4 ? 6 : rule.kind==9 ? 3 : 1;
-    actors[slot].stats.fired+=n;
-    const float spread = rule.scatter*(actors[slot].action.aiming && n==1 ? 0.1f : 1.f);
     const auto *view=slot<local ? &session.game().local().views[slot] : nullptr;
+    auto &shooter=actors[slot];
+    const auto &settings=shooter.settings;
+    const bool story=rules.mode==7;
+    const bool splitter=!view && (story || (rules.flags&0x400)) &&
+                        splitterClass(story ? settings.post.character : settings.character);
+    const unsigned n=volleyCount(view!=nullptr,splitter,rule.kind);
+    shooter.stats.fired+=n;
+    if (!view) ++actions.npcVolleys;
+    const float spread=view ? rule.scatter*(shooter.action.aiming && n==1 ? .1f : 1.f) :
+                       rule.scatter+aimError(story,settings.post.role,shooter.recoveryThreshold);
     const float yaw = (view ? view->yaw+view->yawOffset : actors[slot].yaw)*radians;
     const Point side{std::cos(yaw),0,-std::sin(yaw)};
     const auto forward=converged ? view->direction() : direction;
@@ -331,10 +367,27 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
     auto &rng = session.sequence();
     for (unsigned i=0; i<n; ++i) {
         if (flying==flightLimit) { actions.exhausted += n-i; break; }
-        Point v = add(direction,side,spread*(2*unit(rng)-1));
-        v = add(v,up,spread*(2*unit(rng)-1));
+        Point velocity;
+        if (view) {
+            Point v=add(direction,side,spread*(2*unit(rng)-1));
+            v=add(v,up,spread*(2*unit(rng)-1));
+            velocity=add({},v,rule.speed);
+        } else if (splitter) {
+            // Class 2 adds independent jitter to a unit vector.
+            velocity={direction.x+.02f*unit(rng)-.01f,direction.y+.02f*unit(rng)-.01f,
+                      direction.z+.02f*unit(rng)-.01f};
+            ++actions.splitterShots;
+        } else {
+            const float lateral=spread*(2*unit(rng)-1);
+            const float vertical=spread*(2*unit(rng)-1);
+            const float inverse=i ? 1.f/std::sqrt(length2(direction)) : 1.f;
+            velocity=botPellet(direction,inverse,rule.speed,lateral,vertical);
+            direction=velocity;
+            if (rule.kind==4) ++actions.npcPellets;
+        }
+        if (!view) ++actions.npcProjectiles;
         auto &flight=flights[flying++];
-        flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
+        flight = {origin,velocity,slot,rule.kind,0,rule.power};
         flight.ricochet=rule.ricochet;
         flight.blockedHand=uint8_t(blockedHand);
         flight.observerOffset=observerOffset;
@@ -376,7 +429,7 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
     actions.peak = std::max(actions.peak,flying);
     if (expired) return;
     if (slot<local) session.effect(rule.sound(rules));
-    else session.effectAt(rule.sound(rules),origin);
+    else session.effectAt(rule.sound(rules),shooter.feet);
 }
 
 bool ReloadMotion::advance(int weapon)

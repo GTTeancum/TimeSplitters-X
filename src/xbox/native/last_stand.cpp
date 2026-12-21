@@ -75,6 +75,7 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         a.settings.startingChoice=site.choice;
         a.defenseTarget=target;
         equipStart(slot);
+        rollBotSkill(slot);
         a.feet=start.view.feet;
         a.room=uint16_t(start.view.room);
         a.yaw=start.view.yaw;

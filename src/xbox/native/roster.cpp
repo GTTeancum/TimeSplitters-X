@@ -318,18 +318,20 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     count = size;
     rules = setup.rules;
     rankRound();
-    if (rules.mode>=1 && rules.mode<=5 && rules.mode!=4) {
-        for (unsigned i=local; i<count; ++i) {
-            auto &a = actors[i];
-            if (!a.settings.autonomous) continue;
-            const float roll = float(session.sequence().next())*0x1p-32f;
-            a.recoveryThreshold = (4-std::min(a.settings.skill,4u)+roll+0.01f)*0.2f;
-        }
-    }
+    for (unsigned i=local;i<count;++i) rollBotSkill(i);
     time = {};
     roundEndTick=0;
     report();
     return true;
+}
+
+void Roster::rollBotSkill(unsigned slot)
+{
+    auto &a=actors[slot];
+    if (rules.mode==7 || !a.settings.autonomous) return;
+    // spawn uses the same per-life roll for recovery and aim dispersion.
+    const float roll=float(session.sequence().next())*0x1p-32f;
+    a.recoveryThreshold=(4-std::min(a.settings.skill,4u)+roll+.01f)*.2f;
 }
 
 void Roster::report() const
@@ -461,6 +463,10 @@ void Roster::report() const
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const int volleyLength=std::snprintf(line,sizeof line,
+        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u\n",
+        actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots);
+    if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
     const int reflectionLength=std::snprintf(line,sizeof line,
         "[TS:ricochet] lines=%u pulses=%u glassDisabled=%u\n",
         actions.reflectedLines,actions.reflectedPulses,actions.glassStops);

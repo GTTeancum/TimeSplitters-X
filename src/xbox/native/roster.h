@@ -331,6 +331,7 @@ struct ActionStats {
     unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
     unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
     unsigned bodyQueries, bodySlots, bodyCandidates;
+    unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
     unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
@@ -674,6 +675,7 @@ class Roster {
     void advanceDeathView(unsigned slot);
     bool advanceLives();
     bool respawn(unsigned slot);
+    void rollBotSkill(unsigned slot);
     void equipStart(unsigned slot);
     void updateObjectives();
     void escortDecision(unsigned slot);

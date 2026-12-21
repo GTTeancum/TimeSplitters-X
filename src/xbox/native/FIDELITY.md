@@ -2906,3 +2906,28 @@ objects still need comparison in play. Some supplied cues including
 403 are 56-sample silent entries. Peak extra padded samples for one
 stock level were 338,176 bytes before other bank sharing. Combined
 loadouts, custom maps and hardware playback remain unverified.
+
+## Build 165 character gunfire
+
+The native release path applied playerFireShots to both players and
+opponents. gunChrFire at 0x28fde4 selects three pellets for ordinary
+character shotguns, while local players retain six. Other ordinary
+opponent weapons fire once. Keep player camera scatter, hand motion,
+ammunition and impulses unchanged.
+
+Apply the per-life aim error from chrRespawn and spawn. The same
+skill roll controls Arcade recovery and shot dispersion. Story sentry
+and window roles use the quarter multiplier from enemySnipe1 and
+enemyWindow. Apply vertical and lateral scatter in gunChrFire order,
+normalizing the preceding velocity for later pellets. Class 2 uses
+one unit vector with independent three-axis jitter. Use the actor
+location for positional fire audio. Log volleys and actual projectiles
+separately in Timesplitters.log.
+
+Xbox compile-time checks cover volley sizes, role multipliers and
+velocity order. Offline checks matched type, speed and scatter for
+1,984 actions in 31 catalogs. The original per-animation alignment
+gates, target lead and posed NPC collision origin are still outstanding.
+Verify the mapping of Story roles to active animation states, random
+draw order, hit rates, paired weapons, respawns and mix in play.
+No runtime performance or gameplay results.
