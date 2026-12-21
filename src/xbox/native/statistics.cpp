@@ -90,6 +90,20 @@ static_assert([] {
     return !p.marksman(20) && p.marksman(19);
 }());
 
+constexpr bool hoarder(unsigned pickups,unsigned ticks,float metres,float average)
+{
+    if (!ticks || !pickups || !(metres>0 && average>0)) return false;
+    return (1.f/(metres/average))*65.f*(pickups/(ticks*(1.f/60)))>=1;
+}
+constexpr bool seldomSeen(unsigned players,unsigned seen,unsigned ticks)
+{
+    return players>=2 && ticks && (1.f-float(seen)/ticks)*1.2f>=1;
+}
+static_assert(!hoarder(0,3900,1,1) && !hoarder(1,3900,0,1) &&
+              hoarder(2,3900,1,1) && !hoarder(1,3960,1,1));
+static_assert(!seldomSeen(1,0,600) && seldomSeen(2,100,600) &&
+              !seldomSeen(2,101,600) && !seldomSeen(4,900,600));
+
 constexpr bool concentrated(unsigned total,unsigned entrants,unsigned against)
 {
     if (total<20 || entrants<3) return false;
@@ -142,8 +156,8 @@ void Roster::assignAwards()
         "Maniac","Brain Surgeon","Fists of Fury","Glass Jaw",
         "Decapitator","Fists of Steel","Betrayer","Vandalism Award",
         "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?",
-        nullptr,"Sloth","Most Frantic","Backpeddler","Sidestepper","Ledgehopper",
-        nullptr,nullptr,"Dodger","Most Outgunned","Best Equipped","Unlucky to Lose"
+        "Hoarder","Sloth","Most Frantic","Backpeddler","Sidestepper","Ledgehopper",
+        "Most Sneaky","Most Cowardly","Dodger","Most Outgunned","Best Equipped","Unlucky to Lose"
     };
     const unsigned entrants=count;
     float sum=0;
@@ -226,8 +240,8 @@ void Roster::assignAwards()
         if (equipment(j).captures>=equipment(carrier).captures) carrier=j;
     // Upper word uses the same indices as the saved awards bitset.
     constexpr const char *upperNames[]={
-        "Weapons Expert","Porter","Bag Man","Most Useless",nullptr,"Underequipped","Victim","Bully",
-        "Most Peaceful",nullptr,"Most Manic",nullptr,"Shortest Innings","Longest Innings",
+        "Weapons Expert","Porter","Bag Man","Most Useless","Ricochet King","Underequipped","Victim","Bully",
+        "Most Peaceful","Most Dishonorable","Most Manic",nullptr,"Shortest Innings","Longest Innings",
         "Survivor","Marksmanship Award"
     };
     unsigned upper[4]{};
@@ -244,11 +258,24 @@ void Roster::assignAwards()
         if (fewest<local && actors[fewest].stats.creditedKills*entrants<total)
             upper[fewest]|=1u<<3;
     }
+    unsigned killSum=0;
+    for (unsigned j=0;j<entrants;++j) killSum+=actors[j].stats.creditedKills;
     float totalWeight=0;
     for (unsigned j=0;j<entrants;++j) totalWeight+=actors[j].stats.equipmentWeight;
     const float meanWeight=entrants ? totalWeight/entrants : 0;
     for (unsigned j=0;j<local;++j) {
-        const auto credits=actors[j].stats.creditedKills;
+        const auto &stats=actors[j].stats;
+        const auto credits=stats.creditedKills;
+        const auto &p=playerStats[j];
+        if (hoarder(p.weaponsTaken,roundEndTick,stats.metres,average)) mark(j,20);
+        if (seldomSeen(local,p.seenTicks,roundEndTick)) {
+            mark(j,27);
+            if (credits*entrants>killSum) {
+                mark(j,26);
+                upper[j]|=1u<<9;
+            }
+        }
+        if (stats.ricochetHits>=5) upper[j]|=1u<<4;
         if (!credits) upper[j]|=1u<<8;
         const float relative=meanWeight ? actors[j].stats.equipmentWeight/meanWeight : 0;
         if (outgunned(relative)) {
@@ -314,6 +341,10 @@ void Roster::assignAwards()
         const auto &awards=playerStats[j].awards;
         const auto &p=playerStats[j];
         const auto &s=actors[j].stats;
+        const int visibility=std::snprintf(line,sizeof line,
+            "[TS:exposure] player=%u seenTicks=%u weaponsTaken=%u ricochetHits=%u\n",
+            j+1,p.seenTicks,p.weaponsTaken,s.ricochetHits);
+        if (visibility>0 && unsigned(visibility)<sizeof line) xboxLogWrite(line,unsigned(visibility));
         const int records=std::snprintf(line,sizeof line,
             "[TS:innings] player=%u upper=%x shortestTicks=%d longestTicks=%u cycles=%u aimed=%u credited=%u crouchTicks=%u weight=%u meanWeight=%u leadingTicks=%u\n",
             j+1,upper[j],s.shortest==~0u ? -1 : int(s.shortest),s.longest,

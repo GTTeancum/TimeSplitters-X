@@ -172,13 +172,13 @@ def pickup_catalog(image, number):
             raise ValueError("Invalid weapon sight range")
         catalog.extend(struct.pack("<2f", zoom, minimum))
         for offset in (52, 188):
-            kind, _, press, repeat, delay, power, effect, speed, scatter, cost, _, cue = (
+            kind, _, press, repeat, ricochet, power, effect, speed, scatter, cost, _, cue = (
                 image.read("IiII5f2Ii", base+offset))
             alternate_cue, = image.read("I", base+offset+48)
             if not 0 < alternate_cue <= 255:
                 raise ValueError("Invalid Gun Sounds cue")
             catalog.extend(struct.pack("<4H4fHBB", kind, press, repeat, cost,
-                                       power, speed, scatter, delay, cue, pose_flags, alternate_cue))
+                                       power, speed, scatter, ricochet, cue, pose_flags, alternate_cue))
             # Each fire mode owns a distinct camera-space impulse and decay.
             recoil = image.read("ff4xf", base+offset+56) + image.read("4f", base+offset+88)
             recoil += image.read("2f", base+offset+128)  # right motor impulse and decay

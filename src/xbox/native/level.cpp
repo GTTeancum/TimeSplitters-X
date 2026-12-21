@@ -211,7 +211,7 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
         if (e.group>=15 || !e.hands || e.hands>2 || e.capacity < -1) return false;
         for (const auto &a : e.actions) {
             if (!a.cost || !a.pressTicks || !a.repeatTicks || a.cue>=1215 || !a.alternateCue ||
-                !(a.speed>0 && a.speed<=32 && a.power>=0 && a.scatter>=0)) return false;
+                !(a.speed>0 && a.speed<=32 && a.power>=0 && a.scatter>=0 && a.ricochet>=0 && a.ricochet<=1)) return false;
             for (float c : {a.kick,a.lift,a.recovery,a.vibration,a.vibrationDecay,a.drift,a.driftDecay,a.motor,a.motorDecay})
                 if (!(c>=0 && c<=1)) return false;
         }

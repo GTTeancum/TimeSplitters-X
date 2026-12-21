@@ -335,6 +335,7 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
         v = add(v,up,spread*(2*unit(rng)-1));
         auto &flight=flights[flying++];
         flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
+        flight.ricochet=rule.ricochet;
         flight.blockedHand=uint8_t(blockedHand);
         flight.observerOffset=observerOffset;
         if (tnt) {
@@ -445,8 +446,11 @@ void Roster::checkAimVisibility()
         auto &target=actors[other];
         auto &score=target.alignment[slot];
         score=0;
+        target.seenBy&=~(1u<<slot);
+        // playerTick consumes the clear-sight flag independently of aim
+        // assistance. Reuse the existing rotating query for local opponents.
         if (other==slot || !actors[slot].active || !target.active ||
-            !session.profile(slot).autoAim) continue;
+            (!session.profile(slot).autoAim && other>=local)) continue;
         if (((rules.flags&1) || rules.mode==7 || rules.mode==6) &&
             target.settings.team==actors[slot].settings.team) continue;
         Point point{};
@@ -461,7 +465,10 @@ void Roster::checkAimVisibility()
         ++actions.aimChecks;
         if (session.game().environment().collision().blocked(view.eye,point,120))
             ++actions.aimBlocks;
-        else score=dot;
+        else {
+            target.seenBy|=1u<<slot;
+            score=dot;
+        }
         break;
     }
 }
@@ -1174,11 +1181,11 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
     else if (map.cartridge(choice).model[r.alternate]) ejectCase(slot,hand);
 }
 
-unsigned Roster::hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing)
+unsigned Roster::hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing,bool *touched)
 {
     auto &game=session.game();
     World::GlassBreak events[5];
-    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events,crossing,kind);
+    const unsigned broken=game.environment().hitGlass(from,to,power,session.sequence(),events,crossing,kind,touched);
     if (source<local) playerStats[source].glass+=broken;
     for (unsigned i=0;i<broken;++i) session.effectAt(events[i].cue,events[i].origin);
     return broken;
@@ -1215,6 +1222,41 @@ BodyPool::Candidates Roster::contactCandidates(Point from,Point to,float radius)
     return session.bodiesNear(from,to,radius+.001f);
 }
 
+// Collision normals are unit length and face the incoming shot.
+// bulletTick keeps speed and starts the next segment just off the surface.
+static constexpr bool reflectShot(Flight &f,Point hit,Point normal,float draw)
+{
+    const bool line=f.kind<=4;
+    if (!(f.ricochet>0) || draw>f.ricochet || (!line && length2(f.velocity)<.5f)) return false;
+    const auto v=f.velocity;
+    const float projection=v.x*normal.x+v.y*normal.y+v.z*normal.z;
+    f.velocity=add(v,normal,-2*projection);
+    f.origin=add(hit,normal,.01f);
+    f.observerOffset={};
+    ++f.rebounds;
+    if (line) f.ricochet*=f.ricochet;
+    // Both branches converge on the same new-segment timer reset.
+    f.age=0;
+    return true;
+}
+static_assert([] {
+    Flight f{};
+    f.kind=2;
+    f.age=7;
+    f.ricochet=.5f;
+    f.velocity={-3,4,0};
+    f.observerOffset={1,2,3};
+    if (reflectShot(f,{},{1,0,0},.51f) || !reflectShot(f,{},{1,0,0},.5f)) return false;
+    if (f.velocity.x!=3 || length2(f.velocity)!=25 || f.ricochet!=.25f ||
+        f.rebounds!=1 || f.age || f.origin.x!=.01f || length2(f.observerOffset)) return false;
+    f.kind=5;
+    f.age=8;
+    f.velocity={0,-.5f,0};
+    if (reflectShot(f,{},{0,1,0},0)) return false;
+    f.velocity.y=-1;
+    return reflectShot(f,{},{0,1,0},.2f) && f.velocity.y==1 && !f.age && f.ricochet==.25f;
+}());
+
 bool Roster::advanceFlight(Flight &f)
 {
     const auto *block=f.blockedHand ? &foreground.muzzleHit[f.source][f.blockedHand-1] : nullptr;
@@ -1232,7 +1274,9 @@ bool Roster::advanceFlight(Flight &f)
     const unsigned ticks = std::min(time.elapsed,120u-f.age);
     const Point d = add({},f.velocity,float(ticks));
     auto &game=session.game();
-    const auto hit=shotContact(f.source,f.origin,d);
+    // A player's own shot can return after the initial 50 ms.
+    const auto ignore=f.source<local && f.age>3 ? ~0u : f.source;
+    const auto hit=shotContact(ignore,f.origin,d);
     const auto nearest=hit.fraction;
     const auto target=hit.target,region=hit.region;
     const Point end = add(f.origin,d,std::min(1.f,nearest));
@@ -1243,10 +1287,23 @@ bool Roster::advanceFlight(Flight &f)
     const bool blocked=world.collision().blocked(f.origin,end,114,&wall);
     const Point contactPoint=add(f.origin,minus(end,f.origin),wall.fraction);
     recordNoise(f.source,f.kind,contactPoint);
-    if (checkGlass) hitGlass(f.origin,contactPoint,f.power,f.source,f.kind);
-    if (blocked && wall.fraction<1) {
+    if (checkGlass) {
+        bool touched=false;
+        hitGlass(f.origin,contactPoint,f.power,f.source,f.kind,false,&touched);
+        if (touched && f.ricochet>0) {
+            f.ricochet=0;
+            ++actions.glassStops;
+        }
+    }
+    if (blocked && (wall.fraction<1 || target==~0u)) {
         if (smoke) effects.impactSmoke(contactPoint,session.sequence());
         if (wall.roomSurface) world.markSurface(contactPoint,wall.normal,f.kind,session.sequence());
+        f.age+=ticks;
+        if (f.age<120 && f.ricochet>0 && reflectShot(f,contactPoint,wall.normal,unit(session.sequence()))) {
+            if (smoke) ++actions.reflectedLines;
+            else ++actions.reflectedPulses;
+            return true;
+        }
         ++actions.stopped;
         return false;
     }
@@ -1260,6 +1317,8 @@ bool Roster::advanceFlight(Flight &f)
             constexpr float cap[]{0.1f,0.2f,0.4f};
             power = std::min(power,cap[rules.difficulty]);
         }
+        // Only the conventional projectile branch sets stat 61's flag.
+        if (smoke && f.rebounds && f.source<count) ++actors[f.source].stats.ricochetHits;
         damage(target,{f.source,power,int(f.kind),region,false,rear,d,contactPoint,true});
         return false;
     }
@@ -1319,6 +1378,8 @@ bool Roster::updateActions()
         // each entrant's weapon time to the match mean.
         if (awards) a.stats.holdWeapon(session.game().map().equipment(choice).rank,time.elapsed);
     }
+    if (awards && local>=2) for (unsigned i=0;i<local;++i)
+        playerStats[i].seenTicks+=__builtin_popcount(actors[i].seenBy)*time.elapsed;
     checkAimVisibility();
     for (unsigned i=0; i<count; ++i) if (actors[i].active && !actors[i].spawnWait) act(i);
     unsigned out = 0;

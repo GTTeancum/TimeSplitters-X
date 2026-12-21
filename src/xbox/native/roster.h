@@ -299,6 +299,7 @@ struct Flight {
     unsigned source, kind, age;
     float power;
     unsigned rebounds=0, trailHandle=0;
+    float ricochet=0;
     uint16_t room=0;
     // One-based local hand. Consumed by the first advanceFlight in the
     // same tick, before the next round of weapon updates can reuse its hit.
@@ -337,6 +338,7 @@ struct ActionStats {
     unsigned candidates, samples, reused, parts, triangles, contacts, reactions;
     unsigned contactBlocks, contactPoints;
     unsigned bursts, rebounds, pulses, affected, obstructed;
+    unsigned reflectedLines=0,reflectedPulses=0,glassStops=0;
     unsigned flightPlacements, flightCrossings;
     unsigned throws, settled, faded, timedThrows, timedBursts;
     unsigned mounted, released, manual, proximity;
@@ -345,7 +347,7 @@ struct ActionStats {
 
 struct RoundStats {
     float metres=0;
-    unsigned equipmentWeight=0, leadingTicks=0;
+    unsigned equipmentWeight=0, leadingTicks=0, ricochetHits=0;
     unsigned creditedKills=0;
     constexpr void holdWeapon(unsigned rank,unsigned ticks) {
         if (rank<100) equipmentWeight+=(100-rank)*ticks;
@@ -384,6 +386,7 @@ struct PlayerStats {
     unsigned held[33]{}, earned[2]{}, glass=0;
     unsigned heads=0, punchedOff=0, dispatched=0;
     unsigned cyclePresses=0, aimedKills=0, crouchTicks=0;
+    unsigned weaponsTaken=0,seenTicks=0;
     constexpr bool dodger(unsigned ticks) const {
         return ticks && float(crouchTicks)/ticks*15.f>=1;
     }
@@ -422,6 +425,7 @@ struct Character {
     ActorLighting lighting{};
     Inventory inventory{};
     float alignment[4]{};
+    unsigned seenBy=0;
     unsigned painTicks=0;
     float impact=0, impactDecay=0;
     ActionState action{};
@@ -640,7 +644,7 @@ class Roster {
     bool changeWeapon(unsigned slot,unsigned side,unsigned target);
     void act(unsigned slot);
     bool advanceFlight(Flight &flight);
-    unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);
+    unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false,bool *touched=nullptr);
     void crossGlass(unsigned slot,const SlidePath &path);
     struct ShotContact { float fraction=2; unsigned target=~0u,region=0; };
     ShotContact shotContact(unsigned source,Point origin,Point delta);

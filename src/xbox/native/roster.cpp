@@ -461,6 +461,10 @@ void Roster::report() const
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    const int reflectionLength=std::snprintf(line,sizeof line,
+        "[TS:ricochet] lines=%u pulses=%u glassDisabled=%u\n",
+        actions.reflectedLines,actions.reflectedPulses,actions.glassStops);
+    if (reflectionLength>0 && unsigned(reflectionLength)<sizeof line) xboxLogWrite(line,unsigned(reflectionLength));
     const int reloadLength=std::snprintf(line,sizeof line,
         "[TS:reload] manual=%u idle=%u press=%u heldDryWithReserve=%u mechanism=%u,%u leverReturns=%u reserveClicks=%u\n",
         actions.manualRefills,actions.idleRefills,actions.pressRefills,actions.heldDry,

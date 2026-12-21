@@ -199,7 +199,7 @@ public:
     void tickGlass(unsigned ticks,bool restore);
     struct GlassBreak { Point origin; unsigned cue; };
     unsigned hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],
-                      bool crossing,unsigned kind);
+                      bool crossing,unsigned kind,bool *touched=nullptr);
     Rooms &graph() { return rooms; }
     const Rooms &graph() const { return rooms; }
     const Collision &collision() const { return surfaces; }

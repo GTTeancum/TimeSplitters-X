@@ -120,6 +120,7 @@ void Roster::itemNotice(const ItemEvent &e,const char (*weaponNames)[24])
         if (item.category==4) ++stats.healthPickups;
         if (item.category==8) ++stats.armourPickups;
         if (e.actor>=local) return;
+        if (item.category==2) ++playerStats[e.actor].weaponsTaken;
         if (item.category==32 && e.variant) ++ammoSwitches;
         // pickupPropTick sends playerMessage only when the combination
         // becomes owned, even when Weapon Change is set to Never.

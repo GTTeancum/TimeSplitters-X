@@ -883,8 +883,9 @@ void World::tickGlass(unsigned ticks,bool restore)
 }
 
 unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBreak (&events)[5],
-                         bool crossing,unsigned kind)
+                         bool crossing,unsigned kind,bool *touched)
 {
+    if (touched) *touched=false;
     if (!intact || !(power>0)) return 0;
     const Point low{std::min(from.x,to.x),std::min(from.y,to.y),std::min(from.z,to.z)};
     const Point high{std::max(from.x,to.x),std::max(from.y,to.y),std::max(from.z,to.z)};
@@ -924,6 +925,7 @@ unsigned World::hitGlass(Point from,Point to,float power,Random &random,GlassBre
             const auto *v=p.corners;
             if (!intersects(v[0],v[1],v[2]) && !intersects(v[2],v[1],v[3])) continue;
             ++hits;
+            if (touched) *touched=true;
             if (!crossing) {
                 p.damage+=power;
                 if (p.damage<.5f-.1f*float(random.next())*0x1p-32f) {

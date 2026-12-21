@@ -2831,3 +2831,34 @@ boundaries. Offline checks matched eight names, all 33 weapon ranks
 and the original comparison constants. Actual bot use, tied leads,
 profile bits, delivery attribution and result displays remain unverified.
 Open slots are 20, 26, 27, 36 and 41.
+
+## Build 162 - Straight-shot reflections and remaining Arcade awards
+
+gunFire at 2907d4 initializes reflection probability from fire mode
+offset 16. The installed field previously named delay was unused.
+Reuse the same layout. bulletTick reflects conventional shots and
+energy pulses at normal-bearing surfaces, offsets the new origin by
+0.01, restarts the segment clock and preserves speed. Only conventional
+shots square the probability and set the flag credited by propDamage
+at 271c28. Pulses require squared speed of at least 0.5. Glass contact
+disables reflection even when the pane stays intact. Re-enable the
+shooter as a local collision candidate after 50 ms per segment.
+Close muzzle obstructions and base contacts still terminate the shot.
+Check those cases, reflected tracer placement, impact audio, shot pool
+pressure and self-damage on hardware. No new catalog conversion needed.
+
+Five conventional ricochet contacts qualify for Ricochet King.
+Hoarder uses weapon collections per second relative to distance
+travelled (pickupPropTick 26ae20 and StatsCalcMedals 222ac4).
+Most Cowardly uses time visible to other local players. Reuse the
+rotating playerAutoAimTick clear-sight result separately from its
+mutable alignment score. Include local pairs when assistance is off
+without applying assistance. Most Sneaky and Most Dishonorable also
+require above-average kill credits. The shot and exposure logs record
+reflections, glass suppression, sightings, collections and hits.
+
+All 48 selection slots now have native rules. Xbox compile-time checks
+cover reflection, speed, segment reset and award boundaries. Offline
+checks matched 48 labels and 1,984 probability fields across 31 catalogs.
+Verify the sampling phase, weapon pickup variants, eligibility, random
+draws and persisted results in play. No live timing or fidelity claim.

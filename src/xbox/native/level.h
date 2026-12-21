@@ -99,7 +99,7 @@ struct Pickup {
 };
 struct ActionRule {
     uint16_t kind, pressTicks, repeatTicks, cost;
-    float power, speed, scatter, delay;
+    float power, speed, scatter, ricochet;
     uint16_t cue;
     uint8_t poseFlags, alternateCue;
     unsigned sound(const Rules &rules) const {
