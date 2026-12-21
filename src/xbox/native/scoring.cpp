@@ -176,11 +176,8 @@ void Roster::fall(unsigned victim, const Hit &hit)
     if (source==victim) ++a.stats.suicides;
     // StatsKillMade increments stat 0 before resolving suicides. The
     // separate propDamage stat checks manual sight at lethal impact.
-    if (source<local) {
-        auto &p=playerStats[source];
-        ++p.creditedKills;
-        if (session.motion(source).aiming) ++p.aimedKills;
-    }
+    if (source<count) ++actors[source].stats.creditedKills;
+    if (source<local && session.motion(source).aiming) ++playerStats[source].aimedKills;
     if (source<count && victim>=local) {
         if (rules.mode==6 && source<local) actors[source].objectivePoints += 10;
         if (rules.mode==4 && victim==objective.escort) ++actors[source].objectivePoints;
@@ -308,6 +305,10 @@ void Roster::scoreRound()
             break;
         }
     }
+    // chrPropTick credits the rank held during the elapsed interval,
+    // before the new scores can change the final order.
+    if (!(rules.flags&1)) for (unsigned i=0;i<count;++i)
+        if (!actors[i].teamRank) actors[i].stats.leadingTicks+=time.elapsed;
     rankRound();
     if (rules.mode==3 && s.firstPoint==~0u) {
         for (unsigned i=0;i<count;++i) if (actors[i].score>0) {

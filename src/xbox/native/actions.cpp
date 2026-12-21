@@ -1306,11 +1306,18 @@ bool Roster::updateActions()
             session.effect((session.sequence().next()&1) ? 171 : 172);
         }
     }
-    for (unsigned i=0;i<local;++i) {
-        const auto &guns=actors[i].action;
-        const unsigned choice=guns.selected ? guns.selected : guns.leftChoice;
-        if (actors[i].active && rules.gunAllowed(equipment(i).bag) && choice<=32 && (choice || actors[i].pose.strike.clip))
-            playerStats[i].held[choice]+=time.elapsed;
+    const bool awards=rules.mode<=5 && !(rules.flags&32);
+    for (unsigned i=0;i<(awards ? count : local);++i) {
+        auto &a=actors[i];
+        if (!a.active || a.spawnWait) continue;
+        const auto &inv=equipment(i);
+        const auto &guns=a.action;
+        const unsigned choice=i<local ? (guns.selected ? guns.selected : guns.leftChoice) : inv.selected;
+        if (!rules.gunAllowed(inv.bag) || choice>32 || (!choice && !a.pose.strike.clip)) continue;
+        if (i<local) playerStats[i].held[choice]+=time.elapsed;
+        // The shared duration and percentage factors cancel when comparing
+        // each entrant's weapon time to the match mean.
+        if (awards) a.stats.holdWeapon(session.game().map().equipment(choice).rank,time.elapsed);
     }
     checkAimVisibility();
     for (unsigned i=0; i<count; ++i) if (actors[i].active && !actors[i].spawnWait) act(i);

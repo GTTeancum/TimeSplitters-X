@@ -84,13 +84,35 @@ static_assert([] {
     PlayerStats p{};
     p.crouchTicks=300;
     if (p.dodger(0) || p.dodger(4501) || !p.dodger(4500)) return false;
-    p.aimedKills=p.creditedKills=4;
-    if (p.marksman()) return false;
+    p.aimedKills=4;
+    if (p.marksman(4)) return false;
     p.aimedKills=6;
-    p.creditedKills=20;
-    if (p.marksman()) return false;
-    --p.creditedKills;
-    return p.marksman();
+    return !p.marksman(20) && p.marksman(19);
+}());
+
+constexpr bool concentrated(unsigned total,unsigned entrants,unsigned against)
+{
+    if (total<20 || entrants<3) return false;
+    // The original divides as integers before comparing the ratio.
+    const unsigned mean=total/entrants;
+    return mean && against>3*mean;
+}
+constexpr bool outgunned(float relative)
+{
+    return relative==0 || 1.f/relative-1.f+.7f>=1.f;
+}
+constexpr bool bestEquipped(float relative)
+{
+    return (relative-1.f)*.5f+.7f>=1.f;
+}
+static_assert(!concentrated(19,5,18) && !concentrated(20,2,20) &&
+              !concentrated(20,4,15) && concentrated(21,4,16));
+static_assert([] {
+    RoundStats s{};
+    s.holdWeapon(99,10);
+    s.holdWeapon(40,2);
+    return s.equipmentWeight==130 && outgunned(0) && outgunned(.76f) &&
+           !outgunned(.78f) && !bestEquipped(1.59f) && bestEquipped(1.6f);
 }());
 
 constexpr unsigned pickupMedals(unsigned id,unsigned pickups,unsigned maximum,bool first,unsigned ticks)
@@ -121,7 +143,7 @@ void Roster::assignAwards()
         "Decapitator","Fists of Steel","Betrayer","Vandalism Award",
         "Hypochondriac","AC -10 Award","Where's the Health?","Where's the Armor?",
         nullptr,"Sloth","Most Frantic","Backpeddler","Sidestepper","Ledgehopper",
-        nullptr,nullptr,"Dodger"
+        nullptr,nullptr,"Dodger","Most Outgunned","Best Equipped","Unlucky to Lose"
     };
     const unsigned entrants=count;
     float sum=0;
@@ -142,8 +164,8 @@ void Roster::assignAwards()
             if (metric(actors[first])<metric(actors[i])) first=i;
         return first;
     };
-    unsigned i=leader([](const Character &a){return a.kills;},entrants);
-    if (actors[i].kills>15) mark(i,0);
+    unsigned i=leader([](const Character &a){return a.stats.creditedKills;},entrants);
+    if (actors[i].stats.creditedKills>15) mark(i,0);
     i=leader([](const Character &a){return a.deaths;},entrants);
     if (actors[i].deaths>10) mark(i,1);
     i=leader([](const Character &a){return a.stats.suicides;},entrants);
@@ -204,18 +226,52 @@ void Roster::assignAwards()
         if (equipment(j).captures>=equipment(carrier).captures) carrier=j;
     // Upper word uses the same indices as the saved awards bitset.
     constexpr const char *upperNames[]={
-        "Weapons Expert","Porter","Bag Man",nullptr,nullptr,nullptr,nullptr,nullptr,
-        nullptr,nullptr,"Most Manic",nullptr,"Shortest Innings","Longest Innings",
+        "Weapons Expert","Porter","Bag Man","Most Useless",nullptr,"Underequipped","Victim","Bully",
+        "Most Peaceful",nullptr,"Most Manic",nullptr,"Shortest Innings","Longest Innings",
         "Survivor","Marksmanship Award"
     };
     unsigned upper[4]{};
+    if (!(rules.flags&1)) {
+        const auto first=leader([](const Character &a){return a.stats.leadingTicks;},entrants);
+        if (actors[first].stats.leadingTicks && actors[first].teamRank) mark(first,31);
+    }
+    if (rules.mode==2 || rules.mode==5) {
+        unsigned fewest=0,total=0;
+        for (unsigned j=0;j<entrants;++j) {
+            if (equipment(j).captures<=equipment(fewest).captures) fewest=j;
+            total+=actors[j].stats.creditedKills;
+        }
+        if (fewest<local && actors[fewest].stats.creditedKills*entrants<total)
+            upper[fewest]|=1u<<3;
+    }
+    float totalWeight=0;
+    for (unsigned j=0;j<entrants;++j) totalWeight+=actors[j].stats.equipmentWeight;
+    const float meanWeight=entrants ? totalWeight/entrants : 0;
+    for (unsigned j=0;j<local;++j) {
+        const auto credits=actors[j].stats.creditedKills;
+        if (!credits) upper[j]|=1u<<8;
+        const float relative=meanWeight ? actors[j].stats.equipmentWeight/meanWeight : 0;
+        if (outgunned(relative)) {
+            mark(j,29);
+            upper[j]|=1u<<5;
+        }
+        if (bestEquipped(relative)) mark(j,30);
+        for (unsigned k=0;k<entrants && k<Opponents::slots;++k) {
+            if (!concentrated(credits,entrants,standings.opponents.against[j][k])) continue;
+            upper[j]|=1u<<7;
+            if (k<local && actors[k].deaths>20) upper[k]|=1u<<6;
+        }
+    }
+    // StatsCalcMedals clears Victim after all attackers have been checked.
+    for (unsigned j=0;j<local;++j)
+        if (upper[j]&(1u<<7)) upper[j]&=~(1u<<6);
     unsigned expert=0,marksman=0;
     for (unsigned j=1;j<local;++j) {
         if (playerStats[j].cyclePresses>playerStats[expert].cyclePresses) expert=j;
         if (playerStats[j].aimedKills>playerStats[marksman].aimedKills) marksman=j;
     }
     if (playerStats[expert].cyclePresses>=15) upper[expert]|=1u;
-    if (playerStats[marksman].marksman()) upper[marksman]|=1u<<15;
+    if (playerStats[marksman].marksman(actors[marksman].stats.creditedKills)) upper[marksman]|=1u<<15;
     const unsigned shortest=leader([](const Character &a){return ~a.stats.shortest;},entrants);
     const unsigned longest=leader([](const Character &a){return a.stats.longest;},entrants);
     for (unsigned j=0;j<local;++j) {
@@ -259,9 +315,9 @@ void Roster::assignAwards()
         const auto &p=playerStats[j];
         const auto &s=actors[j].stats;
         const int records=std::snprintf(line,sizeof line,
-            "[TS:innings] player=%u upper=%x shortestTicks=%d longestTicks=%u cycles=%u aimed=%u credited=%u crouchTicks=%u\n",
+            "[TS:innings] player=%u upper=%x shortestTicks=%d longestTicks=%u cycles=%u aimed=%u credited=%u crouchTicks=%u weight=%u meanWeight=%u leadingTicks=%u\n",
             j+1,upper[j],s.shortest==~0u ? -1 : int(s.shortest),s.longest,
-            p.cyclePresses,p.aimedKills,p.creditedKills,p.crouchTicks);
+            p.cyclePresses,p.aimedKills,s.creditedKills,p.crouchTicks,s.equipmentWeight,unsigned(meanWeight),s.leadingTicks);
         if (records>0 && unsigned(records)<sizeof line) xboxLogWrite(line,unsigned(records));
         const int travel=std::snprintf(line,sizeof line,
             "[TS:travel] player=%u metres=%u mean=%u franticMean=%u forward=%u back=%u side=%u airTicks=%u\n",

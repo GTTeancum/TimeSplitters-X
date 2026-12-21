@@ -2803,3 +2803,31 @@ initialization. Verify tied scores, deaths and respawns, crouch, delayed
 explosions, selection and save/reload in play. Integer tick comparisons
 may differ from accumulated float seconds near exact thresholds.
 Outstanding award slots include 20, 26, 27, 29-31 and 35-41.
+
+## Build 161 - Opponent, weapon and standings awards
+
+StatsCalcMedals at 2233f0 uses at least 20 kills and three entrants,
+then divides kills by entrants as integers. Bully requires more than
+three times that mean against one opponent. Victim requires over 20
+deaths and a local attacker. Bully suppresses Victim. Most Peaceful
+requires zero credited kills. Keep credit before suicide and team
+filtering for all participants, including the Most Lethal comparison.
+
+Use the weapon rank weighted by held time from 221bbc for Most
+Outgunned, Underequipped and Best Equipped. Accumulate ticks times
+100 minus rank, cancelling the common match duration and percentage
+factors. Include bots without changing the profile weapon favorites.
+Use zero relative strength for an empty field and apply the low
+equipment rule without division by zero. Compare against actual award
+draws near threshold boundaries, especially unarmed and switching time.
+
+Unlucky to Lose uses the first entrant with the most time leading
+who lost an individual match. Most Useless uses the last minimum
+delivery count in Capture the Bag or KnockOut and requires below
+average kill credits. Log weight, mean and lead ticks with TS:innings.
+
+Manual Xbox compilation checked integer division and equipment
+boundaries. Offline checks matched eight names, all 33 weapon ranks
+and the original comparison constants. Actual bot use, tied leads,
+profile bits, delivery attribution and result displays remain unverified.
+Open slots are 20, 26, 27, 36 and 41.
