@@ -1413,5 +1413,26 @@ checks covered both markers in all 31 catalogs and sample presence for
 [TS:fuse] counts priming, release, expiry and alternate throws.
 Verify hand motion, sounds, motor pulse, close cover, self damage,
 last charge, bag pickup and all four players lighting fuses together.
-Current bag suppression cancels the local animation without a refund.
-Original behavior for that interruption still needs comparison.
+Build 94 cancelled the animation on bag pickup. See build 95.
+
+## Build 95 hand transitions
+
+gunUpdate (0x292358, 0x292f28) sets the requested weapon to absent
+for a restricted hand. gunLeftHandAble checks the bag and
+gunRightHandAble also checks rule 0x800. The native local hands now
+finish pending fire, reload or fuse motion before lowering. The HUD
+and carried meshes follow the actual hand. New fire stays blocked
+during the restriction. The desired loadout survives delivery.
+
+playerFireShots (0x28ef84) and gunUpdate (0x293bf0) put mines and
+bricks down for 24 ticks before raising the next one. The last remote
+mine keeps the detonator available while linked. Without ammo the
+hand exchanges directly, including the last TNT stick (0x294030).
+The Xbox compiler checked stow depth and duration. Offline checks
+compared weapon IDs and duration with the supplied executable.
+[TS:draw] counts bag lowering, stows and redraws.
+
+Still unverified in play are the transition poses, ammo display,
+sound timing, remote detonation and bag pickup during each action.
+Bot carrying still uses its separate suppression path. Exact HUD
+cutover and selection input during restrictions need comparison.

@@ -442,8 +442,9 @@ void Roster::report() const
         actions.windups,actions.windupShots[0],actions.windupShots[1],actions.lateShots);
     if (timingLength>0 && unsigned(timingLength)<sizeof line) xboxLogWrite(line,unsigned(timingLength));
     const int switchLength=std::snprintf(line,sizeof line,
-        "[TS:draw] lowered=%u raised=%u triggerDuringChange=%u staggeredTicks=%u mixedTicks=%u\n",
-        actions.lowered,actions.raised,actions.triggerDuringChange,actions.staggeredTicks,actions.mixedTicks);
+        "[TS:draw] lowered=%u raised=%u triggerDuringChange=%u staggeredTicks=%u mixedTicks=%u bagLower=%u stows=%u redraws=%u\n",
+        actions.lowered,actions.raised,actions.triggerDuringChange,actions.staggeredTicks,actions.mixedTicks,
+        actions.bagLower,actions.stows,actions.redraws);
     if (switchLength>0 && unsigned(switchLength)<sizeof line) xboxLogWrite(line,unsigned(switchLength));
     const int burstsLength=std::snprintf(line,sizeof line,
         "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u\n",
@@ -892,7 +893,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             world.shadeActor(body,a.lighting,a.room);
             objects[i].lighting=nullptr;
         }
-        if (!a.active || !visible || !rules.gunAllowed(inv.bag) || !(body.playerMask&((1u<<local)-1))) continue;
+        if (!a.active || !visible || (i>=local && !rules.gunAllowed(inv.bag)) || !(body.playerMask&((1u<<local)-1))) continue;
         auto &item=a.carried;
         item.first=i<local && !a.action.selected ? 1 : 0;
         item.count=i<local ? unsigned(bool(a.action.selected))+unsigned(bool(a.action.leftChoice))

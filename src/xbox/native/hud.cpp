@@ -1096,7 +1096,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
                bagTexture,float(icon.width)/icon.pitchWidth,float(icon.height)/icon.pitchHeight);
         ++bagViews;
     }
-    if (a.active && r.rules.gunAllowed(inv.bag)) for (unsigned hand=0;hand<2;++hand) {
+    if (a.active) for (unsigned hand=0;hand<2;++hand) {
         const unsigned choice=a.action.weapon(hand);
         if (!choice) continue;
         const auto &gear=game.map().equipment(choice);

@@ -308,8 +308,7 @@ void Roster::releaseShells(unsigned slot,unsigned hand)
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &a=actors[slot];
-    const auto &inv=equipment(slot);
-    if (!a.active || !rules.gunAllowed(inv.bag)) return true;
+    if (!a.active) return true;
     const auto &state=a.action;
     if (!state.armed()) return !a.pose.strike.clip || drawPunch(out,camera,slot);
     ++foreground.views;

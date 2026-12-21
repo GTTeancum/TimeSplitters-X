@@ -49,6 +49,19 @@ static_assert([] {
     return true;
 }());
 
+// playerFireShots (0x28ef84). TNT has its own states 18 and 19.
+constexpr bool throwRecovery(int weapon)
+{
+    return (weapon>=14 && weapon<=17) || weapon==25;
+}
+static_assert([] {
+    WeaponChange change{WeaponChange::Stow};
+    for (unsigned t=1;t<=24;++t)
+        if (change.stowed()!=(t==24) || change.depth!=1) return false;
+    return throwRecovery(14) && throwRecovery(15) && throwRecovery(16) &&
+           throwRecovery(17) && throwRecovery(25) && !throwRecovery(18) && !throwRecovery(13);
+}());
+
 constexpr float radians = 0.01745329252f;
 Point minus(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 Point add(Point a, Point v, float t) { return {a.x+t*v.x,a.y+t*v.y,a.z+t*v.z}; }
@@ -286,6 +299,28 @@ bool Roster::assist(unsigned slot,Point direction,Point &target)
     return true;
 }
 
+bool Roster::remoteReady(unsigned slot) const
+{
+    for (unsigned i=0;i<flying;++i)
+        if (flights[i].source==slot && flights[i].kind==14 && flights[i].attachment.linked)
+            return true;
+    return false;
+}
+
+unsigned Roster::nextLoaded(unsigned slot)
+{
+    const auto &inv=equipment(slot);
+    const auto &map=session.game().map();
+    unsigned best = 0;
+    for (unsigned i=1; i<=32; ++i) {
+        if (!inv.owned[i] || i==inv.selected) continue;
+        const auto &e = map.equipment(i);
+        if ((inv.rounds(e.group) || inv.reserve[e.group]) && e.rank<map.equipment(best).rank)
+            best = i;
+    }
+    return best;
+}
+
 // gunTick updates the right gun first. A hand can be reloading the old
 // weapon while its partner exchanges magazines and raises the next gun.
 bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
@@ -319,6 +354,7 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
         }
         state.flashes&=~(1u<<side);
         if (current) {
+            if (!target && inv.bag!=~0u) ++actions.bagLower;
             change={WeaponChange::Lower};
             return true;
         }
@@ -350,6 +386,18 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
                 inv.reserve[group]-=n;
             }
             change={WeaponChange::Draw,0,1};
+        }
+        break;
+    case WeaponChange::Stow:
+        // gunUpdate state 5 holds the thrown hand below the camera.
+        if (change.stowed()) {
+            if (inv.reserve[map.equipment(current).group] || (current==19 && remoteReady(slot))) {
+                change={WeaponChange::Raise,0,1};
+                ++actions.redraws;
+            } else {
+                if (inv.selected==current) inv.selected=nextLoaded(slot);
+                change={WeaponChange::Exchange,0,1};
+            }
         }
         break;
     case WeaponChange::Draw:
@@ -386,25 +434,10 @@ void Roster::act(unsigned slot)
     auto &game = session.game();
     const auto &map = game.map();
     const bool player = slot<local;
-    if (!rules.gunAllowed(inv.bag)) {
-        state.flashes=0;
-        if (player) {
-            for (auto &pose:foreground.recoil[slot]) pose={};
-            if (foreground.fuse[slot].phase!=TntFuse::Idle) {
-                foreground.fuse[slot]={};
-                state.reload[0]={};
-            }
-        }
-        for (auto &hand:state.recoil) {
-            // Carrying a bag suppresses motion without refilling the drum
-            // or discarding the revolver cases still in the cylinder.
-            const unsigned drum=hand.drum, spent=hand.spent;
-            hand={};
-            hand.drum=drum;
-            hand.spent=spent;
-        }
-        return;
-    }
+    // gunUpdate changes the requested hand, leaving its current action
+    // and timers intact until the gun can enter the lowering state.
+    const bool allowed=rules.gunAllowed(inv.bag);
+    if (!player && !allowed) return;
     bool assisted=false;
     bool pressed = false, held = false, alternate = false, reload = false;
     Point p{}, dir{}, targetPoint{};
@@ -412,7 +445,7 @@ void Roster::act(unsigned slot)
         const auto &buttons = session.profile(slot);
         const auto &pad = session.input(slot);
         const int step = (pad.pressed&buttons.next) ? 1 : (pad.pressed&buttons.previous) ? -1 : 0;
-        if (step) {
+        if (allowed && step) {
             unsigned pos=0;
             while (pos<33 && map.weaponAt(pos)!=inv.selected) ++pos;
             for (unsigned j=0;j<32 && pos<33;++j) {
@@ -424,11 +457,7 @@ void Roster::act(unsigned slot)
                     continue;
                 if (candidate && !inv.rounds(item.group) && !inv.reserve[item.group]) {
                     // A planted remote mine still needs its detonator.
-                    bool armed=false;
-                    if (candidate==19) for (unsigned i=0;i<flying;++i)
-                        if (flights[i].source==slot && flights[i].kind==14 &&
-                            flights[i].attachment.linked) { armed=true; break; }
-                    if (!armed) continue;
+                    if (candidate!=19 || !remoteReady(slot)) continue;
                 }
                 inv.selected=candidate;
                 break;
@@ -472,6 +501,12 @@ void Roster::act(unsigned slot)
                 const float progress=phase==TntFuse::Burning ? fuse.seconds/1.7f : 0;
                 const auto event=fuse.advance(state.reload[side],pad.held&triggers,
                                               pad.released&triggers,inv.reserve[item.group]!=0);
+                if (phase==TntFuse::Stow && fuse.phase==TntFuse::Idle) {
+                    // The last stick is already down. Exchange directly,
+                    // without drawing an empty hand and lowering it again.
+                    if (inv.selected==state.selected) inv.selected=nextLoaded(slot);
+                    state.change[side]={WeaponChange::Exchange};
+                }
                 if ((phase==TntFuse::Lift || phase==TntFuse::Burning) && time.level%3) {
                     const auto tip=weapon.pivots[0].origin,base=weapon.pivots[1].origin;
                     effects.gunSparks(slot,handPoint(slot,side,add(tip,minus(base,tip),progress)),{});
@@ -488,7 +523,8 @@ void Roster::act(unsigned slot)
             }
             if (!side && map.equipment(state.selected).primary==18) state.reload[side]={};
             if (!r.pending) {
-                busy[side]=changeWeapon(slot,side,side && hands!=2 ? 0 : inv.selected);
+                const unsigned requested=allowed && (!side || hands==2) ? inv.selected : 0;
+                busy[side]=changeWeapon(slot,side,requested);
                 continue;
             }
             // Hold the firing weapon through the release tick even if
@@ -563,6 +599,7 @@ void Roster::act(unsigned slot)
         }
     }
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
+    if (!allowed) return;
     if (gear.primary<0) {
         if (player && !state.armed() && a.pose.strike.clip) swipePlayer(slot);
         return;
@@ -649,12 +686,7 @@ void Roster::act(unsigned slot)
     }
     unsigned &stock = capacity ? magazine(player ? hand : 0) : reserve;
     if (stock<rule.cost) {
-        if (player && rule.kind==14) {
-            // Keep secondary input available after the last placement.
-            for (unsigned i=0;i<flying;++i)
-                if (flights[i].source==slot && flights[i].kind==14 && flights[i].attachment.linked)
-                    return;
-        }
+        if (player && rule.kind==14 && remoteReady(slot)) return;
         if (player && (capacity || stock) && (held || pressed || reload)) {
             // A dry trigger keeps the gun in hand. Never apply a shot
             // impulse, spend ammo or show a flash for this contact.
@@ -673,13 +705,7 @@ void Roster::act(unsigned slot)
             return;
         }
         if (!player || !inv.keepEmpty) {
-            unsigned best = 0;
-            for (unsigned i=1; i<=32; ++i) {
-                if (!inv.owned[i] || i==inv.selected) continue;
-                const auto &e = map.equipment(i);
-                if ((inv.rounds(e.group) || inv.reserve[e.group]) && e.rank<map.equipment(best).rank)
-                    best = i;
-            }
+            const unsigned best=nextLoaded(slot);
             inv.selected = best;
             if (!player && !best && a.goal.kind==Destination::Actor) a.goal = {};
         }
@@ -789,7 +815,10 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
     }
     if (game.environment().glassLeft()) hitGlass(eye,p,rule.power,slot,rule.kind);
     if (hand) ++actions.leftShots;
-    if (gear.capacity==-1) state.needsCycle=true;
+    if (throwRecovery(gear.primary)) {
+        state.change[hand]={WeaponChange::Stow};
+        ++actions.stows;
+    } else if (gear.capacity==-1) state.needsCycle=true;
     if (!ActionRule::thrown(rule.kind) && !ActionRule::attached(rule.kind)) state.flashes|=1u<<hand;
     const auto &view=map.viewModel(choice);
     if (view.flashPart && gear.primary!=4) {
