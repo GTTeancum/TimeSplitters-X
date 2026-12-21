@@ -138,10 +138,19 @@ struct HandRecoil {
         displacement.y+=velocity.y;
         displacement.z+=velocity.z;
     }
-    void fillDrum(unsigned rounds) {
+    constexpr void fillDrum(unsigned rounds) {
         drum=rounds ? 1u<<2 : 0;
         for (unsigned i=1;i<rounds && i<8;++i) drum|=1u<<(10-i);
         spin=spinSpeed=0;
+    }
+    // resetPlayerGunReload clears the firing mechanism independently
+    // of the trigger cooldown and the live recoil impulse.
+    constexpr void resetReload(int weapon,unsigned rounds) {
+        lever[0]=lever[1]=0;
+        shotAge=-1;
+        spent=0;
+        pumpPending=false;
+        if (weapon==11 || weapon==13) fillDrum(rounds);
     }
     float spin=0, spinSpeed=0, lever[2]{};
     unsigned stage=0, spent=0;
@@ -174,6 +183,13 @@ struct ReloadMotion {
     // boundaries of the break-action sequence without frame-rate rounding.
     unsigned elapsed=0, duration=0;
     float drop=0, pitch=0, roll=0;
+    // Test the upcoming transition. The ordinary reload resets at
+    // the bottom of the stroke. The break action resets at both stops.
+    constexpr bool resetsMechanism(int weapon) const {
+        if (!duration) return false;
+        if (weapon!=24) return elapsed+20==duration/2;
+        return (elapsed<117 && elapsed+20>=117) || (elapsed<312 && elapsed+20>=312);
+    }
     bool advance(int weapon);
 };
 // gunUpdate states 2/3 (lower and exchange) and 5/6 (draw and raise).
@@ -297,6 +313,7 @@ struct ActionStats {
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
     unsigned cycles, breakActions, completedReloads, leftShots, leftReloads;
+    unsigned mechanismResets[2], leverReturns;
     unsigned candidates, samples, reused, parts, triangles, contacts, reactions;
     unsigned contactBlocks, contactPoints;
     unsigned bursts, rebounds, pulses, affected, obstructed;

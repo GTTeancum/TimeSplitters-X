@@ -2507,3 +2507,21 @@ offline model checked 2,989 last-seat cases and the staged catalogue
 covered all 18 arenas. Pending in play are simultaneous team browsing
 (the native code treats browsing as undecided), cancellation, profile
 persistence, spawns and objective behavior. No runtime measurements.
+
+## Build 147 - Reload mechanisms
+
+The original resetPlayerGunReload at 0x291070 clears both lever angles,
+the spent count, shot timer and ejection state. The previous native path
+only refilled the drum and unloaded spent revolver cases. Both levers on
+weapon 22 have a return multiplier of 1 for both triggers. They can stay
+open through the next shot without an explicit reset.
+
+Each hand now resets independently after spent case ejection at the
+transition in gunUpdate at 0x293404, or both break-action transitions
+at 0x293628 and 0x293724. Existing recoil and trigger cooldown are
+preserved. The reload log counts per-hand resets and lever returns.
+
+Manual XBE compiler assertions cover timing, hand isolation and partial
+drums. Offline checks compared transition thresholds against the supplied
+data. Verify lever motion over multiple shots, pump ejection, reloads,
+rumble and recoil in play. No runtime test or confirmed flash diagnosis.

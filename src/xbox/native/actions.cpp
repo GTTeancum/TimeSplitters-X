@@ -43,6 +43,37 @@ static_assert([] {
            pressRefill(true,30,30,9,10,10) && !pressRefill(true,30,30,10,10,10);
 }());
 
+static_assert([] {
+    for (int id=0;id<=25;++id) {
+        ReloadMotion motion{};
+        if (motion.resetsMechanism(id)) return false;
+        motion.duration=id==24 ? 1380 : id==8 ? 800 : 840;
+        for (;motion.elapsed<motion.duration;motion.elapsed+=20) {
+            const unsigned tick=motion.elapsed/20+1;
+            const bool reset=id==24 ? tick==6 || tick==16 : tick==(id==8 ? 20u : 21u);
+            if (motion.resetsMechanism(id)!=reset) return false;
+        }
+        HandRecoil hands[2]{};
+        for (auto &r:hands) {
+            r.lever[0]=r.lever[1]=90;
+            r.shotAge=34;
+            r.spent=5;
+            r.pumpPending=true;
+            r.pitch=-3;
+            r.spinSpeed=7;
+        }
+        hands[1].resetReload(id,3);
+        const auto &r=hands[1];
+        if (r.lever[0] || r.lever[1] || r.shotAge!=-1 || r.guarded(60) ||
+            r.spent || r.pumpPending || r.pitch!=-3 || hands[0].spent!=5 ||
+            hands[0].lever[0]!=90 || hands[0].shotAge!=34) return false;
+        if (id==11 || id==13) {
+            if (r.spinSpeed || r.drum!=(4|512|256)) return false;
+        } else if (r.spinSpeed!=7 || r.drum) return false;
+    }
+    return true;
+}());
+
 // A delayed shot changes translation immediately. Its lift is first
 // read on the following tick. Recovery cannot mutate a sampled pose.
 static_assert([] {
@@ -510,12 +541,13 @@ bool Roster::changeWeapon(unsigned slot,unsigned side,unsigned target)
     const int weapon=map.equipment(current).primary;
     if (motion.duration) {
         if (weapon==24 && motion.elapsed==300) releaseShells(slot,side);
-        if (weapon==11 && motion.elapsed==400)
-            state.recoil[side].fillDrum(inv.loaded[map.equipment(current).group]);
-        if (weapon==23 && motion.elapsed==400) {
+        if (motion.resetsMechanism(weapon)) {
             auto &r=state.recoil[side];
-            for (unsigned n=0;n<r.spent;++n) ejectCase(slot,side,true);
-            r.spent=0;
+            if (weapon==23)
+                for (unsigned n=0;n<r.spent;++n) ejectCase(slot,side,true);
+            ++actions.mechanismResets[side];
+            actions.leverReturns+=r.lever[0]!=0 || r.lever[1]!=0;
+            r.resetReload(weapon,side ? inv.leftRounds : inv.loaded[map.equipment(current).group]);
         }
         if (!motion.advance(weapon)) ++actions.completedReloads;
         else if (weapon==24 && motion.elapsed==1180) foreground.inserted+=2;
