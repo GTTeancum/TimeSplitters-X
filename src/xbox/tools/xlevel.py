@@ -96,7 +96,7 @@ def weapon_pivots(archive):
         f.seek(offset)
         for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size)):
             name = raw.partition(b"\0")[0]
-            if not name.startswith(b"ob/gun"):
+            if not name.startswith((b"ob/gun", b"ob/chrgun")):
                 continue
             if flags:
                 raise ValueError("Compressed weapon model")
@@ -111,6 +111,24 @@ def weapon_pivots(archive):
             pivots[name] = [struct.unpack_from("<3f", data, table+12*i)
                             for i in range(data[base+7])]
     return pivots
+
+
+def carried_origins(image, target):
+    # playerFireShots uses marker zero on the held model for other cameras.
+    with (target / "barrels.xbr").open("xb") as out:
+        out.write(b"XBR1")
+        for choice in range(33):
+            right, = image.read("h", 0x3690f8+8*choice+4)
+            point = (0., 0., 0.)
+            if right >= 0:
+                base = 0x366218+400*right
+                model, = image.read("I", base+4)
+                points = image.pivots[image.model(model)[2]]
+                if any(2 <= image.read("I", base+off)[0] <= 7 for off in (52, 188)):
+                    if len(points) != 1 or not all(-2 <= v <= 2 for v in points[0]):
+                        raise ValueError("Invalid carried barrel marker")
+                    point = points[0]
+            out.write(struct.pack("<3f", *point))
 
 
 def pickup_catalog(image, number):
@@ -908,6 +926,7 @@ def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
+    carried_origins(image, target)
     hud_fonts(image, target / "hud.xhf")
     damage_voices(image, target)
     # The front-end scene has its own music entry and twenty overlapping

@@ -427,6 +427,12 @@ def check_install(stage):
         for name, in struct.iter_unpack("<48s", play[72:168]):
             if (name.rstrip(b"\0"), 0) not in entries:
                 raise ValueError("Missing Virtual armour mesh")
+        barrels = (levels / "barrels.xbr").read_bytes()
+        if len(barrels) != 400 or barrels[:4] != b"XBR1":
+            raise ValueError("Invalid carried barrel catalog")
+        for xyz in struct.iter_unpack("<3f", barrels[4:]):
+            if not all(-2 <= v <= 2 for v in xyz):
+                raise ValueError("Invalid carried barrel position")
         heads = (levels / "heads.xhd").read_bytes()
         if len(heads) != 4164 or heads[:4] != b"XHD1":
             raise ValueError("Invalid detachable head catalog")
@@ -844,7 +850,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-143-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"TSX-NATIVE-144-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

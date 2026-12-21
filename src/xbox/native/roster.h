@@ -268,6 +268,7 @@ struct Flight {
     // One-based local hand. Consumed by the first advanceFlight in the
     // same tick, before the next round of weapon updates can reuse its hit.
     uint8_t blockedHand=0;
+    Point observerOffset{};
     Point axis{};
     float angle=0, spin=0;
     Point rotation{}, angularVelocity{};
@@ -507,6 +508,7 @@ class Roster {
     void ejectCase(unsigned slot,unsigned hand,bool unloading=false);
     void advanceCase(SpentCase &piece);
     void tickCases();
+    Point carriedBarrel[33]{};
     std::unique_ptr<Flight[]> flights;
     struct FlightPose { RigidPose pose; Clip windows[4]; };
     std::unique_ptr<FlightPose[]> flightPoses;
@@ -560,7 +562,7 @@ class Roster {
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false);
     void crossGlass(unsigned slot,const SlidePath &path);
     void discharge(unsigned slot,unsigned hand,Point direction,const Point *target);
-    void emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand=0);
+    void emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand=0);
     void scoreRound();
     void rankRound();
     void fall(unsigned victim, const Hit &hit);

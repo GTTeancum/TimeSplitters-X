@@ -89,7 +89,7 @@ private:
     std::unique_ptr<Geometry::Streak[]> segments;
     ConstantPacket particleCode{},pulseCode{},worldCode{},lineCode{};
     struct StreakView {
-        struct Entry { uint8_t style,index; } entries[flightLimit];
+        struct Entry { uint8_t style,index; bool personal; } entries[flightLimit];
         unsigned count,pulseCount,runs;
     };
     std::unique_ptr<StreakView[]> streaks;
@@ -115,7 +115,7 @@ public:
         unsigned uniqueSprites, sharedSpans, peakSpans, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
         unsigned pulseRuns, pulseCopies, peakPulses, pulseCulled, pulsePackets;
-        unsigned linePackets, lineCopies, lineCulled, streakWords;
+        unsigned linePackets, lineCopies, lineCulled, streakWords, personalShots, carriedShots;
         unsigned embers, impacts, impactSprites, impactViews;
         unsigned planetGroups,planetSprites,planetViews;
         unsigned returnGroups,returnViews;

@@ -2445,3 +2445,27 @@ models and stat 23 targets of 50, 30 and 40. Verify timing, damage,
 unarmed hits, scoring, menu text fit and save/reload with actual play.
 The native separation still depends on joint and room availability.
 No emulator or hardware run.
+
+## Build 144 split-screen tracer origins
+
+playerFireShots at 0x28e91c uses marker zero on the carried model.
+gunFire at 0x29096c and 0x290a6c separates the firing player's view
+from the other cameras for tracers and energy pulses. The native port
+previously showed the camera gun origin in every view.
+
+Install levels/barrels.xbr with the XBE. The installer converts the
+carried markers to a 400-byte table. Sample the firing hand's socket
+once per release, sharing it across pellets. Advance the visual offset
+with the projectile. Cull each lane using its own start and end, and
+share the observer packet between cameras. Collision, aiming and timing
+remain on the existing simulation ray. Bot visuals also use the socket,
+while bot collision still starts from the existing eye-height estimate.
+The lineStream diagnostic counts personal and carried draws.
+
+The manual XBE compiled. Offline validation compared all 25 applicable
+choices to the object archive, checked the other eight entries were zero,
+and modeled 128 shooter, player count and visibility combinations.
+Check visual alignment in both hands, occlusion at walls, weapon swaps,
+paused frames, pose residency and four-player frame intervals in play.
+The marker change does not establish the cause of a persistent flash.
+No hardware or emulator run.

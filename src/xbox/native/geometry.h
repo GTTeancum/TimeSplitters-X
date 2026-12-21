@@ -111,9 +111,9 @@ struct Geometry {
     static bool radarBatch(Commands &out,const BillboardBatch &batch,unsigned count);
     struct Streak {
         static constexpr unsigned samples=20;
-        Float4 rows[2+samples];
+        Float4 rows[2+samples],personal;
         ConstantPacket packet;
-        bool submit(Commands &out,bool line,unsigned &wordsWritten);
+        bool submit(Commands &out,bool line,unsigned &wordsWritten,bool owner);
     };
     static bool gunSparks(Commands &out,const Float4 *rows,unsigned count,bool load);
     static bool beginStreaks(Commands &out,const View &view,float zoom);

@@ -525,9 +525,16 @@ void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigne
         const bool line=f.kind<=4;
         const unsigned style=line ? 0 : f.kind-4;
         const auto step=_mm_set1_ps(line ? 1.1f : (Geometry::Streak::samples-1)*.05f);
+        const unsigned owner=f.source<viewCount ? 1u<<f.source : 0;
+        const Point carried{f.origin.x+f.observerOffset.x,f.origin.y+f.observerOffset.y,
+                            f.origin.z+f.observerOffset.z};
+        const auto ownerLane=_mm_cmpeq_ps(_mm_setr_ps(1,2,4,8),_mm_set1_ps(float(owner)));
         __m128 first[4],last[4];
         for (unsigned axis=0;axis<4;++axis) {
-            first[axis]=_mm_add_ps(project(f.origin,axis),m[3][axis]);
+            auto start=project(carried,axis);
+            if (owner && viewCount>1)
+                start=_mm_or_ps(_mm_and_ps(ownerLane,project(f.origin,axis)),_mm_andnot_ps(ownerLane,start));
+            first[axis]=_mm_add_ps(start,m[3][axis]);
             last[axis]=_mm_add_ps(first[axis],_mm_mul_ps(project(f.velocity,axis),step));
         }
         // Lines require both endpoints in the enlarged window. Pulses
@@ -552,8 +559,10 @@ void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigne
             continue;
         }
         auto &segment=segments[i];
-        segment.packet={0,0,0,bool(mask&(mask-1))};
-        segment.rows[0]={f.origin.x,f.origin.y,f.origin.z,1};
+        const unsigned observers=mask&~owner;
+        segment.packet={0,0,0,bool(observers&(observers-1))};
+        segment.personal={f.origin.x,f.origin.y,f.origin.z,1};
+        segment.rows[0]={carried.x,carried.y,carried.z,1};
         segment.rows[1]={f.velocity.x,f.velocity.y,f.velocity.z,0};
         if (!line) for (unsigned j=0;j<Geometry::Streak::samples;++j) {
             uint32_t seed=tick*1664525u+i*1013904223u+j*2654435761u;
@@ -565,7 +574,8 @@ void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigne
             auto &list=streaks[__builtin_ctz(mask)];
             if (!list.count || bool(list.entries[list.count-1].style)!=bool(style))
                 ++list.runs;
-            list.entries[list.count++]={uint8_t(style),uint8_t(i)};
+            const bool personal=(mask&-mask)==owner;
+            list.entries[list.count++]={uint8_t(style),uint8_t(i),personal};
             if (!line) ++list.pulseCount;
         }
     }
@@ -647,7 +657,7 @@ bool Effects::drawRun(Commands &out,const Camera &camera,unsigned slot,unsigned 
     ResidentState state{};
     unsigned previousStyle=4;
     for (;cursor<list.count;++cursor) {
-        const auto [style,index]=list.entries[cursor];
+        const auto [style,index,personal]=list.entries[cursor];
         if (bool(style)!=pulse) break;
         if (style!=previousStyle) {
             if (!out.reserve(ResidentState::maxWords) ||
@@ -658,17 +668,19 @@ bool Effects::drawRun(Commands &out,const Camera &camera,unsigned slot,unsigned 
             previousStyle=style;
         }
         auto &segment=segments[index];
-        const auto previous=segment.packet;
-        if (!segment.submit(out,!style,stats.streakWords)) return false;
+        const auto previous=personal ? ConstantPacket{} : segment.packet;
+        if (!segment.submit(out,!style,stats.streakWords,personal)) return false;
+        if (personal) ++stats.personalShots;
+        else ++stats.carriedShots;
         const bool replay=previous.call && previous.generation==out.generation;
         if (style) {
             if (replay) ++stats.pulseCopies;
-            else if (segment.packet.call) ++stats.pulsePackets;
+            else if (!personal && segment.packet.call) ++stats.pulsePackets;
             ++stats.pulseRuns;
             stats.pulseQuads+=Geometry::Streak::samples;
         } else {
             if (replay) ++stats.lineCopies;
-            else if (segment.packet.call) ++stats.linePackets;
+            else if (!personal && segment.packet.call) ++stats.linePackets;
             ++stats.streakQuads;
         }
         ++stats.streakBatches;

@@ -302,19 +302,26 @@ bool Geometry::restoreWorld(Commands &out,ConstantPacket &packet)
     return sharedCommands(out,&packet,size,[&] { uploadWorld<restoreSlots>(out); });
 }
 
-bool Geometry::Streak::submit(Commands &out,bool line,unsigned &wordsWritten)
+bool Geometry::Streak::submit(Commands &out,bool line,unsigned &wordsWritten,bool owner)
 {
     const unsigned n=line ? 2 : 2+samples;
     const unsigned size=BillboardBatch::rowWords(n)+6;
     if (!out.reserve(size+3)) return false;
     auto *start=out.cursor;
-    if (!sharedCommands(out,&packet,size,[&] {
+    // Keep the spectator command packet intact even when its owner
+    // draws between two observers. Only the origin constant differs.
+    ConstantPacket local{};
+    const auto carried=rows[0];
+    if (owner) rows[0]=personal;
+    const bool ok=sharedCommands(out,owner ? &local : &packet,size,[&] {
         for (unsigned i=0;i<n;i+=8)
             constants(out,35+i,rows+i,n-i<8 ? n-i : 8);
         set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_QUADS);
         set(out,0x40000000u|NV097_DRAW_ARRAYS,((line ? 1 : samples)*4-1)<<24);
         set(out,NV097_SET_BEGIN_END,NV097_SET_BEGIN_END_OP_END);
-    })) return false;
+    });
+    if (owner) rows[0]=carried;
+    if (!ok) return false;
     wordsWritten+=unsigned(out.cursor-start);
     return true;
 }

@@ -147,7 +147,7 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 }
 }
 
-void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand)
+void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool assisted,unsigned blockedHand)
 {
     actors[slot].quietTicks=0;
     if (rules.mode==7 && slot<local) noise[slot]={{},time.level,0};
@@ -170,6 +170,25 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         direction=add(add(direction,side,-m.reticleX*plane.x),up,-m.reticleY*plane.y);
         if (m.aiming) ++actions.manualSightShots;
     }
+    // gunFire gives the shooter a camera-space tracer and all other
+    // views a second tracer from the carried weapon. Sample once per
+    // release, before the pellet loop. Collision stays on the original ray.
+    Point observerOffset{};
+    if (rule.kind>=2 && rule.kind<=7 && (!view || local>1)) {
+        const auto &actor=actors[slot];
+        const auto choice=view ? actor.action.weapon(hand) : actor.action.selected;
+        const auto *joints=contactPose(slot);
+        if (joints) {
+            const auto joint=actor.contactMesh->rig()[hand ? 6 : 10].output;
+            Matrix carried{};
+            carriedTransform(carried,joints[joint].world,hand!=0,false);
+            const auto &r=carried.rows;
+            const auto p=carriedBarrel[choice];
+            observerOffset=minus({r[3].x+p.x*r[0].x+p.y*r[1].x+p.z*r[2].x,
+                                  r[3].y+p.x*r[0].y+p.y*r[1].y+p.z*r[2].y,
+                                  r[3].z+p.x*r[0].z+p.y*r[1].z+p.z*r[2].z},origin);
+        }
+    }
     const bool tnt=view && ActionRule::timedThrow(rule.kind);
     // Primary releases inside the hand update, before the common age
     // increment. Alternate fires immediately with the age reset to zero.
@@ -183,6 +202,7 @@ void Roster::emit(unsigned slot, Point origin, Point direction, const ActionRule
         auto &flight=flights[flying++];
         flight = {origin,add({},v,rule.speed),slot,rule.kind,0,rule.power};
         flight.blockedHand=uint8_t(blockedHand);
+        flight.observerOffset=observerOffset;
         if (tnt) {
             flight.elapsedSeconds=fuseAge;
             if (expired) flight.velocity={};
@@ -907,7 +927,7 @@ void Roster::act(unsigned slot)
     state.hand = (hand+1)%hands;
     if (!player) {
         state.muzzle.fire(time.level,hand,rule.kind);
-        emit(slot,p,dir,rule,alternate,false);
+        emit(slot,hand,p,dir,rule,alternate,false);
         return;
     }
     // gunPlayerFire starts the mechanism and repeat clock at trigger
@@ -1001,7 +1021,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
         r.drift=1;
     }
     if (gear.primary==22) sparkGun(slot,hand);
-    emit(slot,p,dir,rule,r.alternate,target!=nullptr,blocked ? hand+1 : 0);
+    emit(slot,hand,p,dir,rule,r.alternate,target!=nullptr,blocked ? hand+1 : 0);
     if (gear.primary==20) r.pumpPending=true;
     else if (map.cartridge(choice).model[r.alternate]) ejectCase(slot,hand);
 }

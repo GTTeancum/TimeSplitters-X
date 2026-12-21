@@ -103,6 +103,13 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         std::memcmp(h.magic,"XHD1",4) || std::fread(headTable.get(),52,80,file.get())!=80 ||
         std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
     file.reset();
+    file.reset(std::fopen("D:\\levels\\barrels.xbr","rb"));
+    if (!file || std::fread(h.magic,4,1,file.get())!=1 || std::memcmp(h.magic,"XBR1",4) ||
+        std::fread(carriedBarrel,sizeof carriedBarrel,1,file.get())!=1 ||
+        std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+    for (auto p:carriedBarrel)
+        if (!(std::abs(p.x)<=2 && std::abs(p.y)<=2 && std::abs(p.z)<=2)) return false;
+    file.reset();
     heads={};
     MatchSetup plan = setup;
     constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+4+
@@ -590,8 +597,8 @@ void Roster::report() const
         fx.movingSegments,fx.streakQuads,fx.pulseQuads,fx.streakBatches,fx.streakWords);
     if (streaks>0 && unsigned(streaks)<sizeof line) xboxLogWrite(line,unsigned(streaks));
     const int lines=std::snprintf(line,sizeof line,
-        "[TS:lineStream] packets=%u replays=%u culledSegments=%u\n",
-        fx.linePackets,fx.lineCopies,fx.lineCulled);
+        "[TS:lineStream] packets=%u replays=%u culledSegments=%u personal=%u carried=%u\n",
+        fx.linePackets,fx.lineCopies,fx.lineCulled,fx.personalShots,fx.carriedShots);
     if (lines>0 && unsigned(lines)<sizeof line) xboxLogWrite(line,unsigned(lines));
     const int pulses=std::snprintf(line,sizeof line,
         "[TS:pulseStream] packets=%u replays=%u draws=%u peakSegmentsPerView=%u culledSegments=%u\n",
