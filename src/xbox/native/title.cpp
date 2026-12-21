@@ -132,10 +132,10 @@ struct Arcade {
         const unsigned shift=(mode==2 ? 8 : 16)+(bot ? 4 : 0);
         return ((arena().modes>>shift)&15)<<1;
     }
-    unsigned moveTeam(unsigned team,bool left) const {
+    static constexpr unsigned moveTeam(unsigned team,bool left,unsigned choices) {
         for (unsigned i=0;i<4;++i) {
             team=1+((team+(left ? 2 : 0))%4);
-            if (teamMask(false)&(1u<<team)) return team;
+            if (choices&(1u<<team)) return team;
         }
         return 1;
     }
@@ -877,8 +877,37 @@ static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice,F
 }
 
 struct CharacterSelection {
-    enum Stage { Character, Team, Handicap, Ready };
-    struct Seat { unsigned index=0,team=1,handicap=3; Stage stage=Character; } seat[4];
+    // chrplayer_pageTick states 2..5, jump table at 0x3a1cd0.
+    enum Stage { Character, Handicap, Team, Ready };
+    static constexpr unsigned accept=A|StartButton;
+    static constexpr unsigned back=B|BackButton|Y;
+    static constexpr bool launch(bool previouslyReady,bool allReady,unsigned hostPress) {
+        return previouslyReady && allReady && (hostPress&accept) && !(hostPress&back);
+    }
+    struct Seat {
+        unsigned index=0,team=1,handicap=3;
+        Stage stage=Character;
+        constexpr bool input(unsigned key,bool host,unsigned count,bool handicaps,unsigned teamChoices) {
+            const bool teams=teamChoices&(teamChoices-1);
+            if (key&back) {
+                if (stage==Character) return host;
+                if (stage==Ready && teams) stage=Team;
+                else if (stage!=Handicap && handicaps) stage=Handicap;
+                else stage=Character;
+            } else if (key&(Left|Right)) {
+                const bool left=key&Left;
+                if (stage==Character) index=(index+(left ? count-1 : 1))%count;
+                else if (stage==Handicap) handicap=(handicap+(left ? 6 : 1))%7;
+                else if (stage==Team) team=Arcade::moveTeam(team,left,teamChoices);
+            } else if (key&accept) {
+                if (stage==Character && handicaps) stage=Handicap;
+                else if (stage!=Ready && stage!=Team && teams) stage=Team;
+                else stage=Ready;
+            }
+            return false;
+        }
+    } seat[4];
+    unsigned teamChoices=0;
     unsigned available[64]{}, count=0;
     unsigned flashStart[4]{};
     bool flashing[4]{}, acted[4][80]{};
@@ -887,6 +916,7 @@ struct CharacterSelection {
     {
         *this=CharacterSelection{};
         teams=game.selectTeams();
+        teamChoices=teams ? game.teamMask(false) : 0;
         handicaps=game.mode<=6 && game.handicaps;
         if (game.mode==8) {
             // challengechr_pageTick displays the challenge's first cast member.
@@ -905,12 +935,22 @@ struct CharacterSelection {
         for (unsigned i=0;i<game.players && count;++i) {
             auto &s=seat[i];
             s.index=i%count;
-            s.team=game.team[i];
+            s.team=game.profiles.team(i);
             s.handicap=game.profiles.handicap(i);
-            if (teams && !(game.teamMask(false)&(1u<<s.team))) s.team=game.moveTeam(s.team,false);
+            if (teams && !(teamChoices&(1u<<s.team))) s.team=Arcade::moveTeam(s.team,false,teamChoices);
             const auto id=game.profiles.character(i);
-            for (unsigned j=0;j<count;++j)
-                if (game.cast[available[j]].id==id) s.index=j;
+            // playerprefsNew starts at character zero. Arcade scans
+            // forward by numeric ID when a saved choice is unavailable.
+            unsigned best=80;
+            for (unsigned j=0;j<count;++j) {
+                const unsigned candidate=game.cast[available[j]].id;
+                if (game.mode>=7) {
+                    if (candidate==id) s.index=j;
+                } else {
+                    const unsigned distance=(candidate+80-(id<80 ? id : 0))%80;
+                    if (distance<best) { best=distance; s.index=j; }
+                }
+            }
         }
     }
     enum Result { Choosing, Cancel, Launch };
@@ -921,46 +961,38 @@ struct CharacterSelection {
         bool flash=false;
         unsigned feedback=0;
         confirmed=true;
-        unsigned mask=0;
+        unsigned readyMask=0;
         for (unsigned i=0;i<game.players;++i) {
             auto &s=seat[i];
             const auto k=keys[game.ports[i]];
-            const bool wasReady=s.stage==Ready;
-            feedback|=k;
-            if (k&(B|BackButton|Y)) {
-                if (s.stage==Character) {
-                    if (game.mode!=7 || i==0) { sound.input(k); return Cancel; }
-                } else if (s.stage==Ready && handicaps) s.stage=Handicap;
-                else s.stage=s.stage!=Team && teams ? Team : Character;
-            } else if (s.stage==Character) {
-                if (k&(Left|Right)) s.index=(s.index+((k&Left) ? count-1 : 1))%count;
-                else if (k&A) s.stage=teams ? Team : handicaps ? Handicap : Ready;
-            } else if (s.stage==Team) {
-                if (k&(Left|Right)) s.team=game.moveTeam(s.team,k&Left);
-                else if (k&A) s.stage=handicaps ? Handicap : Ready;
-            } else if (s.stage==Handicap) {
-                if (k&(Left|Right)) s.handicap=(s.handicap+((k&Left) ? 6 : 1))%7;
-                else if (k&A) s.stage=Ready;
+            const auto before=s.stage;
+            if (s.input(k,i==0,count,handicaps,teamChoices)) {
+                sound.play(142);
+                return Cancel;
             }
-            if (wasReady!=(s.stage==Ready)) {
+            if (before!=s.stage) feedback|=(k&back) ? Y : Right;
+            else if (before!=Ready) feedback|=k&(Left|Right);
+            if ((before==Character)!=(s.stage==Character)) {
                 flash=true;
                 flashing[i]=true;
                 flashStart[i]=menu.ticks;
                 const auto id=game.cast[available[s.index]].id;
-                if (wasReady) sound.acting(i,0);
+                if (s.stage==Character) sound.acting(i,0);
                 else if (menu.previews && !acted[i][id]) {
                     sound.acting(i,menu.previews->voice(id));
                     acted[i][id]=true;
                 }
             }
             confirmed&=s.stage==Ready;
-            mask|=1u<<s.team;
+            if (s.stage==Ready) readyMask|=1u<<i;
+            if (before!=s.stage) {
+                char line[128];
+                const int n=std::snprintf(line,sizeof line,
+                    "[TS:select] seat=%u stage=%u char=%u team=%u handicap=%u\n",
+                    i+1,unsigned(s.stage)+2,game.cast[available[s.index]].id,s.team,s.handicap);
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+            }
         }
-        // Include the bots assigned by play() in the opposing-team check.
-        if (teams) for (unsigned j=1;j<=4;++j)
-            if (game.botCount(game.story.bots(),j)) mask|=1u<<j;
-        const bool opponents=!teams || (mask&(mask-1));
-        confirmed&=opponents;
         menu.seats=game.players;
         for (unsigned i=0;i<game.players;++i) {
             auto &p=menu.panels[i];
@@ -972,7 +1004,7 @@ struct CharacterSelection {
             menu.flash[i]=!flashing[i] ? 0 : t<.5f ? 2*t : 2-2*t;
             const auto &c=game.cast[available[s.index]];
             menu.character[i]=c.id;
-            menu.ready[i]=s.stage==Ready;
+            menu.ready[i]=s.stage!=Character;
             p={};
             p.key=-1;
             p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : s.stage==Handicap ? 4 : -1;
@@ -992,12 +1024,17 @@ struct CharacterSelection {
             if (game.mode==8) std::snprintf(p.lines[2],40,"%s",game.scenario.title);
             if (s.stage==Character && count>1) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
             else if (s.stage==Ready) std::snprintf(p.lines[3],40,"%s",
-                !opponents ? "Need opposing teams" : confirmed ? "Ready" : "Waiting for players");
-            std::snprintf(p.lines[5],40,"%s",game.mode==7 && i && s.stage==Character ? "A Select" :
-                s.stage!=Ready ? "A Select    Y Back" :
-                confirmed && !i ? "A Start Game    Y Back" : "Y Back");
+                confirmed ? "Ready" : "Awaiting other players");
+            std::snprintf(p.lines[5],40,"%s",i && s.stage==Character ? "A / Start Select" :
+                s.stage!=Ready ? "A / Start Select    Y Back" :
+                confirmed && !i ? "A / Start Game    Y Back" : "Y Back");
         }
-        if (canStart && confirmed && (keys[game.ports[0]]&A)) {
+        if (launch(canStart,confirmed,keys[game.ports[0]])) {
+            char line[96];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:select] launch mode=%u ready=%x start=%u\n",game.mode,readyMask,
+                unsigned(bool(keys[game.ports[0]]&StartButton)));
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             sound.play(143,true);
             if (game.mode==8) return Launch;
             for (unsigned i=0;i<game.players;++i) {
@@ -1005,7 +1042,8 @@ struct CharacterSelection {
                 if (teams) game.team[i]=seat[i].team;
                 game.handicap[i]=seat[i].handicap;
             }
-            if (!game.profiles.rememberCharacters(game.character,game.handicap,game.players))
+            if (!game.profiles.rememberCharacters(game.character,game.handicap,
+                    (teamChoices&(teamChoices-1)) ? game.team : nullptr,game.players))
                 logStage("character preferences unsaved");
             return Launch;
         }
@@ -1014,6 +1052,49 @@ struct CharacterSelection {
         return Choosing;
     }
 };
+
+static_assert([] {
+    using C=CharacterSelection;
+    for (unsigned i=0;i<4;++i) {
+        const bool prior=i&1, now=i&2;
+        if (C::launch(prior,now,A)!=(prior && now) ||
+            C::launch(prior,now,StartButton)!=(prior && now) ||
+            C::launch(prior,now,Y|StartButton) || C::launch(prior,now,0)) return false;
+    }
+    for (unsigned flags=0;flags<4;++flags) {
+        C::Seat seat;
+        const bool handicap=flags&1, teams=flags&2;
+        auto step=[&](unsigned key) { return seat.input(key,false,3,handicap,teams ? 10 : 2); };
+        if (step(Y) || seat.stage!=C::Character) return false;
+        step(Left);
+        if (seat.index!=2) return false;
+        step(StartButton);
+        if (handicap) {
+            if (seat.stage!=C::Handicap) return false;
+            step(Right);
+            if (seat.handicap!=4) return false;
+            step(A);
+        }
+        if (teams) {
+            if (seat.stage!=C::Team) return false;
+            step(Right);
+            if (seat.team!=3) return false;
+            step(StartButton);
+        }
+        if (seat.stage!=C::Ready) return false;
+        step(Y);
+        if (teams) {
+            if (seat.stage!=C::Team) return false;
+            step(B);
+        }
+        if (handicap) {
+            if (seat.stage!=C::Handicap) return false;
+            step(BackButton);
+        }
+        if (seat.stage!=C::Character || !seat.input(Y,true,3,handicap,0)) return false;
+    }
+    return true;
+}());
 
 // Item IDs follow the six selectable records at 0x354ff0.
 static constexpr unsigned stepGameType(unsigned row,bool up,bool challenge,bool credits)
@@ -2894,9 +2975,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-108-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-109-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-108-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-109-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

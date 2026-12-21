@@ -1735,3 +1735,31 @@ measures 199 units and is scaled to fit the selected column. Panel
 shading, arrows, skill bars and Xbox button hints are adaptations.
 Visuals, cue playback, controller navigation, actual rosters and save
 persistence after reboot still need integrated verification.
+
+## Build 109 character selection and sign-on teams
+
+The state table at 0x3a1cd0 and chrplayer_pageTick select character,
+optional handicap, optional team and ready in that order. The native
+page had the last two choices reversed. A or Start now confirms in
+Arcade, Story and Challenge. A single legal team skips the team page.
+The flash, motion and acting cue begin on character confirmation.
+Back reverses each player's own choices. Only player one can leave
+from the character stage. Launch requires a fresh host confirmation
+after everyone is ready. An additional same-team veto in the port
+was absent from the original ready loop at 0x237d4c and was removed.
+Arcade Options still checks roster size and Escort roles.
+
+Arcade now uses the numeric character fallback at 0x237fa8 and the
+initial character and team from playerprefsNew. Team choices follow
+the sign-on across seats. Fixed teams do not overwrite preferences.
+TSNC adds sixteen team bytes before the checksum. The reader verifies
+TSNB before migration and retains its existing co-op eligibility bits.
+Older banks default to red. Deletion resets the team and restores it
+if storage fails. Preferences are persisted on match confirmation.
+
+The manual XBE compiled. Static assertions cover forward and reverse
+navigation, restricted teams, non-host Back and the launch gate.
+Offline checks matched eight input masks and modeled a TSNB migration.
+The [TS:select] records trace each stage and final ready mask. Actual
+save migration, animation and voice timing, controller behavior and
+match transitions remain unverified. No console or emulator ran.

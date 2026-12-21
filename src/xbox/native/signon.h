@@ -54,7 +54,7 @@ public:
     bool flushControls() { return !dirty || save(); }
 private:
     struct Bank {
-        uint32_t format=0x424e5354, generation=0;
+        uint32_t format=0x434e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
@@ -65,6 +65,8 @@ private:
         char names[16][31]{};
         uint32_t coop[16][9][3]{};
         uint32_t legacyCoop=0;
+        // TSNC appends the preferred team without changing the TSNB prefix.
+        uint8_t teams[16]{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -109,7 +111,8 @@ public:
     bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty);
     Lifetime totals(unsigned player,unsigned category) const;
     unsigned handicap(unsigned player) const;
-    bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count);
+    unsigned team(unsigned player) const;
+    bool rememberCharacters(const unsigned *choices,const unsigned *handicaps,const unsigned *teams,unsigned count);
     void load(bool mounted);
     void reset();
     bool tick(const unsigned *keys,const unsigned *ports,unsigned count,bool &cancel,const Menu &menu,unsigned &cue);

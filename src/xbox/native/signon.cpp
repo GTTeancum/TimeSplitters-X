@@ -131,12 +131,19 @@ bool SignOn::readBank()
                       sizeof(Lifetime)==524 && offsetof(Bank,handicaps)==25864 &&
                       offsetof(Bank,solo)==25880 && offsetof(Bank,challenges)==27608 &&
                       offsetof(Bank,names)==31064 && offsetof(Bank,coop)==31560 &&
-                      offsetof(Bank,legacyCoop)==33288 && sizeof(Bank)==33296);
+                      offsetof(Bank,legacyCoop)==33288 && offsetof(Bank,teams)==33292 && sizeof(Bank)==33312);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (exact && size==offsetof(Bank,teams)+4 && b.format==0x424e5354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,b.teams,4);
+            valid=checksum==checksumOf(&b,offsetof(Bank,teams));
+            std::memset(b.teams,1,sizeof b.teams);
+            b.format=bank.format;
+        }
         if (exact && size==offsetof(Bank,coop)+4 && b.format==0x414e5354) {
             valid=b.coop[0][0][0]==checksumOf(&b,offsetof(Bank,coop));
             b.coop[0][0][0]=0;
@@ -210,6 +217,7 @@ bool SignOn::readBank()
             b.checksum=b.digest();
         }
         if (b.legacyCoop&~0xffffu) valid=false;
+        for (auto t:b.teams) if (t<1 || t>4) valid=false;
         for (auto h:b.handicaps) if (h>6) valid=false;
         for (const auto &p:b.entries) if (!p.valid()) valid=false;
         if (!valid) continue;
@@ -217,7 +225,7 @@ bool SignOn::readBank()
             auto &name=b.names[i];
             const auto &prefix=b.entries[i].base.name;
             if (size<=offsetof(Bank,names)+4) std::memcpy(name,prefix,sizeof prefix);
-            if (size!=sizeof b && prefix[0]) b.legacyCoop|=1u<<i;
+            if (size<=offsetof(Bank,coop)+4 && prefix[0]) b.legacyCoop|=1u<<i;
             if (name[30] || std::strncmp(name,prefix,15)) valid=false;
             for (char c:name) if (c && !validCharacter(c)) valid=false;
         }
@@ -352,6 +360,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             const unsigned id=s.index;
             const auto profile=bank.entries[id];
             const auto handicap=bank.handicaps[id];
+            const auto team=bank.teams[id];
             const auto legacy=bank.legacyCoop;
             const bool wasDirty=dirty;
             char name[31];
@@ -360,6 +369,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             records.exchange(bank,id);
             bank.entries[id]=Profile{};
             bank.handicaps[id]=3;
+            bank.teams[id]=1;
             bank.legacyCoop&=~(1u<<id);
             std::memset(bank.names[id],0,sizeof name);
             if (save()) {
@@ -370,6 +380,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
                 records.exchange(bank,id);
                 bank.entries[id]=profile;
                 bank.handicaps[id]=handicap;
+                bank.teams[id]=team;
                 bank.legacyCoop=legacy;
                 std::memcpy(bank.names[id],name,sizeof name);
                 dirty=wasDirty;
@@ -565,11 +576,23 @@ unsigned SignOn::handicap(unsigned player) const
     return s.page==Ready ? bank.handicaps[s.index] : 3;
 }
 
-bool SignOn::rememberCharacters(const unsigned *choices,const unsigned *handicaps,unsigned count)
+unsigned SignOn::team(unsigned player) const
+{
+    const auto &s=seat[player];
+    return s.page==Ready ? bank.teams[s.index] : 1;
+}
+
+bool SignOn::rememberCharacters(const unsigned *choices,const unsigned *handicaps,const unsigned *teams,unsigned count)
 {
     for (unsigned i=0;i<count;++i) {
         const auto &s=seat[i];
         if (s.page!=Ready || choices[i]>=80 || handicaps[i]>6) return false;
+        if (teams && (teams[i]<1 || teams[i]>4)) return false;
+    }
+    for (unsigned i=0;i<count;++i) {
+        const auto &s=seat[i];
+        auto &t=bank.teams[s.index];
+        if (teams && t!=teams[i]) { t=uint8_t(teams[i]); dirty=true; }
         auto &h=bank.handicaps[s.index];
         if (h!=handicaps[i]) { h=uint8_t(handicaps[i]); dirty=true; }
         auto &id=bank.entries[s.index].character;
