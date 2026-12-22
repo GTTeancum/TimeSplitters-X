@@ -122,7 +122,18 @@ unsigned SignOn::soloBest(unsigned mission,unsigned difficulty) const
     return bank.solo[s.index][mission][difficulty];
 }
 
-bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty)
+constexpr LevelVisits tiedLevels{{0,1,2},{0,1,0,2}};
+static_assert(tiedLevels.favourite(0)==1 && tiedLevels.favourite(1)==2 &&
+              tiedLevels.favourite(2)==3 && tiedLevels.favourite(3)==30 &&
+              LevelVisits{}.favourite(0)==30);
+
+unsigned SignOn::favouriteLevel(unsigned player,unsigned category) const
+{
+    if (player>=4 || seat[player].page!=Ready || seat[player].index>=16) return 30;
+    return bank.visits[seat[player].index].favourite(category);
+}
+
+bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty,unsigned level)
 {
     const auto result=roster.objectives().outcome;
     const unsigned players=roster.playerCount();
@@ -163,6 +174,11 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
         if (a.settings.character<80) round.character[a.settings.character]=1;
         std::copy_n(p.held,33,round.held);
         if (category==1 && mode!=6) std::copy_n(p.earned,2,round.earned);
+        // The original 30 level slots exclude custom maps and challenges.
+        if (level<30 && category!=2) {
+            auto &visits=bank.visits[seat[i].index];
+            add(category ? visits.arcade[level] : visits.story[level],1);
+        }
         bank.history[seat[i].index][category].merge(round);
         const LifetimeCombat combat{p.heads-p.punchedOff,p.punchedOff,p.dispatched};
         bank.combat[seat[i].index][category].merge(combat);
@@ -173,11 +189,12 @@ bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned diffi
         if (bytes>0 && unsigned(bytes)<sizeof report) xboxLogWrite(report,unsigned(bytes));
     }
     // Results remain live while each player decides whether to save.
-    char line[160];
+    char line[192];
     const int n=std::snprintf(line,sizeof line,
-        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u pending=%u soloBest=%u\n",
+        "[TS:lifetime] category=%u players=%u ticks=%u generation=%u pending=%u soloBest=%u level=%u favourite=%u\n",
         category+1,players,roster.completionTick(),unsigned(bank.generation),prompts,
-        mode==7 && players==1 ? soloBest(mission,difficulty) : 0u);
+        mode==7 && players==1 ? soloBest(mission,difficulty) : 0u,
+        level,favouriteLevel(0,category+1));
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     return true;
 }

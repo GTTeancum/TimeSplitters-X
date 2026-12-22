@@ -21,6 +21,20 @@ struct LifetimeCombat {
     void merge(const LifetimeCombat &other);
 };
 
+struct LevelVisits {
+    uint32_t story[30]{}, arcade[30]{};
+    constexpr unsigned favourite(unsigned category) const {
+        unsigned level=30;
+        uint64_t most=0;
+        for (unsigned i=0;i<30;++i) {
+            uint64_t plays=category<=1 ? story[i] : 0;
+            if (!category || category==2) plays+=arcade[i];
+            if (plays>most) { most=plays; level=i; }
+        }
+        return level;
+    }
+};
+
 struct ChallengeRecord {
     uint32_t wins=0;
     int32_t best=0;
@@ -60,7 +74,7 @@ public:
     bool flushControls() { return !dirty || save(); }
 private:
     struct Bank {
-        uint32_t format=0x444e5354, generation=0;
+        uint32_t format=0x454e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
@@ -75,6 +89,7 @@ private:
         uint8_t teams[16]{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
         // TSND retains the TSNC prefix and stores one set per category.
         LifetimeCombat combat[16][3]{};
+        LevelVisits visits[16]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;
@@ -92,6 +107,7 @@ private:
     struct Snapshot {
         Lifetime history[3];
         LifetimeCombat combat[3];
+        LevelVisits visits;
         uint32_t solo[9][3],coop[9][3];
         ChallengeRecord challenges[27];
         bool staged=false;
@@ -119,7 +135,8 @@ public:
     bool challengeWin(unsigned index,int score,unsigned comparison);
     bool combine(Campaign &campaign,unsigned players) const;
     unsigned soloBest(unsigned mission,unsigned difficulty) const;
-    bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty);
+    bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty,unsigned level);
+    unsigned favouriteLevel(unsigned player,unsigned category) const;
     Lifetime totals(unsigned player,unsigned category) const;
     LifetimeCombat combatTotals(unsigned player,unsigned category) const;
     unsigned handicap(unsigned player) const;

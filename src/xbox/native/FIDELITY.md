@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 180
+## Current player path audit through build 181
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3289,3 +3289,20 @@ The manual Xbox build passed compile-time retry checks and offline checks
 against the original calls and masks. Check Cancel, confirmed exit, held A,
 retry, multiplayer readiness, individual save decisions and reloaded stats
 on hardware. Check the results pictures and sound for each mode.
+
+## Build 181 - Favourite level in View Statistics
+
+statistics_pageDrawInfo at 0x23d2b4 scans 30 slots in level number order.
+It combines Story and Arcade counts for Overall, keeps the first maximum
+and excludes Challenge. gameStatusUpdated increments per-seat counts at
+0x21cd90 and 0x21d018. Store these in the same result snapshot as combat
+statistics so accepting another seat cannot save a declined round. Custom
+maps use number 100 and do not index this table.
+
+TSNE adds 240 bytes per profile. TSND and older records have no visit
+history, so counting begins with the first new round. The manual XBE
+compiled with category and tie checks. Offline checks compared the original
+loop and modeled the previous bank prefix, all 960 counters and checksum
+coverage. Verify mixed save decisions, deletion, reload, level names and
+split-screen fit in the actual statistics menu. Older builds cannot read
+the new bank format.

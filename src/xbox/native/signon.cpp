@@ -141,12 +141,18 @@ bool SignOn::readBank()
                       offsetof(Bank,solo)==25880 && offsetof(Bank,challenges)==27608 &&
                       offsetof(Bank,names)==31064 && offsetof(Bank,coop)==31560 &&
                       offsetof(Bank,legacyCoop)==33288 && offsetof(Bank,teams)==33292 && offsetof(Bank,combat)==33308 &&
-                      sizeof(LifetimeCombat)==12 && sizeof(Bank)==33888);
+                      sizeof(LifetimeCombat)==12 && offsetof(Bank,visits)==33884 && sizeof(Bank)==37728);
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        // TSND had no per-level counts. Do not infer them from best times.
+        if (exact && size==offsetof(Bank,visits)+4 && b.format==0x444e5354) {
+            valid=b.visits[0].story[0]==checksumOf(&b,offsetof(Bank,visits));
+            b.visits[0]={};
+            b.format=bank.format;
+        }
         if (exact && size==offsetof(Bank,combat)+4 && b.format==0x434e5354) {
             valid=b.combat[0][0].shotOff==checksumOf(&b,offsetof(Bank,combat));
             b.combat[0][0]={};
@@ -259,6 +265,7 @@ void SignOn::Snapshot::exchange(Bank &b,unsigned id)
 {
     std::swap(history,b.history[id]);
     std::swap(combat,b.combat[id]);
+    std::swap(visits,b.visits[id]);
     std::swap(solo,b.solo[id]);
     std::swap(coop,b.coop[id]);
     std::swap(challenges,b.challenges[id]);
@@ -295,6 +302,7 @@ bool SignOn::stageResults(unsigned players)
         std::memcpy(p->solo,bank.solo[id],sizeof p->solo);
         std::memcpy(p->coop,bank.coop[id],sizeof p->coop);
         std::memcpy(p->challenges,bank.challenges[id],sizeof p->challenges);
+        p->visits=bank.visits[id];
         p->staged=true;
     }
     prompts=(1u<<players)-1;
@@ -340,7 +348,7 @@ bool SignOn::writeBank()
 {
     dirty=true;
     if (!writable) return false;
-    // Avoid a second 33 KiB bank on the game stack. A failed attempt
+    // Avoid a second 37 KiB bank on the game stack. A failed attempt
     // must retry the same slot with the same generation.
     const auto previous=bank.checksum;
     ++bank.generation;

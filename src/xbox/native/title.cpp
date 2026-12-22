@@ -1485,6 +1485,13 @@ struct LifetimeView {
                 if (page.category==1)
                     number(1,"TimeSplitters dispatched",game.profiles.combatTotals(i,1).dispatched);
                 else std::snprintf(lines[1],40,"TimeSplitters dispatched   N/A");
+                const unsigned level=game.profiles.favouriteLevel(i,page.category);
+                const char *name=page.category==3 ? "N/A" : "None";
+                for (const auto &mission:game.story.missions)
+                    if (mission.number==level) name=mission.name;
+                for (unsigned j=0;j<game.count;++j)
+                    if (game.maps[j].number==level) name=game.maps[j].name;
+                std::snprintf(lines[2],40,"Favourite level   %.21s",name);
                 const double miles=t.centimetres/160934.4;
                 const unsigned distance=unsigned(miles*100);
                 std::snprintf(lines[3],40,"Distance   %u.%02u miles",distance/100,distance%100);
@@ -3441,7 +3448,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             results.newBest=game.profiles.challengeWin(game.challenge,roster.challengeScore(),
                                                        game.scenario.score().compare);
         if (!results.profileFailed)
-            results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty);
+            results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty,setup.number);
         if (!game.profiles.combine(game.story,game.players)) return false;
     }
     if (game.mode==8) {
@@ -3494,9 +3501,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-180-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-181-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-180-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-181-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
