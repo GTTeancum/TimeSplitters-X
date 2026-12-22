@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 176
+## Current player path audit through build 177
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3209,3 +3209,25 @@ choices, one opaque and seven without a flash. Crop bounds were checked
 for all player layouts at 480p and 720p. Inspect both crops, moving aim,
 both hands, pause and weapon exchange in play. The draw order change
 alone cannot establish the cause of a persistent muzzle image.
+
+## Build 177 - Sign-on and character selection lifetime
+
+signon_pageTick clears the Story, Arcade and Challenge selectors after
+combining the signed-in records at 0x23fc44 through 0x23fc50. The old
+Xbox path retained the prior group's choices whenever still unlocked.
+A new sign-on now resets all three and starts Story on Easy. It checks
+saved characters against the group's unlocks and uses character zero
+when unavailable, following 0x23fc74. The signOnChoices log records
+the new indices and the seats whose saved characters were unavailable.
+
+storychr_pageTick writes the mission fallback at 0x23bb30. Both
+fxSelectCharLeft and fxSelectCharRight change the live sign-on before
+confirmation. The Xbox carousel now remembers each seat's selection
+through Back and re-entry. Disk preference writes still require match
+confirmation. Challenge keeps its assigned cast separate. Returning
+from results with the same group does not reset the three selectors.
+
+The ordinary build and offline checks passed for character zero, the
+first arena and all nine mission pairs. Verify independent browsing,
+cancel and re-entry, changing groups after a match, profile reload and
+the transition from a locked Story character back to Arcade in play.

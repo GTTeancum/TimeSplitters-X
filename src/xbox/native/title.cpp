@@ -324,6 +324,31 @@ struct Arcade {
         }
         return false;
     }
+    // signon_pageTick resets the three selectors after statsCombine.
+    // Do this only for a new group, never on the trip back from results.
+    bool beginSelections()
+    {
+        if (!cycleMap(1,count-1)) return false;
+        story.index=story.difficulty=0;
+        if (challenge && !scenario.read(0)) return false;
+        challenge=0;
+        unsigned reset=0;
+        for (unsigned i=0;i<players;++i) {
+            const unsigned saved=profiles.character(i);
+            character[i]=0;
+            for (const auto &entry:cast) if (entry.id==saved && story.playable(entry)) {
+                character[i]=saved;
+                break;
+            }
+            if (saved<80 && character[i]!=saved) reset|=1u<<i;
+        }
+        char line[144];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:signOnChoices] seats=%u arena=%u mission=%u challenge=%u resetCharacters=%x\n",
+            players,map,story.index,challenge,reset);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        return true;
+    }
     void cycleChallenge(int step)
     {
         unsigned next=challenge;
@@ -1048,7 +1073,7 @@ struct CharacterSelection {
         }
     } performance[4];
     bool teams=false, handicaps=false, confirmed=false;
-    void open(const Arcade &game)
+    void open(Arcade &game)
     {
         *this=CharacterSelection{};
         teams=game.selectTeams();
@@ -1079,9 +1104,9 @@ struct CharacterSelection {
             s.team=preferences[i]=game.profiles.team(i);
             s.handicap=game.profiles.handicap(i);
             if (teams && !(teamChoices&(1u<<s.team))) s.team=Arcade::moveTeam(s.team,false,teamChoices);
-            const auto id=game.profiles.character(i);
-            // playerprefsNew starts at character zero. Arcade scans
-            // forward by numeric ID when a saved choice is unavailable.
+            const auto id=game.character[i];
+            // After Story, Arcade scans forward from the live choice.
+            // A new sign-on already cleared locked choices to zero.
             unsigned best=80;
             for (unsigned j=0;j<count;++j) {
                 const unsigned candidate=game.cast[available[j]].id;
@@ -1092,6 +1117,7 @@ struct CharacterSelection {
                     if (distance<best) { best=distance; s.index=j; }
                 }
             }
+            if (game.mode!=8) game.character[i]=game.cast[available[s.index]].id;
         }
     }
     enum Result { Choosing, Cancel, Launch };
@@ -1109,6 +1135,9 @@ struct CharacterSelection {
             const unsigned port=game.ports[i],old=s.index;
             const auto k=slides[i].update(menu.ticks,keys[port],navigation[port].active,s,count);
             if (old!=s.index) {
+                // fxSelectCharLeft/Right update the live sign-on at the
+                // swap, even if the player backs out before confirming.
+                if (game.mode!=8) game.character[i]=game.cast[available[s.index]].id;
                 feedback|=slides[i].direction;
                 char line[96];
                 const int n=std::snprintf(line,sizeof line,
@@ -1912,14 +1941,9 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 game.logAvailability();
                 game.pending={};
                 game.enabled=0;
-                if (!game.available(game.map) || !(game.maps[game.map].modes&(game.players>2 ? 31u : 63u))) {
-                    if (!game.cycleMap(1,game.count-1)) return false;
-                    arenaRow=0;
-                }
-                if (game.story.challengeUnlocked(0) && !game.story.challengeUnlocked(game.challenge)) {
-                    if (!game.scenario.read(0)) return false;
-                    game.challenge=0;
-                }
+                if (!game.beginSelections()) return false;
+                arenaRow=0;
+                if (!title) notice="Start Game";
                 page=Type;
                 choice=1; // gametype initial item 2, Arcade
                 error=nullptr;
@@ -3445,9 +3469,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-176-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-177-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-176-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-177-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
