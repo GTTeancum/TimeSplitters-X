@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 174
+## Current player path audit through build 175
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3164,3 +3164,22 @@ disconnect mask followed by full reconnection. Verify on hardware with
 a pad swapped during loading, including a non-first port, a held trigger,
 release and explicit Start to resume. A disconnect invisible to all
 controller polls cannot be detected by this check.
+
+## Build 175 - Paired trigger timing
+
+gunTick calls gunUpdate for the right hand at 0x2948b0 and the left at
+0x2948c4. Each increments its own cooldown at 0x29239c before comparing
+the opposite timer at 0x292fb8. The port previously advanced both ages
+before deciding. A right shot could borrow one tick from the left hand.
+
+The right hand now sees the previous left age. The left hand gets its
+own chance with both ages advanced when the right has not fired. Both
+use the primary half interval even for secondary fire and dry attempts.
+The recoil log counts eligible attempts per hand and right-hand waits
+at the half-interval boundary. These counts include dry attempts.
+
+Compile-time checks cover alternating bursts for intervals 2 through
+40, ties, reloads and empty magazines. Offline inspection of all eight
+paired sets confirmed the primary intervals and one-round costs.
+Check visible kick, muzzle duration and audio against alternating shots
+in play. The reported persistent flash remains unconfirmed.

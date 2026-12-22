@@ -543,10 +543,11 @@ void Roster::report() const
         actions.mechanismResets[0],actions.mechanismResets[1],actions.leverReturns,actions.reserveClicks);
     if (reloadLength>0 && unsigned(reloadLength)<sizeof line) xboxLogWrite(line,unsigned(reloadLength));
     const int recoilLength=std::snprintf(line,sizeof line,
-        "[TS:recoil] rightKickMilli=%u leftKickMilli=%u rightLiftMilliDeg=%u leftLiftMilliDeg=%u swings=%u,%u\n",
+        "[TS:recoil] rightKickMilli=%u leftKickMilli=%u rightLiftMilliDeg=%u leftLiftMilliDeg=%u swings=%u,%u playerAttempts=%u,%u pairedWaits=%u\n",
         unsigned(foreground.peakKick[0]*1000+.5f),unsigned(foreground.peakKick[1]*1000+.5f),
         unsigned(foreground.peakLift[0]*1000+.5f),unsigned(foreground.peakLift[1]*1000+.5f),
-        foreground.swings[0],foreground.swings[1]);
+        foreground.swings[0],foreground.swings[1],
+        actions.playerAttempts[0],actions.playerAttempts[1],actions.pairedWaits);
     if (recoilLength>0 && unsigned(recoilLength)<sizeof line) xboxLogWrite(line,unsigned(recoilLength));
     const int originLength=std::snprintf(line,sizeof line,
         "[TS:origin] right=%u left=%u obstructed=%u\n",

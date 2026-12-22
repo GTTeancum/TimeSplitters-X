@@ -324,6 +324,7 @@ struct Flight {
 };
 
 struct ActionStats {
+    unsigned playerAttempts[2]{}, pairedWaits=0;
     unsigned punches=0,punchHits=0;
     unsigned pressRefills=0, idleRefills=0, manualRefills=0, heldDry=0, reserveClicks=0;
     unsigned cycleInputs=0,bagChoices=0,restrictedChoices=0;

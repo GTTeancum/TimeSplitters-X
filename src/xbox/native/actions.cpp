@@ -22,6 +22,51 @@ static_assert([] {
     return !loadMagazine(left,reserve,10) && right+left+reserve==17;
 }());
 
+// gunTick visits the right hand before advancing the left cooldown.
+// Resolve both chances in that order. Once a shot is accepted, the other
+// hand sees its cooldown reset and cannot fire on the same tick.
+constexpr unsigned pairedTrigger(unsigned rightAge,unsigned leftBefore,unsigned leftAge,
+                                 bool rightReady,bool leftReady,bool rightLoaded,bool leftLoaded,
+                                 unsigned interval,unsigned gap)
+{
+    const bool left=leftReady && leftLoaded;
+    if (rightReady && (!left || (rightLoaded && rightAge>=leftBefore)) &&
+        rightAge>=interval && leftBefore>=gap) return 0;
+    if (left && (!rightReady || !rightLoaded || leftAge>rightAge) &&
+        leftAge>=interval && rightAge>=gap) return 1;
+    return 2;
+}
+static_assert([] {
+    // The left hand can see the new right age. The right hand cannot
+    // borrow the left hand's upcoming tick, including on a dry press.
+    for (unsigned gap=1;gap<=20;++gap) {
+        if (pairedTrigger(80,gap-1,gap,true,true,true,true,20,gap)!=2 ||
+            pairedTrigger(80,gap,gap+1,true,true,true,true,20,gap)!=0 ||
+            pairedTrigger(gap,gap+79,gap+80,true,true,true,true,20,gap)!=1 ||
+            pairedTrigger(80,gap-1,gap,true,true,false,false,20,gap)!=2) return false;
+    }
+    // Walk a continuous primary burst through both hand updates for
+    // the full range of paired press and repeat intervals.
+    for (unsigned interval=2;interval<=40;++interval) {
+        const unsigned gap=interval/2;
+        unsigned ages[2]={80,80};
+        for (unsigned tick=0;tick<=2*gap+1;++tick) {
+            const unsigned before=ages[1];
+            ++ages[0];
+            ++ages[1];
+            const unsigned hand=pairedTrigger(ages[0],before,ages[1],true,true,true,true,interval,gap);
+            const unsigned expected=tick==0 || tick==2*gap+1 ? 0 : tick==gap ? 1 : 2;
+            if (hand!=expected) return false;
+            if (hand<2) ages[hand]=0;
+        }
+    }
+    return pairedTrigger(20,20,21,true,true,true,true,20,10)==0 &&
+           pairedTrigger(19,19,20,true,true,true,true,20,10)==1 &&
+           pairedTrigger(30,24,25,true,true,false,true,20,10)==1 &&
+           pairedTrigger(30,24,25,true,false,false,false,20,10)==0 &&
+           pairedTrigger(30,24,25,false,true,true,false,20,10)==2;
+}());
+
 // A reserve-fed weapon with some, but insufficient, rounds clicks
 // without moving the slide. gunPlayerFire also cancels the pending
 // cycle even when the click sound is still on cooldown.
@@ -1212,6 +1257,7 @@ void Roster::act(unsigned slot)
             hand.recover(mode);
         }
     }
+    const unsigned leftBefore=state.age[1];
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
     if (!allowed) return;
     if (gear.primary<0) {
@@ -1282,15 +1328,23 @@ void Roster::act(unsigned slot)
             beginReload(i,cycle);
         }
         if (hands==2) {
-            // gunUpdate prefers the gun that fired least recently. Equal
-            // ages favor the right. An empty or reloading hand yields.
             const bool right=!busy[0] && loaded>=rule.cost;
             const bool left=!busy[1] && inv.leftRounds>=rule.cost;
-            if (!right && !left && (busy[0] || busy[1])) return;
-            hand=left && (!right || state.age[1]>state.age[0]) ? 1 : 0;
-            const auto &primary=gear.actions[0];
-            if ((right || left) && state.age[1-hand]<
-                (pressed ? primary.pressTicks : primary.repeatTicks)/2) return;
+            if (pressed || held) {
+                const auto &primary=gear.actions[0];
+                const unsigned gap=(pressed ? primary.pressTicks : primary.repeatTicks)/2;
+                hand=pairedTrigger(state.age[0],leftBefore,state.age[1],!busy[0],!busy[1],
+                                   loaded>=rule.cost,inv.leftRounds>=rule.cost,
+                                   pressed ? rule.pressTicks : rule.repeatTicks,gap);
+                if (hand==2) {
+                    if (right && leftBefore<gap && state.age[1]>=gap) ++actions.pairedWaits;
+                    return;
+                }
+                ++actions.playerAttempts[hand];
+            } else {
+                if (!right && !left && (busy[0] || busy[1])) return;
+                hand=left && (!right || state.age[1]>state.age[0]) ? 1 : 0;
+            }
         } else if (busy[0]) return;
     }
     unsigned &stock = capacity ? magazine(hand) : reserve;
