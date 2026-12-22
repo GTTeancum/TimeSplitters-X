@@ -419,13 +419,14 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
         const float depth=a.action.change[hand].depth;
         reload.drop+=.4f*depth;
         reload.pitch+=60*depth;
-        if (weapon.slidePart>=0 && std::abs(r.slide)>.00001f) {
-            slides[hand]=r.slide;
-            // The original and translated envelopes share the same basis.
-            bounds.minZ=std::min(bounds.minZ,mesh->bounds().minZ+r.slide);
-            bounds.maxZ=std::max(bounds.maxZ,mesh->bounds().maxZ+r.slide);
-        }
         const auto &pose=foreground.recoil[slot][hand];
+        if (weapon.slidePart>=0 && pose.slide!=r.slide) ++foreground.deferredSlides[hand];
+        if (weapon.slidePart>=0 && std::abs(pose.slide)>.00001f) {
+            slides[hand]=pose.slide;
+            // The original and translated envelopes share the same basis.
+            bounds.minZ=std::min(bounds.minZ,mesh->bounds().minZ+pose.slide);
+            bounds.maxZ=std::max(bounds.maxZ,mesh->bounds().maxZ+pose.slide);
+        }
         poses[hand]=frame.pose(hand,offset,pose,reload);
         foreground.peakKick[hand]=std::max(foreground.peakKick[hand],pose.kick);
         foreground.peakLift[hand]=std::max(foreground.peakLift[hand],-pose.pitch);
@@ -460,7 +461,7 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
             const auto &pivot=weapon.pivots[k];
             if (!pivot.part) continue;
             unsigned axis=k ? 0 : 2;
-            float degrees=k ? r.lever[k-1] : r.spin;
+            float degrees=k ? pose.lever[k-1] : pose.spin;
             float travel=0;
             if (gear.primary==5) {
                 axis=1;

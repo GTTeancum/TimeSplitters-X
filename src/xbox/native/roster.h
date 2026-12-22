@@ -178,6 +178,15 @@ struct RecoilPose {
     Point drift{};
     float pitch=0, kick=0, shake=0, motor=0;
     float amplitude=0, roll=0;
+    float slide=0, spin=0, lever[2]{};
+    // gunUpdateParts builds part matrices after the mechanical update,
+    // before an ordinary trigger can change the live hand again.
+    constexpr void mechanism(const HandRecoil &r) {
+        slide=r.slide;
+        spin=r.spin;
+        lever[0]=r.lever[0];
+        lever[1]=r.lever[1];
+    }
     constexpr void sway(float wave,unsigned hand) {
         roll=-2.f+(hand ? -1.f : 1.f)*(wave-.5f)*amplitude;
     }
@@ -495,7 +504,7 @@ class Roster {
         float phase[4]{}, wave=0;
         bool rising=false;
         Point shake{};
-        unsigned swings[2]{};
+        unsigned swings[2]{}, deferredSlides[2]{};
         RecoilPose recoil[4][2]{};
         TntFuse fuse[4]{};
         unsigned primed=0, released=0, expired=0, quick=0;

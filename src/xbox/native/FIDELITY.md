@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 182
+## Current player path audit through build 183
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3328,3 +3328,22 @@ The manual build passed compile-time exit checks. Offline checks modeled
 Check real port assignments, reconnect behavior, boot, title, sign-on,
 setup, deliberate start and in-game reset on hardware. A captured image
 cannot establish physical input, audio or external video output.
+
+## Build 183 - First-person moving parts on the firing tick
+
+gunUpdate calls gunUpdateParts at 0x292f1c before gunPlayerFire at
+0x2931f4. The part matrix takes slide travel at 0x291860. An ordinary
+shot writes the next slide displacement at 0x28e704. The native draw
+previously picked up that write immediately while the weapon body still
+used its earlier pose. Each hand now retains the slide, spindle and levers
+after mechanism advancement and before ordinary trigger acceptance.
+The depth clear uses the same sampled travel. Delayed discharge still
+precedes mechanism advancement. Muzzle and drum visibility remain live.
+
+The manual build compiled with checks for independent hands, recovery
+and reset. Offline checks compared both triggers for all 14 sliding
+choices in each of 31 installed catalogs. The recoil log counts drawn
+hands whose sampled slide differs from the current action state.
+Verify the actual barrel, slide and flash together during first shots,
+held fire, dry clicks, weapon changes and paired shots at both resolutions.
+A skipped simulation tick can still have no corresponding displayed frame.

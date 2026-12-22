@@ -159,6 +159,27 @@ static_assert([] {
     return pose.pitch==-18 && pose.kick==.225f && !pose.shake && !pose.motor;
 }());
 
+// An ordinary shot changes the next pose. A delayed discharge precedes
+// the mechanism update. Neither hand can change the other's stored pose.
+static_assert([] {
+    HandRecoil hand[2]{};
+    RecoilPose pose[2]{};
+    pose[0].mechanism(hand[0]);
+    hand[0].slide=-.25f;
+    hand[0].lever[1]=15;
+    hand[1].slide=-.125f;
+    hand[1].spin=90;
+    hand[1].slide*=.5f;
+    pose[1].mechanism(hand[1]);
+    if (pose[0].slide || pose[0].lever[1] || pose[1].slide!=-.0625f) return false;
+    hand[0].slide*=.75f;
+    pose[0].mechanism(hand[0]);
+    hand[0]=hand[1]={};
+    if (pose[0].slide!=-.1875f || pose[0].lever[1]!=15 || pose[1].spin!=90) return false;
+    pose[0].mechanism(hand[0]);
+    return !pose[0].slide && !pose[0].lever[1] && pose[1].slide==-.0625f;
+}());
+
 // Check the actual single-precision simulation clock including the
 // transition tick. No input can release TNT before ignition finishes.
 static_assert([] {
@@ -1256,6 +1277,7 @@ void Roster::act(unsigned slot)
             }
             hand.recover(mode);
         }
+        foreground.recoil[slot][side].mechanism(hand);
     }
     const unsigned leftBefore=state.age[1];
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
