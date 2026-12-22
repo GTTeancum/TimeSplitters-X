@@ -166,7 +166,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         look[i]={};
         resetMovement(i);
     }
-    constexpr uint16_t pickupCues[]{217,207,208,209,210,213,214,140,222,133,134,135,183,184,185,232,233,171,172,187,137};
+    constexpr uint16_t pickupCues[]{217,207,208,209,210,213,214,140,141,142,222,133,134,135,183,184,185,232,233,171,172,187,137};
     constexpr unsigned n = sizeof(pickupCues)/sizeof(*pickupCues);
     unsigned total = sound.count+n+3;
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.

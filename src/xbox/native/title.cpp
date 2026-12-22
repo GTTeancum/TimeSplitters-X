@@ -2777,6 +2777,7 @@ struct PauseMenu {
     unsigned owner=0, browsing=0, finished=0;
     bool active=false; // Global pause. Individual Back menus leave time running.
     SignOn *pending=nullptr;
+    unsigned editorSounds[3]{};
 
     void flushControls()
     {
@@ -2786,7 +2787,16 @@ struct PauseMenu {
             logStage("personal menu controls saved");
         } else logStage("personal menu controls unsaved");
     }
-    ~PauseMenu() { flushControls(); }
+    ~PauseMenu() {
+        flushControls();
+        if (editorSounds[0] || editorSounds[1] || editorSounds[2]) {
+            char line[112];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:controlMenu] moveOrOpen=%u adjust=%u exit=%u\n",
+                editorSounds[0],editorSounds[1],editorSounds[2]);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        }
+    }
 
     void report(const Arcade &game) const
     {
@@ -3013,6 +3023,7 @@ struct PauseMenu {
         // the initiator's Start edge was already consumed above.
         {
             bool move=false;
+            unsigned editorCue=0;
             for (unsigned i=0;i<game.players;++i) {
                 const unsigned k=keys[i];
                 if (!k || ((finished|started)&(1u<<i))) continue;
@@ -3048,7 +3059,7 @@ struct PauseMenu {
                                  active ? "pause controls saved" : "personal menu controls pending");
                     }
                     s.editing=result==SignOn::Editor::Editing;
-                    move=s.editing || move;
+                    if (s.editor.cue) editorCue=s.editor.cue;
                 } else if (s.tab==Setup && (k&(Up|Down))) {
                     s.preferences=!s.preferences;
                     move=true;
@@ -3064,6 +3075,7 @@ struct PauseMenu {
                     if (s.tab==Setup) {
                         s.editing=true;
                         s.editor=game.profiles.edit(i,s.preferences);
+                        editorCue=140;
                         logStage(s.preferences ? "pause preferences opened" : "pause controls opened");
                     }
                 }
@@ -3082,6 +3094,10 @@ struct PauseMenu {
                 return false;
             }
             if (active && !started && before!=browsing) session.menuSound(222);
+            else if (editorCue>=140 && editorCue<=142) {
+                ++editorSounds[editorCue-140];
+                session.menuSound(editorCue);
+            }
             else if (move) session.menuSound(140);
         }
         for (unsigned i=0;i<game.players;++i)
@@ -3469,9 +3485,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-177-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-178-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-177-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-178-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

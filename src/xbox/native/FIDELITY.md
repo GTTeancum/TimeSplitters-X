@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 177
+## Current player path audit through build 178
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3231,3 +3231,24 @@ The ordinary build and offline checks passed for character zero, the
 first arena and all nine mission pairs. Verify independent browsing,
 cancel and re-entry, changing groups after a match, profile reload and
 the transition from a locked Story character back to Arcade in play.
+
+## Build 178 - Control editor input and feedback
+
+The shared editor accepted A as a value change, including on Fire and
+Aim bindings. ingame_menutick at 0x20e3e0 uses horizontal input for
+value changes. Confirm at 0x20e4ac follows a page link. setup_pageTick
+also opens Custom at 0x20f63c. The native editor now reserves A for
+entering Custom and accepting the draft. Y cancels the nested draft.
+The 19-entry table at 0x32a308 shows three rows at a time. Keep the
+selection inside that scrolling window and clear parent pause hints.
+
+Both editors request 140 for movement or entry, 141 for a value change
+and 142 on exit. Pause now preloads the two missing cues. The controlMenu
+diagnostic counts requests in play. Audible playback is unverified.
+
+Compile-time checks exercised all eighteen bindings, wrap, ignored A,
+cancel, acceptance and vibration mode visibility. Offline checks covered
+the navigation links and confirmation flags for all 28 rows, the original
+Accept Changes label and the manual XBE. Verify actual audio and labels,
+independent simultaneous edits, application to each port, persistence
+after restart and control response on the console.

@@ -46,13 +46,14 @@ public:
     struct Editor {
         enum Result { Editing, Cancel, Accept };
         Result input(unsigned buttons);
+        unsigned cue=0;
         void draw(char (&lines)[6][40],int &highlight) const;
     private:
         friend class SignOn;
         constexpr Result change(unsigned buttons);
         Profile draft{}, beforeBindings{};
         bool preferences=false, bindingsOpen=false, changed=false;
-        unsigned row=0, profile=16;
+        unsigned row=0, first=0, profile=16;
     };
     Editor edit(unsigned player,bool preferences) const;
     bool apply(unsigned player,const Editor &editor,bool defer);

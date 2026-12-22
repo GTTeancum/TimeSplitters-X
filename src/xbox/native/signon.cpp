@@ -603,7 +603,10 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
             logStage("sign on delete opened");
             return false;
         }
-        if ((k&back) || (k && s.error)) cue=142;
+        if (before==Settings) {
+            if (k && s.editor.cue) cue=s.editor.cue;
+        } else if (before==Options && s.page==Settings) cue=140;
+        else if ((k&back) || (k && s.error)) cue=142;
         else if (before!=Ready && (k&(Up|Down|Left|Right|A|X|White)))
             cue=before==List && s.page==Ready ? 140 : k&(A|X|White) ? 141 : 140;
         if (s.page==Ready) ++ready;
@@ -728,36 +731,37 @@ ControlProfile SignOn::controls(unsigned player) const
 
 constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
 {
-    const bool back=k&(Y|B|BackButton|StartButton);
+    // ingame_menutick changes list values with horizontal input only.
+    // Confirm follows a page link or the final Accept Changes row.
+    cue=0;
     const unsigned last=bindingsOpen ? 18 : preferences ? (draft.motors ? 3 : 2) : 4;
-    auto step=[&](uint8_t &value,unsigned count) {
-        value=(value+((k&Left) ? count-1 : 1))%count;
-    };
-    if (back) {
+    if (k&(Y|B|BackButton|StartButton)) {
+        cue=142;
         if (!bindingsOpen) return changed ? Accept : Cancel;
-        // setupcontrols_pageTick restores the snapshot taken by setup_pageTick.
         draft=beforeBindings;
         bindingsOpen=false;
-        row=0;
-    } else if (k&Up) row=row ? row-1 : last;
-    else if (k&Down) row=row==last ? 0 : row+1;
-    else if (bindingsOpen) {
-        if (row==18) {
-            if (k&A) {
-                bindingsOpen=false;
-                changed=true;
-                row=0;
-            }
-        } else if (k&(Left|Right|A)) {
+        first=row=0;
+    } else if (k&(Up|Down)) {
+        cue=140;
+        row=(row+(k&Up ? last : 1))%(last+1);
+        if (bindingsOpen) first=firstVisible(first,row,19,3);
+    } else if (bindingsOpen && row==18) {
+        if (k&A) {
+            cue=142;
+            bindingsOpen=false;
+            changed=true;
+            first=row=0;
+        }
+    } else if (k&(Left|Right)) {
+        cue=141;
+        auto step=[&](uint8_t &value,unsigned count) {
+            value=(value+((k&Left) ? count-1 : 1))%count;
+        };
+        if (bindingsOpen) {
             if (row<8) draft.axes[row]^=1;
             else step(draft.buttons[row-8],bindingCount);
+            return Editing;
         }
-    } else if (!preferences && !row && (k&A)) {
-        if (draft.base.preset==3) {
-            beforeBindings=draft;
-            bindingsOpen=true;
-        }
-    } else if (k&(Left|Right|A)) {
         changed=true;
         if (preferences) {
             switch (row) {
@@ -775,6 +779,11 @@ constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
             case 4: draft.centre^=1; break;
             }
         }
+    } else if (!bindingsOpen && !preferences && !row && draft.base.preset==3 && (k&A)) {
+        cue=140;
+        beforeBindings=draft;
+        bindingsOpen=true;
+        first=0;
     }
     return Editing;
 }
@@ -783,17 +792,42 @@ SignOn::Editor::Result SignOn::Editor::input(unsigned k)
 {
     static_assert([] {
         Editor e{};
+        e.change(A);
+        if (!e.bindingsOpen || e.cue!=140) return false;
+        for (unsigned i=0;i<18;++i) {
+            if (e.row!=i || e.first>i || i-e.first>=3) return false;
+            e.change(A);
+            if (e.cue || !e.bindingsOpen || e.changed) return false;
+            const auto before=i<8 ? e.draft.axes[i] : e.draft.buttons[i-8];
+            e.change(Right);
+            if (e.cue!=141 || (i<8 ? e.draft.axes[i] : e.draft.buttons[i-8])==before) return false;
+            e.change(Left);
+            if ((i<8 ? e.draft.axes[i] : e.draft.buttons[i-8])!=before) return false;
+            e.change(Down);
+        }
+        if (e.row!=18 || e.first!=16) return false;
+        e.change(Down);
+        if (e.row || e.first) return false;
+        e.change(Y);
+        return !e.bindingsOpen && e.cue==142 && e.change(Y)==Cancel;
+    }());
+    static_assert([] {
+        Editor e{};
         if (!e.draft.base.invert || e.draft.base.preset!=3) return false;
-        e.change(Down); e.change(A); e.change(Up);
+        e.change(Down); e.change(A);
+        if (e.cue || e.changed || !e.draft.base.invert) return false;
+        e.change(Right);
+        if (e.cue!=141 || e.draft.base.invert) return false;
+        e.change(Up);
         e.change(A); e.change(Right); e.change(Y);
         if (e.bindingsOpen || e.draft.axes[0] || e.draft.base.invert) return false;
         e.change(A); e.change(Right); e.change(Up); e.change(A);
         if (e.bindingsOpen || !e.draft.axes[0] || e.change(Y)!=Accept) return false;
         e.preferences=true;
         e.change(Up); e.change(Left);
-        e.change(Up); e.change(A); e.change(Down);
+        e.change(Up); e.change(Right); e.change(Down);
         if (e.row || e.draft.motors || e.draft.vibration!=2) return false;
-        e.change(Up); e.change(A); e.change(Down);
+        e.change(Up); e.change(Right); e.change(Down);
         return e.row==3 && e.draft.motors && e.draft.vibration==2 && e.draft.axes[0];
     }());
     return change(k);
@@ -801,22 +835,24 @@ SignOn::Editor::Result SignOn::Editor::input(unsigned k)
 
 void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
 {
+    // A pause panel can still contain the parent page's resume hint.
+    for (auto &line:lines) line[0]=0;
     if (bindingsOpen) {
         constexpr const char *labels[]={
             "Run","Turn","Side step","Look","Run (Aiming)","Turn (Aiming)",
             "Side step (Aiming)","Look (Aiming)","Aim","Zoom In","Zoom Out",
             "Fire","Alternate Fire","Manual Reload","Crouch","Activate","Prev. Weapon","Next Weapon"
         };
-        const unsigned first=row<2 ? 0 : row>16 ? 14 : row-2;
         highlight=1+row-first;
         std::snprintf(lines[0],40,"Custom   %u/19   Y Cancel",row+1);
-        for (unsigned j=0;j<5;++j) {
+        std::snprintf(lines[5],40,"%s",row==18 ? "A   Accept Changes" : "Left / Right   Change");
+        for (unsigned j=0;j<3;++j) {
             const unsigned i=first+j;
             if (i==18) std::snprintf(lines[j+1],40,"Accept Changes");
             else {
                 const auto value=i<8 ? (draft.axes[i] ? "Right Stick" : "Left Stick")
                                      : bindings[draft.buttons[i-8]].label;
-                std::snprintf(lines[j+1],40,"%s  %s",labels[i],value);
+                std::snprintf(lines[j+1],40,"%s  < %s >",labels[i],value);
             }
         }
         return;
@@ -826,6 +862,7 @@ void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
         constexpr const char *modes[]={"Off","Fire","Hit","Fire&Hit"};
         constexpr const char *pickup[]={"Always","Never","Best"};
         std::snprintf(lines[0],40,"Preferences    Y Back");
+        std::snprintf(lines[5],40,"Left / Right   Change");
         std::snprintf(lines[1],40,"Auto Aim  %s",draft.autoAim ? "Yes" : "No");
         std::snprintf(lines[2],40,"Weapon Change  %s",pickup[draft.autoSwitch]);
         std::snprintf(lines[3],40,"Vibration  %s",draft.motors ? "Yes" : "No");
