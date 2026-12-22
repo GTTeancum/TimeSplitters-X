@@ -1551,6 +1551,44 @@ static_assert(rewardStep(1,true)==60 && rewardStep(60,true)==62 &&
               rewardStep(187,true)==188 && rewardStep(188,true)==241 &&
               rewardStep(69,false)==69 && rewardStep(239,false)==241);
 
+// A disconnect can coincide with a confirm or cancel on another pad.
+// Only a new edge after the same missing-seat notice may dismiss the group.
+constexpr bool leaveDisconnected(unsigned missing,unsigned shown,bool hostPresent,
+                                 bool hostBack,bool anyStart,unsigned pending) {
+    return missing && missing==shown && pending>=4 && (hostPresent ? hostBack : anyStart);
+}
+static_assert(!leaveDisconnected(1,0,false,false,true,4) &&
+              !leaveDisconnected(2,1,true,true,false,4) &&
+              !leaveDisconnected(2,2,true,false,true,4) &&
+               leaveDisconnected(2,2,true,true,false,4) &&
+               leaveDisconnected(1,1,false,false,true,4) &&
+              !leaveDisconnected(1,1,false,false,true,0));
+
+// Opt-in evidence from ordinary front-end frames. Never generate pad input
+// or write images during gameplay. Limit disk use to one image per screen.
+struct MenuEvidence {
+    unsigned taken=0;
+    bool enabled=false;
+    void open() {
+        if (auto *f=std::fopen("D:\\capture.menu","rb")) {
+            std::fclose(f);
+            enabled=true;
+        }
+    }
+    void save(Display &video,unsigned id,const char *screen,unsigned tick) {
+        if (!enabled || id>=32 || (taken&(1u<<id))) return;
+        taken|=1u<<id;
+        char path[48],line[144];
+        std::snprintf(path,sizeof path,"D:\\menu-%s.565",screen);
+        const auto frame=video.nextFrame()-1;
+        const bool ok=video.captureLast(path);
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:menuCapture] screen=%s frame=%u tick=%u size=%ux%u saved=%u\n",
+            screen,frame,tick,unsigned(outputMode.width),unsigned(outputMode.height),unsigned(ok));
+        if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+    }
+};
+
 bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool title,const char *notice,
                bool boot,bool &attract)
 {
@@ -1629,10 +1667,13 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     std::unique_ptr<Previews> previews;
     Fence fence{video};
+    static MenuEvidence evidence;
     if (boot) {
         setRunPhase("boot notice",video.nextFrame());
         if (!video.menu(Menu::boot,&menu,pb_vbl_count())) return false;
         video.drain();
+        evidence.open();
+        evidence.save(video,16,"boot",0);
         const unsigned start=pb_vbl_count();
         for (unsigned now=start;now-start<10;now=pb_ts_wait_after(now)) {
             pads.poll();
@@ -1686,6 +1727,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     bool updateFailed=false, updateArmed=false;
     const char *lastHeading=nullptr;
     bool reconnecting=false;
+    unsigned lastMissing=0;
     unsigned choice=0;
     if (!title && game.mode>6) menu.row=1;
     const char *error=nullptr;
@@ -1706,6 +1748,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             previews.reset();
         }
         menu.ticks=pb_vbl_count()-opened;
+        const auto drawnPage=page;
         menu.title=page==Count;
         if (!menu.title) menu.opening=false;
         menu.calibrating=false;
@@ -1841,36 +1884,43 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             reconnecting=!connected;
             updateArmed=false;
             rewardLast=menu.ticks;
-            menu.rows=1;
             menu.row=0;
-            std::snprintf(label[0],48,"Reconnect Controller");
+            // Preserve physical port ownership even when player one is
+            // on a higher port. Each absent seat needs its own instruction.
+            menu.rows=0;
+            for (unsigned i=0;i<game.players;++i) if (!(present&(1u<<i)))
+                std::snprintf(label[menu.rows++],48,"P%u   Connect Controller %u",i+1,game.ports[i]+1);
+            if (!menu.rows) std::snprintf(label[menu.rows++],48,"Controller connected");
+            if (!connected && page!=Update && page!=Goodies && updateSeat>=4 && attached)
+                std::snprintf(label[menu.rows++],48,"%s   Return to title",
+                              pads.get(owner).attached ? "P1 Y" : "Start");
             const bool adjusting=page==AudioVideo;
             const bool viewing=page==ViewCredits;
-            if (page==Update) {
+            if (page==Update && !connected) {
                 std::snprintf(label[0],48,"Reconnect Controller %u",game.ports[updateSeat]+1);
                 // A fresh explicit skip can only decline the absent player.
                 // Never accept their save using another player's pad.
-                if (!connected) {
-                    menu.rows=2;
-                    std::snprintf(label[1],48,"Hold Back + Y to skip Player %u",updateSeat+1);
-                    // Display this specific seat's notice before accepting a skip.
-                    const bool shown=missingUpdateSeat==updateSeat;
-                    missingUpdateSeat=updateSeat;
-                    for (unsigned i=0;shown && i<4;++i) {
-                        const auto &p=pads.get(i);
-                        if (!p.attached || !(p.held&BackButton) || !(p.pressed&Y)) continue;
-                        if (!game.profiles.update(updateSeat,false)) return false;
-                        updateFailed=false;
-                        page=afterGoodies();
-                        break;
-                    }
+                menu.rows=2;
+                std::snprintf(label[1],48,"Hold Back + Y to skip Player %u",updateSeat+1);
+                // Display this specific seat's notice before accepting a skip.
+                const bool shown=missingUpdateSeat==updateSeat;
+                missingUpdateSeat=updateSeat;
+                for (unsigned i=0;shown && i<4;++i) {
+                    const auto &p=pads.get(i);
+                    if (!p.attached || !(p.held&BackButton) || !(p.pressed&Y)) continue;
+                    if (!game.profiles.update(updateSeat,false)) return false;
+                    updateFailed=false;
+                    page=afterGoodies();
+                    break;
                 }
-            } else if (page!=Goodies && updateSeat>=4) {
-                // No reconnect shortcut can sign out a group with pending results.
-                if (!connected && back) { game.profiles.reset(); page=Count; }
-                if (!pads.get(owner).attached)
-                    for (unsigned i=0;i<4;++i)
-                        if (keys[i]&StartButton) { game.profiles.reset(); page=Count; break; }
+            } else if (!connected && page!=Goodies) {
+                const unsigned missing=((1u<<game.players)-1)&~present;
+                const bool start=(keys[0]|keys[1]|keys[2]|keys[3])&StartButton;
+                if (leaveDisconnected(missing,lastMissing,pads.get(owner).attached,back,start,updateSeat)) {
+                    game.profiles.reset();
+                    page=Count;
+                    logStage("controller disconnect return to title");
+                }
             }
             if (viewing && page==Count) {
                 menu.creditTicks=0;
@@ -2281,12 +2331,34 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             (game.availableCheats()&Arcade::supported) && menu.rows<(menu.layout==Menu::Arcade ? 9u : 10u) && menu.rows) {
             std::snprintf(label[menu.rows++],48,"X Cheats Menu%s",game.activeCheats() ? "    ON" : "");
         }
+        const unsigned missing=reconnectPanel && !connected ?
+            (drawnPage==Update ? 1u<<updateSeat : ((1u<<game.players)-1)&~present) : 0;
+        if (missing!=lastMissing) {
+            lastMissing=missing;
+            char line[112];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:menuPads] page=%u missingSeats=%x ownerPort=%u attached=%u\n",
+                unsigned(drawnPage),missing,owner+1,attached);
+            if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+        }
         if (menu.heading!=lastHeading) {
             lastHeading=menu.heading;
             if (lastHeading) logStage(lastHeading);
         }
         setRunPhase(menu.loadingLevel ? "loading" : "menu",video.nextFrame());
         if (!video.menu(Menu::paint,&menu,pb_vbl_count())) return false;
+        if (evidence.enabled) {
+            constexpr const char *screens[]={"title","signon","type","arcade","characters",
+                "bots","weapons","options","stats","av","reward","save","credits","cheats","maps"};
+            static_assert(sizeof screens/sizeof screens[0]==Maps+1);
+            if (menu.loadingLevel) evidence.save(video,17,"loading",menu.ticks);
+            else if (missing) evidence.save(video,18,"reconnect",menu.ticks);
+            else if (!reconnectPanel && page==drawnPage && (!menu.opening || menu.ticks>=138)) {
+                if (page==Setup && game.mode==7) evidence.save(video,19,"story",menu.ticks);
+                else if (page==Setup && game.mode==8) evidence.save(video,20,"challenge",menu.ticks);
+                else evidence.save(video,page,screens[page],menu.ticks);
+            }
+        }
         if (menu.loadingLevel) {
             video.drain();
             logStage("loading overlay submitted");
@@ -3501,9 +3573,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-181-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-182-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-181-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-182-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

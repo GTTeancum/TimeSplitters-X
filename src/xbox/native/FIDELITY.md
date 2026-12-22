@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 181
+## Current player path audit through build 182
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3306,3 +3306,25 @@ loop and modeled the previous bank prefix, all 960 counters and checksum
 coverage. Verify mixed save decisions, deletion, reload, level names and
 split-screen fit in the actual statistics menu. Older builds cannot read
 the new bank format.
+
+## Build 182 - Front-end disconnects and picture checks
+
+List each missing player with the assigned physical port. A disconnect
+used to allow a simultaneous Start or cancel to reset the whole sign-on.
+Submit the same missing-seat notice before accepting a new exit edge.
+The owner can press Y to return, or another pad can press Start if the
+owner is absent. Outstanding saves keep their separate skip and retry rules.
+
+An optional empty capture.menu beside the manual XBE at boot requests one
+RGB565 image per visited menu screen. Check the menuCapture lines in
+Timesplitters.log for successful writes, frame numbers and dimensions
+before inspecting menu-<screen>.565. Unvisited screens can have old files.
+No automatic input, profile or match selection is involved. Synchronous
+image writes can affect menu timing and sound. Omit the marker for timing
+and audio checks. Images may include sign-on names and stay private.
+
+The manual build passed compile-time exit checks. Offline checks modeled
+872 missing-seat layouts and found the capture markers in the XBE.
+Check real port assignments, reconnect behavior, boot, title, sign-on,
+setup, deliberate start and in-game reset on hardware. A captured image
+cannot establish physical input, audio or external video output.
