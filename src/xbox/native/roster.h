@@ -487,10 +487,11 @@ class Roster {
     Effects effects;
     struct Foreground {
         unsigned carried=0, pairedActors=0, carriedBags=0, clearPixels=0;
-        unsigned opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
+        unsigned alphaFlashes=0, opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned zoomHidden[4]{}, zoomPulses=0;
         unsigned skippedMuzzles=0, previousHands=0, currentHands=0, repeatedHands=0;
-        unsigned flashes=0, hidden=0, flashedViews=0, slidingHands=0, rotatingHands=0, openBarrels=0;
+        int flashX=0,flashY=0;
+        unsigned flashes=0, hidden=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{}, wave=0;
         bool rising=false;
         Point shake{};
@@ -509,7 +510,8 @@ class Roster {
     void sparkGun(unsigned slot,unsigned hand);
     void releaseShells(unsigned slot,unsigned hand);
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
-    bool drawGuns(Commands &out,const Camera &camera,unsigned slot,unsigned first,unsigned hands,bool mixed);
+    struct GunPass;
+    bool drawGuns(Commands &out,GunPass &pass,unsigned slot,unsigned first,unsigned hands,bool mixed);
     unsigned delayedCues[10]{};
     Display::Overlay extraOverlay = nullptr;
     void *overlayContext = nullptr;
@@ -772,7 +774,10 @@ public:
         return i<local ? session.game().equipment(i) : actors[i].inventory;
     }
     unsigned size() const { return count; }
-    unsigned flashedViews() const { return foreground.flashedViews; }
+    void observeFlash(Display &video) const {
+        if (time.elapsed) video.observeFlash(foreground.currentHands,time.level,
+                                            foreground.flashX,foreground.flashY);
+    }
     unsigned playerCount() const { return local; }
     bool cheatsActive() const { return rules.cheats!=0; }
     unsigned motionBytes() const { return bank.residentBytes(); }

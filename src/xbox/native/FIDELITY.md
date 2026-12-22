@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 175
+## Current player path audit through build 176
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3183,3 +3183,29 @@ Compile-time checks cover alternating bursts for intervals 2 through
 paired sets confirmed the primary intervals and one-round costs.
 Check visible kick, muzzle duration and audio against alternating shots
 in play. The reported persistent flash remains unconfirmed.
+
+## Build 176 - First-person draw order and muzzle evidence
+
+gunGfx submits the foreground's solid work before its transparent pass
+at 0x294a84. The Xbox path interleaved translucent flashes with the next
+hand's solid geometry. Both hands now share one gun camera per viewport.
+Their solid parts and shells precede the translucent bursts, including
+during a staggered exchange. Each burst keeps its own pose until the
+end of that viewport only. Choice 27 keeps its opaque part and uses the
+same shot gate. The installer rejects stray translucent root geometry.
+
+The manual build optionally reads an empty capture.flash file beside
+the executable at match entry. It has no effect on input or navigation.
+The first visible flash supplies the projected socket and seat. The next
+advancing frame without a flash for that seat supplies the second crop.
+Both use the same 192 by 144 rectangle in RGB565. After the framebuffers
+retire and gameplay ends, flash.565 contains both crops in order. Check
+the current Timesplitters.log for frame IDs, ticks, seat and origin before
+using that file. An incomplete capture does not replace an earlier file.
+The scripted build also uses this crop logic during measurement.
+
+The ordinary build and offline catalog checks passed for 24 translucent
+choices, one opaque and seven without a flash. Crop bounds were checked
+for all player layouts at 480p and 720p. Inspect both crops, moving aim,
+both hands, pause and weapon exchange in play. The draw order change
+alone cannot establish the cause of a persistent muzzle image.

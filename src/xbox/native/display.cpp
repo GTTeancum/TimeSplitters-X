@@ -19,15 +19,17 @@ namespace {
 TsScanSample samples[1800];
 unsigned sampleCount, deferredStart;
 bool tracing;
-// Two player-one crops, copied only after scanout has released each target.
+// Two crops of the same viewport, copied after scanout releases each target.
 // Keep disk traffic outside gameplay and retain the exact submitted frame IDs.
 struct FlashSample {
     const void *buffer;
-    unsigned frame;
+    unsigned frame,tick;
     uint16_t pixels[144][192];
 };
 FlashSample flash[2];
-unsigned flashCount;
+unsigned flashCount,flashSeat,flashHands;
+int flashX,flashY;
+bool flashEnabled;
 
 void retireFlash()
 {
@@ -35,7 +37,7 @@ void retireFlash()
         auto &s=flash[i];
         if (!s.buffer || s.buffer!=pb_back_buffer()) continue;
         const auto *row=static_cast<const uint8_t *>(s.buffer)
-            +(outputMode.height*3/8-72)*pb_back_buffer_pitch()+2*(outputMode.width*5/16-96);
+            +flashY*pb_back_buffer_pitch()+2*flashX;
         for (auto &line:s.pixels) {
             std::memcpy(line,row,sizeof line);
             row+=pb_back_buffer_pitch();
@@ -135,17 +137,63 @@ void Display::collect()
 void Display::beginTrace()
 {
     collect();
-    sampleCount=flashCount=0;
+    sampleCount=0;
     deferredStart=g_tsPbkitDeferredSwaps;
     tracing=true;
 }
 
-void Display::observeFlash(unsigned views)
+bool Display::needsFlashOrigin()
 {
-    if (!tracing || flashCount>=2 || bool(views&1)!=(flashCount==0)) return;
+    return flashEnabled && !flashCount;
+}
+
+void Display::beginFlashCapture(bool harness)
+{
+    flashCount=0;
+    flashEnabled=harness;
+    if (!harness) {
+        if (auto *request=std::fopen("D:\\capture.flash","rb")) {
+            std::fclose(request);
+            flashEnabled=true;
+        }
+    }
+}
+
+void Display::observeFlash(unsigned hands,unsigned tick,int x,int y)
+{
+    if (!flashEnabled || flashCount>=2 || !submittedPixels) return;
+    if (!flashCount) {
+        if (!hands || x<0 || y<0 || unsigned(x)+192>outputMode.width ||
+            unsigned(y)+144>outputMode.height || pb_back_buffer_pitch()<2*outputMode.width) return;
+        flashSeat=__builtin_ctz(hands)/2;
+        flashHands=hands;
+        flashX=x;
+        flashY=y;
+    } else if (hands&(3u<<(2*flashSeat))) return;
     auto &s=flash[flashCount++];
     s.buffer=submittedPixels;
     s.frame=lastSubmitted;
+    s.tick=tick;
+}
+
+void Display::saveFlashCapture()
+{
+    if (!flashEnabled) return;
+    flashEnabled=false;
+    bool written=false;
+    if (flashCount==2 && !flash[0].buffer && !flash[1].buffer) {
+        if (auto *file=std::fopen("D:\\flash.565","wb")) {
+            written=std::fwrite(flash[0].pixels,sizeof flash[0].pixels,1,file)==1 &&
+                    std::fwrite(flash[1].pixels,sizeof flash[1].pixels,1,file)==1;
+            if (std::fclose(file)) written=false;
+        }
+    }
+    char line[224];
+    const int n=written ? std::snprintf(line,sizeof line,
+        "[TS:flash] shot=%u off=%u crops=192x144 seat=%u hands=%x origin=%d,%d ticks=%u,%u\n",
+        flash[0].frame,flash[1].frame,flashSeat+1,flashHands,flashX,flashY,flash[0].tick,flash[1].tick) :
+        std::snprintf(line,sizeof line,"[TS:flash] incomplete samples=%u\n",flashCount);
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
 }
 
 bool Display::saveTrace()
@@ -156,15 +204,7 @@ bool Display::saveTrace()
     // the on-screen overlay and the debugger's short message ring.
     char block[4096];
     unsigned used=0;
-    if (flashCount==2 && !flash[0].buffer && !flash[1].buffer) {
-        if (auto *file=std::fopen("D:\\flash.565","wb")) {
-            const bool written=std::fwrite(flash[0].pixels,sizeof flash[0].pixels,1,file)==1 &&
-                               std::fwrite(flash[1].pixels,sizeof flash[1].pixels,1,file)==1;
-            if (!std::fclose(file) && written)
-                used=std::snprintf(block,sizeof block,"[TS:flash] shot=%u off=%u crops=192x144\n",
-                                   flash[0].frame,flash[1].frame);
-        }
-    }
+    saveFlashCapture();
     for (unsigned i=0;i<sampleCount;++i) {
         const auto &s=samples[i];
         if (sizeof block-used<160) {
@@ -183,6 +223,7 @@ bool Display::saveTrace()
 
 void Display::resetMeasurements()
 {
+    flashEnabled=false;
     report();
     scans = {};
     submits = {};
@@ -525,7 +566,7 @@ bool Display::begin(uint32_t color,bool variableLight)
         pb_ts_wait_after(observed);
     }
     submits.ownershipCycles += cycles()-before;
-    if (tracing && flashCount) retireFlash();
+    if (flashEnabled && flashCount) retireFlash();
     if (!acquire(1024)) return false;
     if (!installed || roomLighting!=variableLight) {
         if (!Geometry::install(commands,variableLight)) return false;

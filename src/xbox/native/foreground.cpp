@@ -313,6 +313,18 @@ static_assert(!showFirstPersonGun(5) && !showFirstPersonGun(8) &&
               !showFirstPersonGun(13.49f) && showFirstPersonGun(13.5f) &&
               showFirstPersonGun(14) && showFirstPersonGun(60));
 
+// gunGfx draws the solid foreground before its transparent pass. Store
+// only the two possible bursts and their transforms for this one viewport.
+struct Roster::GunPass {
+    Camera close{};
+    Scene scene{};
+    struct Burst {
+        const Mesh *mesh=nullptr;
+        const MeshLayer *layers=nullptr;
+        Joint pose{};
+    } bursts[2];
+};
+
 bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
 {
     const auto &a=actors[slot];
@@ -324,6 +336,11 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         foreground.zoomPulses+=bool(state.muzzle.visible(time.level,time.elapsed));
         return true;
     }
+    GunPass pass;
+    if (!Lens{60,.015f,8}.project(pass.close,GameWindow::player(slot,local),
+                                 {},{0,0,-1},{0,1,0})) return false;
+    pass.close.viewport=camera.viewport;
+    if (!pass.scene.prepare(&pass.close,1,nullptr,0,nullptr,nullptr,0)) return false;
     ++foreground.views;
     foreground.paired+=state.selected && state.leftChoice;
     if (state.selected && state.leftChoice && state.selected!=state.leftChoice) {
@@ -332,12 +349,24 @@ bool Roster::drawForeground(Commands &out,const Camera &camera,unsigned slot)
         const auto region=camera.viewport.raster();
         if (!clearDepth(out,region)) return false;
         foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
-        return drawGuns(out,camera,slot,0,1,true) && drawGuns(out,camera,slot,1,2,true);
+        if (!drawGuns(out,pass,slot,0,1,true) || !drawGuns(out,pass,slot,1,2,true)) return false;
+    } else if (!drawGuns(out,pass,slot,state.selected ? 0 : 1,state.leftChoice ? 2 : 1,false)) return false;
+    // The installer verifies that the flash is the only translucent
+    // draw in a first-person weapon. Never retain a previous frame's pose.
+    for (const auto &burst:pass.bursts) if (burst.mesh) {
+        DrawSource source{burst.mesh,&burst.pose,&objects[slot].object.lightColors,
+                          nullptr,nullptr,1,burst.layers,{}};
+        if (!source.select(0) || !source.ranges[1]->count) return false;
+        pass.scene.invalidateState();
+        if (!pass.scene.replay(out,{&source,pass.close.viewport,0},1)) return false;
+        ++foreground.alphaFlashes;
     }
-    return drawGuns(out,camera,slot,state.selected ? 0 : 1,state.leftChoice ? 2 : 1,false);
+    foreground.draws+=pass.scene.stats.draws;
+    foreground.triangles+=pass.scene.stats.triangles;
+    return true;
 }
 
-bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
+bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
                       unsigned first,unsigned hands,bool mixed)
 {
     const auto &a=actors[slot];
@@ -353,12 +382,8 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
         !layers[0].parts || !layers[0].parts[weapon.slidePart].count)) return false;
     const auto &view=game.local().views[slot];
     const auto &motion=session.motion(slot);
-    Camera close{};
-    if (!Lens{60,.015f,8}.project(close,GameWindow::player(slot,local),
-                                 {},{0,0,-1},{0,1,0})) return false;
-    close.viewport=camera.viewport;
-    Scene scene{};
-    if (!scene.prepare(&close,1,nullptr,0,nullptr,nullptr,0)) return false;
+    const auto &close=pass.close;
+    auto &scene=pass.scene;
 
     const Matrix basis=viewBasis(view);
     const GunFrame frame(view,motion,local,gear.primary,foreground.phase[slot],foreground.shake);
@@ -408,7 +433,21 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
             if (a.action.muzzle.visible(time.level,time.elapsed)&(1u<<hand)) {
                 muzzle[hand]=poseCount;
                 poses[poseCount++]=pivotPose(poses[hand],weapon.muzzle,2,r.flashAngle,0);
-                foreground.flashedViews|=1u<<slot;
+                if (!foreground.currentHands && Display::needsFlashOrigin()) {
+                    // Project the actual socket with the gun lens. The first
+                    // visible hand can belong to any split-screen player.
+                    const auto tip=seatShell(poses[hand],weapon.muzzle).rows[3];
+                    const auto &v=close.view;
+                    const auto *m=v.projectionView.rows;
+                    const float w=std::max(.015f,-tip.z);
+                    const auto clip=close.viewport.raster();
+                    const int x=outputMode.column(int(v.bias.x+v.scale.x*m[0].x*tip.x/w));
+                    const int y=outputMode.row(int(v.bias.y+v.scale.y*m[1].y*tip.y/w));
+                    foreground.flashX=clip.right-clip.left<192 ? -1 :
+                        std::clamp(x-96,clip.left,clip.right-192);
+                    foreground.flashY=clip.bottom-clip.top<144 ? -1 :
+                        std::clamp(y-72,clip.top,clip.bottom-144);
+                }
                 const unsigned bit=1u<<(slot*2+hand);
                 foreground.currentHands|=bit;
                 foreground.repeatedHands+=bool(foreground.previousHands&bit);
@@ -524,12 +563,7 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
             foreground.rotatingHands+=rotating;
             foreground.openBarrels+=rotating && gear.primary==24;
         }
-        if (flash && !opaque) {
-            if (!muzzle[hand]) continue;
-            model.pose=&burst;
-        }
-        if (!scene.replay(out,visit,1)) return false;
-        model.pose=&root;
+        if (muzzle[hand] && !opaque) pass.bursts[hand]={mesh,layers,burst};
     }
     if (shellCount) {
         DrawSource shell{game.shellMesh(),&root,model.colors,nullptr,nullptr,1,game.shellLayers(),{}};
@@ -544,8 +578,6 @@ bool Roster::drawGuns(Commands &out,const Camera &camera,unsigned slot,
             ++foreground.shellDraws;
         }
     }
-    foreground.draws+=scene.stats.draws;
-    foreground.triangles+=scene.stats.triangles;
     return true;
 }
 }

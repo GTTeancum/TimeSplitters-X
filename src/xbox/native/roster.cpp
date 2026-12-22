@@ -558,8 +558,8 @@ void Roster::report() const
         foreground.primed,foreground.released,foreground.expired,foreground.quick);
     if (fuseLength>0 && unsigned(fuseLength)<sizeof line) xboxLogWrite(line,unsigned(fuseLength));
     const int muzzleLength=std::snprintf(line,sizeof line,
-        "[TS:muzzle] opaque=%u rotated=%u hiddenChambers=%u skippedPulses=%u consecutiveHands=%u\n",
-        foreground.opaqueFlashes,foreground.rotatedFlashes,foreground.drumHidden,
+        "[TS:muzzle] opaque=%u alpha=%u rotated=%u hiddenChambers=%u skippedPulses=%u consecutiveHands=%u\n",
+        foreground.opaqueFlashes,foreground.alphaFlashes,foreground.rotatedFlashes,foreground.drumHidden,
         foreground.skippedMuzzles,foreground.repeatedHands);
     if (muzzleLength>0 && unsigned(muzzleLength)<sizeof line) xboxLogWrite(line,unsigned(muzzleLength));
     const int sightLength=std::snprintf(line,sizeof line,
@@ -1114,7 +1114,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     // Complete all interactions in tick order. Only the last state needs
     // camera visibility, ambient queries, GPU submission and HUD painting.
     foreground.previousHands=foreground.currentHands;
-    foreground.currentHands=foreground.flashedViews=0;
+    foreground.currentHands=0;
     unsigned advanced=0;
     float impacts[4]{},shots[4]{};
     for (;;) {

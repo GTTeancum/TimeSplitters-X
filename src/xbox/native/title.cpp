@@ -3303,6 +3303,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
 #ifdef TSX_HARNESS
     if (measure) video.beginTrace();
 #endif
+    if (!demo) video.beginFlashCapture(measure);
     MenuInput pauseInput[4]{};
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
@@ -3340,8 +3341,8 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             return false;
         }
+        if (!demo) roster.observeFlash(video);
 #ifdef TSX_HARNESS
-        if (measure) video.observeFlash(roster.flashedViews());
         if (measure && time.level>=1800) {
             // Finish timing before any synchronous journal writes.
             setRunPhase("drain",video.nextFrame()-1);
@@ -3377,6 +3378,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         return true;
     }
+    video.saveFlashCapture();
     pause.flushControls();
     Results results;
     notice="Start Game";
@@ -3443,9 +3445,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-175-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-176-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-175-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-176-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
