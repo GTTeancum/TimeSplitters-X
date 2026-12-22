@@ -372,7 +372,7 @@ struct FrontSound {
     Audio &audio;
     AVSettings settings;
     unsigned cues=0, failed=0, voices=0, entries=0, departures=0;
-    unsigned openingFrames=0, openingLast=0, openingGap=0;
+    unsigned openingFrames=0, openingLast=0, openingGap=0, firstExpansion=0;
     bool start(unsigned tune)
     {
         constexpr uint16_t ids[]={140,141,142,143,144,145,146};
@@ -417,8 +417,8 @@ struct FrontSound {
         if (nav>0 && unsigned(nav)<sizeof line) xboxLogWrite(line,unsigned(nav));
         if (openingFrames) {
             const int len=std::snprintf(line,sizeof line,
-                "[TS:opening] submitted=%u lastTick=%u largestGap=%u\n",
-                openingFrames,openingLast,openingGap);
+                "[TS:opening] submitted=%u lastTick=%u largestGap=%u firstExpansion=%u\n",
+                openingFrames,openingLast,openingGap,firstExpansion);
             if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
         }
         audio.preload(nullptr,0,0);
@@ -2294,6 +2294,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         if (menu.opening && menu.ticks<198) {
             ++sound.openingFrames;
+            if (!sound.firstExpansion && menu.ticks>=18) sound.firstExpansion=menu.ticks;
             if (menu.ticks-sound.openingLast>sound.openingGap)
                 sound.openingGap=menu.ticks-sound.openingLast;
             sound.openingLast=menu.ticks;
@@ -3485,9 +3486,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-178-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-179-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-178-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-179-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

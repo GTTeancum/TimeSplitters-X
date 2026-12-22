@@ -638,11 +638,25 @@ static bool paintReward(Canvas &b,const Menu &m)
     return b.ok;
 }
 
-bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
+namespace {
+struct LogoScale { float x,y; };
+constexpr LogoScale logoScale(bool title,bool opening,unsigned tick)
 {
-    Menu &m=*static_cast<Menu *>(context);
-    Canvas b{out,*m.art,*m.fonts,camera.viewport};
-    if (m.credits) return paintCredits(b,m);
+    if (!title) return {.5f,.2f};
+    if (!opening) return {1.5f,.8f};
+    if (tick<18) return {0,1.7f};
+    // frontfxTick adds (1 - age) * 3 / 60 on each tick starting
+    // at age zero. Sum the discrete steps even after skipped refreshes.
+    const unsigned n=std::min(tick-17,60u);
+    return {float(n*(121-n))/2400.f,.8f+float(60-std::min(tick-18,60u))/60.f};
+}
+static_assert(logoScale(true,true,17).x==0 && logoScale(true,true,18).x==.05f &&
+              logoScale(true,true,48).x==1.1625f && logoScale(true,true,78).x==1.525f &&
+              logoScale(true,true,198).y==.8f && logoScale(true,false,200).x==1.5f &&
+              logoScale(false,false,0).x==.5f);
+
+void paintFront(Canvas &b,const Menu &m)
+{
     // frontfxBgGfx uses the same 16 by 8 control points for both
     // layers. The two wave fields separate into row and column terms.
     b.repeat=true;
@@ -674,20 +688,15 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     b.flush();
     b.repeat=false;
     const float cx=m.title ? 320.f : 500.f,cy=m.title ? 89.f : 19.f;
-    float sx=m.title ? 1.5f : .5f,sy=m.title ? .8f : .2f;
-    // The opening starts with a vertical streak. The title expands
-    // horizontally over the following second as its height settles.
-    if (m.opening && m.ticks<78) {
-        const float t=std::max(0.f,seconds-.3f);
-        sx=3*t*(1-.5f*t);
-        sy=1.8f-t;
-    }
+    const auto [sx,sy]=logoScale(m.title,m.opening,m.ticks);
     auto image=[&](unsigned index,float x,float halfW,float halfH,uint32_t color) {
         if (halfW<=0 || halfH<=0) return;
         Surface surface{};
         if (!m.art->surface(m.logo[index],surface)) { b.ok=false; return; }
-        b.rect(x-halfW,cy-halfH,2*halfW,2*halfH,color,color,m.logo[index],0,0,
-               float(surface.width)/surface.pitchWidth,float(surface.height)/surface.pitchHeight);
+        // frontfxRenderLayer uses integer edges and the last texel.
+        const int left=int(x-halfW),top=int(cy-halfH);
+        b.rect(left,top,int(x+halfW)-left,int(cy+halfH)-top,color,color,m.logo[index],0,0,
+               float(surface.width-1)/surface.pitchWidth,float(surface.height-1)/surface.pitchHeight);
     };
     const float clock=(m.ticks%180)/60.f;
     for (const auto &l:m.layers) {
@@ -703,21 +712,25 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         image(l.texture,cx,320*sx*mix(l.fromX,l.toX),56*sy*mix(l.fromY,l.toY),color);
     }
     b.flush();
-    b.blend=Blend::Add;
-    if (!m.title) {
-        const float phase=seconds*1.88495559f;
-        auto pulse=[&](float angle,float depth,uint32_t rgb) {
-            const unsigned alpha=unsigned(127*std::max(0.f,.4f+depth*std::sin(angle)));
+    // Mode 1 branches to the two alpha pulses at 0x22b0ec. The
+    // compact setup logo goes directly to its steady additive glow.
+    if (m.title) {
+        const unsigned phase=((m.ticks%200)*2048+100)/200;
+        auto pulse=[&](unsigned index,float depth,uint32_t rgb) {
+            const float wave=std::sin((index&2047)*(6.28318530718f/2048));
+            const unsigned alpha=unsigned(127*std::max(0.f,.4f+depth*wave));
             image(0,cx,320*sx*1.01f,56*sy*1.01f,(alpha<<24)|rgb);
         };
         pulse(phase,.5f,0x001f5f3f);
-        pulse(phase+3.14159265f,.3f,0x00003f5f);
+        pulse(phase+1024,.3f,0x00003f5f);
+        b.flush();
     }
-    image(0,cx,320*sx,56*sy,m.title ? 0x453f3f3f : 0x455f5f5f);
+    b.blend=Blend::Add;
+    image(0,cx,320*sx,56*sy,m.title ? 0x455f5f5f : 0x453f3f3f);
     b.flush();
     b.blend=Blend::Alpha;
-    image(3,cx-128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
-    image(4,cx+128*sx,128*sx,56*sy,m.title ? 0x45000000 : 0x7f000000);
+    image(3,cx-128*sx,128*sx,56*sy,m.title ? 0x7f000000 : 0x45000000);
+    image(4,cx+128*sx,128*sx,56*sy,m.title ? 0x7f000000 : 0x45000000);
     b.flush();
     // frontfxTick and frontfxGfx. The central flare peaks as the
     // logo starts to expand. The four satellites then arc away.
@@ -757,6 +770,16 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         b.flush();
     }
     b.blend=Blend::Alpha;
+}
+}
+
+bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
+{
+    Menu &m=*static_cast<Menu *>(context);
+    Canvas b{out,*m.art,*m.fonts,camera.viewport};
+    if (m.credits) return paintCredits(b,m);
+    // frontfxGfx mode 2 leaves the backdrop to the character stage.
+    if (!m.previews) paintFront(b,m);
     if (m.rewardAge) return paintReward(b,m);
     // pagebackgroundGfx uses horizontal alpha ramps under the page name
     // and on both sides of the current selection.

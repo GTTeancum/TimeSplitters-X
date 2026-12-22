@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 178
+## Current player path audit through build 179
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3252,3 +3252,24 @@ the navigation links and confirmation flags for all 28 rows, the original
 Accept Changes label and the manual XBE. Verify actual audio and labels,
 independent simultaneous edits, application to each port, persistence
 after restart and control response on the console.
+
+## Build 179 - Title motion and character stage
+
+pagebackgroundGfx assigns mode 1 to player count and mode 2 to the
+three character selection pages. frontfxLogoGfx at 0x22b018 branches
+to the paired pulses only in mode 1. The Xbox path had them on the
+smaller setup logo. Restore the title's two alpha pulses before its
+additive glow, the stronger title lettering and the quieter setup logo.
+Use integer layer edges and the original last-texel endpoints. Keep the
+character stage free of wallpaper and logo draws when previews load.
+
+The opening width now sums frontfxTick's discrete increments from tick
+18. The cold title settles at scale 1.525. Returning to player count
+uses the separate 1.5 scale. The opening log includes the first submitted
+expansion tick. The manual build passed. Offline checks compared the
+scale formula against 198 updates with the supplied timing constants,
+the title effect branch and the three stage page addresses.
+
+Check the actual picture, blend intensity, flare timing, alignment,
+music sync, return from sign-on and stage coverage at both resolutions.
+No emulator or hardware run. The pulse phase uses the menu clock.
