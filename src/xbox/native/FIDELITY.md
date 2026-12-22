@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 179
+## Current player path audit through build 180
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3273,3 +3273,19 @@ the title effect branch and the three stage page addresses.
 Check the actual picture, blend intensity, flare timing, alignment,
 music sync, return from sign-on and stage coverage at both resolutions.
 No emulator or hardware run. The pulse phase uses the menu clock.
+
+## Build 180 - Ending a match from pause
+
+confirmendgame_pageTick sets 0x20000000 and calls gameLevelCompleted
+at 0x20fb30. The exclusion tested at 0x21cd34 is 0x2000. The original
+still calculates statistics, merges lifetime records and opens results.
+Previously the native pause exit left the objective in Playing, skipping
+that entire path. A confirmed exit now freezes players and records the
+current level tick with a distinct non-winning outcome. Existing results,
+retry and per-seat save prompts handle the rest. No mission best time,
+challenge win or unlock is granted for this exit.
+
+The manual Xbox build passed compile-time retry checks and offline checks
+against the original calls and masks. Check Cancel, confirmed exit, held A,
+retry, multiplayer readiness, individual save decisions and reloaded stats
+on hardware. Check the results pictures and sound for each mode.

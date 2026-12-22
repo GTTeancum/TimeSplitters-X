@@ -2447,7 +2447,7 @@ struct ResultInput {
     }
     static constexpr bool retryPage(unsigned mode,ObjectiveState::Outcome result)
     {
-        return mode==4 || mode==6 || mode==8 || (mode==7 && result==ObjectiveState::PlayersLost);
+        return mode==4 || mode==6 || mode==8 || (mode==7 && result!=ObjectiveState::MissionComplete);
     }
 
     constexpr Action read(unsigned i,const Pad &pad,bool retry,bool outcome)
@@ -2530,7 +2530,10 @@ constexpr bool resultChecks()
     return true;
 }
 static_assert(resultChecks());
-static_assert(ResultInput::retryPage(7,ObjectiveState::PlayersLost) &&
+static_assert(ResultInput::retryPage(7,ObjectiveState::EndedByPlayer) &&
+              ResultInput::retryPage(8,ObjectiveState::EndedByPlayer) &&
+             !ResultInput::retryPage(3,ObjectiveState::EndedByPlayer) &&
+              ResultInput::retryPage(7,ObjectiveState::PlayersLost) &&
              !ResultInput::retryPage(7,ObjectiveState::MissionComplete) &&
               ResultInput::retryPage(8,ObjectiveState::ChallengePassed));
 
@@ -3411,7 +3414,12 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             if (!elapsed) elapsed=roster.completionTick();
             continue;
         }
-        if (endOnEntry || (!entering && !interrupted && pause.tick(game,session,roster,keys))) break;
+        if (endOnEntry || (!entering && !interrupted && pause.tick(game,session,roster,keys))) {
+            roster.endByPlayer();
+            elapsed=roster.completionTick();
+            logStage("end game entering results");
+            break;
+        }
     }
     if (demo) {
         n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u\n",
@@ -3486,9 +3494,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-179-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-180-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-179-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-180-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -13,7 +13,7 @@ struct Destination {
 
 struct ObjectiveState {
     enum Outcome { Playing, EscortArrived, EscortLost, TimeExpired, BasesLost, PlayersLost,
-                   ScoreReached, MissionComplete, ChallengePassed, ChallengeFailed };
+                   ScoreReached, MissionComplete, ChallengePassed, ChallengeFailed, EndedByPlayer };
     Outcome outcome = Playing;
     unsigned escort = ~0u, routeIndex = 0, base = 0;
     unsigned deadline = 0, outsideUntil[4]{}, eliminated = 0;
@@ -756,6 +756,7 @@ public:
     const char *challengeCounter(char (&value)[32]) const;
     void challengeFailure(char (&line)[40]) const;
     PlayerStats playerStats[4]{};
+    void endByPlayer();
     void assignAwards();
     void report() const;
     bool submit(const Placement *extra, unsigned extraCount, uint32_t clearColor,

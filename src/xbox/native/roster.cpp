@@ -1107,6 +1107,15 @@ bool Roster::simulateTick()
     return true;
 }
 
+void Roster::endByPlayer()
+{
+    // Confirm End Game finishes the round without satisfying any objective.
+    if (objective.outcome!=ObjectiveState::Playing) return;
+    objective.outcome=ObjectiveState::EndedByPlayer;
+    roundEndTick=time.level;
+    session.freezePlayers((1u<<local)-1);
+}
+
 bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearColor,
                     Display::Overlay hud, void *context)
 {
