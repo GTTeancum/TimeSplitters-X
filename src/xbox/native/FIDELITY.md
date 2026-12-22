@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 183
+## Current player path audit through build 184
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3347,3 +3347,24 @@ hands whose sampled slide differs from the current action state.
 Verify the actual barrel, slide and flash together during first shots,
 held fire, dry clicks, weapon changes and paired shots at both resolutions.
 A skipped simulation tick can still have no corresponding displayed frame.
+
+## Build 184 - Match result audio
+
+gameEndLevelSound at 0x21d098 selects by mode, level and completion flag.
+The previous results path always used the pause click or stayed silent
+after End Game. Story, Challenge, Escort and Last Stand now use the level
+table at 0x3a0810. Its 19 pairs select a success or failure cue. The
+other entries and ordinary Arcade modes use immediate cue 222.
+
+The result page pauses the world, releases the music stream for a paired
+cue, and loads only that sample into a spare character preview voice.
+The maximum PCM payload is 182,896 bytes. Menu navigation uses a separate
+voice. The five-tick delay from soundDelayStartEx runs on display refreshes
+while simulation is paused. The resultSound entry reports actual elapsed
+refreshes and whether DirectSound accepted playback. A slow load can make
+the first eligible refresh later than five ticks.
+
+The ordinary build and installer checks passed. Compared the original
+26 table entries, delay, fallback and 39 sound bank records offline.
+Check actual output, mix levels, mute, pause exit, restart, menu clicks,
+music return and memory use on the 64 MiB Xbox.

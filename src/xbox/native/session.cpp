@@ -387,7 +387,7 @@ void Session::captureMenuButtons()
         menuHeld[i]=pads.get(profiles[i].port).held;
 }
 
-void Session::pause(bool enabled)
+void Session::pause(bool enabled,bool click)
 {
     if (!active || paused==enabled) return;
     paused = enabled;
@@ -395,7 +395,34 @@ void Session::pause(bool enabled)
     else captureMenuButtons();
     resume = !enabled;
     audio.pause(enabled);
-    menuSound(222);
+    if (click) menuSound(222);
+}
+
+unsigned Session::beginResults(unsigned cue)
+{
+    pause(true,false);
+    if (!cue) {
+        menuSound(222);
+        return 0;
+    }
+    // Free the music ring before allocating the single result sample.
+    audio.stopMusic();
+    if (gain<=0) return 0;
+    if (audio.prepareResult(cue)) return cue;
+    ++counters.missedCues;
+    logStage("result sound load failed");
+    return 0;
+}
+
+void Session::resultSound(unsigned cue,unsigned elapsed)
+{
+    const bool ok=audio.playResult(cue,gain);
+    if (!ok) ++counters.missedCues;
+    char line[96];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:resultSound] level=%u cue=%u delay=%u started=%u\n",
+        match.map().number(),cue,elapsed,unsigned(ok));
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
 }
 
 void Session::closeSegment()

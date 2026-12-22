@@ -49,6 +49,8 @@ public:
     bool update(Handle sound, SoundLevel level);
     void stop(Handle sound);
     bool menuCue(unsigned cue,float gain,bool throughLoad=false);
+    bool prepareResult(unsigned cue);
+    bool playResult(unsigned cue,float gain);
     bool selectionVoice(unsigned seat,unsigned cue,float gain);
     void pause(bool paused);
     bool music(unsigned track, float level);

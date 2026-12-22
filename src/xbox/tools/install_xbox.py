@@ -599,6 +599,12 @@ def check_install(stage):
             for cue, in struct.iter_unpack("<H", voices[4:]):
                 if cue and (cue >= len(cues) or not 0 < cues[cue][1] <= 43568 or cues[cue][2] != 0xffffffff):
                     raise ValueError("Invalid damage voice sample")
+            bank_size = (stage / "effects.xsb").stat().st_size
+            for cue in (*range(47, 81), *range(83, 87), 222):
+                offset, samples, loop = cues[cue]
+                if (not 0 < samples <= 91448 or loop != 0xffffffff or
+                        offset < 16+32*len(cues) or offset+2*samples > bank_size):
+                    raise ValueError(f"Invalid result sound {cue}")
             for cue in (145, 188, 207, 208, 209, 210, 213, 214, 217, 655, 816):
                 _, samples, loop = cues[cue]
                 if not samples or loop != 0xffffffff:
@@ -869,7 +875,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-183-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-184-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

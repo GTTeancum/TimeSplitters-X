@@ -282,9 +282,24 @@ struct Audio::Mixer {
     struct Acting {
         Voice voice;
         std::unique_ptr<unsigned char[]> samples;
+        unsigned char *aligned() const {
+            return reinterpret_cast<unsigned char *>((uintptr_t(samples.get())+127)&~uintptr_t(127));
+        }
         void clear() {
             voice.release();
             samples.reset();
+        }
+        bool load(std::FILE *bank,Cue &c) {
+            clear();
+            if (!c.samples || c.samples>327680 || c.loop!=NoLoop) return false;
+            samples.reset(new(std::nothrow) unsigned char[c.samples*2+127]);
+            if (!samples || std::fseek(bank,c.offset,SEEK_SET) ||
+                std::fread(aligned(),2,c.samples,bank)!=c.samples) {
+                clear();
+                return false;
+            }
+            voice.cue=&c;
+            return true;
         }
     } acting[4], transition;
     struct Emitter {
@@ -742,7 +757,7 @@ bool Audio::menuCue(unsigned cue,float gain,bool throughLoad)
         const unsigned bytes=c.samples*2;
         tail.samples.reset(new(std::nothrow) unsigned char[bytes+127]);
         if (!tail.samples) return false;
-        auto *data=reinterpret_cast<unsigned char *>((uintptr_t(tail.samples.get())+127)&~uintptr_t(127));
+        auto *data=tail.aligned();
         std::memcpy(data,mixer->data[cue],bytes);
         if (playMenuSample(tail.voice,c,data,gain,mixer->stats)) return true;
         tail.clear();
@@ -755,21 +770,29 @@ bool Audio::selectionVoice(unsigned seat,unsigned cue,float gain)
 {
     if (!mixer || seat>=4 || cue>=CueCount) return false;
     auto &a=mixer->acting[seat];
-    // Release the DirectSound binding before reusing its backing memory.
-    a.clear();
-    if (!cue) return true;
+    if (!cue) { a.clear(); return true; }
     auto &c=mixer->table[cue];
-    if (c.samples>327680 || c.loop!=NoLoop) return false;
-    a.samples.reset(new(std::nothrow) unsigned char[c.samples*2+127]);
-    if (!a.samples) return false;
-    auto *data=reinterpret_cast<unsigned char *>((uintptr_t(a.samples.get())+127)&~uintptr_t(127));
-    if (std::fseek(mixer->bank,c.offset,SEEK_SET) ||
-        std::fread(data,2,c.samples,mixer->bank)!=c.samples ||
-        !playMenuSample(a.voice,c,data,gain,mixer->stats)) {
+    if (!a.load(mixer->bank,c) || !playMenuSample(a.voice,c,a.aligned(),gain,mixer->stats)) {
         a.clear();
         return false;
     }
     return true;
+}
+
+// Character previews and the results screen never overlap. Use their
+// independent voice so tab clicks cannot cut off a victory or defeat cue.
+bool Audio::prepareResult(unsigned cue)
+{
+    if (!mixer || cue>=CueCount) return false;
+    return mixer->acting[0].load(mixer->bank,mixer->table[cue]);
+}
+
+bool Audio::playResult(unsigned cue,float gain)
+{
+    if (!mixer || cue>=CueCount) return false;
+    auto &a=mixer->acting[0];
+    auto &c=mixer->table[cue];
+    return a.samples && a.voice.cue==&c && playMenuSample(a.voice,c,a.aligned(),gain,mixer->stats);
 }
 
 void Audio::pause(bool paused)

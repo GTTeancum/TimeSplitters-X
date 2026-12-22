@@ -2616,7 +2616,29 @@ static_assert(ResultInput::retryPage(7,ObjectiveState::EndedByPlayer) &&
              !ResultInput::retryPage(7,ObjectiveState::MissionComplete) &&
               ResultInput::retryPage(8,ObjectiveState::ChallengePassed));
 
+// gameEndLevelSound selects the lower cue of each pair on success.
+// Other modes and levels outside the original dispatch use sound 222.
+constexpr unsigned resultCue(unsigned mode,unsigned level,ObjectiveState::Outcome outcome)
+{
+    if (mode!=4 && mode!=6 && mode!=7 && mode!=8) return 0;
+    constexpr unsigned char victory[]={0,0,47,0,0,49,0,0,51,53,55,57,59,61,
+                                      63,65,67,69,71,0,0,73,75,77,79,0,83,85};
+    if (level>=sizeof victory || !victory[level]) return 0;
+    const bool won=outcome==ObjectiveState::MissionComplete ||
+                   outcome==ObjectiveState::ChallengePassed || outcome==ObjectiveState::EscortArrived;
+    return victory[level]+unsigned(!won);
+}
+static_assert(resultCue(7,27,ObjectiveState::MissionComplete)==85 &&
+              resultCue(7,27,ObjectiveState::EndedByPlayer)==86 &&
+              resultCue(8,12,ObjectiveState::ChallengePassed)==59 &&
+              resultCue(4,2,ObjectiveState::EscortArrived)==47 &&
+              resultCue(6,26,ObjectiveState::BasesLost)==84 &&
+              !resultCue(3,2,ObjectiveState::ScoreReached) &&
+              !resultCue(8,25,ObjectiveState::ChallengeFailed) &&
+              !resultCue(4,100,ObjectiveState::EscortLost));
+
 struct Results {
+    unsigned cue=0, started=0;
     bool newBest=false, profileFailed=false;
     enum Tab { Stats, Losses, Kills, Scores, Outcome, Awards, Count };
     static bool visible(Tab tab,const RoundPages &pages,unsigned mode) {
@@ -2738,6 +2760,11 @@ struct Results {
             const auto time=roster.begin();
             if (session.dashboardRequested()) { game.dashboard=true; return false; }
             if (!time.interfaceTicks) return false;
+            const unsigned elapsed=pb_vbl_count()-started;
+            if (cue && elapsed>=5) {
+                session.resultSound(cue,elapsed);
+                cue=0;
+            }
             const unsigned before=input.ready, absent=missing;
             missing=0;
             for (unsigned i=0;i<game.players;++i)
@@ -3513,7 +3540,8 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     const auto before=game.availability();
     const unsigned previous=story ? game.story.best(game.players) : 0;
     if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
-        session.pause(true);
+        results.started=pb_vbl_count();
+        results.cue=session.beginResults(resultCue(game.mode,setup.number,roster.objectives().outcome));
         roster.assignAwards();
         results.profileFailed=!game.profiles.stageResults(game.players);
         if (!results.profileFailed && game.mode==8 && roster.objectives().outcome==ObjectiveState::ChallengePassed)
@@ -3573,9 +3601,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-183-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-184-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-183-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-184-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

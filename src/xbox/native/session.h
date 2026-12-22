@@ -93,7 +93,9 @@ public:
     ~Session() { end(); }
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify notify, void *context, const ControlProfile *controls = nullptr);
-    void pause(bool enabled);
+    void pause(bool enabled,bool click=true);
+    unsigned beginResults(unsigned cue);
+    void resultSound(unsigned cue,unsigned elapsed);
     void menuSound(unsigned cue) {
         if (gain>0 && !audio.menuCue(cue,gain)) ++counters.missedCues;
     }
