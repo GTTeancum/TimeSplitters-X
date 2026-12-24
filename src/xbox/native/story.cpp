@@ -449,8 +449,28 @@ static_assert(coopTarget(0,false,true)==1 && coopTarget(1,false,true)==0 &&
               coopTarget(1,true,true)==1 && coopTarget(0,false,false)==0 &&
               coopTarget(~0u,false,true)==~0u);
 
+void Roster::updateSentry(Character &a)
+{
+    using Phase=Character::Cover;
+    auto roll=[&]() { return float(session.sequence().next())*0x1p-32f; };
+    // enemySnipe1 leaves one request pending until the right hand consumes it.
+    a.coverDelay-=time.elapsed/60.f;
+    if (a.cover==Phase::Idle || (a.cover==Phase::Firing && !a.coverShots)) {
+        a.coverDelay=(a.cover==Phase::Idle ? .5f : 1.f)+2*roll();
+        a.cover=Phase::Ready;
+        a.coverShots=0;
+    } else if (a.cover==Phase::Ready && a.coverDelay<0) {
+        a.cover=Phase::Firing;
+        a.coverDelay=0;
+        a.coverShots=1;
+        ++sentryRequests;
+    }
+}
+
 void Roster::updateCover(unsigned slot,bool visible)
 {
+    if (actors[slot].settings.post.role==StoryPost::Sentry)
+        return updateSentry(actors[slot]);
     using Phase=Character::Cover;
     auto &a=actors[slot];
     const bool window=a.settings.post.role==StoryPost::Window;
@@ -468,19 +488,6 @@ void Roster::updateCover(unsigned slot,bool visible)
         a.coverDelay=delay;
         a.coverShots=0;
     };
-    // enemySnipe1 sets the fire request without loading a weapon burst.
-    // It waits for the right hand to consume the request before rearming.
-    if (a.settings.post.role==StoryPost::Sentry) {
-        a.coverDelay-=time.elapsed/60.f;
-        if (a.cover==Phase::Idle) enter(Phase::Ready,.5f+2*roll());
-        else if (a.cover==Phase::Ready && a.coverDelay<0) {
-            enter(Phase::Firing,0);
-            a.coverShots=1;
-            ++sentryRequests;
-        } else if (a.cover==Phase::Firing && !a.coverShots)
-            enter(Phase::Ready,1+2*roll());
-        return;
-    }
     if (!window && square<20) {
         enter(Phase::Pursue,0);
         return;

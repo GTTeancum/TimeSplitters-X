@@ -104,6 +104,7 @@ void Roster::lastStandDecision(unsigned slot)
     auto &a = actors[slot];
     const auto &o = objective;
     if (o.outcome!=ObjectiveState::Playing) { a.goal = {}; return; }
+    if (a.settings.post.role==StoryPost::Sentry) updateSentry(a);
     if (o.base<session.game().defenseCount()) {
         auto &game=session.game();
         if (a.defenseTarget>=game.defenseCount() || game.defenseDamage(a.defenseTarget)>=1)

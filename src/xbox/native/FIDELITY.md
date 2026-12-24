@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 186
+## Current player path audit through build 187
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3410,3 +3410,16 @@ among 14,293 intervals. A model exercised 4,094 play and pause sequences
 with two queued frames. These are historical and synthetic comparisons.
 Verify actual match tags, pause boundaries, image contents and both display
 modes on the stock console. No new performance result is claimed.
+
+## Build 187 - Last Stand sentry posts
+
+enemyTick dispatches state 0x100000 to enemySnipe1 via the call to 0x2ca6a8. The converted site flag was validated and ignored.
+Use the shared native sentry timer for those placements. Turn toward the
+assigned player or defense directly and hold the spawn point. Preserve the
+wave target and alternate cast. A pending shot waits for a right-hand
+attempt before rearming. Timesplitters.log records standSentries counts.
+
+The manual Xbox build compiled and offline checks found 19 sentry sites on
+level 5, four each on 9 and 12 and none on 8 among 110 total sites. Confirm
+sight lines, fire cadence, target changes after base destruction and phase
+completion in play. Exact retarget timing and accuracy remain unverified.

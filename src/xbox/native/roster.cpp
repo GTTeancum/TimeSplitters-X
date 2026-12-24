@@ -730,6 +730,10 @@ void Roster::report() const
             "[TS:stand] wave=%u spawns=%u extras=%u peak=%u occupiedStarts=%u lastBonus=%u bonusSeats=%x\n",
             stand.number,stand.spawns,stand.extras,stand.peak,stand.occupiedStarts,stand.bonus,stand.bonusSeats);
         if (wave>0 && unsigned(wave)<sizeof line) xboxLogWrite(line,unsigned(wave));
+        const int posts=std::snprintf(line,sizeof line,
+            "[TS:standSentries] spawned=%u requests=%u attempts=%u\n",
+            stand.sentries,sentryRequests,coverAttempts);
+        if (posts>0 && unsigned(posts)<sizeof line) xboxLogWrite(line,unsigned(posts));
         if (stand.header.level==8) {
             const int zombies=std::snprintf(line,sizeof line,
                 "[TS:zombies] swipes=%u sweeps=%u hits=%u\n",stand.swipes,stand.sweeps,stand.swipeHits);
@@ -800,7 +804,7 @@ unsigned Roster::locomotion(unsigned slot,unsigned clip)
             else if (!rifle) stance=2;
             else if (flags&4) stance=4;
             else if (old==2 || old==4) stance=old;
-            else stance=(rules.mode==7 && a.settings.post.role==StoryPost::Sentry) || roll()<=.5f ? 4 : 2;
+            else stance=((rules.mode==7 || rules.mode==6) && a.settings.post.role==StoryPost::Sentry) || roll()<=.5f ? 4 : 2;
         } else if (rifle) {
             stance=flags&4 ? 3 : old==1 || old==3 ? old : roll()<.5f ? 1 : 3;
         } else stance=old<2 ? old : roll()>.5f ? 0 : 1;
@@ -917,6 +921,10 @@ bool Roster::pursue(unsigned slot)
     case Destination::Item: next = session.followItem(slot,goal.index,target); break;
     case Destination::Base:
         if (goal.index>=session.game().defenseCount()) return false;
+        if (a.holdPost) {
+            target=session.game().defensePosition(goal.index);
+            break;
+        }
         next = session.follow(slot,int(session.game().defenseWaypoint(goal.index)),target);
         if (next==-1) target = session.game().defensePosition(goal.index);
         break;

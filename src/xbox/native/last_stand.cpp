@@ -24,7 +24,7 @@ bool LastStand::read(unsigned level,bool alternate)
     bool present[7]{};
     for (unsigned i=0;i<h.sites;++i) {
         auto &s=sites[i];
-        if (s.group>=7 || s.character>=80 || s.alternate>=80 || s.choice>32 || s.hunter>1)
+        if (s.group>=7 || s.character>=80 || s.alternate>=80 || s.choice>32 || s.sentry>1)
             return false;
         if (alternate) s.character=s.alternate;
         present[s.group]=true;
@@ -74,6 +74,10 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         a.settings.team=2;
         a.settings.startingChoice=site.choice;
         a.defenseTarget=target;
+        if (site.sentry) {
+            a.settings.post.role=StoryPost::Sentry;
+            a.holdPost=true;
+        }
         equipStart(slot);
         rollBotSkill(slot);
         a.feet=start.view.feet;
@@ -87,6 +91,7 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         collectors[slot]={a.feet,&a.inventory,true,false,2};
         session.trackBodies();
         ++stand.spawns;
+        if (site.sentry) ++stand.sentries;
         if (extra) ++stand.extras;
         standings.revisions=0;
         return true;

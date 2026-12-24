@@ -83,7 +83,7 @@ struct LastStand {
     static constexpr unsigned limit=15;
     struct Site {
         uint16_t waypoint;
-        uint8_t group,character,alternate,choice,hunter,pad;
+        uint8_t group,character,alternate,choice,sentry,pad;
     };
     struct Model { unsigned model,clipOffset; float scale; unsigned headModel=~0u; };
     struct Wave { float delay,reference; uint16_t first; uint8_t count,repeats; };
@@ -100,7 +100,7 @@ struct LastStand {
     Batch batches[30]{};
     unsigned index=0,number=1,batch=0,repetition=0,issued=0,spawns=0,extras=0;
     unsigned peak=0,occupiedStarts=0,bonus=0,bonusSeats=0;
-    unsigned swipes=0,sweeps=0,swipeHits=0;
+    unsigned sentries=0,swipes=0,sweeps=0,swipeHits=0;
     float elapsed=0,delay=0,interval=0,extraDelay=-1;
     bool read(unsigned level,bool alternate);
 };
@@ -728,6 +728,7 @@ class Roster {
     Destination choose(unsigned slot, Destination rejected);
     void decide(unsigned slot);
     void storyDecision(unsigned slot);
+    void updateSentry(Character &a);
     void updateCover(unsigned slot,bool visible);
     void informOthers(unsigned slot);
     unsigned storySuggestion(unsigned slot,unsigned proposed);
