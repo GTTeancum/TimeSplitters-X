@@ -397,12 +397,12 @@ void Roster::emitSpawn(unsigned slot,unsigned type)
         const unsigned team=a.settings.team;
         if ((rules.flags&1) && team && team<=4) color=colors[team];
     }
-    auto add=[&](unsigned id,unsigned delay,unsigned duration,float height,unsigned yaw=0) {
+    auto add=[&](unsigned id,unsigned delay,unsigned duration,float height,unsigned initialAngle=0) {
         if (meshCount==spawnLimit) { ++meshDrops; return; }
         Point p=a.feet;
         p.y+=height;
-        spawnMeshes[meshCount++]={p,a.room,uint16_t(id),-int(delay),duration,yaw,
-                                  id==294 ? unsigned(random.next()%3) : 0u};
+        spawnMeshes[meshCount++]={p,a.room,uint16_t(id),-int(delay),duration,initialAngle,
+                                  id==294 ? unsigned(random.next()%3) : 0u,delay};
     };
     switch (type) {
     case 0:

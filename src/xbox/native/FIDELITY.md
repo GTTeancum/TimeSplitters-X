@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 184
+## Current player path audit through build 185
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3368,3 +3368,20 @@ The ordinary build and installer checks passed. Compared the original
 26 table entries, delay, fallback and 39 sound bank records offline.
 Check actual output, mix levels, mute, pause exit, restart, menu clicks,
 music return and memory use on the 64 MiB Xbox.
+
+## Build 185 - Rotating arrival effects
+
+Builds 125 through 127 supplied the missing gradients and particle groups.
+The meshes still expanded at a fixed orientation. ringspawnPropTick and
+blastspawnPropTick advance yaw by 6 and 10 degrees per tick respectively.
+rotatespawnPropTick advances pitch and yaw by 8 degrees. specialfxCreate
+sets both angles to the same quarter turn for each of the four pieces.
+The native draw now computes one scaled pose per piece for all cameras.
+Delayed props accumulate rotation from creation while their scale clock
+starts at reveal. The spawn log separates shell, blast and ring counts.
+
+Compiled the manual Xbox build and compared the original rates, offsets
+and delays offline. Modeled 849 visible poses including the delayed shell
+and tested the rotation axes for orthogonality. Verify initial phase,
+orientation, translucent overlap, room clipping and split-screen frame
+times in play. Model 295 has no mesh and its visible role remains open.

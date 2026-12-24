@@ -9,6 +9,17 @@ Point offset(Point p,Point d,float t)
 }
 float dot(Point a,Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
 
+// The original props turn from creation, including ticks spent at zero
+// scale. The four sphere pieces start a quarter turn apart on both axes.
+constexpr unsigned spawnAngle(unsigned model,unsigned initial,unsigned ticks)
+{
+    const unsigned speed=model>=304 ? 6 : model>=300 ? 10 : model>=296 ? 8 : 0;
+    return (initial+ticks*speed)%360;
+}
+static_assert(spawnAngle(294,0,40)==0 && spawnAngle(304,0,60)==0 &&
+              spawnAngle(300,0,22)==220 && spawnAngle(296,0,13)==104 &&
+              spawnAngle(299,270,12)==6);
+
 Matrix propPose(Point origin,Point rotation)
 {
     constexpr float radians=.017453292519943295f;
@@ -521,10 +532,17 @@ bool Roster::placeSpawns(unsigned &placements,unsigned &used)
         else if (piece.model>=300) width=piece.age<45 ? 1.f : wave;
         else if (piece.model>=296) width=wave;
         else height=2.9f+2.2f*Effects::wave(phase+pi);
-        const float angle=piece.yaw*(pi/180.f);
-        const float c=std::cos(angle)*width,s=std::sin(angle)*width;
+        const auto degrees=spawnAngle(piece.model,piece.initialAngle,unsigned(piece.age)+piece.delay);
+        const float angle=degrees*(pi/180.f);
+        const float c=Effects::wave(angle+pi*.5f),s=Effects::wave(angle);
+        const bool shell=piece.model>=296 && piece.model<300;
+        const float cx=shell ? c : 1.f,sx=shell ? s : 0.f;
         const auto p=piece.center;
-        const Matrix root{{{c,0,-s,0},{0,height,0,0},{s,0,c,0},{p.x,p.y,p.z,1}}};
+        // Scale local axes before applying pitch and yaw, once for all views.
+        const Matrix root{{{c*width,0,-s*width,0},
+                           {sx*s*height,cx*height,sx*c*height,0},
+                           {cx*s*width,-sx*width,cx*c*width,0},{p.x,p.y,p.z,1}}};
+        if (piece.model>=296) ++turnFrames[(piece.model-296)/4];
         auto &entry=flightPoses[used++];
         if (!session.game().placeSpawn(objects[placements],entry.pose,entry.windows,
                                        piece.room,piece.model,root)) return false;

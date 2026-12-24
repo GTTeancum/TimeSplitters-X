@@ -593,11 +593,11 @@ class Roster {
         Point center;
         uint16_t room,model;
         int age;
-        unsigned duration,yaw,gradient;
+        unsigned duration,initialAngle,gradient,delay;
         ColumnColors colors{};
     };
     SpawnMesh spawnMeshes[spawnLimit]{};
-    unsigned meshCount=0,meshDrops=0,meshDraws=0,columnFrames[3]{};
+    unsigned meshCount=0,meshDrops=0,meshDraws=0,turnFrames[3]{},columnFrames[3]{};
     void emitSpawn(unsigned slot,unsigned type);
     bool placeSpawns(unsigned &placements,unsigned &used);
     struct Detached {

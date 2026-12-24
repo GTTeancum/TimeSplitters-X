@@ -104,6 +104,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     openingSpawns=true;
     spawnFull=waitTicks=0;
     meshCount=meshDrops=meshDraws=0;
+    for (auto &v:turnFrames) v=0;
     for (auto &count:columnFrames) count=0;
     for (auto &v:arrivals) v=0;
     objects.reset();
@@ -508,9 +509,10 @@ void Roster::report() const
         deathTracks,deathSearches,deathLowTicks,deathNotices,respawnRequests,bodiesCreated,shortFades,bodiesSkipped);
     if (deathLength>0 && unsigned(deathLength)<sizeof line) xboxLogWrite(line,unsigned(deathLength));
     const int spawnLength=std::snprintf(line,sizeof line,
-        "[TS:spawn] styles=%u,%u,%u,%u,%u botWaitTicks=%u poolFull=%u meshes=%u placed=%u dropped=%u rampFrames=%u,%u,%u\n",
+        "[TS:spawn] styles=%u,%u,%u,%u,%u botWaitTicks=%u poolFull=%u meshes=%u placed=%u dropped=%u rampFrames=%u,%u,%u shellBlastRing=%u,%u,%u\n",
         arrivals[0],arrivals[1],arrivals[2],arrivals[3],arrivals[4],waitTicks,spawnFull,
-        meshCount,meshDraws,meshDrops,columnFrames[0],columnFrames[1],columnFrames[2]);
+        meshCount,meshDraws,meshDrops,columnFrames[0],columnFrames[1],columnFrames[2],
+        turnFrames[0],turnFrames[1],turnFrames[2]);
     if (spawnLength>0 && unsigned(spawnLength)<sizeof line) xboxLogWrite(line,unsigned(spawnLength));
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
