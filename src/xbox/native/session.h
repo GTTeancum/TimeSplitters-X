@@ -81,7 +81,7 @@ class Session {
     uint32_t frameStartTick = 0;
     uint64_t frameStartCycles = 0;
     bool active = false, paused = false, resume = false, pending = false;
-    bool measuringPause = false;
+    bool measuringPause = false, playingFrame = false;
     float gain = 1;
     ItemNotify listener = nullptr;
     void *recipient = nullptr;

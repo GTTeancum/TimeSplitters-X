@@ -281,6 +281,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     time = {};
     debt = remaining = 0;
     measuringPause = false;
+    display.beginMatch();
     active = resume = true;
     lastBlank = pb_vbl_count();
     // Keep the session active for orderly teardown if the reset chord
@@ -587,6 +588,8 @@ void Session::end()
         logStage("session reports");
         match.reportDoors();
         closeSegment();
+        display.endMatch(match.map().number(),match.map().mode(),match.local().count,
+                         recording ? "demo" : measurementRead ? "benchmark" : "player");
         logStage("stopping music");
         audio.stopMusic();
         logStage("releasing samples");
@@ -610,6 +613,7 @@ FrameTime Session::begin(bool playing,unsigned waiting)
     const uint32_t elapsed = resume ? 1u : blank-lastBlank;
     lastBlank = blank;
     resume = false;
+    playingFrame=playing;
     frameStartTick=time.level;
     frameStartCycles=__builtin_ia32_rdtsc();
     audio.beginFrame();
@@ -879,7 +883,7 @@ bool Session::submit(const Placement *objects,
     pending = false;
     audio.listeners(match.local());
     counters.audio = audio.service();
-    display.recordSimulation(time.level-frameStartTick,__builtin_ia32_rdtsc()-frameStartCycles);
+    display.recordSimulation(time.level-frameStartTick,__builtin_ia32_rdtsc()-frameStartCycles,playingFrame);
     return match.render(display,objects,count,clearColor,display.nextFrame(),
                         time.level,overlay);
 }

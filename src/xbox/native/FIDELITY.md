@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 185
+## Current player path audit through build 186
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3385,3 +3385,28 @@ and delays offline. Modeled 849 visible poses including the delayed shell
 and tested the rotation axes for orthogonality. Verify initial phase,
 orientation, translucent overlap, room clipping and split-screen frame
 times in play. Model 295 has no mesh and its visible role remains open.
+
+## Build 186 - Ordinary match timing and capture lifetime
+
+Segment reports can include the first paused frame. The new matchDisplay
+entry in Timesplitters.log pairs consecutive distinct scanouts from active
+play only. A personal menu with ongoing simulation counts. Global pause,
+controller loss, results and transitions break the interval chain. Report
+the resolution, player count, game mode, level, submitted and displayed
+counts, uninterrupted runs, average FPS, frame times and floor violations.
+Player, demo and benchmark entries are labeled separately. A clean record
+requires submitted equal to distinct, intervals equal to distinct minus
+runs, and no lost, skipped or untagged samples. An incomplete session or a
+missing end entry cannot establish performance. Existing segment reports
+remain available for diagnosis. Each segment restarts its deferred count.
+
+Previously the segment reset also canceled capture.flash when pausing.
+Keep the request through pause and resume and drain pending target reads
+after gameplay if the final two crops have not yet retired naturally.
+
+The manual Xbox build compiled. Offline arithmetic reproduced eight prior
+scanout reports from hardware012, including all 103 over-budget intervals
+among 14,293 intervals. A model exercised 4,094 play and pause sequences
+with two queued frames. These are historical and synthetic comparisons.
+Verify actual match tags, pause boundaries, image contents and both display
+modes on the stock console. No new performance result is claimed.

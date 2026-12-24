@@ -31,11 +31,11 @@ unsigned flashCount,flashSeat,flashHands;
 int flashX,flashY;
 bool flashEnabled;
 
-void retireFlash()
+void retireFlash(bool drained=false)
 {
     for (unsigned i=0;i<flashCount;++i) {
         auto &s=flash[i];
-        if (!s.buffer || s.buffer!=pb_back_buffer()) continue;
+        if (!s.buffer || (!drained && s.buffer!=pb_back_buffer())) continue;
         const auto *row=static_cast<const uint8_t *>(s.buffer)
             +flashY*pb_back_buffer_pitch()+2*flashX;
         for (auto &line:s.pixels) {
@@ -80,6 +80,36 @@ double ScanStats::averageMs() const
 }
 double ScanStats::worstMs() const { return double(worstCycles)*1000/cpuHz; }
 
+static constexpr void interval(ScanStats &scans,unsigned previous,unsigned frame,
+                               unsigned blanks,uint64_t dt)
+{
+    ++scans.intervals;
+    scans.totalCycles += dt;
+    if (frame>previous && frame-previous>1) scans.skipped += frame-previous-1;
+    if (blanks>1) {
+        ++scans.missedRefresh;
+        scans.heldRefreshes += blanks-1;
+    }
+    if (blanks>2) ++scans.overTwoRefreshes;
+    if (dt>cpuHz/30) ++scans.over33ms;
+    if (blanks>scans.worstBlanks) scans.worstBlanks = blanks;
+    if (dt>scans.worstCycles) {
+        scans.worstCycles = dt;
+        scans.worstFrame = frame;
+    }
+}
+
+static_assert([] {
+    ScanStats s{};
+    interval(s,10,11,1,cpuHz/60);
+    interval(s,11,12,2,cpuHz/30);
+    interval(s,12,13,2,cpuHz/30+1);
+    interval(s,13,15,3,cpuHz/20);
+    return s.intervals==4 && s.over33ms==2 && s.missedRefresh==3 &&
+           s.overTwoRefreshes==1 && s.heldRefreshes==4 && s.skipped==1 &&
+           s.worstFrame==15 && s.worstBlanks==3;
+}());
+
 void Display::collect()
 {
     if (!active) return;
@@ -95,6 +125,8 @@ void Display::collect()
             if (dropped>end-scanIndex) dropped=end-scanIndex;
             scanIndex += dropped;
             scans.lost += dropped;
+            if (inMatch) gameplay.lost+=dropped;
+            previousPlaying=false;
             previous = queued = 0;
             continue;
         }
@@ -104,30 +136,26 @@ void Display::collect()
         ++scanIndex;
         if (!frame) {
             ++scans.untagged;
+            if (inMatch) ++gameplay.untagged;
+            previousPlaying=false;
             previous = 0;
             continue;
         }
         if (queued) --queued;
         if (frame==previous) { ++scans.repeated; continue; }
+        const bool playing=inMatch && gameTags[frame&7]==frame;
+        if (playing) {
+            ++gameplay.distinct;
+            if (!previousPlaying) ++gameplayRuns;
+        }
         ++scans.distinct;
         if (previous) {
             const unsigned blanks = blank-lastBlank;
             const uint64_t dt = now-lastCycles;
-            ++scans.intervals;
-            scans.totalCycles += dt;
-            if (frame>previous && frame-previous>1) scans.skipped += frame-previous-1;
-            if (blanks>1) {
-                ++scans.missedRefresh;
-                scans.heldRefreshes += blanks-1;
-            }
-            if (blanks>2) ++scans.overTwoRefreshes;
-            if (dt>cpuHz/30) ++scans.over33ms;
-            if (blanks>scans.worstBlanks) scans.worstBlanks = blanks;
-            if (dt>scans.worstCycles) {
-                scans.worstCycles = dt;
-                scans.worstFrame = frame;
-            }
+            interval(scans,previous,frame,blanks,dt);
+            if (playing && previousPlaying) interval(gameplay,previous,frame,blanks,dt);
         }
+        previousPlaying=playing;
         previous = frame;
         lastCycles = now;
         lastBlank = blank;
@@ -179,6 +207,12 @@ void Display::observeFlash(unsigned hands,unsigned tick,int x,int y)
 void Display::saveFlashCapture()
 {
     if (!flashEnabled) return;
+    // A final shot can reach results before either target cycles back.
+    // No further draws can overwrite the two targets after this fence.
+    if (flashCount==2 && (flash[0].buffer || flash[1].buffer)) {
+        drain();
+        retireFlash(true);
+    }
     flashEnabled=false;
     bool written=false;
     if (flashCount==2 && !flash[0].buffer && !flash[1].buffer) {
@@ -223,16 +257,48 @@ bool Display::saveTrace()
 
 void Display::resetMeasurements()
 {
-    flashEnabled=false;
     report();
+    deferredStart=g_tsPbkitDeferredSwaps;
+    previousPlaying=false;
     scans = {};
     submits = {};
     for (auto &bucket : simulation) bucket={};
     previous = 0;
 }
 
-void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles)
+void Display::beginMatch()
 {
+    gameplay={};
+    gameplaySubmitted=gameplayRuns=0;
+    previousPlaying=false;
+    for (auto &tag:gameTags) tag=0;
+    inMatch=true;
+}
+
+void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char *source)
+{
+    if (!inMatch) return;
+    drain();
+    inMatch=previousPlaying=flashEnabled=false;
+    const auto &s=gameplay;
+    char line[448];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:matchDisplay] source=%s level=%u mode=%u players=%u size=%ux%u "
+        "submitted=%u distinct=%u runs=%u intervals=%u fps=%s averageMs=%s worstMs=%s "
+        "worstFrame=%u missed60=%u over33.333ms=%u over2blanks=%u skipped=%u lost=%u untagged=%u\n",
+        source,level,mode,players,unsigned(outputMode.width),unsigned(outputMode.height),
+        gameplaySubmitted,s.distinct,gameplayRuns,s.intervals,Decimal(s.fps()).text,
+        Decimal(s.averageMs()).text,Decimal(s.worstMs()).text,s.worstFrame,s.missedRefresh,
+        s.over33ms,s.overTwoRefreshes,s.skipped,s.lost,s.untagged);
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+}
+
+void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles,bool playing)
+{
+    if (inMatch) {
+        const auto frame=nextFrame();
+        gameTags[frame&7]=playing && ticks ? frame : 0;
+    }
     if (!ticks || ticks>5) return;
     auto &bucket=simulation[ticks-1];
     ++bucket.frames;
@@ -624,6 +690,7 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     }
     submits.presentCycles += cycles()-before;
     ++queued;
+    if (inMatch && gameTags[gameFrame&7]==gameFrame) ++gameplaySubmitted;
     ++submits.frames;
     lastSubmitted = gameFrame;
     collect();

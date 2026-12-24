@@ -47,7 +47,12 @@ class Display {
     bool active = false, installed = false, roomLighting = false;
     unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;
     uint64_t lastCycles = 0;
-    ScanStats scans{};
+    ScanStats scans{},gameplay{};
+    // At most two prior frames are queued. Match tags by full frame ID.
+    uint32_t gameTags[8]{};
+    unsigned gameplayRuns=0,gameplaySubmitted=0;
+    bool inMatch=false,previousPlaying=false;
+
     SubmitStats submits{};
     struct SimulationCost {
         uint64_t total, worst;
@@ -92,7 +97,9 @@ public:
     void resetMeasurements();
     void beginTrace();
     bool saveTrace();
-    void recordSimulation(unsigned ticks,uint64_t elapsedCycles);
+    void beginMatch();
+    void endMatch(unsigned level,unsigned mode,unsigned players,const char *source);
+    void recordSimulation(unsigned ticks,uint64_t elapsedCycles,bool playing);
     void report();
 };
 }
