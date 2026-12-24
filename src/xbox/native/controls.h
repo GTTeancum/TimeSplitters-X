@@ -108,6 +108,9 @@ struct StickLayout {
     StickAxis pitch=StickAxis::RightY, yaw=StickAxis::RightX;
 };
 struct ControlProfile {
+    static constexpr StickLayout presetB() {
+        return {StickAxis::RightY,StickAxis::LeftX,StickAxis::LeftY,StickAxis::RightX};
+    }
     unsigned port;
     uint32_t crouch = White, aim = LeftTrigger;
     bool invert = true, toggleAim = false, toggleCrouch = true;

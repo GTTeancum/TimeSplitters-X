@@ -726,14 +726,16 @@ def attract_clips(archive, files, target):
             raise ValueError("Unsupported title recording setup")
         samples = bytearray()
         previous = 0
-        for span, advance, tick, old, held, press, release, rx, ry, lx, ly, _, _ in struct.iter_unpack(
+        for span, advance, tick, old, held, press, release, lx, rx, ly, ry, _, _ in struct.iter_unpack(
                 "<BBI4H4BII", archive.read(size-112)):
             if (not 1 <= span <= 5 or span != advance or tick*6 != len(samples) or
                     previous != old or press != held & ~old or release != old & ~held or held & ~0x204b):
                 raise ValueError("Inconsistent title recording input")
             # Original default bindings to native LT, RT, Black, A and D-pad Right.
             buttons = ((held & 3) << 6) | ((held & 8) << 2) | ((held & 64) >> 6) | ((held & 8192) << 2)
-            samples.extend(struct.pack("<H4B", buttons, lx, ly, rx, ry)*span)
+            # replayTick stores horizontal axes first. Preserve the installed
+            # XDM1 byte order so existing recordings play identically to new ones.
+            samples.extend(struct.pack("<H4B", buttons, ly, ry, lx, rx)*span)
             previous = held
         if not 3600 <= len(samples)//6 <= 3800:
             raise ValueError("Unexpected title recording duration")

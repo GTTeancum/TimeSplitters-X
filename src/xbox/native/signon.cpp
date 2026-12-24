@@ -710,7 +710,7 @@ ControlProfile SignOn::Profile::controls() const
     c.autoAim=autoAim;
     c.vibration=vibration;
     using Axis=StickAxis;
-    if (base.preset==1) c.normal={Axis::RightY,Axis::LeftX,Axis::LeftY,Axis::RightX};
+    if (base.preset==1) c.normal=ControlProfile::presetB();
     if (base.preset==2) {
         c.normal=c.sight={Axis::RightY,Axis::RightX,Axis::LeftY,Axis::LeftX};
         c.primary=LeftTrigger; c.secondary=White; c.interact=Left; c.reload=Up;

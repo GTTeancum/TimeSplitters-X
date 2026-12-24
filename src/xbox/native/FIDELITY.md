@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 188
+## Current player path audit through build 189
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3438,3 +3438,23 @@ The manual Xbox build compiled. The three masks matched the supplied image.
 Compile-time checks exercised a fresh edge, a held button, cancellation and
 directions. Verify locked difficulty rejection, returning from results and
 a separate intentional launch with an actual controller.
+
+## Build 189 - Recorded controls at the idle title
+
+This supersedes the axis interpretation and default profile in build 66.
+controllerTick at 0x203470 and replayTick at 0x202eb8 establish the sample
+order as left X, right X, left Y, right Y. XDM1 already stores both vertical
+values followed by both horizontal values. Read that order and invert the
+two vertical samples at the same boundary used for live pad input. The
+previous offline comparison assumed the same wrong labels as the converter.
+
+playerRestart at 0x27f91c forces configuration 2 and clears the motor
+enable and hit flags. Use the same normal axes as Preset B with independent
+default sight axes. Physical profiles and the measurement path are unchanged.
+The demoInput entry identifies the level, duration and both vertical pairs.
+
+The manual Xbox build compiled. A compile-time sample checks all four axes
+and press and release edges. Rebuilding all seven files produced identical
+bytes to the installed versions. All 25,288 expanded ticks matched the
+supplied records. No reinstall of recording data is required. Route drift,
+aim, timing, sound, dismissal and return to the title still need observation.

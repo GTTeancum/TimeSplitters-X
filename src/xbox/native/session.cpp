@@ -723,9 +723,7 @@ FrameTime Session::step()
     if (recording && time.elapsed) {
         const auto &sample=recording[time.level];
         const unsigned old=time.level ? recording[time.level-1].buttons : 0;
-        auto axis=[](int x) { return float(x-128)/(x<128 ? 128.f : 127.f); };
-        sampled[0]={axis(sample.lx),-axis(sample.ly),axis(sample.rx),-axis(sample.ry),
-                    sample.buttons,sample.buttons&~old,old&~sample.buttons,true};
+        sampled[0]=sample.input(old);
     }
     time.level += time.elapsed;
     if (!paused) {

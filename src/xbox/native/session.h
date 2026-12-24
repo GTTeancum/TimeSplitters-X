@@ -9,9 +9,20 @@ struct FrameTime {
 };
 struct DemoSample {
     uint16_t buttons;
-    uint8_t lx,ly,rx,ry;
+    // XDM1 stores the two vertical samples before the horizontal pair.
+    uint8_t ly,ry,lx,rx;
+    constexpr Pad input(unsigned old) const {
+        auto axis=[](int x) { return float(x-128)/(x<128 ? 128.f : 127.f); };
+        return {axis(lx),-axis(ly),axis(rx),-axis(ry),
+                buttons,buttons&~old,old&~buttons,true};
+    }
 };
 static_assert(sizeof(DemoSample)==6);
+static_assert([] {
+    const Pad p=DemoSample{RightTrigger,0,255,128,64}.input(LeftTrigger);
+    return p.attached && p.lx==0 && p.ly==1 && p.rx==-.5f && p.ry==-1 &&
+           p.pressed==RightTrigger && p.released==LeftTrigger;
+}());
 // A Start edge inside a personal page belongs to that page. Only a
 // participant still in gameplay can start a global pause.
 constexpr unsigned pauseInitiator(unsigned players,unsigned occupied,const unsigned *keys)

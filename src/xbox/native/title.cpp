@@ -3266,6 +3266,15 @@ struct Events {
 struct TitleDemo {
     AVSettings av{};
     DemoSample samples[3800];
+    // playerRestart selects configuration 2 for recordings. Only the
+    // normal movement axes change. Manual sight keeps the default layout.
+    static constexpr ControlProfile controls() {
+        ControlProfile c{};
+        c.normal=ControlProfile::presetB();
+        c.motors=false;
+        c.vibration=1;
+        return c;
+    }
     unsigned ticks=0;
     uint8_t cast[5]{},bots=0;
 
@@ -3372,7 +3381,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             p.team=1;
         }
         if (!p.autonomous) {
-            controls[i]=game.profiles.controls(i);
+            controls[i]=demo ? TitleDemo::controls() : game.profiles.controls(i);
             controls[i].port=game.ports[i];
             setup.local[i]={i,p.team,false};
         }
@@ -3448,7 +3457,14 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
 #endif
     for (unsigned i=0;i<game.players;++i) roster.namePlayer(i,game.profiles.name(i));
     for (const auto &entry:game.cast) roster.nameCharacter(entry.id,entry.name);
-    if (demo) session.playback(demo->samples,demo->ticks);
+    if (demo) {
+        session.playback(demo->samples,demo->ticks);
+        n=std::snprintf(line,sizeof line,
+            "[TS:demoInput] level=%u ticks=%u run=%u pitch=%u sightRun=%u sightPitch=%u\n",
+            setup.number,demo->ticks,unsigned(controls[0].normal.forward),unsigned(controls[0].normal.pitch),
+            unsigned(controls[0].sight.forward),unsigned(controls[0].sight.pitch));
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
     const auto &world=session.game().environment();
     n=std::snprintf(line,sizeof line,
                     "[TS:geometry] worldBytes=%u packetBytes=%u packetOverhead=%u textureBytes=%u "
@@ -3634,9 +3650,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-188-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-189-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-188-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-189-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
