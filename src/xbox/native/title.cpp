@@ -915,6 +915,36 @@ static_assert([] {
            !e.draft.slots[0].enabled && e.draft.slots[1].enabled;
 }());
 
+// All three level selectors test the same 0x840 edge mask. Keep this
+// local to setup so Start cannot select a game type or sign on a seat.
+static constexpr bool setupConfirm(unsigned key)
+{
+    return (key&(A|StartButton)) && !(key&(Y|B|BackButton|Left|Right|Up|Down));
+}
+static_assert([] {
+    Pad pad{};
+    pad.attached=true;
+    MenuInput input{};
+    for (unsigned button:{unsigned(A),unsigned(StartButton)}) {
+        pad.pressed=pad.held=button;
+        if (!setupConfirm(input.read(pad,1))) return false;
+        pad.pressed=0;
+        if (setupConfirm(input.read(pad,2))) return false;
+        for (unsigned other:{Y,B,BackButton,Left,Right,Up,Down})
+            if (setupConfirm(button|other)) return false;
+    }
+    return !setupConfirm(0);
+}());
+
+static void logSetupChoice(unsigned key,unsigned mode,unsigned level,unsigned port)
+{
+    char line[112];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:setupChoice] port=%u mode=%u level=%u start=%u a=%u\n",
+        port+1,mode,level,unsigned(bool(key&StartButton)),unsigned(bool(key&A)));
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+}
+
 // story_pageTick and the links at 0x354d28. The mission title
 // is a horizontal selector. Only the difficulty rows form a cycle.
 static constexpr unsigned storyRow(unsigned row,bool up)
@@ -940,7 +970,7 @@ static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice,F
     } else if (key&(Up|Down)) {
         menu.row=storyRow(menu.row,key&Up);
         sound.play(140);
-    } else if (key&A) {
+    } else if (setupConfirm(key)) {
         if (open(menu.row-2)) {
             story.difficulty=menu.row-2;
             return true;
@@ -2224,7 +2254,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 game.cycleChallenge(key&Left ? -1 : 1);
                 if (previous!=game.challenge && (!std::strcmp(notice,"Challenge Complete") ||
                     !std::strcmp(notice,"Challenge Failed"))) notice="Start Game";
-            } else if ((key&A) && game.story.challengeUnlocked(game.challenge)) {
+            } else if (setupConfirm(key) && game.story.challengeUnlocked(game.challenge)) {
+                logSetupChoice(key,game.mode,game.scenario.level,owner);
                 if (!openCharacters()) return false;
                 page=Characters;
                 sound.play(143);
@@ -2247,6 +2278,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 continue;
             }
             if (storySetup(game,menu,key,notice,sound)) {
+                logSetupChoice(key,game.mode,game.story.missions[game.story.index].number,owner);
                 sound.play(143);
                 if (!openCharacters()) return false;
                 page=Characters;
@@ -2285,7 +2317,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             if (!rows) return false;
             if (arenaRow>=rows) arenaRow=rows-1;
             if (key&(Up|Down)) arenaRow=(arenaRow+(key&Up ? rows-1 : 1))%rows;
-            else if ((key&A) && !(key&(Left|Right))) {
+            else if (setupConfirm(key)) {
                 if (arenaRow>=size) {
                     maker.reset(new(std::nothrow) MapMaker);
                     if (maker && maker->open()) {
@@ -2304,6 +2336,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 } else {
                     sound.play(143);
                     game.mode=modes[arenaRow];
+                    logSetupChoice(key,game.mode,game.arena().number,owner);
                     error=nullptr;
                     rules.open(game);
                     page=Options;
@@ -3601,9 +3634,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-187-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-188-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-187-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-188-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

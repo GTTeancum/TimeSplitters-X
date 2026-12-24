@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 187
+## Current player path audit through build 188
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3423,3 +3423,18 @@ The manual Xbox build compiled and offline checks found 19 sentry sites on
 level 5, four each on 9 and 12 and none on 8 among 110 total sites. Confirm
 sight lines, fire cadence, target changes after base destruction and phase
 completion in play. Exact retarget timing and accuracy remain unverified.
+
+## Build 188 - Level selection with Start
+
+The front-end Arcade, Story and Challenge handlers read a new press at
+0x23b390, 0x23c1c0 and 0x23c958. All three mask it with 0x840. Use either
+A or Start for that selection. Keep Back and navigation ahead of acceptance
+and leave the sign-on and game type buttons unchanged. Arcade continues to
+options and Story and Challenge continue to character selection. The button
+edge does not carry into the next page. Timesplitters.log records setupChoice
+with the physical port, mode, level and confirmation buttons.
+
+The manual Xbox build compiled. The three masks matched the supplied image.
+Compile-time checks exercised a fresh edge, a held button, cancellation and
+directions. Verify locked difficulty rejection, returning from results and
+a separate intentional launch with an actual controller.
