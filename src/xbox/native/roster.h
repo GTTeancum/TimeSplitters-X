@@ -346,7 +346,7 @@ struct ActionStats {
     unsigned cycleInputs=0,bagChoices=0,restrictedChoices=0;
     unsigned bagLower=0,stows=0,redraws=0;
     unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;
-    unsigned aimChecks, aimBlocks, aimTicks, assistedShots, manualSightShots;
+    unsigned aimChecks, aimBlocks, aimCandidates, aimRejected, aimTicks, assistedShots, manualSightShots;
     unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
@@ -683,7 +683,13 @@ class Roster {
     unsigned wakeViews=0, wakeRays=0, sleepChecks=0, sleepReturns=0;
     void selectStoryObservers();
     bool wakePost(unsigned slot);
-    bool aimPoint(unsigned slot,Point &point);
+    enum class AimAnchor { Shooter, Visibility, Target };
+    static constexpr Point aimAnchor(Point head,AimAnchor anchor) {
+        if (anchor==AimAnchor::Visibility) head.y-=.15f;
+        else if (anchor==AimAnchor::Target) head.y-=.2f;
+        return head;
+    }
+    bool aimPoint(unsigned slot,Point &point,AimAnchor anchor);
     void checkAimVisibility();
     bool assist(unsigned slot,Point direction,Point &target);
     bool remoteReady(unsigned slot) const;

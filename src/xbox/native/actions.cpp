@@ -594,15 +594,26 @@ bool ReloadMotion::advance(int weapon)
     return true;
 }
 
-bool Roster::aimPoint(unsigned slot,Point &point)
+// playerAutoAimTick probes slightly higher than playerTick and gunChrFire
+// aim. The shooter's own posed head remains unshifted.
+bool Roster::aimPoint(unsigned slot,Point &point,AimAnchor anchor)
 {
+    static_assert([] {
+        constexpr Point p{3,1.75f,-4};
+        const auto eye=aimAnchor(p,AimAnchor::Shooter);
+        const auto check=aimAnchor(p,AimAnchor::Visibility);
+        const auto shot=aimAnchor(p,AimAnchor::Target);
+        return eye.y==p.y && check.y==1.6f && shot.y==1.55f &&
+               check.y>1.57f && shot.y<1.57f &&
+               check.x==p.x && check.z==p.z && shot.x==p.x && shot.z==p.z;
+    }());
     const auto *mesh=actors[slot].contactMesh;
     // Channel 11 is the head in the character hit-region hierarchy.
     if (!mesh || *mesh->rigCount()<=11 || mesh->rig()[11].channel!=11) return false;
     const auto *pose=contactPose(slot);
     if (!pose) return false;
     const auto &head=pose[mesh->rig()[11].output].world.rows[3];
-    point={head.x,head.y-.2f,head.z};
+    point=aimAnchor({head.x,head.y,head.z},anchor);
     return true;
 }
 
@@ -626,7 +637,7 @@ void Roster::checkAimVisibility()
         if (((rules.flags&1) || rules.mode==7 || rules.mode==6) &&
             target.settings.team==actors[slot].settings.team) continue;
         Point point{};
-        if (!aimPoint(other,point)) continue;
+        if (!aimPoint(other,point,AimAnchor::Visibility)) continue;
         const auto &view=views[slot];
         const auto d=minus(point,view.eye);
         const auto f=view.direction();
@@ -655,10 +666,9 @@ bool Roster::assist(unsigned slot,Point direction,Point &target)
         auto &score=actors[i].alignment[slot];
         if (!(score>best) || !actors[i].active) continue;
         Point point{};
-        if (!aimPoint(i,point)) continue;
+        if (!aimPoint(i,point,AimAnchor::Target)) continue;
         if (!sampledHead) {
-            if (!aimPoint(slot,head)) return false;
-            head.y+=.2f; // Only the target is offset below the head.
+            if (!aimPoint(slot,head,AimAnchor::Shooter)) return false;
             sampledHead=true;
         }
         const auto delta=minus(point,head);
@@ -666,10 +676,11 @@ bool Roster::assist(unsigned slot,Point direction,Point &target)
         if (!(size>0)) continue;
         const auto unitRay=add({},delta,1/std::sqrt(size));
         score=unitRay.x*direction.x+unitRay.y*direction.y+unitRay.z*direction.z;
+        ++actions.aimCandidates;
         if (score>best) {
             best=score;
             selected=point;
-        }
+        } else ++actions.aimRejected;
     }
     if (!(best>.98f)) return false;
     // Project the target onto the sight plane for gun motion. The actual
@@ -995,7 +1006,7 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
             aim.y+=.4f;
             ++actions.lowTargets;
         } else {
-            if (!aimPoint(target,aim)) return;
+            if (!aimPoint(target,aim,AimAnchor::Target)) return;
             ++actions.posedTargets;
         }
     } else if (goal.kind==Destination::Base && goal.index<game.defenseCount()) {

@@ -403,9 +403,9 @@ void Roster::report() const
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     const auto &scenery=session.game().environment();
     const int assistBytes=std::snprintf(line,sizeof line,
-        "[TS:autoAim] sightChecks=%u blocked=%u trackingTicks=%u shots=%u manualSightShots=%u sightViews=%u\n",
+        "[TS:autoAim] sightChecks=%u blocked=%u trackingTicks=%u shots=%u manualSightShots=%u sightViews=%u candidates=%u rejectedOnRefresh=%u\n",
         actions.aimChecks,actions.aimBlocks,actions.aimTicks,actions.assistedShots,
-        actions.manualSightShots,hudState.sightViews);
+        actions.manualSightShots,hudState.sightViews,actions.aimCandidates,actions.aimRejected);
     if (assistBytes>0 && unsigned(assistBytes)<sizeof line) xboxLogWrite(line,unsigned(assistBytes));
     const int headLog=std::snprintf(line,sizeof line,
         "[TS:heads] spawned=%u live=%u evicted=%u bounces=%u placements=%u\n",

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 195
+## Current player path audit through build 196
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3562,3 +3562,18 @@ arithmetic sequences, constants, coefficients and the built manual XBE.
 The recoil log now reports peak absolute X and Y displacement for each
 drawn hand in millionths of a view-space unit. Visible movement, pulse
 duration and firing sound still require playback on the console.
+
+## Build 196 - Separate visibility and targeting heights
+
+playerAutoAimTick checks visibility 0.15 world units below the posed head
+(0x280a00). The previous shared target point put that test 0.05 units too
+low. Keep the 0.20 offset for playerTick ranking and the chosen point
+(0x281b4c and 0x281cb4) and ordinary posed NPC fire (0x28f6b4). Use the
+shooter's unshifted head for ranking. This keeps the same rotating query
+budget. The autoAim log counts candidates compared again and those whose
+updated alignment no longer beats the current threshold.
+
+The manual XBE compiled. Offline checks read the four original offsets
+and the compiler checked the relative heights around a cover edge.
+Check real cover geometry, tracking while crouched, stick response,
+inversion, zoom and weapon switching on the console.
