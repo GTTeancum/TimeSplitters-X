@@ -24,7 +24,8 @@ struct Arcade {
     // gameoptionsMake keeps independent mode settings and shared switches.
     ModeOptions options[9]{{},{5},{0,10,true},{0,20},{0,0,true},{0,10,true},{0,0,true}};
     bool teamStarts=false, carrierCanShoot=false, handicaps=false;
-    unsigned handicap[4]{3,3,3,3};
+    // Live sign-on preferences outlast the selector and any forced team.
+    unsigned handicap[4]{3,3,3,3}, preferredTeam[4]{1,1,1,1};
     bool selectTeams() const { return mode<=5 && mode!=4 && options[mode].teams; }
     unsigned flags() const {
         const auto &o=options[mode];
@@ -334,6 +335,8 @@ struct Arcade {
         challenge=0;
         unsigned reset=0;
         for (unsigned i=0;i<players;++i) {
+            handicap[i]=profiles.handicap(i);
+            preferredTeam[i]=profiles.team(i);
             const unsigned saved=profiles.character(i);
             character[i]=0;
             for (const auto &entry:cast) if (entry.id==saved && story.playable(entry)) {
@@ -1007,6 +1010,12 @@ struct CharacterSelection {
     struct Seat {
         unsigned index=0,team=1,handicap=3;
         Stage stage=Character;
+        constexpr void remember(Stage before,unsigned choices,unsigned &liveHandicap,unsigned &preferredTeam) const {
+            // chrplayer_pageTick updates handicap on each step (0x237984)
+            // but only stores the team on confirmation (0x237c38).
+            if (before==Handicap) liveHandicap=handicap;
+            if (before==Team && stage==Ready && (choices&(choices-1))) preferredTeam=team;
+        }
         constexpr bool input(unsigned key,bool host,unsigned count,bool handicaps,unsigned teamChoices) {
             const bool teams=teamChoices&(teamChoices-1);
             if (key&back) {
@@ -1075,7 +1084,6 @@ struct CharacterSelection {
         }
     } slides[4];
     unsigned teamChoices=0,botTeams=0;
-    unsigned preferences[4]{};
     // selectableTeam allows any legal team until the last undecided
     // player. That player must leave an opponent in the match.
     constexpr unsigned choicesFor(unsigned player,unsigned players) const {
@@ -1131,8 +1139,8 @@ struct CharacterSelection {
         for (unsigned i=0;i<game.players && count;++i) {
             auto &s=seat[i];
             s.index=i%count;
-            s.team=preferences[i]=game.profiles.team(i);
-            s.handicap=game.profiles.handicap(i);
+            s.team=game.preferredTeam[i];
+            s.handicap=game.handicap[i];
             if (teams && !(teamChoices&(1u<<s.team))) s.team=Arcade::moveTeam(s.team,false,teamChoices);
             const auto id=game.character[i];
             // After Story, Arcade scans forward from the live choice.
@@ -1178,15 +1186,14 @@ struct CharacterSelection {
             const auto before=s.stage;
             const auto choices=choicesFor(i,game.players);
             if (teams && before!=Ready) {
-                if (before!=Team) s.team=preferences[i];
+                if (before!=Team) s.team=game.preferredTeam[i];
                 if (!(choices&(1u<<s.team))) s.team=Arcade::moveTeam(s.team,false,choices);
             }
             if (s.input(k,i==0,count,handicaps,choices)) {
                 sound.play(142);
                 return Cancel;
             }
-            if (teams && before==Team && s.stage==Ready && (choices&(choices-1)))
-                preferences[i]=s.team;
+            s.remember(before,choices,game.handicap[i],game.preferredTeam[i]);
             if (before!=s.stage) feedback|=(k&back) ? Y : Right;
             else if (before!=Ready) feedback|=k&(Left|Right);
             if ((before==Character)!=(s.stage==Character)) {
@@ -1210,8 +1217,9 @@ struct CharacterSelection {
             if (before!=s.stage) {
                 char line[128];
                 const int n=std::snprintf(line,sizeof line,
-                    "[TS:select] seat=%u stage=%u char=%u team=%u handicap=%u choices=%x botTeams=%x\n",
-                    i+1,unsigned(s.stage)+2,game.cast[available[s.index]].id,s.team,s.handicap,choices,botTeams);
+                    "[TS:select] seat=%u stage=%u char=%u team=%u handicap=%u choices=%x botTeams=%x preferredTeam=%u\n",
+                    i+1,unsigned(s.stage)+2,game.cast[available[s.index]].id,s.team,s.handicap,choices,botTeams,
+                    game.preferredTeam[i]);
                 if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
             }
         }
@@ -1263,10 +1271,9 @@ struct CharacterSelection {
             for (unsigned i=0;i<game.players;++i) {
                 game.character[i]=game.cast[available[seat[i].index]].id;
                 if (teams) game.team[i]=seat[i].team;
-                game.handicap[i]=seat[i].handicap;
             }
             if (!game.profiles.rememberCharacters(game.character,game.handicap,
-                    teams ? preferences : nullptr,game.players))
+                    teams ? game.preferredTeam : nullptr,game.players))
                 logStage("character preferences unsaved");
             return Launch;
         }
@@ -1299,6 +1306,29 @@ static_assert([] {
             const unsigned bit=1u<<t;
             if (bool(match.choicesFor(0,1)&bit)==(match.botTeams==bit)) return false;
         }
+    }
+    for (unsigned h=0;h<7;++h) for (unsigned t=1;t<=4;++t) {
+        unsigned live=h,preferred=t;
+        C::Seat s{};
+        s.handicap=h;
+        s.team=t;
+        auto press=[&](unsigned key,unsigned choices=30) {
+            const auto before=s.stage;
+            s.input(key,true,4,true,choices);
+            s.remember(before,choices,live,preferred);
+        };
+        press(A); press(Right); press(Y);
+        if (live!=(h+1)%7 || preferred!=t) return false;
+        press(A); press(A); press(Right); press(Y);
+        if (preferred!=t) return false;
+        s.team=preferred;
+        press(A); press(Right); press(StartButton);
+        if (preferred!=s.team || preferred==t) return false;
+        const auto saved=preferred;
+        s.stage=C::Team;
+        s.team=t;
+        press(A,1u<<t);
+        if (preferred!=saved) return false;
     }
     C::Carousel a{},b{};
     C::Seat one{},two{};
@@ -3684,9 +3714,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-193-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-194-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-193-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-194-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

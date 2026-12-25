@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 193
+## Current player path audit through build 194
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3529,3 +3529,20 @@ reports both the win and qualifying masks. The manual XBE compiled with
 125 comparison cases. Offline checks covered the converted records and the
 original branch table and eligibility reads. Mixed-profile unlock screens
 and persistence remain unverified in play.
+
+## Build 194 - Keep live handicap and team choices through Back
+
+The selector used to reload both preferences from disk-backed profiles on
+each entry. chrplayer_pageTick writes handicap while stepping (0x237984)
+and initializes team browsing from the live preference (0x237a00). It
+writes the selected team on confirmation (0x237c08 through 0x237c38).
+
+Initialize these choices per seat at sign-on. Remember handicap steps and
+confirmed team choices through cancellation and re-entry. A forced match
+team leaves the preference intact. The launch path still owns the disk
+write. The selection log distinguishes preferred and assigned teams.
+
+The manual XBE compiled with checks for all seven handicaps and four team
+preferences, including cancelled edits and forced assignments. Offline
+checks matched the original input mask and profile accesses. Re-entry,
+profile changes and saved preferences still need controller verification.
