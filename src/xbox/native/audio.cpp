@@ -567,7 +567,12 @@ bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Poin
     if (word&bit) { ++m.stats.duplicates; return true; }
     if (m.distinct<100) { word|=bit; ++m.distinct; }
     const auto level=source ? spatial(gain,players,*source,50,false) : SoundLevel{gain,gain,1};
-    return play(cue,level,1)!=0;
+    const bool started=play(cue,level,1)!=0;
+    if (started && source && (cue==171 || cue==172)) {
+        ++m.stats.meleeStarts;
+        if (level.pan!=0) ++m.stats.meleePanned;
+    }
+    return started;
 }
 
 SoundLevel Audio::spatial(float gain,const LocalPlayers &players,const Point &position,

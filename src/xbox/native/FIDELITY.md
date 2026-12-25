@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 197
+## Current player path audit through build 198
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3597,3 +3597,24 @@ The ordinary XBE compiled. Offline checks compared the original labels,
 page positions, all 27 title widths and briefing line heights. Verify
 rendered spacing, selector animation, sounds, records and retry behavior
 in play. The native panel and Xbox prompts still need visual comparison.
+
+## Build 198 - Melee sound placement and swipe contacts
+
+gunUpdate at 0x292ed0 and attack at 0x2c31e4 supply the attacking
+character's position for swings. Route both through spatial playback.
+Player swings use the normalized random draw above one half for 171 and
+172 otherwise. Zombie swings retain the low-bit selection. The soundEvents
+log counts successfully started positional swings and the subset panned
+for a single listener. Split screen retains its shared centered mix.
+
+attack calls propSwipeTest at 0x2c306c. Preserve the actual intersection
+from the native swept triangle for zombie damage and impact sound. Check
+cover to that point instead of the victim's torso. This follows the native
+player punch collision path. The exact original collision behavior around
+cover and the one-hit limit per zombie swing still need comparison.
+
+The ordinary XBE compiled with an interior swipe hit and a miss checked at
+compile time. Offline checks matched both sound origins and cue choices,
+and found no secondary delayed sample in any installed trigger record.
+Verify positional audio, contact sounds, sustained firing, pause and
+resume, and attack timing in play.

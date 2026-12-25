@@ -17,6 +17,7 @@ struct AudioStats {
     unsigned services, peakServiceUs;
     unsigned linesQueued,linesPlayed,linesLate,linesDropped,lineReadErrors;
     unsigned events, duplicates, positioned, panned, beyondRange;
+    unsigned meleeStarts, meleePanned;
     unsigned loops, loopUpdates, loopSilent, loopErrors;
     uint64_t eventCycles, peakEventCycles;
     uint64_t serviceCycles;

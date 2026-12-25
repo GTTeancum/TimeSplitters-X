@@ -130,7 +130,7 @@ bool Roster::moveZombie(unsigned slot,Point destination)
         if (x*x+y*y+r*r<6.25f && std::fabs(std::remainder(std::atan2(x,r)/radians-a.yaw,360.f))<20 &&
             !session.game().environment().collision().blocked(
                 {a.feet.x,a.feet.y+1,a.feet.z},{target.x,target.y+1,target.z},56)) {
-            session.effect(171+(rng.next()&1));
+            session.effectAt(171+(rng.next()&1),a.feet);
             // The upper half of the original selection range shares clip 529.
             const unsigned choice=rng.next()>>30;
             start(choice<2 ? 526+choice : 529);

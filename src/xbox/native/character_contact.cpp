@@ -14,14 +14,14 @@ Point transform(const Matrix &m, Point p)
             r[0].z*p.x+r[1].z*p.y+r[2].z*p.z+r[3].z};
 }
 
-Point cross(Point a, Point b)
+constexpr Point cross(Point a, Point b)
 {
     return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
 }
-Point difference(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
-float dot(Point a, Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+constexpr Point difference(Point a, Point b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+constexpr float dot(Point a, Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
 
-float triangle(Point origin, Point delta, Point a, Point b, Point c,float *reach=nullptr)
+constexpr float triangle(Point origin, Point delta, Point a, Point b, Point c,float *reach=nullptr)
 {
     const Point e = difference(b,a), f = difference(c,a), p = cross(delta,f);
     const float det = dot(e,p);
@@ -40,7 +40,7 @@ float triangle(Point origin, Point delta, Point a, Point b, Point c,float *reach
 // The previous and current hand tips form a triangle with the upper body.
 // Measure contact along the reach so an intervening surface wins even if
 // neither sampled arm segment alone crosses it.
-float sweptContact(Point origin,Point delta,Point previous,Point a,Point b,Point c,Point &point)
+constexpr float sweptContact(Point origin,Point delta,Point previous,Point a,Point b,Point c,Point &point)
 {
     const Point tip{origin.x+delta.x,origin.y+delta.y,origin.z+delta.z};
     float best=2;
@@ -66,6 +66,16 @@ float sweptContact(Point origin,Point delta,Point previous,Point a,Point b,Point
     edge(c,a);
     return best;
 }
+
+// The target crosses the interior of the sweep. Neither sampled arm
+// segment hits it, so the contact cannot be reconstructed along the arm.
+static_assert([] {
+    Point hit{};
+    const Point a{.25f,.25f,-1}, b{.25f,.25f,1}, c{.25f,.5f,1};
+    const float t=sweptContact({},{1,0,0},{0,1,0},a,b,c,hit);
+    return t==.5f && hit.x==.25f && hit.y==.25f && hit.z==0 &&
+           sweptContact({},{1,0,0},{0,-1,0},a,b,c,hit)==2;
+}());
 
 bool overlaps(const PartShape &shape, const Part &part, const Joint *joints,
               Point origin, Point delta, float limit,const Point *previous)
@@ -278,17 +288,18 @@ void Roster::swipeZombie(unsigned slot)
     if (z.tracking) {
         ++stand.sweeps;
         unsigned victim=local,region=0;
+        Point contact{};
         float nearest=2;
         for (unsigned i=0;i<local;++i) {
             if (!actors[i].active) continue;
             unsigned part=0;
-            const float t=traceActor(i,origin,delta,part,&z.previous);
-            if (t<nearest) { nearest=t; victim=i; region=part; }
+            Point point{};
+            const float t=traceActor(i,origin,delta,part,&z.previous,nullptr,nullptr,&point);
+            if (t<nearest) { nearest=t; victim=i; region=part; contact=point; }
         }
         if (victim<local) {
-            const Point p=actors[victim].feet;
-            const Point contact{origin.x+nearest*delta.x,origin.y+nearest*delta.y,origin.z+nearest*delta.z};
-            if (!session.game().environment().collision().blocked(origin,{p.x,p.y+1,p.z},56) &&
+            // Use the swept contact for cover, damage and positional audio.
+            if (!session.game().environment().collision().blocked(origin,contact,56) &&
                 damage(victim,{slot,.3f,1,region,false,false,{},contact,true})) {
                 z.connected=true;
                 ++stand.swipeHits;

@@ -1736,7 +1736,9 @@ bool Roster::updateActions()
             if (!strike.clip) return false;
             punches[i]={};
             ++actions.punches;
-            session.effect((session.sequence().next()&1) ? 171 : 172);
+            // gunUpdate compares the normalized draw to one half and
+            // passes the attacking prop position to soundStart.
+            session.effectAt(unit(session.sequence())>.5f ? 171 : 172,a.feet);
         }
     }
     const bool awards=rules.mode<=5 && !(rules.flags&32);

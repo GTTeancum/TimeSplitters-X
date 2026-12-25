@@ -471,9 +471,9 @@ void Session::closeSegment()
         a.peak,a.stolen,a.rejected,a.missing,a.deviceErrors,a.packets,a.streamErrors);
     if (voices>0 && unsigned(voices)<sizeof line) xboxLogWrite(line,unsigned(voices));
     const int events=std::snprintf(line,sizeof line,
-        "[TS:soundEvents] requests=%u duplicates=%u positioned=%u panned=%u beyondRange=%u "
+        "[TS:soundEvents] requests=%u duplicates=%u positioned=%u panned=%u beyondRange=%u meleeStarts=%u meleePanned=%u "
         "avgUsPerRequest=%u peakRequestUs=%u\n",
-        a.events,a.duplicates,a.positioned,a.panned,a.beyondRange,
+        a.events,a.duplicates,a.positioned,a.panned,a.beyondRange,a.meleeStarts,a.meleePanned,
         a.events ? micros(a.eventCycles/a.events) : 0,micros(a.peakEventCycles));
     if (events>0 && unsigned(events)<sizeof line) xboxLogWrite(line,unsigned(events));
     const int loops=std::snprintf(line,sizeof line,
