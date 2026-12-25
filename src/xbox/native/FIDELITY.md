@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 196
+## Current player path audit through build 197
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3577,3 +3577,23 @@ The manual XBE compiled. Offline checks read the four original offsets
 and the compiler checked the relative heights around a cover edge.
 Check real cover geometry, tracking while crouched, stick response,
 inversion, zoom and weapon switching on the console.
+
+## Build 197 - Challenge briefings and result messages
+
+The original selector uses a single briefing with arrows. Match the title,
+description and command rows from 0x354e38 through 0x354e98. Place the
+record 60 rows below the briefing start as in challenge_pageDraw. Preserve
+the Xbox button labels and leave room for the post-match notice.
+
+challenge_pageGfx uses strings 461 through 465. Remove the added Target
+row, which exposed internal comparison values including zero health for
+escort challenges. A new record shows New Best Score! and the score once.
+Otherwise show the current score or failure reason and Best Score with
+the saved value or --. The full-width result panel preserves four titles
+that the previous 25-character limit cut short. The challenge log records
+the new-best flag alongside the score and personal record.
+
+The ordinary XBE compiled. Offline checks compared the original labels,
+page positions, all 27 title widths and briefing line heights. Verify
+rendered spacing, selector animation, sounds, records and retry behavior
+in play. The native panel and Xbox prompts still need visual comparison.

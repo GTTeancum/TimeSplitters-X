@@ -1243,21 +1243,23 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (m.rows>count+1) b.text(1,m.labels[count+1],400,184,1);
         if (m.labels[9][0]) b.text(1,m.labels[9],320,198,1);
     } else if (m.brief) {
-        highlight(320,38,320,18);
-        selectors(38);
-        b.text(0,m.labels[1],320,40,1);
+        // challenge_pageDraw uses the selector and briefing boxes at
+        // 0x354e38 and 0x354e58. Best sits 60 rows below the description.
+        selectors(80);
+        b.panelText(0,m.labels[1],64,80,512,0);
         const char *p=m.brief;
-        for (int y=66;*p && y<146;y+=16) {
+        for (int y=95;*p && y<155;y+=11) {
             char line[65]{};
             unsigned n=0;
             while (*p && *p!='\n' && n<64) line[n++]=*p++;
             if (*p=='\n') ++p;
-            if (n) b.text(1,line,320,y,1);
+            if (n) b.panelText<64>(1,line,64,y,512,0);
         }
-        b.text(0,"Best:",100,151,0);
-        b.text(0,m.labels[2],540,151,2);
-        if (m.labels[3][0]) b.text(1,m.labels[3],320,173,1);
-        b.text(1,"A Select     Y Back",320,194,1);
+        b.text(0,"Best:",64,155,0);
+        b.panelText<48>(0,m.labels[2],540,155,376,2);
+        b.text(1,"Y Back",112,174,1);
+        b.text(1,"A Start",256,174,1);
+        if (m.labels[3][0]) b.text(1,m.labels[3],320,194,1);
     } else {
         const int top=126-int(m.rows)*9;
         if (m.row<m.rows) highlight(320,top+18*m.row,320,17);
@@ -1517,7 +1519,13 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
     if (gameplay->visiblePanels&(1u<<slot)) {
         const auto &panel=gameplay->pause[slot];
         const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;
-        if (panel.briefing) {
+        if (panel.challengeResult) {
+            // Challenge is single-player. Give the full title and score the
+            // same width as the briefing instead of a split-screen panel.
+            b.rect(x-272,y-4,544,103,0x70102038,0x70000814);
+            for (unsigned i=0;i<6;++i) if (panel.lines[i][0])
+                b.panelText(i==1 ? 0 : 1,panel.lines[i],x,y+16*i,528);
+        } else if (panel.briefing) {
             const auto win=GameWindow::player(slot,gameplay->players);
             const int width=std::min(544,win.right-win.left-24);
             b.rect(x-width/2,y-4,width,103,0x70102038,0x70000814);

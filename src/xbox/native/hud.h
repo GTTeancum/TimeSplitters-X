@@ -70,7 +70,7 @@ struct Menu {
     struct Panel {
         char lines[6][40];
         int highlight, key;
-        bool lower=false;
+        bool lower=false,challengeResult=false;
         const char *briefing=nullptr;
     } panels[4];
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);

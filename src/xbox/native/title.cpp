@@ -2761,17 +2761,20 @@ struct Results {
                 std::snprintf(lines[j+2],40,"%s",awards[j]);
         } else if (mode==8) {
             std::snprintf(lines[0],40,"< %s >",result==ObjectiveState::ChallengePassed ? "Completed" : "Failed");
-            std::snprintf(lines[1],40,"%.25s",game.scenario.title);
-            auto score=[&](unsigned row,const char *name,int value) {
-                char text[32];
-                game.scenario.format(text,sizeof text,value);
-                std::snprintf(lines[row],40,"%s   %s",name,text);
-            };
-            score(2,"Target",game.scenario.score().target);
-            if (result==ObjectiveState::ChallengeFailed) roster.challengeFailure(lines[3]);
-            else score(3,"Your Score:",roster.challengeScore());
-            const auto personal=game.profiles.challengeRecord(game.challenge);
-            if (personal.wins) score(4,bestSeats ? "New Best!" : "Best:",personal.best);
+            // challenge_pageGfx reports the achieved score. The comparison
+            // threshold can be a failure boundary, not a goal to display.
+            panel.challengeResult=true;
+            std::snprintf(lines[1],40,"%s",game.scenario.title);
+            if (result==ObjectiveState::ChallengePassed) {
+                std::snprintf(lines[2],40,"%s",bestSeats ? "New Best Score!" : "Your Score:");
+                game.scenario.format(lines[3],40,roster.challengeScore());
+            } else roster.challengeFailure(lines[3]);
+            if (!bestSeats) {
+                const auto personal=game.profiles.challengeRecord(game.challenge);
+                char best[28]="--";
+                if (personal.wins) game.scenario.format(best,sizeof best,personal.best);
+                std::snprintf(lines[4],40,"Best Score: %s",best);
+            }
         } else if (mode==7) {
             const auto &s=game.story;
             const auto &m=s.missions[s.index];
@@ -3673,9 +3676,10 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             notice=staged ? "Challenge Complete" : "Statistics unavailable";
         } else if (result==ObjectiveState::ChallengeFailed) notice="Challenge Failed";
         const auto personal=game.profiles.challengeRecord(game.challenge);
-        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d passed=%u hurryTick=%u\n",
+        n=std::snprintf(line,sizeof line,"[TS:challenge] index=%u outcome=%u score=%d ticks=%u wins=%u personal=%d passed=%u hurryTick=%u newBest=%u\n",
                         game.challenge,unsigned(result),roster.challengeScore(),elapsed,
-                        unsigned(personal.wins),int(personal.best),unsigned(game.story.challengePassed(game.challenge)),roster.challengeWarning());
+                        unsigned(personal.wins),int(personal.best),unsigned(game.story.challengePassed(game.challenge)),roster.challengeWarning(),
+                        unsigned(results.bestSeats!=0));
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     if (story) {
@@ -3714,9 +3718,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-196-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-197-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-196-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-197-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
