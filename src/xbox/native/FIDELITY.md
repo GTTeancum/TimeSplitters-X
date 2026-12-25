@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 194
+## Current player path audit through build 195
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3546,3 +3546,19 @@ The manual XBE compiled with checks for all seven handicaps and four team
 preferences, including cancelled edits and forced assignments. Offline
 checks matched the original input mask and profile accesses. Re-entry,
 profile changes and saved preferences still need controller verification.
+
+## Build 195 - Restore the full sideways and vertical recoil range
+
+playerFireShots subtracts one half from each X and Y sample and adds the
+result to itself before applying the fire mode's drift coefficient
+(0x28e758 through 0x28e80c). The native path previously omitted the
+doubling on both axes. Keep Z at 0.7 times the uncentered sample, preserve
+the three random draws in order and retain the existing recovery timing.
+18 of 64 installed trigger entries have nonzero drift.
+
+Compile-time checks cover the center and both signs, the first recovery
+step and clearing prior movement. Offline checks covered both original
+arithmetic sequences, constants, coefficients and the built manual XBE.
+The recoil log now reports peak absolute X and Y displacement for each
+drawn hand in millionths of a view-space unit. Visible movement, pulse
+duration and firing sound still require playback on the console.

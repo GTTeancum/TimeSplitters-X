@@ -138,6 +138,29 @@ static_assert([] {
     return true;
 }());
 
+// Sample the shot, first travel and return independently for each axis.
+static_assert([] {
+    ActionRule rule{};
+    rule.driftDecay=1;
+    for (unsigned i=0;i<=4;++i) {
+        HandRecoil hand{};
+        RecoilPose pose{};
+        const float x=.25f*i;
+        hand.startDrift(.5f,{x,1.f-x,.5f});
+        pose.sample(hand,rule);
+        if (pose.drift.x || pose.drift.y || pose.drift.z) return false;
+        hand.recover(rule);
+        pose.sample(hand,rule);
+        if (pose.drift.x!=(x-.5f)*.9f || pose.drift.y!=-pose.drift.x ||
+            pose.drift.z!=.175f*.9f) return false;
+        hand.startDrift(0,{x,x,x});
+        hand.recover(rule);
+        pose.sample(hand,rule);
+        if (pose.drift.x || pose.drift.y || pose.drift.z) return false;
+    }
+    return true;
+}());
+
 // A delayed shot changes translation immediately. Its lift is first
 // read on the following tick. Recovery cannot mutate a sampled pose.
 static_assert([] {
@@ -1506,10 +1529,7 @@ void Roster::discharge(unsigned slot,unsigned hand,Point dir,const Point *target
     r.motor=rule.motor;
     if (r.drift<.05f) {
         auto &random=session.sequence();
-        r.displacement={};
-        r.velocity={(unit(random)-.5f)*rule.drift,(unit(random)-.5f)*rule.drift,
-                    unit(random)*.7f*rule.drift};
-        r.drift=1;
+        r.startDrift(rule.drift,{unit(random),unit(random),unit(random)});
     }
     if (gear.primary==22) sparkGun(slot,hand);
     emit(slot,hand,p,dir,rule,r.alternate,target!=nullptr,blocked ? hand+1 : 0);

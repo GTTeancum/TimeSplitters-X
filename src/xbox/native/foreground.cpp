@@ -430,6 +430,8 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
         poses[hand]=frame.pose(hand,offset,pose,reload);
         foreground.peakKick[hand]=std::max(foreground.peakKick[hand],pose.kick);
         foreground.peakLift[hand]=std::max(foreground.peakLift[hand],-pose.pitch);
+        foreground.peakDriftX[hand]=std::max(foreground.peakDriftX[hand],std::abs(pose.drift.x));
+        foreground.peakDriftY[hand]=std::max(foreground.peakDriftY[hand],std::abs(pose.drift.y));
         if (flash) {
             const unsigned index=slot*2+hand,bit=1u<<index;
             const bool pulse=a.action.muzzle.visible(time.level,time.elapsed)&(1u<<hand);

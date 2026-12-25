@@ -142,6 +142,13 @@ struct HandRecoil {
     float kick=0, pitch=0, vibration=0, drift=0, motor=0, slide=0;
     float flashAngle=0;
     unsigned drum=0;
+    // playerFireShots centers and doubles X and Y, but Z is a
+    // one-way impulse. Consume the three random samples in axis order.
+    constexpr void startDrift(float scale,Point sample) {
+        displacement={};
+        velocity={(2.f*sample.x-1.f)*scale,(2.f*sample.y-1.f)*scale,sample.z*.7f*scale};
+        drift=1;
+    }
     constexpr void recover(const ActionRule &mode) {
         kick*=mode.recovery*.9f;
         pitch*=mode.recovery*.9f;
@@ -510,7 +517,7 @@ class Roster {
         unsigned primed=0, released=0, expired=0, quick=0;
         SegmentHit muzzleHit[4][2]{};
         unsigned launches[2]{}, obstructed=0;
-        float peakKick[2]{}, peakLift[2]{};
+        float peakKick[2]{}, peakLift[2]{}, peakDriftX[2]{}, peakDriftY[2]{};
         Matrix release[4][2]{};
         unsigned ejected=0, inserted=0, shellDraws=0, dryClicks=0;
         unsigned views=0, paired=0, draws=0, triangles=0, missing=0;
