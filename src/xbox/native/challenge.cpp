@@ -3,18 +3,35 @@
 #include <cstring>
 
 namespace tsx {
-bool Challenge::read(unsigned index)
+bool Challenge::read(unsigned index,uint8_t (*comparisons)[27])
 {
     if (index>=27) return false;
     auto file=std::fopen("D:\\levels\\challenges.xch","rb");
     if (!file) return false;
     struct Header { char magic[4]; uint32_t entries,stride; } h;
-    const bool ok=std::fread(&h,sizeof h,1,file)==1 && !std::memcmp(h.magic,"XCH2",4) &&
-        h.entries==27 && h.stride==sizeof *this &&
-        !std::fseek(file,sizeof h+index*sizeof *this,SEEK_SET) &&
-        std::fread(this,sizeof *this,1,file)==1;
+    bool ok=std::fread(&h,sizeof h,1,file)==1 && !std::memcmp(h.magic,"XCH2",4) &&
+        h.entries==27 && h.stride==sizeof *this;
+    if (ok && comparisons) {
+        // Read the comparison rules once at boot. Combining profiles should
+        // never reopen a level file or depend on the currently selected round.
+        Challenge entry{};
+        for (unsigned i=0;i<h.entries && ok;++i) {
+            ok=std::fread(&entry,sizeof entry,1,file)==1 && entry.valid();
+            if (!ok) break;
+            (*comparisons)[i]=entry.score().compare;
+            if (i==index) *this=entry;
+        }
+    } else if (ok) {
+        ok=!std::fseek(file,sizeof h+index*sizeof *this,SEEK_SET) &&
+            std::fread(this,sizeof *this,1,file)==1 && valid();
+    }
     std::fclose(file);
-    if (!ok || displayRank>1 || counter>BagsLost || !level || level>28 || !mode || mode>6 || !count || count>11 ||
+    return ok;
+}
+
+bool Challenge::valid() const
+{
+    if (displayRank>1 || counter>BagsLost || !level || level>28 || !mode || mode>6 || !count || count>11 ||
         !checks || checks>5 || !(flags&32) || choice>32 || title[39] || brief[255]) return false;
     for (unsigned char c:title) if (c && (c<32 || c>126)) return false;
     for (unsigned char c:brief) if (c && c!=10 && (c<32 || c>126)) return false;

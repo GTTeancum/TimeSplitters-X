@@ -245,7 +245,7 @@ struct Arcade {
             }
             for (unsigned char c : maps[i].name) if (c && (c<32 || c>126)) return false;
         }
-        return scenario.read(challenge) && cycleMap(1,count-1);
+        return scenario.read(challenge,&story.challengeComparisons) && cycleMap(1,count-1);
     }
     bool available(unsigned index) const {
         if (index>=count) return false;
@@ -3684,9 +3684,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-192-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-193-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-192-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-193-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

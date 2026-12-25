@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 192
+## Current player path audit through build 193
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3513,3 +3513,19 @@ Collect both elimination flags before resolving a delivery on the same tick.
 Results log both masks. Compile-time checks cover 64 combinations of prior
 times and eliminations. The manual XBE built and offline checks passed.
 Co-op result screens and save persistence still need play verification.
+
+## Build 193 - Challenge eligibility across signed-in profiles
+
+challengeTick stores the unadjusted team score (0x21fa50 through 0x21fb2c).
+Heist can therefore have a successful score of zero. The personal score page
+still displays that win. challengeAvail (0x2250a4 and 0x2250f8) and unlockedEx
+(0x225498) test the combined score at 0x57c, so zero contributes no unlock
+credit even when the count at 0x578 is positive.
+
+Load all 27 comparison rules at boot. Use the first winning profile's score,
+then select the minimum, first or maximum according to statsCombine at
+0x21fe98 through 0x21ff30. Keep individual saves unchanged. Timesplitters.log
+reports both the win and qualifying masks. The manual XBE compiled with
+125 comparison cases. Offline checks covered the converted records and the
+original branch table and eligibility reads. Mixed-profile unlock screens
+and persistence remain unverified in play.

@@ -43,6 +43,7 @@ struct AVSettings {
 
 struct Campaign {
     Mission missions[9]{};
+    uint8_t challengeComparisons[27]{};
     unsigned index=0, difficulty=0;
     const AVSettings &av() const { return record.av; }
     bool saveAV(const AVSettings &settings);
@@ -54,6 +55,7 @@ struct Campaign {
     bool unlocked(unsigned players,unsigned mission,unsigned setting) const;
     bool playable(const Playable &entry) const;
     bool challengeUnlocked(unsigned index) const;
+    bool challengeQualified(unsigned index) const { return index<27 && combined.scores[index]!=0; }
     bool challengePassed(unsigned index) const { return index<27 && (combined.passed&(1u<<index)); }
     unsigned best(unsigned players,unsigned setting) const { return combined.times[players-1][index][setting]; }
     unsigned best(unsigned players) const { return best(players,difficulty); }
@@ -64,6 +66,7 @@ private:
     struct Progress {
         uint32_t times[2][9][3]{};
         uint32_t passed=0;
+        int32_t scores[27]{};
         constexpr void include(unsigned mode,unsigned level,unsigned difficulty,uint32_t ticks) {
             auto &best=times[mode][level][difficulty];
             if (ticks && (!best || ticks<best)) best=ticks;

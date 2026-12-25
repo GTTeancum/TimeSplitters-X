@@ -85,6 +85,22 @@ bool SignOn::challengeWin(unsigned index,int score,unsigned comparison)
     return improved;
 }
 
+// statsCombine selects the best successful score, including zero. A
+// completed challenge and one that counts toward an unlock can differ.
+static constexpr int combinedScore(int previous,int next,unsigned comparison)
+{
+    return comparison<2 ? std::min(previous,next) :
+           comparison>2 ? std::max(previous,next) : previous;
+}
+static_assert([] {
+    for (unsigned rule=0;rule<5;++rule)
+        for (int a=-2;a<=2;++a) for (int b=-2;b<=2;++b) {
+            const bool replace=rule<2 ? b<a : rule>2 && b>a;
+            if (combinedScore(a,b,rule)!=(replace ? b : a)) return false;
+        }
+    return true;
+}());
+
 bool SignOn::combine(Campaign &campaign,unsigned players) const
 {
     if (!players || players>4) return false;
@@ -98,8 +114,14 @@ bool SignOn::combine(Campaign &campaign,unsigned players) const
             group.include(0,m,d,bank.solo[s.index][m][d]);
             group.include(1,m,d,bank.coop[s.index][m][d]);
         }
-        for (unsigned j=0;j<27;++j)
-            if (bank.challenges[s.index][j].wins) group.passed|=1u<<j;
+        for (unsigned j=0;j<27;++j) {
+            const auto &entry=bank.challenges[s.index][j];
+            if (!entry.wins) continue;
+            auto &score=group.scores[j];
+            score=(group.passed&(1u<<j)) ?
+                combinedScore(score,entry.best,campaign.challengeComparisons[j]) : entry.best;
+            group.passed|=1u<<j;
+        }
     }
     // Older saves have no co-op owners. Keep their shared times accessible
     // to returning pairs without copying them to any profile or new seat.
@@ -107,10 +129,13 @@ bool SignOn::combine(Campaign &campaign,unsigned players) const
     if (legacy) for (unsigned m=0;m<9;++m) for (unsigned d=0;d<3;++d)
         group.include(1,m,d,campaign.record.times[1][m][d]);
     campaign.combined=group;
+    unsigned qualified=0;
+    for (unsigned j=0;j<27;++j)
+        if (campaign.challengeQualified(j)) qualified|=1u<<j;
     char line[128];
     const int n=std::snprintf(line,sizeof line,
-        "[TS:progress] seats=%u profiles=%x challenges=%x legacyCoop=%u\n",
-        players,members,unsigned(group.passed),unsigned(legacy));
+        "[TS:progress] seats=%u profiles=%x challenges=%x qualified=%x legacyCoop=%u\n",
+        players,members,unsigned(group.passed),qualified,unsigned(legacy));
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     return true;
 }

@@ -18,7 +18,8 @@ struct Challenge {
     Counter counter;
     Member cast[11];
     Condition conditions[5];
-    bool read(unsigned index);
+    bool read(unsigned index,uint8_t (*comparisons)[27]=nullptr);
+    bool valid() const;
     const Condition &score() const;
     unsigned deadline() const;
     // challengeMessagesTick uses only a time failure, never a time

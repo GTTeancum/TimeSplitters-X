@@ -140,7 +140,7 @@ bool Campaign::playable(const Playable &entry) const
         }
         return true;
     }
-    case 6: return challengePassed(entry.key);
+    case 6: return challengeQualified(entry.key);
     default: return false;
     }
 }
@@ -153,9 +153,9 @@ bool Campaign::challengeUnlocked(unsigned index) const
     for (unsigned i=0;i<9;++i) if (missions[i].number==27)
         for (auto time:combined.times[0][i]) cleared|=time!=0;
     if (!cleared) return false;
-    if (index%3) return challengePassed(index-1);
+    if (index%3) return challengeQualified(index-1);
     unsigned groups=0;
-    for (unsigned i=2;i<index;i+=3) groups+=challengePassed(i);
+    for (unsigned i=2;i<index;i+=3) groups+=challengeQualified(i);
     return groups+2>=index/3;
 }
 
