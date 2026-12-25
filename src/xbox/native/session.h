@@ -105,6 +105,7 @@ public:
     bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                ItemNotify notify, void *context, const ControlProfile *controls = nullptr);
     void pause(bool enabled,bool click=true);
+    bool isPaused() const { return paused; }
     unsigned beginResults(unsigned cue);
     void resultSound(unsigned cue,unsigned elapsed);
     void menuSound(unsigned cue) {

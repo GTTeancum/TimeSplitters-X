@@ -165,6 +165,23 @@ Hud::Label *Hud::readout(const Textures &art,Format format,unsigned font,int64_t
     return &entry.line;
 }
 
+// A reconnect acknowledgement can resume the session after begin() has
+// already scheduled a stationary frame. Only a global pause covers all seats.
+static constexpr unsigned panelSeats(bool paused,bool playing,unsigned count,unsigned personal)
+{
+    return paused ? (1u<<count)-1 : playing ? personal : 0;
+}
+static_assert([] {
+    for (unsigned count=1;count<=4;++count) {
+        const auto all=(1u<<count)-1;
+        for (unsigned mask=0;mask<=all;++mask) {
+            if (panelSeats(true,true,count,mask)!=all || panelSeats(true,false,count,mask)!=all ||
+                panelSeats(false,true,count,mask)!=mask || panelSeats(false,false,count,mask)) return false;
+        }
+    }
+    return true;
+}());
+
 void Hud::prepare(Roster &r)
 {
     ready=false;
@@ -176,8 +193,8 @@ void Hud::prepare(Roster &r)
     gameplay->players=r.local;
     // A lost Story player can read their own statistics while the
     // survivor continues. A global pause or the final results cover all views.
-    gameplay->visiblePanels=!r.time.elapsed ? (1u<<r.local)-1 :
-        r.objective.outcome==ObjectiveState::Playing ? gameplay->livePanels : 0;
+    gameplay->visiblePanels=panelSeats(r.session.isPaused(),
+        r.objective.outcome==ObjectiveState::Playing,r.local,gameplay->livePanels);
     gameplay->demo=r.session.demo();
     static_assert(BodyPool::capacity+20<=Radar::capacity);
     if (r.scenario) {

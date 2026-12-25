@@ -1594,8 +1594,8 @@ static_assert(!leaveDisconnected(1,0,false,false,true,4) &&
                leaveDisconnected(1,1,false,false,true,4) &&
               !leaveDisconnected(1,1,false,false,true,0));
 
-// Opt-in evidence from ordinary front-end frames. Never generate pad input
-// or write images during gameplay. Limit disk use to one image per screen.
+// Opt-in captures from ordinary menus, global pauses and results. Never
+// generate pad input or write images while the simulation is running.
 struct MenuEvidence {
     unsigned taken=0;
     bool enabled=false;
@@ -1618,6 +1618,8 @@ struct MenuEvidence {
         if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     }
 };
+
+static MenuEvidence evidence;
 
 bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool title,const char *notice,
                bool boot,bool &attract)
@@ -1697,7 +1699,6 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     if (!art.select(fonts.atlas[0]) || !art.loadAfterFence(12u<<20)) return false;
     std::unique_ptr<Previews> previews;
     Fence fence{video};
-    static MenuEvidence evidence;
     if (boot) {
         setRunPhase("boot notice",video.nextFrame());
         if (!video.menu(Menu::boot,&menu,pb_vbl_count())) return false;
@@ -2828,6 +2829,11 @@ struct Results {
             }
             if (!roster.submit(nullptr,0,session.game().map().clearColor(),nullptr,nullptr))
                 return false;
+            if (evidence.enabled && session.isPaused() && !missing && elapsed>=5) {
+                if (retry) evidence.save(video,29,"retry",elapsed);
+                else if (input.ready) evidence.save(video,30,"ready",elapsed);
+                else evidence.save(video,31,"results",elapsed);
+            }
             if (input.finished(game.players) || action!=ResultInput::Stay) {
                 game.retry=action==ResultInput::Retry;
                 logStage(game.retry ? "results retry" : "results return to setup");
@@ -3059,6 +3065,26 @@ struct PauseMenu {
             break;
         case Count: break;
         }
+    }
+
+    // Called immediately after submission, before tick changes the selected
+    // tab. Only inspect the menu owner while globally paused.
+    void capture(Display &video,unsigned tick) const
+    {
+        if (interrupted) {
+            evidence.save(video,21,"padlost",tick);
+            return;
+        }
+        if (!active || !(browsing&(1u<<owner))) return;
+        const auto &s=seats[owner];
+        if (s.editing) {
+            if (s.preferences) evidence.save(video,22,"preferences",tick);
+            else evidence.save(video,23,"controls",tick);
+        } else if (s.confirming) evidence.save(video,24,"endgame",tick);
+        else if (s.tab==Pause) evidence.save(video,25,"pause",tick);
+        else if (s.tab==Setup) evidence.save(video,26,"setup",tick);
+        else if (s.tab==Scores) evidence.save(video,27,"scores",tick);
+        else if (s.tab==Story || s.tab==ChallengeInfo) evidence.save(video,28,"briefing",tick);
     }
 
     bool interrupted=false, released=false;
@@ -3541,6 +3567,8 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             return false;
         }
         if (!demo) roster.observeFlash(video);
+        if (evidence.enabled && !demo && !measure && session.isPaused() && !time.elapsed)
+            pause.capture(video,time.level);
 #ifdef TSX_HARNESS
         if (measure && time.level>=1800) {
             // Finish timing before any synchronous journal writes.
@@ -3650,9 +3678,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-189-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-190-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-189-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-190-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

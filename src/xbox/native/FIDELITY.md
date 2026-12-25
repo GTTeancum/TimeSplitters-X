@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 189
+## Current player path audit through build 190
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3458,3 +3458,24 @@ and press and release edges. Rebuilding all seven files produced identical
 bytes to the installed versions. All 25,288 expanded ticks matched the
 supplied records. No reinstall of recording data is required. Route drift,
 aim, timing, sound, dismissal and return to the title still need observation.
+
+## Build 190 - Reconnect display and ordinary menu evidence
+
+On acknowledgement after controller loss, reconnect can resume a live
+match before the HUD prepares the zero-tick frame. The previous HUD showed
+all the old reconnect panels again. Use the session pause state so only
+personal menus and eliminated seats remain visible on that frame. Preserve
+full coverage for global pause, controller loss and results.
+
+The existing capture.menu marker now also saves the first submitted pause,
+padlost, controls, preferences, setup, endgame, scores, briefing, results,
+ready and retry screens when reached during global pause or results. Each
+uses menu-<screen>.565 with the dimensions and frame ID in Timesplitters.log.
+Only the pause owner's selected tab names a pause capture. Live personal
+menus do not trigger disk reads or writes for this feature. An enabled
+capture drains the renderer and writes synchronously while play is stopped.
+
+The ordinary Xbox build compiled. Compile-time checks covered all 30 seat
+masks across one to four players in four pause and outcome combinations.
+The fixed capture IDs and filenames passed offline checks. Images, physical
+reconnection, sound continuity and the return to gameplay remain unverified.
