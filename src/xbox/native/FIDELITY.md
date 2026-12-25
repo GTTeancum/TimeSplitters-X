@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 190
+## Current player path audit through build 191
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3479,3 +3479,23 @@ The ordinary Xbox build compiled. Compile-time checks covered all 30 seat
 masks across one to four players in four pause and outcome combinations.
 The fixed capture IDs and filenames passed offline checks. Images, physical
 reconnection, sound continuity and the return to gameplay remain unverified.
+
+## Build 191 - Match the firing hand in the flash comparison
+
+The second capture previously accepted any advancing frame without a
+flash for the seat. A hidden gun, a dead player or a different weapon
+could therefore pass as a clearing flash. Project the same hand's muzzle
+socket from the actual foreground pose on each advancing draw until the
+pair is complete. Restart the request if the hand or weapon disappears,
+changes choice or leaves the crop. Wait if either hand is still flashing.
+Keep both 192 by 144 crops in the existing flash.565 format.
+
+The gunPose entries in Timesplitters.log identify the frame, tick, seat,
+hand, weapon, projected socket, kick, pitch and slide for each retained
+sample. They describe submitted geometry. Inspect both images before
+judging the visible flash. Two crops cannot establish the entire recoil
+curve. No change to shot timing, sound or weapon movement in this build.
+
+The manual Xbox build compiled. Compiler checks cover mismatched hands,
+missing weapons, changed choices and crop edges. Offline checks exercised
+all 2,048 hand and flash mask combinations. Actual output remains unverified.

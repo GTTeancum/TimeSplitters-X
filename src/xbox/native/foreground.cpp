@@ -431,25 +431,26 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
         foreground.peakKick[hand]=std::max(foreground.peakKick[hand],pose.kick);
         foreground.peakLift[hand]=std::max(foreground.peakLift[hand],-pose.pitch);
         if (flash) {
-            if (a.action.muzzle.visible(time.level,time.elapsed)&(1u<<hand)) {
+            const unsigned index=slot*2+hand,bit=1u<<index;
+            const bool pulse=a.action.muzzle.visible(time.level,time.elapsed)&(1u<<hand);
+            auto &sample=foreground.gunSample;
+            if (!sample.choice && Display::needsGunSample(index,pulse)) {
+                // Use this hand's actual transformed socket on both draws.
+                const auto tip=seatShell(poses[hand],weapon.muzzle).rows[3];
+                const auto &v=close.view;
+                const auto *m=v.projectionView.rows;
+                const auto clip=close.viewport.raster();
+                if (-tip.z>.015f && clip.right-clip.left>=192 && clip.bottom-clip.top>=144) {
+                    const int x=outputMode.column(int(v.bias.x+v.scale.x*m[0].x*tip.x/-tip.z));
+                    const int y=outputMode.row(int(v.bias.y+v.scale.y*m[1].y*tip.y/-tip.z));
+                    if (x>=clip.left && x<clip.right && y>=clip.top && y<clip.bottom)
+                        sample={index,visible,x,y,std::clamp(x-96,clip.left,clip.right-192),
+                                std::clamp(y-72,clip.top,clip.bottom-144),pose.kick,pose.pitch,pose.slide};
+                }
+            }
+            if (pulse) {
                 muzzle[hand]=poseCount;
                 poses[poseCount++]=pivotPose(poses[hand],weapon.muzzle,2,r.flashAngle,0);
-                if (!foreground.currentHands && Display::needsFlashOrigin()) {
-                    // Project the actual socket with the gun lens. The first
-                    // visible hand can belong to any split-screen player.
-                    const auto tip=seatShell(poses[hand],weapon.muzzle).rows[3];
-                    const auto &v=close.view;
-                    const auto *m=v.projectionView.rows;
-                    const float w=std::max(.015f,-tip.z);
-                    const auto clip=close.viewport.raster();
-                    const int x=outputMode.column(int(v.bias.x+v.scale.x*m[0].x*tip.x/w));
-                    const int y=outputMode.row(int(v.bias.y+v.scale.y*m[1].y*tip.y/w));
-                    foreground.flashX=clip.right-clip.left<192 ? -1 :
-                        std::clamp(x-96,clip.left,clip.right-192);
-                    foreground.flashY=clip.bottom-clip.top<144 ? -1 :
-                        std::clamp(y-72,clip.top,clip.bottom-144);
-                }
-                const unsigned bit=1u<<(slot*2+hand);
                 foreground.currentHands|=bit;
                 foreground.repeatedHands+=bool(foreground.previousHands&bit);
                 ++foreground.flashes;

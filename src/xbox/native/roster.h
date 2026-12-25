@@ -499,7 +499,7 @@ class Roster {
         unsigned alphaFlashes=0, opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned zoomHidden[4]{}, zoomPulses=0;
         unsigned skippedMuzzles=0, previousHands=0, currentHands=0, repeatedHands=0;
-        int flashX=0,flashY=0;
+        Display::GunSample gunSample{};
         unsigned flashes=0, hidden=0, slidingHands=0, rotatingHands=0, openBarrels=0;
         float phase[4]{}, wave=0;
         bool rising=false;
@@ -787,7 +787,7 @@ public:
     unsigned size() const { return count; }
     void observeFlash(Display &video) const {
         if (time.elapsed) video.observeFlash(foreground.currentHands,time.level,
-                                            foreground.flashX,foreground.flashY);
+                                            foreground.gunSample);
     }
     unsigned playerCount() const { return local; }
     bool cheatsActive() const { return rules.cheats!=0; }

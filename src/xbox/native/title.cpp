@@ -3678,9 +3678,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-190-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-191-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-190-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-191-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

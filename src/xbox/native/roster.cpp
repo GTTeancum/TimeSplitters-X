@@ -1135,6 +1135,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     // camera visibility, ambient queries, GPU submission and HUD painting.
     foreground.previousHands=foreground.currentHands;
     foreground.currentHands=0;
+    foreground.gunSample.choice=0;
     unsigned advanced=0;
     float impacts[4]{},shots[4]{};
     for (;;) {

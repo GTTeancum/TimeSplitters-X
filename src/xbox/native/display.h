@@ -71,9 +71,14 @@ public:
     bool open();
     // Call before replacing any asset memory referenced by submitted commands.
     void drain();
-    static bool needsFlashOrigin();
+    struct GunSample {
+        unsigned hand=0,choice=0;
+        int x=0,y=0,left=0,top=0;
+        float kick=0,pitch=0,slide=0;
+    };
+    static bool needsGunSample(unsigned hand,bool pulse);
     void beginFlashCapture(bool harness);
-    void observeFlash(unsigned hands,unsigned tick,int x,int y);
+    void observeFlash(unsigned hands,unsigned tick,const GunSample &sample);
     void saveFlashCapture();
     bool captureLast(const char *path);
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);

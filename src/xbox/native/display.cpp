@@ -24,10 +24,11 @@ bool tracing;
 struct FlashSample {
     const void *buffer;
     unsigned frame,tick;
+    Display::GunSample gun;
     uint16_t pixels[144][192];
 };
 FlashSample flash[2];
-unsigned flashCount,flashSeat,flashHands;
+unsigned flashCount,flashSeat,flashHands,flashRejected;
 int flashX,flashY;
 bool flashEnabled;
 
@@ -170,14 +171,14 @@ void Display::beginTrace()
     tracing=true;
 }
 
-bool Display::needsFlashOrigin()
+bool Display::needsGunSample(unsigned hand,bool pulse)
 {
-    return flashEnabled && !flashCount;
+    return flashEnabled && (!flashCount ? pulse : flashCount==1 && hand==flash[0].gun.hand);
 }
 
 void Display::beginFlashCapture(bool harness)
 {
-    flashCount=0;
+    flashCount=flashRejected=0;
     flashEnabled=harness;
     if (!harness) {
         if (auto *request=std::fopen("D:\\capture.flash","rb")) {
@@ -187,18 +188,51 @@ void Display::beginFlashCapture(bool harness)
     }
 }
 
-void Display::observeFlash(unsigned hands,unsigned tick,int x,int y)
+static constexpr bool matchingGun(const Display::GunSample &shot,const Display::GunSample &next)
+{
+    return next.choice && next.choice==shot.choice && next.hand==shot.hand &&
+           next.x>=shot.left && next.x<shot.left+192 && next.y>=shot.top && next.y<shot.top+144;
+}
+static_assert([] {
+    for (unsigned hand=0;hand<8;++hand) {
+        Display::GunSample shot{hand,3,116,94,20,22};
+        if (!matchingGun(shot,shot) || matchingGun(shot,{})) return false;
+        auto moved=shot;
+        moved.x=211; moved.y=165;
+        if (!matchingGun(shot,moved)) return false;
+        moved.x=212;
+        if (matchingGun(shot,moved)) return false;
+        moved=shot; moved.hand^=1;
+        if (matchingGun(shot,moved)) return false;
+        moved=shot; ++moved.choice;
+        if (matchingGun(shot,moved)) return false;
+    }
+    return true;
+}());
+
+void Display::observeFlash(unsigned hands,unsigned tick,const GunSample &gun)
 {
     if (!flashEnabled || flashCount>=2 || !submittedPixels) return;
     if (!flashCount) {
-        if (!hands || x<0 || y<0 || unsigned(x)+192>outputMode.width ||
-            unsigned(y)+144>outputMode.height || pb_back_buffer_pitch()<2*outputMode.width) return;
-        flashSeat=__builtin_ctz(hands)/2;
+        if (!gun.choice || !(hands&(1u<<gun.hand)) || gun.left<0 || gun.top<0 ||
+            unsigned(gun.left)+192>outputMode.width || unsigned(gun.top)+144>outputMode.height ||
+            pb_back_buffer_pitch()<2*outputMode.width) return;
+        flashSeat=gun.hand/2;
         flashHands=hands;
-        flashX=x;
-        flashY=y;
-    } else if (hands&(3u<<(2*flashSeat))) return;
+        flashX=gun.left;
+        flashY=gun.top;
+    } else {
+        // Zoom, death and weapon exchange do not demonstrate flash removal.
+        if (!matchingGun(flash[0].gun,gun)) {
+            flash[0].buffer=nullptr;
+            flashCount=0;
+            ++flashRejected;
+            return;
+        }
+        if (hands&(3u<<(2*flashSeat))) return;
+    }
     auto &s=flash[flashCount++];
+    s.gun=gun;
     s.buffer=submittedPixels;
     s.frame=lastSubmitted;
     s.tick=tick;
@@ -223,6 +257,16 @@ void Display::saveFlashCapture()
         }
     }
     char line[224];
+    for (unsigned i=0;i<flashCount;++i) {
+        const auto &s=flash[i];
+        const auto &g=s.gun;
+        const int count=std::snprintf(line,sizeof line,
+            "[TS:gunPose] frame=%u tick=%u seat=%u hand=%u choice=%u socket=%d,%d "
+            "kickMilli=%d pitchMilliDeg=%d slideMilli=%d rejected=%u\n",
+            s.frame,s.tick,g.hand/2+1,g.hand%2,g.choice,g.x,g.y,
+            int(g.kick*1000),int(g.pitch*1000),int(g.slide*1000),flashRejected);
+        if (count>0 && unsigned(count)<sizeof line) writeRunLog(line,unsigned(count));
+    }
     const int n=written ? std::snprintf(line,sizeof line,
         "[TS:flash] shot=%u off=%u crops=192x144 seat=%u hands=%x origin=%d,%d ticks=%u,%u\n",
         flash[0].frame,flash[1].frame,flashSeat+1,flashHands,flashX,flashY,flash[0].tick,flash[1].tick) :
