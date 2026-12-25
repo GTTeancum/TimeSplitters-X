@@ -15,6 +15,7 @@ struct AudioStats {
     unsigned packets, starved, streamErrors, firstDryPacket, peakLeft, peakRight;
     unsigned completions, worstReadUs, statusChecks, retries, pressureChecks;
     unsigned services, peakServiceUs;
+    unsigned pausedRetired, pausedPackets;
     unsigned linesQueued,linesPlayed,linesLate,linesDropped,lineReadErrors;
     unsigned events, duplicates, positioned, panned, beyondRange;
     unsigned meleeStarts, meleePanned;

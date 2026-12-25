@@ -137,6 +137,7 @@ struct Music {
     HANDLE worker = nullptr;
     HANDLE shutdown=nullptr, returned[Depth]{};
     std::atomic<unsigned> packets{0}, starved{0}, errors{0};
+    unsigned pauseBaseline=0;
     std::atomic<unsigned> completions{0}, worstReadUs{0};
     std::atomic<unsigned> firstDryPacket{0},peakLeft{0},peakRight{0};
     unsigned length = 0, left = 0;
@@ -242,7 +243,7 @@ struct Music {
         return 0;
     }
 
-    bool start(unsigned id, float gain, bool paused)
+    bool start(unsigned id, float gain)
     {
         char path[48];
         std::snprintf(path,sizeof path,"D:\\music\\%u.xmu",id);
@@ -265,7 +266,7 @@ struct Music {
             IDirectSoundStream_SetVolume(stream,volume(gain))<0) return false;
         for (unsigned i=0; i<Depth; ++i) if (!queue(i)) return false;
         worker = CreateThread(nullptr,32768,guardedFeed,this,0,nullptr);
-        return worker && (paused || IDirectSoundStream_Pause(stream,0)>=0);
+        return worker && IDirectSoundStream_Pause(stream,0)>=0;
     }
 };
 }
@@ -316,7 +317,6 @@ struct Audio::Mixer {
     float heading=0,tilt=0;
     bool hasBasis=false;
     Voice *firstDue=nullptr;
-    uint64_t pauseStart=0;
     AudioStats stats{};
     bool paused = false;
     unsigned serial = 0;
@@ -388,7 +388,7 @@ struct Audio::Mixer {
     }
     void retire()
     {
-        if (paused || !firstDue) return;
+        if (!firstDue) return;
         const uint64_t now=__builtin_ia32_rdtsc();
         while (firstDue && firstDue->due<=now) {
             Voice &v=*firstDue;
@@ -713,7 +713,7 @@ bool Audio::update(Handle sound, SoundLevel level)
     const unsigned old=v->frequency;
     const bool ok=v->apply(level);
     if (old!=v->frequency && v->due) {
-        const uint64_t now=mixer->paused ? mixer->pauseStart : __builtin_ia32_rdtsc();
+        const uint64_t now=__builtin_ia32_rdtsc();
         const uint64_t left=v->due>now ? v->due-now : 0;
         mixer->unschedule(*v);
         mixer->schedule(*v,now+left*old/v->frequency);
@@ -734,8 +734,7 @@ void Audio::stop(Handle sound)
     }
 }
 
-// Menu sounds use their own one-shot buffer. They keep running while
-// the game voices, their retirement deadlines and the music are paused.
+// Menu cues own a separate buffer and can start while simulation is paused.
 static bool playMenuSample(Voice &v,Cue &c,unsigned char *data,float gain,AudioStats &stats)
 {
     if ((!v.buffer && !v.reserve()) || (v.handle && !v.stop())) return false;
@@ -800,17 +799,17 @@ bool Audio::playResult(unsigned cue,float gain)
     return a.samples && a.voice.cue==&c && playMenuSample(a.voice,c,a.aligned(),gain,mixer->stats);
 }
 
+// timeTickStart freezes simulation only. lvTickAfter keeps servicing
+// sound and music on the real clock, including tails of shots and dialogue.
 void Audio::pause(bool paused)
 {
     if (!mixer || mixer->paused==paused) return;
-    const uint64_t now=__builtin_ia32_rdtsc();
-    if (paused) mixer->pauseStart=now;
-    else for (auto *v=mixer->firstDue;v;v=v->next) v->due+=now-mixer->pauseStart;
-    mixer->paused = paused;
-    for (auto &v : mixer->voices)
-        if (v.handle && IDirectSoundBuffer_Pause(v.buffer,paused)<0) ++mixer->stats.deviceErrors;
-    if (mixer->song && IDirectSoundStream_Pause(mixer->song->stream,paused)<0)
-        ++mixer->stats.deviceErrors;
+    if (auto *song=mixer->song.get()) {
+        const auto completed=song->completions.load();
+        if (paused) song->pauseBaseline=completed;
+        else mixer->stats.pausedPackets+=completed-song->pauseBaseline;
+    }
+    mixer->paused=paused;
 }
 
 bool Audio::music(unsigned track, float level)
@@ -818,7 +817,7 @@ bool Audio::music(unsigned track, float level)
     if (!mixer) return false;
     stopMusic();
     std::unique_ptr<Music> song(new(std::nothrow) Music);
-    if (!song || !song->start(track,level,mixer->paused)) {
+    if (!song || !song->start(track,level)) {
         ++mixer->stats.streamErrors;
         return false;
     }
@@ -843,7 +842,9 @@ void Audio::stopMusic()
     mixer->stats.peakLeft=s.peakLeft.load();
     mixer->stats.peakRight=s.peakRight.load();
     mixer->stats.streamErrors += s.errors.load();
-    mixer->stats.completions += s.completions.load();
+    const auto completed=s.completions.load();
+    mixer->stats.completions += completed;
+    if (mixer->paused) mixer->stats.pausedPackets+=completed-s.pauseBaseline;
     if (s.worstReadUs.load()>mixer->stats.worstReadUs) mixer->stats.worstReadUs=s.worstReadUs.load();
     mixer->song.reset();
 }
@@ -853,7 +854,9 @@ AudioStats Audio::service()
     if (!mixer) return {};
     const auto start=__builtin_ia32_rdtsc();
     DirectSoundDoWork();
+    const auto before=mixer->stats.active;
     mixer->retire();
+    if (mixer->paused) mixer->stats.pausedRetired+=before-mixer->stats.active;
     auto &tail=mixer->transition;
     if (tail.voice.handle) {
         unsigned state=0;
@@ -873,7 +876,9 @@ AudioStats Audio::service()
         snapshot.peakLeft=s->peakLeft.load();
         snapshot.peakRight=s->peakRight.load();
         snapshot.streamErrors += s->errors.load();
-        snapshot.completions += s->completions.load();
+        const auto completed=s->completions.load();
+        snapshot.completions += completed;
+        if (mixer->paused) snapshot.pausedPackets+=completed-s->pauseBaseline;
         const unsigned us=s->worstReadUs.load();
         if (us>snapshot.worstReadUs) snapshot.worstReadUs=us;
     }

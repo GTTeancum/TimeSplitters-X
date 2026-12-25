@@ -494,9 +494,10 @@ void Session::closeSegment()
     if (dialogueBytes>0 && unsigned(dialogueBytes)<sizeof line) xboxLogWrite(line,unsigned(dialogueBytes));
     const int mixer=std::snprintf(line,sizeof line,
         "[TS:audio] services=%u avgServiceUs=%u peakServiceUs=%u statusChecks=%u retries=%u "
-        "fullPoolChecks=%u musicReturns=%u peakReadUs=%u firstDryPacket=%u pcmPeaks=%u,%u\n",
+        "fullPoolChecks=%u musicReturns=%u peakReadUs=%u firstDryPacket=%u pcmPeaks=%u,%u "
+        "pausedRetired=%u pausedPackets=%u\n",
         a.services,a.services ? micros(a.serviceCycles/a.services) : 0,a.peakServiceUs,a.statusChecks,
-        a.retries,a.pressureChecks,a.completions,a.worstReadUs,a.firstDryPacket,a.peakLeft,a.peakRight);
+        a.retries,a.pressureChecks,a.completions,a.worstReadUs,a.firstDryPacket,a.peakLeft,a.peakRight,a.pausedRetired,a.pausedPackets);
     if (mixer>0 && unsigned(mixer)<sizeof line) xboxLogWrite(line,unsigned(mixer));
     const auto &r = match.navigation().stats();
     const int nav = std::snprintf(line,sizeof line,

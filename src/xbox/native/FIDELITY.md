@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 198
+## Current player path audit through build 199
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3618,3 +3618,26 @@ compile time. Offline checks matched both sound origins and cue choices,
 and found no secondary delayed sample in any installed trigger record.
 Verify positional audio, contact sounds, sustained firing, pause and
 resume, and attack timing in play.
+
+## Build 199 - Pause and playback clocks
+
+This supersedes the early pause description above. timeTickStart clears
+the simulation delta at 0x2b67a4. lvTickAfter still calls soundTick and
+musicTick at 0x226570 and 0x226578. The sound delay at 0x204f2c uses the
+unpaused delta. Keep active samples, ambient loops and music running on
+the Xbox audio clock. Block new gameplay events while paused. Retire
+completed voices normally so resuming cannot replay a suspended gunshot.
+Preserve the result distinction in gameEndLevelSound. A special result
+cue silences the music while the ordinary 222 branch leaves it alone.
+
+The audio log reports cumulative pausedRetired and pausedPackets, including
+results and controller interruptions. Check actual music continuity,
+dialogue tails, ambient loops, result cues and resume on hardware.
+pageIn, pageOut and frontPageSet change page state and issue navigation
+cues without establishing a generic transition delay. No delay was added.
+
+The linker crashed writing the new image with default file alignment.
+Align the intermediate image to 4096 bytes. The manual XBE rebuilt and
+passed offline checks. All seven packaged program sections matched the
+linked bytes and the three dashboard assets matched their stored digests.
+No launch or timing measurement.
