@@ -278,14 +278,15 @@ void Roster::scoreRound()
     auto &s = standings;
     s.secondsNotice = s.pointsNotice = 0;
     if (rules.mode==7) {
+        // A partner can die on the same tick as the delivery. Finish
+        // collecting both seats before deciding whose record can change.
+        bool delivered=false;
         for (unsigned i=0;i<local;++i) {
             if (!actors[i].active) objective.eliminated |= 1u<<i;
-            if (equipment(i).captures) {
-                objective.outcome=ObjectiveState::MissionComplete;
-                return;
-            }
+            delivered|=equipment(i).captures!=0;
         }
-        if (objective.eliminated==(1u<<local)-1)
+        if (delivered) objective.outcome=ObjectiveState::MissionComplete;
+        else if (objective.eliminated==(1u<<local)-1)
             objective.outcome=ObjectiveState::PlayersLost;
         return;
     }

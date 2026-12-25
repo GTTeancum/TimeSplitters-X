@@ -133,20 +133,42 @@ unsigned SignOn::favouriteLevel(unsigned player,unsigned category) const
     return bank.visits[seat[player].index].favourite(category);
 }
 
-bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty,unsigned level)
+// gameStatusUpdated compares each surviving seat with its own record.
+// Equal times also set that player's result flag.
+static constexpr bool storyRecord(unsigned &best,unsigned ticks,bool eliminated)
+{
+    if (eliminated || !ticks || (best && best<ticks)) return false;
+    best=ticks;
+    return true;
+}
+static_assert([] {
+    for (unsigned lost=0;lost<4;++lost)
+        for (unsigned first:{0u,59u,60u,61u}) for (unsigned second:{0u,59u,60u,61u}) {
+            unsigned best[]={first,second};
+            for (unsigned seat=0;seat<2;++seat) {
+                const auto old=best[seat];
+                const bool changed=storyRecord(best[seat],60,lost&(1u<<seat));
+                const bool expected=!(lost&(1u<<seat)) && old!=59;
+                if (changed!=expected || best[seat]!=(expected ? 60 : old)) return false;
+            }
+        }
+    return true;
+}());
+
+bool SignOn::record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty,unsigned level,unsigned &storyBests)
 {
     const auto result=roster.objectives().outcome;
     const unsigned players=roster.playerCount();
     if (result==ObjectiveState::Playing || !players || players>4) return false;
     for (unsigned i=0;i<players;++i)
         if (seat[i].page!=Ready || seat[i].index>=16) return false;
-    if (!roster.cheatsActive() && mode==7 && players<=2 && result==ObjectiveState::MissionComplete) {
+    if (mode==7 && players<=2 && result==ObjectiveState::MissionComplete) {
         if (mission>=9 || difficulty>=3) return false;
         const unsigned ticks=roster.completionTick();
         for (unsigned i=0;i<players;++i) {
             const auto id=seat[i].index;
             auto &best=players==1 ? bank.solo[id][mission][difficulty] : bank.coop[id][mission][difficulty];
-            if (ticks && (!best || ticks<best)) best=ticks;
+            if (storyRecord(best,ticks,roster.objectives().eliminated&(1u<<i))) storyBests|=1u<<i;
         }
     }
     const unsigned category=mode==7 ? 0 : mode==8 ? 2 : 1;

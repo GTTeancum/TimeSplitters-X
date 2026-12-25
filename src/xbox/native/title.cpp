@@ -2239,8 +2239,8 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 std::snprintf(label[i],48,"%s   %s",game.cheats[id].name,
                               game.enabled&(1u<<id) ? "On" : "Off");
             }
-            std::snprintf(label[shown],48,"%s",game.mode==7 && game.activeCheats() ?
-                          "Cheats on - no Story progress" : "A Toggle    Y Back");
+            std::snprintf(label[shown],48,"%s",game.activeCheats() ?
+                          "Cheats on - no stats or progress" : "A Toggle    Y Back");
         } else if (game.mode==8) {
             // challenge_pageTick cycles unlocked entries and confirms
             // directly from the briefing into the assigned character page.
@@ -2673,7 +2673,8 @@ static_assert(resultCue(7,27,ObjectiveState::MissionComplete)==85 &&
 
 struct Results {
     unsigned cue=0, started=0;
-    bool newBest=false, profileFailed=false;
+    unsigned bestSeats=0;
+    bool profileFailed=false;
     enum Tab { Stats, Losses, Kills, Scores, Outcome, Awards, Count };
     static bool visible(Tab tab,const RoundPages &pages,unsigned mode) {
         if (tab==Stats) return pages.stats;
@@ -2740,7 +2741,7 @@ struct Results {
             if (result==ObjectiveState::ChallengeFailed) roster.challengeFailure(lines[3]);
             else score(3,"Your Score:",roster.challengeScore());
             const auto personal=game.profiles.challengeRecord(game.challenge);
-            if (personal.wins) score(4,newBest ? "New Best!" : "Best:",personal.best);
+            if (personal.wins) score(4,bestSeats ? "New Best!" : "Best:",personal.best);
         } else if (mode==7) {
             const auto &s=game.story;
             const auto &m=s.missions[s.index];
@@ -2754,7 +2755,7 @@ struct Results {
                 std::snprintf(lines[3],40,"Best Time:   %s",duration);
             }
             if (roster.cheatsActive()) std::snprintf(lines[4],40,"Cheats on - no Story progress");
-            else if (newBest) std::snprintf(lines[4],40,"New Best Time!");
+            else if (bestSeats&(1u<<i)) std::snprintf(lines[4],40,"New Best Time!");
         } else if (mode==4) {
             std::snprintf(lines[0],40,"< %s >",result==ObjectiveState::EscortArrived ?
                           "DEFENDERS Win!" : "DEFENDERS Lose!");
@@ -3615,18 +3616,24 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     Results results;
     notice="Start Game";
     const auto before=game.availability();
-    const unsigned previous=story ? game.story.best(game.players) : 0;
     if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
         results.started=pb_vbl_count();
         results.cue=session.beginResults(resultCue(game.mode,setup.number,roster.objectives().outcome));
         roster.assignAwards();
-        results.profileFailed=!game.profiles.stageResults(game.players);
-        if (!results.profileFailed && game.mode==8 && roster.objectives().outcome==ObjectiveState::ChallengePassed)
-            results.newBest=game.profiles.challengeWin(game.challenge,roster.challengeScore(),
-                                                       game.scenario.score().compare);
-        if (!results.profileFailed)
-            results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,game.story.difficulty,setup.number);
-        if (!game.profiles.combine(game.story,game.players)) return false;
+        // gameStatusUpdated returns after calculating the round and medals
+        // when cheats are active. Keep any earlier retry's staged data intact.
+        if (roster.cheatsActive()) {
+            logStage("cheats active, lifetime and progression unchanged");
+        } else {
+            results.profileFailed=!game.profiles.stageResults(game.players);
+            if (!results.profileFailed && game.mode==8 && roster.objectives().outcome==ObjectiveState::ChallengePassed)
+                results.bestSeats=game.profiles.challengeWin(game.challenge,roster.challengeScore(),
+                                                           game.scenario.score().compare);
+            if (!results.profileFailed)
+                results.profileFailed=!game.profiles.record(roster,game.mode,game.story.index,
+                                                            game.story.difficulty,setup.number,results.bestSeats);
+            if (!game.profiles.combine(game.story,game.players)) return false;
+        }
     }
     if (game.mode==8) {
         const auto result=roster.objectives().outcome;
@@ -3648,7 +3655,6 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         } else if (roster.objectives().outcome==ObjectiveState::MissionComplete) {
             const bool staged=!results.profileFailed;
             game.logAvailability(&before);
-            results.newBest=staged && (!previous || elapsed<previous);
             notice=staged ? "Mission Complete" : "Statistics unavailable";
             n=std::snprintf(line,sizeof line,"[TS:story] level=%u difficulty=%u players=%u ticks=%u best=%u staged=%u\n",
                             setup.number,setup.rules.difficulty,game.players,elapsed,game.story.best(game.players),unsigned(staged));
@@ -3660,9 +3666,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
                         events.lastActor,events.lastItem,events.deliveries);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     if (!measure && roster.objectives().outcome!=ObjectiveState::Playing) {
-        n=std::snprintf(line,sizeof line,"[TS:results] ticks=%u bestChanged=%u stageFailed=%u teams=%u actors=%u\n",
-                        roster.completionTick(),unsigned(results.newBest),unsigned(results.profileFailed),
-                        roster.scores().teamCount,roster.size());
+        n=std::snprintf(line,sizeof line,"[TS:results] ticks=%u bestChanged=%u stageFailed=%u teams=%u actors=%u bestSeats=%x eliminated=%x\n",
+                        roster.completionTick(),unsigned(results.bestSeats!=0),unsigned(results.profileFailed),
+                        roster.scores().teamCount,roster.size(),results.bestSeats,roster.objectives().eliminated);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         return results.run(video,game,session,roster);
     }
@@ -3678,9 +3684,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-191-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-192-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-191-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-192-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

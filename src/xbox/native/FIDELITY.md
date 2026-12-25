@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 191
+## Current player path audit through build 192
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3499,3 +3499,17 @@ curve. No change to shot timing, sound or weapon movement in this build.
 The manual Xbox build compiled. Compiler checks cover mismatched hands,
 missing weapons, changed choices and crop edges. Offline checks exercised
 all 2,048 hand and flash mask combinations. Actual output remains unverified.
+
+## Build 192 - Individual Story records and cheat exclusions
+
+The original gameStatusUpdated skips lifetime and progression writes for active
+cheats (0x21cd20) after calculating round awards. The native results path now
+does the same, preserving any pending saves from earlier rounds.
+
+On a successful Story delivery both players retain participation credit. Each
+survivor earns a separate record flag for a first, equal or faster time
+(0x21ce18 through 0x21ce80, drawStoryCompleted at 0x2111ec and 0x211360).
+Collect both elimination flags before resolving a delivery on the same tick.
+Results log both masks. Compile-time checks cover 64 combinations of prior
+times and eliminations. The manual XBE built and offline checks passed.
+Co-op result screens and save persistence still need play verification.

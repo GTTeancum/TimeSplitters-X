@@ -135,7 +135,7 @@ public:
     bool challengeWin(unsigned index,int score,unsigned comparison);
     bool combine(Campaign &campaign,unsigned players) const;
     unsigned soloBest(unsigned mission,unsigned difficulty) const;
-    bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty,unsigned level);
+    bool record(Roster &roster,unsigned mode,unsigned mission,unsigned difficulty,unsigned level,unsigned &storyBests);
     unsigned favouriteLevel(unsigned player,unsigned category) const;
     Lifetime totals(unsigned player,unsigned category) const;
     LifetimeCombat combatTotals(unsigned player,unsigned category) const;
