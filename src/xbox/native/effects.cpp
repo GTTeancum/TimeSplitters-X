@@ -279,6 +279,55 @@ void Effects::handParticle(unsigned &handle,Point center,bool radius,Random &ran
     ++stats.chargeEmitted;
 }
 
+void Effects::startVents(const Level &map)
+{
+    ventCount=stats.ventSites=map.smokeVents();
+    for (unsigned i=0;i<ventCount;++i) vents[i]={map.smokeVent(i),map.smokePhase(i),0,0,0};
+}
+
+// specialfxOccasionalRocketSmokeTick feeds type 8 into particleStreamTick.
+// The simulation advances one 60 Hz tick at a time even during catch-up.
+void Effects::tickVents(Session &session)
+{
+    auto &rng=session.sequence();
+    for (unsigned i=0;i<ventCount;++i) {
+        auto &v=vents[i];
+        if (v.handle && trails[v.handle%trailLimit].serial!=v.handle) v.handle=0;
+        if (!v.handle) {
+            ++stats.ventChecks;
+            if (rng.next()%2040!=unsigned(v.target*1999.f+.5f)) continue;
+            v.target=float(rng.next())*0x1p-32f;
+            v.age=0;
+            v.credit=30; // Round cumulative particles to the nearest whole sample.
+            auto &t=newTrail(ventSmoke);
+            t.origin=v.origin;
+            v.handle=t.serial;
+            ++stats.ventBursts;
+            session.effectAt(13,v.origin,40);
+            session.effectAt(10,v.origin,40);
+        }
+        // Keep the emitter occupied until the final puff has expired.
+        if (v.age>=120) continue;
+        const unsigned rate=unsigned(1.5f+25*wave(v.age*0.02617993878f));
+        ++v.age;
+        v.credit+=(rate+period/2)/period;
+        if (v.credit<60) continue;
+        v.credit-=60;
+        auto &t=trails[v.handle%trailLimit];
+        if (t.count>=trailCapacity) continue;
+        auto &p=t.samples[t.count++];
+        p.born=t.age;
+        p.driftX=(float(rng.next())*0x1p-32f-.5f)*3;
+        rng.next(); // Zero vertical spread.
+        p.driftZ=(float(rng.next())*0x1p-32f-.5f)*3;
+        p.spin=(float(rng.next())*0x1p-32f-.5f)*70;
+        p.center={v.origin.x+p.driftX/60,v.origin.y+(-1.f+.4f/60)/60,v.origin.z+p.driftZ/60};
+        ++stats.ventPuffs;
+        ++puffCount;
+        stats.smokePeak=std::max(stats.smokePeak,puffCount);
+    }
+}
+
 void Effects::advanceSmoke(unsigned ticks)
 {
     // Short-lived stars can expire before older smoke. Compact only the
@@ -288,10 +337,23 @@ void Effects::advanceSmoke(unsigned ticks)
         const auto slot=order[i];
         auto &t=trails[slot];
         t.age+=ticks;
-        const unsigned lifetime=t.style>=handGlow ? t.samples[t.count-1].born+60 :
+        const unsigned lifetime=t.style==ventSmoke ? (t.count ? t.samples[t.count-1].born+240 : 120) :
+                                t.style>=handGlow ? t.samples[t.count-1].born+60 :
                                 t.style>=planet ? arrivals[t.style-planet].life :
                                 t.style==ember ? 42u : t.style==impact ? 120u : 330u;
         if (t.age<lifetime) {
+            if (t.style==ventSmoke) {
+                for (unsigned j=0;j<t.count;++j) {
+                    auto &p=t.samples[j];
+                    const float age=float(t.age-p.born);
+                    // Vertical acceleration is applied before movement. The
+                    // renderer adds the authored base velocity again by age.
+                    const float dt=(age+1)/60;
+                    p.center={t.origin.x+p.driftX*dt,
+                              t.origin.y-dt+.2f*dt*(age+2)/60-age/60,
+                              t.origin.z+p.driftZ*dt};
+                }
+            }
             if (t.style==ember)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
             if (t.style>=handGlow) {
@@ -504,6 +566,15 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         if (t.style>=planet) continue;
         // The age offset depends on the current trail length. Keep only
         // simulation state between frames, including across a pause.
+        if (t.style==ventSmoke) {
+            unsigned first=0;
+            while (first<t.count && t.age-t.samples[first].born>=240) ++first;
+            stats.smokeCandidates+=(t.count-first)*players;
+            for (;first<t.count;first+=spanLength)
+                select(slot,first,std::min(spanLength,t.count-first),all,
+                       [&](unsigned j) { return t.samples[j].center; });
+            continue;
+        }
         const bool star=t.style==ember;
         const bool cloud=t.style==impact;
         unsigned first=t.count,end=0;
@@ -962,6 +1033,16 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 batch.put(j,p.x,p.y,p.z,rotation[(k+512)&2047],rotation[k],sample.tint);
                 shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,1};
             }
+        } else if (!replay && style==ventSmoke) {
+            const auto &t=trails[span.trail];
+            for (unsigned j=0;j<count;++j) {
+                const auto &p=t.samples[span.first+j];
+                const float seconds=(t.age-p.born)/60.f;
+                const unsigned k=unsigned(int(p.spin*seconds*(2048.f/360.f)+.5f))&2047;
+                batch.put(j,p.center.x,p.center.y,p.center.z,rotation[(k+512)&2047],rotation[k],0x006f6f6f);
+                const float fade=seconds<.5f ? seconds*2 : (4-seconds)/3.5f;
+                shapes[j]={200,1+seconds*.5f,50*fade,1};
+            }
         } else if (!replay && smoke) {
             const auto &trail=trails[span.trail];
             for (unsigned j=0;j<count;++j) {
@@ -1006,6 +1087,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
             else if (style==pickupStars) stats.returnViews+=count;
             else stats.ringViews+=count;
         }
+        if (smoke && style==ventSmoke) stats.ventViews+=count;
         if (smoke) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }

@@ -210,6 +210,9 @@ class Level {
     bool located = false;
     unsigned bytes = 0;
     unsigned startChoice = 0;
+    unsigned ventCount=0;
+    Point vents[2]{};
+    float ventPhase[2]{};
     char mapArmour[2][48]{};
     bool assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
                   unsigned budget,std::unique_ptr<uint8_t[]> &data,unsigned &size);
@@ -218,6 +221,9 @@ public:
               const MapMaker *map=nullptr,const MapRoutes *routes=nullptr);
     bool locate(const World &world);
     unsigned residentBytes() const { return bytes; }
+    unsigned smokeVents() const { return ventCount; }
+    Point smokeVent(unsigned i) const { return vents[i]; }
+    float smokePhase(unsigned i) const { return ventPhase[i]; }
     unsigned vehicleCount() const { return moving; }
     const Vehicle &vehicle(unsigned i) const { return vehicles[i]; }
     void advanceVehicles() { for (unsigned i=0;i<moving;++i) vehicles[i].advance(); }

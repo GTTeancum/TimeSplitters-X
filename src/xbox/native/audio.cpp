@@ -545,7 +545,7 @@ void Audio::beginFrame()
     mixer->distinct=0;
 }
 
-bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Point *source)
+bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Point *source,float range)
 {
     if (!mixer || mixer->paused) return false;
     auto &m=*mixer;
@@ -566,7 +566,7 @@ bool Audio::event(unsigned cue,float gain,const LocalPlayers &players,const Poin
     const uint32_t bit=1u<<(cue%32);
     if (word&bit) { ++m.stats.duplicates; return true; }
     if (m.distinct<100) { word|=bit; ++m.distinct; }
-    const auto level=source ? spatial(gain,players,*source,50,false) : SoundLevel{gain,gain,1};
+    const auto level=source ? spatial(gain,players,*source,range,false) : SoundLevel{gain,gain,1};
     const bool started=play(cue,level,1)!=0;
     if (started && source && (cue==171 || cue==172)) {
         ++m.stats.meleeStarts;

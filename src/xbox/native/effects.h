@@ -3,6 +3,7 @@
 
 namespace tsx {
 struct Flight;
+class Session;
 class Effects {
 public:
     static constexpr unsigned flightLimit=50;
@@ -75,7 +76,13 @@ private:
     unsigned viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
-    static constexpr unsigned ember=5, impact=6, planet=9, sphere=10, ring=11, stars=12, pickupStars=13, handGlow=14, handStar=15;
+    static constexpr unsigned ember=5, impact=6, ventSmoke=8, planet=9, sphere=10, ring=11, stars=12, pickupStars=13, handGlow=14, handStar=15;
+    struct Vent {
+        Point origin;
+        float target;
+        unsigned age, handle, credit;
+    } vents[2]{};
+    unsigned ventCount=0;
     void arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random);
     Trail &newTrail(unsigned style);
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
@@ -121,6 +128,7 @@ public:
         "textures/misc/plasma_001b.qpm","textures/misc/glow_004b.qpm"};
     struct Stats {
         unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
+        unsigned ventSites,ventChecks,ventBursts,ventPuffs,ventViews;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
         unsigned hiddenCloudViews, hiddenExplosionViews;
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, sparkCulled;
@@ -139,6 +147,8 @@ public:
     static constexpr const char *handAsset="textures/misc/tsblast.qpm";
     static constexpr const char *electricAsset="textures/misc/tselec.qpm";
     bool open(const World &world,unsigned players,unsigned splitters);
+    void startVents(const Level &map);
+    void tickVents(Session &session);
     void beginHands() { handCount=chargeCount=0; }
     static constexpr const char *chargeStarAsset="textures/misc/star2.qpm";
     bool emitHands(unsigned tick,bool radius) const {

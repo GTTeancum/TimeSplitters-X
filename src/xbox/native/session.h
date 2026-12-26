@@ -105,7 +105,7 @@ class Session {
 public:
     Session(Display &video, Audio &mixer,Controllers &input) : display(video), audio(mixer), pads(input) {}
     ~Session() { end(); }
-    bool start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
+    bool start(const MatchSetup &setup, const SessionSound &sound,
                ItemNotify notify, void *context, const ControlProfile *controls = nullptr);
     void pause(bool enabled,bool click=true);
     bool isPaused() const { return paused; }
@@ -150,7 +150,7 @@ public:
     void actorImpact(Point position);
     void surfaceImpact(unsigned kind,Point position,unsigned family,unsigned draw);
     void damageSound(unsigned character,bool fatal,int kind,Point position);
-    void effectAt(unsigned cue,Point position);
+    void effectAt(unsigned cue,Point position,float range=50);
     void assistSight(unsigned slot,float x,float y) {
         // Replace the stick contribution to this tick's smoothing exactly once.
         auto &m=movement[slot];

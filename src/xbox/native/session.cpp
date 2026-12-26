@@ -144,7 +144,7 @@ struct SceneSounds {
 };
 }
 
-bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
+bool Session::start(const MatchSetup &setup, const SessionSound &sound,
                     ItemNotify notify, void *context, const ControlProfile *controls)
 {
     if ((sound.count && !sound.cues) || sound.count>1215 || !notify ||
@@ -161,7 +161,6 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     demoExitPorts=0;
     counters = {};
     impacts = {};
-    random.seed(seed);
     auto stage=[this](const char *name) {
         setRunPhase(name,display.nextFrame());
         char line[80];
@@ -200,13 +199,14 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=7+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
+    constexpr unsigned extraCues=2+7+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
     if (sound.count) std::copy_n(sound.cues,sound.count,cues.get()+n);
     for (unsigned i=0; i<3; ++i) cues[sound.count+n+i] = uint16_t(198+i);
     if (const auto cue=match.objectiveCue();cue && cue!=232) cues[total++]=uint16_t(cue);
+    if (match.map().smokeVents()) { cues[total++]=13; cues[total++]=10; }
     if (match.defenseCount()) {
         cues[total++]=24;
         cues[total++]=25;
@@ -866,9 +866,9 @@ void Session::surfaceImpact(unsigned kind,Point position,unsigned family,unsigne
     ++impacts.dropped;
 }
 
-void Session::effectAt(unsigned cue,Point position)
+void Session::effectAt(unsigned cue,Point position,float range)
 {
-    if (gain>0 && !audio.event(cue,gain,match.local(),&position)) ++counters.missedCues;
+    if (gain>0 && !audio.event(cue,gain,match.local(),&position,range)) ++counters.missedCues;
 }
 
 void Session::countdownCue(unsigned cue)

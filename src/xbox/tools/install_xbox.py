@@ -2,6 +2,7 @@
 import argparse
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -656,6 +657,14 @@ def check_install(stage):
                 raise ValueError("Unknown preset bot")
         if max(bots[96:]) >= 27:
             raise ValueError("Unknown bonus bot challenge")
+        vents = (levels / "vents.xfx").read_bytes()
+        if len(vents) != 68 or vents[:4] != b"XFX1":
+            raise ValueError("Invalid smoke vent catalog")
+        sites = list(struct.iter_unpack("<HH3f", vents[4:]))
+        if ([(level, story) for level, story, *_ in sites] != [(14, 0)]*2+[(14, 1)]*2 or
+                any(not math.isfinite(v) for _, _, *xyz in sites for v in xyz) or
+                [r[2:] for r in sites[:2]] != [r[2:] for r in sites[2:]] or sites[0] == sites[1]):
+            raise ValueError("Invalid smoke vent placements")
         stand = (levels / "stand.xbf").read_bytes()
         if len(stand) != 260 or stand[:4] != b"XBF1":
             raise ValueError("Invalid Last Stand catalog")
@@ -877,7 +886,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-226-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"TSX-NATIVE-227-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

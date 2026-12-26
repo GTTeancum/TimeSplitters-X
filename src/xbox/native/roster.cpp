@@ -307,7 +307,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             mask|=1u<<(choice-1);
         }
     }
-    if (!session.start(plan,sound,seed,listener,context,profiles)) return false;
+    // playerRestart creates the local characters before lvLevelSetup
+    // assigns pickup phases, ambient effects and spawn points.
+    rules=setup.rules;
+    session.sequence().seed(seed);
+    for (unsigned i=0;i<local;++i) setSpawnSpeeds(i);
+    if (!session.start(plan,sound,listener,context,profiles)) return false;
     auto &match = session.game();
     const auto &map = match.map();
     auto &world = match.environment();
@@ -358,13 +363,13 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (objective.escort==~0u || !map.escortCount()) { session.end(); return false; }
     }
     if (!session.reserveRoster(capacity)) { session.end(); return false; }
-    rules = setup.rules;
+    effects.startVents(map);
     int occupied[BodyPool::capacity];
     unsigned ordinal=0,filtered=0;
     for (unsigned i=0; i<size; ++i) {
         if (rules.mode==7 && i>=local)
             filtered+=inactiveBefore(session.sequence(),inactiveSpeeds,ordinal,members[i].post.ordinal);
-        setSpawnSpeeds(i);
+        if (i>=local) setSpawnSpeeds(i);
         auto &a = actors[i];
         const Mesh *mesh = world.model(a.model);
         if (!mesh || !*mesh->rigCount() || !*mesh->shapeCount() || mesh->jointCount>32)
@@ -787,6 +792,12 @@ void Roster::report() const
         foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;
+    if (fx.ventSites) {
+        const int vents=std::snprintf(line,sizeof line,
+            "[TS:vents] sites=%u checks=%u bursts=%u puffs=%u views=%u\n",
+            fx.ventSites,fx.ventChecks,fx.ventBursts,fx.ventPuffs,fx.ventViews);
+        if (vents>0 && unsigned(vents)<sizeof line) xboxLogWrite(line,unsigned(vents));
+    }
     const int returnsLog=std::snprintf(line,sizeof line,
         "[TS:pickupFX] groups=%u quads=%u\n",fx.returnGroups,fx.returnViews);
     if (returnsLog>0 && unsigned(returnsLog)<sizeof line) xboxLogWrite(line,unsigned(returnsLog));
@@ -1422,6 +1433,7 @@ bool Roster::simulateTick()
     } else if (playing) rankRound();
     if (playing) for (unsigned i=0;i<count;++i)
         actors[i].protectionTicks-=std::min(actors[i].protectionTicks,unsigned(time.elapsed));
+    if (time.elapsed) effects.tickVents(session);
     if (playing && scenario) evaluateChallenge();
     if (playing && objective.outcome!=ObjectiveState::Playing) {
         roundEndTick=time.level;

@@ -42,7 +42,7 @@ public:
     void queueLine(unsigned cue,Point position,uint32_t tick);
     void advanceDialogue(uint32_t tick,float gain,const LocalPlayers &players);
     void beginFrame();
-    bool event(unsigned cue,float gain,const LocalPlayers &players,const Point *source);
+    bool event(unsigned cue,float gain,const LocalPlayers &players,const Point *source,float range=50);
     // A tracked position must live until the scene's next preload.
     bool ambience(unsigned cue,float gain,const LocalPlayers &players,const Point &source,float range,
                   const Point *tracked=nullptr);

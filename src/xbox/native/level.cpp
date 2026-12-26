@@ -111,6 +111,22 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
     if (!number || !settings.creationMask() || bool(map)!=bool(routes) ||
         (map ? number!=100 : number>28)) return false;
     const bool story = settings.mode==7 && number!=1;
+    ventCount=0;
+    if (!map) {
+        struct Site { uint16_t level,story; Point position; };
+        struct CatalogFX { char magic[4]; Site sites[4]; } fx;
+        static_assert(sizeof(fx)==68);
+        std::unique_ptr<std::FILE,decltype(&std::fclose)> file(
+            std::fopen("D:\\levels\\vents.xfx","rb"),std::fclose);
+        if (!file || std::fread(&fx,sizeof fx,1,file.get())!=1 || std::memcmp(fx.magic,"XFX1",4) ||
+            std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+        for (const auto &site:fx.sites) {
+            if (site.level!=number || site.story!=story) continue;
+            const auto p=site.position;
+            if (ventCount>=2 || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return false;
+            vents[ventCount++]=p;
+        }
+    }
     memory.reset();
     header = nullptr;
     located = false;
@@ -563,6 +579,9 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
             header->level,preset,set[0],set[1],set[2],set[3],set[4],guns,choices,boxes,groups);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }
+    // lvLevelSetup creates authored effects after pickups and before
+    // choosing player starts. Type zero uses one initial probability draw.
+    for (unsigned i=0;i<ventCount;++i) ventPhase[i]=float(sequence.next())*0x1p-32f;
     rng = sequence;
     return true;
 }

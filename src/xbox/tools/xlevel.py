@@ -29,7 +29,7 @@ class Image:
             raise ValueError("Bad prop model")
         return kind, flags, key
 
-    def setup(self, level, story):
+    def setup(self, level, story, words=24):
         # Extract the addresses selected by the two authored level tables.
         first, table, sentinel = ((2, 0x3a12d0, 0x227b84) if story else
                                   (1, 0x3a1120, 0x227ae8))
@@ -43,7 +43,7 @@ class Image:
         if upper >> 16 != 0x3c02 or lower >> 16 != 0x2445:
             raise ValueError("Unknown level setup address")
         ptr = (upper & 65535)*65536 + ((lower & 65535) ^ 32768) - 32768
-        return self.read("24I", ptr)
+        return self.read(f"{words}I", ptr)
 
 
 def navigation(data):
@@ -954,10 +954,31 @@ def damage_voices(image, target):
                 out.write(struct.pack(f"<{capacity}H", *(ids[:n]+(0,)*(capacity-n))))
 
 
+def smoke_vents(image, target):
+    # lvLevelSetup walks 20-byte effect records after the remote props.
+    rows = []
+    for number in range(1, 29):
+        for story in (False, True):
+            setup = image.setup(number, story, 26)
+            if not setup:
+                continue
+            if setup[25] > 2:
+                raise ValueError("Unexpected level effect count")
+            for i in range(setup[25]):
+                kind, x, y, z, option = image.read("I3fI", setup[24]+20*i)
+                if kind or option or not all(math.isfinite(v) for v in (x, y, z)):
+                    raise ValueError("Unsupported level effect")
+                rows.append(struct.pack("<HH3f", number, story, x, y, z))
+    if len(rows) != 4:
+        raise ValueError("Incomplete smoke vent catalog")
+    (target / "vents.xfx").write_bytes(b"XFX1"+b"".join(rows))
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
+    smoke_vents(image, target)
     carried_origins(image, target)
     hud_fonts(image, target / "hud.xhf")
     damage_voices(image, target)

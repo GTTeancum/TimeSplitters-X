@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 226
+## Current player path audit through build 227
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,40 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 227 authored smoke vents and startup order
+
+Reconvert the levels and install levels/vents.xfx with the XBE. The
+installer reads the effect table at setup offsets 0x60 and 0x64. The
+supplied disc has two type-zero emitters in each version of level 14.
+All existing level outputs remained byte-identical after reconversion.
+
+cpuMain calls lvRestartAfter before lvLevelSetup. Local character speed
+rolls now precede pickup phases. The effect loop at 0x229774 follows
+pickups and precedes player positioning and enemySetup. Both emitters
+take a phase draw at 0x2a9b60. The five Easy Story demos now match the
+predicted initial draw counts from the supplied seed and authored data.
+
+| Level | Initial draw | First interval draws outside fixed spawns and idle vent checks |
+|---|---:|---:|
+| 14 | 98 | 1 |
+| 23 | 146 | 5 |
+| 2 | 103 | 11 |
+| 5 | 86 | 2 |
+| 27 | 45 | 6 |
+
+specialfxOccasionalRocketSmokeTick checks an idle emitter once per tick.
+On activation, cues 13 and 10 use a 40-unit range. The two-second
+emission curve feeds stream definition 8 into the shared smoke pool.
+Each puff lives four seconds. The vent report counts checks, activations,
+emissions and per-view submissions. Exact rounding, particle lifetime at
+the boundary, screen appearance and sound remain unverified.
+
+Both Xbox builds linked. Offline checks covered source dispatch, initial
+draw counts, emitter positions, split-screen rates and the 111-file
+manual package. No console run. Verify actual random checkpoints,
+guard decisions and demo survival. Matching initial counts alone does
+not establish the original route or explain the early death.
 
 ### Build 226 Story times and active cheats
 
