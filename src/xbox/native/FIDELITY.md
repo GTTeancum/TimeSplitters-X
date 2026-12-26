@@ -2,8 +2,8 @@
 
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
-sign-in and setup. The previous 59.94 FPS results cover that match on build
-26 only. They provide no evidence about the normal startup path.
+sign-in and setup. See the build 211 measurements for scripted four-player performance.
+Build 224 exercised the menu path with process-local input.
 
 ## Current player path audit through build 224
 
@@ -21,6 +21,43 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 224 hardware evidence for the menu path
+
+A private diagnostic supplied pad samples on port 3 inside the game.
+It used the ordinary menu and match logic with isolated save paths.
+The executable bypassed physical polling and held after teardown.
+The test cannot verify USB detection, physical controls or reset.
+XBDM was unreachable at test end. No warm reboot was delivered.
+
+Inspected eleven native 640 by 480 frames in order. The boot notice
+and title with 1up selected led to Sign On and the keyboard with A
+entered. The game type page highlighted Arcade. Moving up selected
+Story and brought up 1935 Tomb on Easy. Captain Ash appeared in the
+character preview, then Ready with a separate Start Game prompt.
+A fresh confirmation showed Loading. Gameplay showed the Tomb
+courtyard, health bar, Mauser Pistol pickup and 14 rounds with 30 in
+reserve. The paused view retained that scene under the darkened panel
+with Start Resume. These stills do not establish transition timing,
+external output colors or recoil and flash duration.
+
+Both isolated bank checksums passed. Generation 1 contained name A
+with no character preference. Generation 2 retained A and character
+12. Restart, reloading and results persistence remain untested.
+
+The game recorded one shot. Pause at tick 147 advanced zero ticks.
+Across 147 distinct gameplay frames and 146 intervals the measured
+rate was 59.940 FPS, mean 16.683 ms, worst 16.687 ms, zero floor
+violations. Including capture and pause gave 39.719 FPS and two
+intervals above 33.333 ms. The longest ended at the first pause
+frame after synchronous gameplay capture. This short run establishes
+neither sustained performance nor the four-player or 720p targets.
+
+The menu stream reported three starvation events during the run with
+synchronous image writes. Their cause and audible effect are unknown.
+Gameplay reported zero starvation, device errors and missed cues.
+The Story spawn counter on level 23 was 144 as predicted. This run
+did not play the level 14 recording or check its early death.
 
 ## Earlier findings and acceptance checks
 
