@@ -694,10 +694,12 @@ void paintFront(Canvas &b,const Menu &m)
             yx[j]=std::sin(y[j]*(layer ? .08f : .12f)+seconds*1.5f);
             yy[j]=std::sin(y[j]*(layer ? .12f : .07f)+seconds*.9f);
         }
+        // The overlay shader projects UVs by the third texture component.
+        // Both scrolling grids are affine, so every vertex needs q = 1.
         auto point=[&](int i,int j) -> Vertex {
             return {x[i]+dx*(xx[i]+yx[j]),y[j]+dy*(xy[i]+yy[j]),1,color,
                     i/(layer ? 16.f : 9.f)+(layer ? 0.f : .2f),
-                    j/(layer ? 8.f : 4.f)+scroll-std::floor(scroll)};
+                    j/(layer ? 8.f : 4.f)+scroll-std::floor(scroll),1};
         };
         for (int j=0;j<7;++j) for (int i=0;i<15;++i)
             b.push(m.background[layer],point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1));

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 205
+## Current player path audit through build 206
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3802,3 +3802,32 @@ continuous animation quality, original pixel accuracy or timing.
 No audio device was exposed to the monitor for recording. Sound, attached
 controllers, sign-on, match entry, gameplay, saves, reset and both output
 modes on the physical Xbox still need independent verification.
+
+## Build 206 - Restore scrolling menu textures
+
+The build 205 game type capture had 257,722 of 307,200 pixels at
+RGB565 value 0x1020. Both frontfxBgGfx grids supplied U and V but left
+the projective divisor at zero. The overlay uses the room shader, which
+passes that component to the sampler. Set it to one for both layers.
+The original tint words at 0x22bd1c and 0x22bdbc already match after
+channel conversion. The corrected title, sign-on, game type, level and
+options captures show textured backgrounds with changing patterns.
+
+Private 64 MiB XEMU builds supplied button and stick samples inside
+Controllers::poll on port 3. These used the player menus and simulation
+without the benchmark shortcut. The production XBE excludes that fixture.
+Inspected 18 frames from build 205 and 11 from build 206 at 640 by 480.
+The first session showed cancellation back to player count, name entry,
+Arcade, Tomb, options, character selection, Ready, a separate launch,
+the sight reticle, pause, resume and movement. The next session loaded
+the same profile from a copy of the saved virtual disk and reached Tomb
+again. The gun count fell from ten to nine. The native 192 by 144 crops
+show a pistol flash on frame 462 and no flash on 463. The recorded
+pitch changed from zero to -11.34 degrees and slide from zero to -0.05625.
+This establishes one visible recoil response and flash removal only.
+
+The capture reader stopped the emulator clock during image reads.
+Do not use these runs for timing. The tests bypassed physical device
+polling. No real controller, reset chord, audible mix, four-player
+session, 720p output or hardware performance was established. The
+ordinary executable and matching installation passed offline checks.
