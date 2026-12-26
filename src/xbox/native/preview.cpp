@@ -284,7 +284,7 @@ bool Previews::draw(Commands &out,const Menu &menu)
         if (menu.arcadePreview) {
             // The name and selectors share the seat center. Keep the preview
             // above their baseline across both single and split views.
-            stageView=GameWindow::menu(i,menu.seats,false);
+            stageView=menu.previewSeat(i);
             stageView.bottom=stageView.top+menu.arcadeRow();
         }
         Camera camera{};

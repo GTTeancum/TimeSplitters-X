@@ -78,6 +78,10 @@ struct Menu {
     unsigned zoomSeat=0,zoomTick=0;
     uint32_t edge=0;
     bool deleting=false;
+    // The shutter and character labels use the same seat as the stage.
+    GameWindow previewSeat(unsigned slot) const {
+        return GameWindow::menu(slot,seats,!arcadePreview && seats<=2);
+    }
     // chrplayer_pageTick 0x237df4, then std_menumake applies the split shift.
     int arcadeRow() const { return seats==1 ? 170 : seats==2 ? 300/2 : 150/2; }
     struct Panel {

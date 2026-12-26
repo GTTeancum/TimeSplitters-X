@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250 and 251 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252 and 253 exercised the menu path with process-local input.
 
-## Current player path audit through build 251
+## Current player path audit through build 253
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,56 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 252 character selection and shared UI checks
+
+The Arcade stage and labels used a seat starting at y=0 for one and two
+players. The shutter reserved a 32-unit heading that Arcade does not draw.
+All three now derive their bounds from Menu::previewSeat. The camera still
+uses only the part above the label. Three and four seats already agreed.
+The change preserves the heading for non-Arcade one- and two-seat pages.
+
+drawSelectCharArrows (0x236e60) shifts the minimum span by the size flag.
+guiDrawImage (0x22e548) reads image dimensions directly. Keep the cursor
+art at its own size when the distance between selectors shrinks. A black
+background alone is insufficient evidence of a bug. chrsets_pageDraw
+draws list boxes, while the null Arcade name anchor skips its row fill.
+Check the text pointer, focus, draw operation and color for each widget.
+
+The stock Xbox ran the ordinary menu path with four process-local pads
+and isolated saves. Build 252 at 480p showed a collision between the
+second name and logo during simultaneous keyboard entry. The original
+signon_pageDrawBefore calls pagebackgroundGfx at 0x23f14c. Page 0x356440
+retains the compact logo. Build 253 reserves the header in both rows for
+three and four seats. Keyboard spacing drops from 17 to 14 logical units
+and the list scrolls after six visible rows to fit its heading and help.
+These dimensions are a native fit, pending original placement comparison.
+One- and two-seat lists, keyboards and MapMaker spacing are unchanged.
+
+Inspected the 480p title without solid count tiles, four sign-on panels,
+keyboard, game type, level, Teamplay, four character stages, staggered
+shutters, four team colors, host Start Game, loading, gameplay and pause.
+The roster grew from six to ten. All four seats were ready before launch.
+Seat 3 lost the flash between ticks 24 and 25 and the pistol kicked back.
+The pause heading and score area are close together and still need a
+reference check. The split test cannot verify shutter coverage in 1P/2P.
+
+At 720p on build 253 the four names cleared the logo and the bottom
+keyboard fit on screen. Both resolutions captured the nearly closed
+second shutter as a narrow gray slit. The later team captures show all
+four models again. fxSelectCharGfx draws the flash and two shutter bars
+(0x238d5c, 0x238d8c, 0x238db4). Exact opacity and timing against original
+video remain open. Verify long profile lists and the revised keyboard at
+480p separately.
+
+Each Tomb Deathmatch sample had 1,800 distinct gameplay frames, 1,799
+intervals and six bots. Both warm reboots returned to XShell and XBDM.
+The manual build 253 was installed and read back without launching.
+
+| Build | Mode | FPS | Average ms | Worst ms | Over 33.333 ms |
+|---|---|---:|---:|---:|---:|
+| 252 | 480p | 59.940 | 16.683 | 16.709 | 0 |
+| 253 | 720p | 59.940 | 16.683 | 16.706 | 0 |
 
 ### Builds 250 and 251 inline Xbox controller prompts
 

@@ -59,7 +59,7 @@ static_assert([] {
         } while (id!=create);
         if (seen!=(mask|0x30000)) return false;
     }
-    for (unsigned limit:{5u,8u}) for (unsigned n=2;n<=18;++n)
+    for (unsigned limit:{5u,6u,8u}) for (unsigned n=2;n<=18;++n)
         for (unsigned pos=0;pos<n;++pos) for (unsigned first=0;first<18;++first) {
             unsigned start=firstVisible(first,pos,n,limit);
             if (start>pos || start+limit<=pos || start+std::min(n,limit)>n) return false;
@@ -953,7 +953,7 @@ void SignOn::draw(Menu &menu,unsigned count)
             auto &list=menu.signOns[i];
             list={};
             list.total=n;
-            list.rows=std::min(n,count==1 ? 5u : 8u);
+            list.rows=std::min(n,count==1 ? 5u : count==2 ? 8u : 6u);
             s.first=firstVisible(s.first,pos,n,list.rows);
             list.first=s.first;
             list.focus=pos-s.first;

@@ -928,11 +928,11 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         }
     };
     const unsigned keyFill=menuColor(0x8000u|pulse);
-    auto keyboard=[&](int x,int y,int selected,bool lower) {
-        zoomBox(x-148,y+19,296,85,0x2880);
+    auto keyboard=[&](int x,int y,int selected,bool lower,int step=17) {
+        zoomBox(x-148,y+19,296,5*step,0x2880);
         for (int n=0;n<44;++n) {
-            const int cx=x-135+27*(n%11),top=y+19+17*(n/11);
-            if (selected==n) b.rect(cx-13,top,26,16,keyFill,keyFill);
+            const int cx=x-135+27*(n%11),top=y+19+step*(n/11);
+            if (selected==n) b.rect(cx-13,top,26,step-1,keyFill,keyFill);
             char c[]={TextKeys::keys[lower][n],0};
             b.text(1,c,cx,top+2,1);
         }
@@ -940,8 +940,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         const char *actions[]={lower ? "ABC" : "abc","Space","Del","OK"};
         for (int k=0;k<4;++k) {
             int left=x-148+27*boundaries[k],w=27*(boundaries[k+1]-boundaries[k]);
-            if (selected==44+boundaries[k]) b.rect(left,y+87,w-1,16,keyFill,keyFill);
-            b.panelText(1,actions[k],left+w/2,y+89,w-4);
+            if (selected==44+boundaries[k]) b.rect(left,y+19+4*step,w-1,step-1,keyFill,keyFill);
+            b.panelText(1,actions[k],left+w/2,y+21+4*step,w-4);
         }
     };
     auto description=[&](const char *text,int y) {
@@ -1124,7 +1124,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];
             if (m.flash[i]>0) {
-                const auto window=GameWindow::menu(i,m.seats,m.seats<=2);
+                const auto window=m.previewSeat(i);
                 const float h=window.bottom-window.top,w=window.right-window.left;
                 const float bar=h*.5f*m.flash[i];
                 const uint32_t whiteFlash=(unsigned(127*m.flash[i])<<24)|0x007f7f7f;
@@ -1135,7 +1135,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (m.arcadePreview) {
                 // 0x353d88..0x353ec7. The null first label fails the
                 // 0x2370c0 fill guard. drawCharName draws it separately.
-                const auto win=GameWindow::menu(i,m.seats,false);
+                const auto win=m.previewSeat(i);
                 const int center=(win.left+win.right)/2;
                 const int shift=m.seats>1;
                 const int row=win.top+m.arcadeRow();
@@ -1210,10 +1210,13 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];
             const int x=m.seats==1 ? 320 : (i%2 ? 480 : 160);
-            const int y=m.seats<=2 ? 58 : (i<2 ? 2 : 114);
+            // The compact logo occupies the header even during name entry.
+            const bool split=m.seats>2;
+            const int y=split ? GameWindow::menu(i,m.seats,true).top+1 : 58;
+            const int step=split ? 14 : 17;
             const auto &list=m.signOns[i];
             if (list.rows) {
-                const int top=y+(108-int(list.rows)*11)/2;
+                const int top=y+((split ? 92 : 108)-int(list.rows)*11)/2;
                 b.panelText(1,p.lines[0],x,top-11,300);
                 for (unsigned j=0;j<list.rows;++j) {
                     const int row=top+11*j;
@@ -1232,10 +1235,10 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             }
             if (p.key>=0) {
                 if (*p.lines[0]) b.panelText(1,p.lines[0],x,y+4,300);
-                keyboard(x,y,p.key,p.lower);
+                keyboard(x,y,p.key,p.lower,step);
             } else for (int j=0;j<6;++j) if (p.lines[j][0]) {
-                if (p.promptRows&(1u<<j)) b.prompt(m,1,p.lines[j],x,y+4+17*j,300);
-                else b.panelText(0,p.lines[j],x,y+4+17*j,300,1,itemInk(p.highlight==j));
+                if (p.promptRows&(1u<<j)) b.prompt(m,1,p.lines[j],x,y+4+step*j,300);
+                else b.panelText(0,p.lines[j],x,y+4+step*j,300,1,itemInk(p.highlight==j));
             }
         }
         if (m.zoomSeat) {
