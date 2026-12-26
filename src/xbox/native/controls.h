@@ -176,17 +176,18 @@ public:
     void feedback(unsigned port,unsigned hit,unsigned fire);
     void silence();
     bool dashboardRequested() const { return resetRequested; }
-    // Use the same physical input threshold for idle time and demo exit.
-    static constexpr unsigned activityMask(const Pad (&ports)[4]) {
-        unsigned mask=0;
-        for (unsigned i=0;i<4;++i) {
-            const auto &p=ports[i];
-            if (p.attached && (p.held || p.lx*p.lx+p.ly*p.ly>.25f || p.rx*p.rx+p.ry*p.ry>.25f))
-                mask|=1u<<i;
-        }
-        return mask;
+    // joyUpdatePorts compacts connected controllers in port order.
+    // joyBut(0) tests held buttons on the first one, ignoring the sticks.
+    static constexpr unsigned firstHeld(const Pad (&ports)[4],unsigned buttons) {
+        for (unsigned i=0;i<4;++i)
+            if (ports[i].attached) return (ports[i].held&buttons) ? 1u<<i : 0;
+        return 0;
     }
-    constexpr unsigned activityMask() const { return activityMask(pads); }
+    constexpr bool titleActive() const { return firstHeld(pads,~0u)!=0; }
+    static constexpr unsigned demoExitMask(const Pad (&ports)[4]) {
+        return firstHeld(ports,StartButton|BackButton|A|Y);
+    }
+    constexpr unsigned demoExitMask() const { return demoExitMask(pads); }
     constexpr unsigned missingPorts(unsigned assigned) const {
         return missingPorts(pads,assigned);
     }

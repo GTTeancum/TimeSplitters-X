@@ -5,10 +5,10 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 232
+## Current player path audit through build 233
 
 The ordinary XBE loads settings and profiles before opening the title.
-Only an idle title can open a recording after 5,400 ticks without input.
+Only an idle title can open a recording after the 5,400-tick countdown.
 That recording runs with a separate game object and no signed-in profile.
 The Arcade character screen requires everyone to have been ready on
 the preceding update and remain ready when the host presses A or Start.
@@ -21,6 +21,23 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 233 title inactivity and recording exit
+
+joyUpdatePorts at 0x203030 compacts attached controllers in port order.
+demoplaybackTick at 0x240eb0 reads held buttons on the first logical
+controller. replayTick at 0x202dbc checks only bits 0x950. The Xbox
+mapping is Start, Back, A and Y. The first attached controller can
+cancel playback before loading, during either load poll or in play.
+Stick movement and unrelated buttons no longer end a recording.
+The demo summary reports the physical exit port mask.
+
+The Xbox title accepts a player count command from any connected port.
+A valid horizontal move or confirmation takes precedence over the
+timeout on that frame. Held buttons on the first controller reset the
+idle timer. Compile-time checks cover all connection masks, full stick
+deflection and each button on each port. Physical hotplug, return to
+title and the absence of accidental sign-on still need verification.
 
 ### Build 232 hardware test exit paths
 

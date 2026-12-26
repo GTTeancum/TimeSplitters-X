@@ -1868,11 +1868,13 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         menu.previews=nullptr;
         auto &label=menu.labels;
         unsigned attached=0,keys[4]{};
-        if (page!=Count || pads.activityMask()) lastInput=menu.ticks;
+        if (page!=Count || pads.titleActive()) lastInput=menu.ticks;
         for (unsigned i=0;i<4;++i) {
             const auto &physical=pads.get(i);
             attached+=physical.attached;
             keys[i]=navigation[i].read(pads.get(i),menu.ticks);
+            // A valid title command from any Xbox port wins a timeout tie.
+            if (page==Count && (keys[i]&(Left|Right|A|StartButton))) lastInput=menu.ticks;
         }
         bool connected=true;
         unsigned present=0;
@@ -3741,9 +3743,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         }
     }
     if (demo) {
-        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u randomCorrections=%u firstDriftTick=%u\n",
+        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u randomCorrections=%u firstDriftTick=%u exitPorts=%x\n",
                         roster.levelTicks(),demo->ticks,unsigned(roster.objectives().outcome),
-                        session.driftCount(),session.driftStart());
+                        session.driftCount(),session.driftStart(),session.demoInputPorts());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         if (route.camera.room) {
             video.saveRoute();
@@ -3837,9 +3839,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-232-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-233-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-232-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-233-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -3888,7 +3890,7 @@ int title()
             attract=false;
             pads.poll();
             if (pads.dashboardRequested()) return 0;
-            if (pads.activityMask()) {
+            if (pads.demoExitMask()) {
                 logStage("title demo cancelled before load");
                 continue;
             }

@@ -24,28 +24,27 @@ static_assert([] {
     return true;
 }());
 
-// Playback is selected after both load polls. A released button on a
-// different port must still cancel it. Ignore stale, detached samples.
+// Both load polls latch valid exits. A second controller cannot exit
+// playback until the controller before it disconnects.
 static_assert([] {
-    for (unsigned first=0;first<16;++first) for (unsigned last=0;last<16;++last) {
+    for (unsigned attached=0;attached<16;++attached) {
         Pad ports[4]{};
+        unsigned first=0;
         for (unsigned i=0;i<4;++i) {
-            ports[i].attached=first&(1u<<i);
-            ports[i].held=StartButton;
+            ports[i].attached=attached&(1u<<i);
+            if (!first && ports[i].attached) first=1u<<i;
+            ports[i].lx=1;
+            ports[i].ry=-1;
         }
-        unsigned seen=Controllers::activityMask(ports);
-        for (unsigned i=0;i<4;++i) {
-            auto &p=ports[i];
-            p={};
-            p.attached=true;
-            p.lx=.5f;
-            if (last&(1u<<i)) {
-                if (i&1) p.ly=-.1f;
-                else p.ry=-.51f;
-            }
+        if (Controllers::demoExitMask(ports) || Controllers::firstHeld(ports,~0u)) return false;
+        for (unsigned i=0;i<4;++i) for (unsigned bit=1;bit<=Right;bit<<=1) {
+            ports[i].held=bit;
+            const bool exit=bit==A || bit==Y || bit==StartButton || bit==BackButton;
+            const unsigned owner=first&(1u<<i);
+            if (Controllers::firstHeld(ports,~0u)!=owner ||
+                Controllers::demoExitMask(ports)!=(exit ? owner : 0)) return false;
+            ports[i].held=0;
         }
-        seen|=Controllers::activityMask(ports);
-        if (seen!=(first|last)) return false;
     }
     return true;
 }());
@@ -174,7 +173,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
     pads.poll();
     if (pads.dashboardRequested()) return false;
     missingOnLoad=pads.missingPorts(used);
-    demoExitPorts=pads.activityMask();
+    demoExitPorts=pads.demoExitMask();
     display.resetMeasurements();
     // Drop the old sample pool before reserving the next level's GPU pages.
     stage("match");
@@ -306,7 +305,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
     recipient = context;
     pads.poll();
     missingOnLoad|=pads.missingPorts(used);
-    demoExitPorts|=pads.activityMask();
+    demoExitPorts|=pads.demoExitMask();
     captureMenuButtons();
     time = {};
     debt = remaining = 0;
@@ -649,8 +648,8 @@ FrameTime Session::begin(bool playing,unsigned waiting)
     pads.poll();
     if (pads.dashboardRequested()) return {};
     if (recording) {
-        // Physical input can only leave the demo. Never route it to an actor.
-        demoExitPorts|=pads.activityMask();
+        // Physical exit buttons can only leave the demo. Never route it to an actor.
+        demoExitPorts|=pads.demoExitMask();
         if (demoDone()) return {};
         sampled[0].attached=true;
     } else for (unsigned i=0;i<match.local().count;++i) {
