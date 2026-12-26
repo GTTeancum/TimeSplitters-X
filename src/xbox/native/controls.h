@@ -140,6 +140,17 @@ public:
     void feedback(unsigned port,float hit,float fire);
     void silence();
     bool dashboardRequested() const { return resetRequested; }
+    // Use the same physical input threshold for idle time and demo exit.
+    static constexpr unsigned activityMask(const Pad (&ports)[4]) {
+        unsigned mask=0;
+        for (unsigned i=0;i<4;++i) {
+            const auto &p=ports[i];
+            if (p.attached && (p.held || p.lx*p.lx+p.ly*p.ly>.25f || p.rx*p.rx+p.ry*p.ry>.25f))
+                mask|=1u<<i;
+        }
+        return mask;
+    }
+    constexpr unsigned activityMask() const { return activityMask(pads); }
     constexpr unsigned missingPorts(unsigned assigned) const {
         return missingPorts(pads,assigned);
     }

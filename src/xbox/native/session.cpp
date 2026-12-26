@@ -24,6 +24,32 @@ static_assert([] {
     return true;
 }());
 
+// Playback is selected after both load polls. A released button on a
+// different port must still cancel it. Ignore stale, detached samples.
+static_assert([] {
+    for (unsigned first=0;first<16;++first) for (unsigned last=0;last<16;++last) {
+        Pad ports[4]{};
+        for (unsigned i=0;i<4;++i) {
+            ports[i].attached=first&(1u<<i);
+            ports[i].held=StartButton;
+        }
+        unsigned seen=Controllers::activityMask(ports);
+        for (unsigned i=0;i<4;++i) {
+            auto &p=ports[i];
+            p={};
+            p.attached=true;
+            p.lx=.5f;
+            if (last&(1u<<i)) {
+                if (i&1) p.ly=-.1f;
+                else p.ry=-.51f;
+            }
+        }
+        seen|=Controllers::activityMask(ports);
+        if (seen!=(first|last)) return false;
+    }
+    return true;
+}());
+
 // The two mixed families reverse their first two entries. The rest
 // of each list uses the same twelve ordinary ricochets.
 constexpr unsigned familyCount(unsigned family)
@@ -132,7 +158,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     end();
     measurementRead=0;
     recording=nullptr;
-    cancelled=false;
+    demoExitPorts=0;
     counters = {};
     impacts = {};
     random.seed(seed);
@@ -148,6 +174,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     pads.poll();
     if (pads.dashboardRequested()) return false;
     missingOnLoad=pads.missingPorts(used);
+    demoExitPorts=pads.activityMask();
     display.resetMeasurements();
     // Drop the old sample pool before reserving the next level's GPU pages.
     stage("match");
@@ -281,6 +308,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     recipient = context;
     pads.poll();
     missingOnLoad|=pads.missingPorts(used);
+    demoExitPorts|=pads.activityMask();
     captureMenuButtons();
     time = {};
     debt = remaining = 0;
@@ -626,11 +654,7 @@ FrameTime Session::begin(bool playing,unsigned waiting)
     if (pads.dashboardRequested()) return {};
     if (recording) {
         // Physical input can only leave the demo. Never route it to an actor.
-        for (unsigned i=0;i<4;++i) {
-            const auto &p=pads.get(i);
-            if (p.held || p.lx*p.lx+p.ly*p.ly>.25f || p.rx*p.rx+p.ry*p.ry>.25f)
-                cancelled=true;
-        }
+        demoExitPorts|=pads.activityMask();
         if (demoDone()) return {};
         sampled[0].attached=true;
     } else for (unsigned i=0;i<match.local().count;++i) {

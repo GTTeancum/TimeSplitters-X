@@ -1842,11 +1842,10 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         menu.previews=nullptr;
         auto &label=menu.labels;
         unsigned attached=0,keys[4]{};
+        if (page!=Count || pads.activityMask()) lastInput=menu.ticks;
         for (unsigned i=0;i<4;++i) {
             const auto &physical=pads.get(i);
             attached+=physical.attached;
-            if (page!=Count || physical.held || physical.lx*physical.lx+physical.ly*physical.ly>.25f ||
-                physical.rx*physical.rx+physical.ry*physical.ry>.25f) lastInput=menu.ticks;
             keys[i]=navigation[i].read(pads.get(i),menu.ticks);
         }
         bool connected=true;
@@ -3519,6 +3518,12 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     for (const auto &entry:game.cast) roster.nameCharacter(entry.id,entry.name);
     if (demo) {
         session.playback(demo->samples,demo->ticks);
+        if (session.demoDone()) {
+            n=std::snprintf(line,sizeof line,
+                "[TS:demo] cancelled during load ports=%x ticks=0\n",session.demoInputPorts());
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+            return true;
+        }
         n=std::snprintf(line,sizeof line,
             "[TS:demoInput] level=%u ticks=%u run=%u pitch=%u sightRun=%u sightPitch=%u\n",
             setup.number,demo->ticks,unsigned(controls[0].normal.forward),unsigned(controls[0].normal.pitch),
@@ -3718,9 +3723,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-203-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-204-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-203-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-204-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -3775,6 +3780,12 @@ int title()
         title=attract;
         if (attract) {
             attract=false;
+            pads.poll();
+            if (pads.dashboardRequested()) return 0;
+            if (pads.activityMask()) {
+                logStage("title demo cancelled before load");
+                continue;
+            }
             // Never give the demo a signed-in profile, personal options or a
             // path to results. Front-end textures have retired before loading.
             std::unique_ptr<Arcade> idle(new(std::nothrow) Arcade{});

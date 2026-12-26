@@ -60,7 +60,7 @@ class Session {
     unsigned measurementRead=0;
     const DemoSample *recording=nullptr;
     unsigned duration=0;
-    bool cancelled=false;
+    unsigned demoExitPorts=0;
     ControlProfile profiles[4]{};
     Movement movement[4]{};
     BodyPool bodies;
@@ -129,7 +129,8 @@ public:
         duration=ticks;
     }
     bool demo() const { return recording!=nullptr; }
-    bool demoDone() const { return recording && (cancelled || time.level>=duration); }
+    unsigned demoInputPorts() const { return demoExitPorts; }
+    bool demoDone() const { return recording && (demoExitPorts || time.level>=duration); }
     void measureFourPlayers() { measurementRead=1; }
     bool dashboardRequested() const { return pads.dashboardRequested(); }
     bool moreTicks() const { return remaining!=0; }

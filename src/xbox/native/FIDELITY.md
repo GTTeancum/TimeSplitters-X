@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 203
+## Current player path audit through build 204
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3738,3 +3738,22 @@ produces 40/20/10 glow or 20/10/5 star samples per hand for one, two
 or three to four views over 60 ticks. No launch. Verify the hand offsets,
 first and last emission ticks, brightness, random sequence and pool
 pressure during simultaneous attacks in play.
+
+## Build 204 - Cancel idle playback during loading
+
+The idle path previously checked physical input on the title and after
+loading. Both controller polls inside Session::start could see a button
+and then forget it before the first playback frame. Use the title idle
+threshold on all four ports at the handoff and remember activity across
+both loading polls. Return to the title before a recorded tick is applied.
+Dashboard requests retain precedence. Only recording playback consumes
+the cancellation mask. Normal play retains its menu hold and missing
+seat handling. Log pre-load cancellation or the observed loading ports.
+
+Xbox compile checks cover all 256 pairs of port masks, including detached
+buttons and both sticks. A fresh local installation from the verified
+image passed the installer checks. All 74 level files, geometry and roster
+matched the current offline references. The previous install folder was
+preserved and is incompatible. Deploy the matching executable and data.
+The timing of a real press, return to the title and audio still need
+hardware checks. A press entirely between polls can still be missed.
