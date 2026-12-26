@@ -10,16 +10,50 @@ namespace tsx {
 struct SaveScan {
     bool found=false, failed=false;
 
-    std::FILE *open(const char *path) {
-        auto file=std::fopen(path,"rb");
-        if (file) found=true;
-        else {
-            const auto attrs=GetFileAttributesA(path);
-            const auto error=GetLastError();
-            if (attrs!=INVALID_FILE_ATTRIBUTES ||
-                (error!=ERROR_FILE_NOT_FOUND && error!=ERROR_PATH_NOT_FOUND)) failed=true;
+    // A complete read of a truncated record is a format failure, not a
+    // drive failure. Never probe past EOF to determine record length.
+    struct Reader {
+        SaveScan &scan;
+        HANDLE file;
+        unsigned left=0;
+        Reader(SaveScan &owner,const char *path) : scan(owner),
+            file(CreateFileA(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr))
+        {
+            if (file==INVALID_HANDLE_VALUE) {
+                const auto attrs=GetFileAttributesA(path);
+                const auto error=GetLastError();
+                if (attrs!=INVALID_FILE_ATTRIBUTES ||
+                    (error!=ERROR_FILE_NOT_FOUND && error!=ERROR_PATH_NOT_FOUND)) scan.failed=true;
+                return;
+            }
+            scan.found=true;
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(file,&size) || size.QuadPart<0 || size.QuadPart>0xffffffffLL)
+                scan.failed=true;
+            else left=unsigned(size.QuadPart);
         }
-        return file;
+        Reader(const Reader &)=delete;
+        Reader &operator=(const Reader &)=delete;
+        ~Reader() {
+            if (file!=INVALID_HANDLE_VALUE && !CloseHandle(file)) scan.failed=true;
+        }
+        bool read(void *dest,unsigned bytes) {
+            if (bytes>left) return false;
+            if (!bytes) return true;
+            DWORD done=0;
+            if (!ReadFile(file,dest,bytes,&done,nullptr) || done!=bytes) {
+                scan.failed=true;
+                return false;
+            }
+            left-=bytes;
+            return true;
+        }
+    };
+    template<class Record>
+    unsigned readRecord(const char *path,Record &data) {
+        Reader input(*this,path);
+        const unsigned bytes=input.left;
+        return bytes && bytes<=sizeof data && input.read(&data,bytes) ? bytes : 0;
     }
     constexpr bool writable(bool valid) const {
         return !failed && (!found || valid);

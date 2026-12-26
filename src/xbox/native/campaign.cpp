@@ -74,17 +74,16 @@ bool Campaign::readProgress()
     writable=nxIsDriveMounted('E') || nxMountDrive('E',"\\Device\\Harddisk0\\Partition1\\");
     if (!writable) return false;
     SaveScan scan;
-    for (auto path : slots) {
-        auto f=scan.open(path);
-        if (!f) continue;
+    bool current=false;
+    for (unsigned slot=0;slot<2;++slot) {
         Record next{};
-        const auto bytes=std::fread(&next,1,sizeof next,f);
+        const auto bytes=scan.readRecord(slots[slot],next);
+        if (!bytes) continue;
         static_assert(sizeof(BotSettings)==64 && offsetof(Record,bots)==336);
         static_assert(offsetof(Record,weapons)==400 && offsetof(Record,av)==408 && sizeof(Record)==420);
-        const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
-        bool valid=exact && bytes==sizeof next && next.bots.valid() && next.weapons.valid() &&
+        bool valid=bytes==sizeof next && next.bots.valid() && next.weapons.valid() &&
                    next.format==record.format && next.av.valid() && next.checksum==next.digest();
-        if (exact && bytes==offsetof(Record,av)+4 && next.format==0x34535354) {
+        if (bytes==offsetof(Record,av)+4 && next.format==0x34535354) {
             uint32_t checksum;
             std::memcpy(&checksum,&next.av,sizeof checksum);
             valid=checksum==next.digest() && next.bots.valid() && next.weapons.valid();
@@ -92,30 +91,32 @@ bool Campaign::readProgress()
             next.format=record.format;
         }
         // The first save format ended with its checksum after the time table.
-        if (exact && bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
+        if (bytes==offsetof(Record,passed)+4 && next.format==0x31535354) {
             valid=next.passed==next.digest();
             next.passed=0;
             next.format=record.format;
         }
-        if (exact && bytes==offsetof(Record,bots)+4 && next.format==0x32535354) {
+        if (bytes==offsetof(Record,bots)+4 && next.format==0x32535354) {
             uint32_t checksum;
             std::memcpy(&checksum,&next.bots,sizeof checksum);
             valid=checksum==next.digest();
             next.bots=BotSettings{};
             next.format=record.format;
         }
-        if (exact && bytes==offsetof(Record,weapons)+4 && next.format==0x33535354) {
+        if (bytes==offsetof(Record,weapons)+4 && next.format==0x33535354) {
             uint32_t checksum;
             std::memcpy(&checksum,&next.weapons,sizeof checksum);
             valid=checksum==next.digest() && next.bots.valid();
             next.weapons=WeaponSettings{};
             next.format=record.format;
         }
-        if (std::ferror(f)) scan.failed=true;
-        if (std::fclose(f)) scan.failed=true;
-        if (valid && next.generation>record.generation) record=next;
+        if (!valid || !next.generation || next.generation<record.generation ||
+            (current && next.generation==record.generation)) continue;
+        current=true;
+        nextSlot=slot^1u;
+        if (next.generation>record.generation) record=next;
     }
-    writable=scan.writable(record.generation!=0);
+    writable=scan.writable(current) && (current || !record.generation);
     if (scan.failed) logStage("settings read error, protecting save slots");
     return writable;
 }
@@ -163,13 +164,14 @@ bool Campaign::challengeUnlocked(unsigned index) const
 
 bool Campaign::save()
 {
-    if (!writable) return false;
+    if (!writable || record.generation==UINT32_MAX) return false;
     // Keep the previous completed write intact until the next slot closes.
     Record next=record;
     ++next.generation;
     next.checksum=next.digest();
-    if (!writeSaveSlot(slots[next.generation&1],next)) return false;
+    if (!writeSaveSlot(slots[nextSlot],next)) return false;
     record=next;
+    nextSlot^=1u;
     avDirty=false;
     return true;
 }

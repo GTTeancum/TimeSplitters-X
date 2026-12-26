@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259 and 260 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261 and 262 exercised the menu path with process-local input.
 
-## Current player path audit through build 260
+## Current player path audit through build 262
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -18,11 +18,11 @@ readies the final player cannot also launch the match.
 The original user reports still need an ordinary controller session.
 Verify a cold boot, controller ownership, sign-on, cancellation, every
 setup page and intentional start, then recoil, muzzle flash clearing,
-audio, pause, save recovery and the physical reset chord. Check the
+pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 260
+### Verification coverage through build 262
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -35,8 +35,54 @@ controller samples inside the game and kept save data isolated.
 | Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
-| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals and return to setup | Awards, mission progression, unlocks, declined updates and save recovery |
-| Rendering and sound | Tomb gameplay captures, displayed intervals, audio event and stream counters | Audible output, external video, other maps and modes, sustained performance |
+| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
+| Rendering and sound | Tomb gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Builds 261 and 262 save recovery
+
+The user verified audible playback on Xbox. Historical reports describing
+what a specific diagnostic capture could establish still apply to that run.
+
+The settings and profile writers chose their destination from generation
+parity. A backup restored under the opposite filename could therefore be
+the target of the next write. Both now retain the slot holding the newest
+valid record and advance to its sibling only after a successful write.
+They refuse to wrap generation to zero, which the readers reject.
+
+The isolated 480p test used build 260's generation 9 under players0 and
+a 12,743-byte prefix under players1. Build 261 loaded all four profiles,
+but the stream reader attempted to read past the short record. The scan
+reported a read error, valid mask 1 and writable 0. Player four saw Save
+failed. The original complete copy remained byte-identical.
+
+Build 262 uses the size of the opened file and bounds every read. A short
+record with no valid format can be replaced when its sibling validates.
+Open, size, transfer and close errors still prevent writes. No valid copy
+among existing files also prevents writes. Profiles and settings retain
+the existing legacy sizes and checksums. MapMaker uses the same bounded
+reader for its variable-length records. The profileBanks log distinguishes
+bytes read per slot, validity, selected generation, next slot and I/O status.
+
+On the stock Xbox, build 262 loaded the same pair at 480p. It reported
+37,728 and 12,743 bytes, valid mask 1, writable 1 and no I/O error.
+All four names appeared in Sign On. Only player four accepted the result.
+Generation 9 stayed byte-identical and generation 10 replaced the short
+copy. After a warm reboot the 720p run selected generation 10, reported
+valid mask 3 and wrote generation 11 to slot zero. Generation 10 stayed
+intact. Both runs returned to Select Level. All bank checksums passed.
+
+Player four's Arcade history advanced from one match to two and then
+three, with 5,400 ticks and three Tomb visits. Byte comparisons allowed
+only the generation, checksum and that player's Arcade history, combat
+and Tomb visit fields to change. Every other byte matched. Tests used
+isolated files and in-process pad samples. Physical power loss, genuine
+disk faults, settings and MapMaker recovery still need separate evidence.
+
+Each four-player Tomb match with six bots displayed 1,800 gameplay frames,
+1,799 intervals at 59.940 FPS and 16.683 ms mean. Worst was 16.709 ms
+at 480p and 16.708 ms at 720p, with no gameplay floor misses. Both warm
+reboots returned to the debug shell. The normal XBE matched on readback
+and was left unlaunched.
 
 ### Build 260 results, pause headings and music lifetime
 

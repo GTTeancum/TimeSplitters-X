@@ -84,6 +84,7 @@ private:
         uint32_t checksum=0;
         uint32_t digest() const;
     } record;
+    unsigned nextSlot=1;
     bool writable=false, avDirty=false;
     bool save();
 };

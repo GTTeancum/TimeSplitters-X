@@ -117,6 +117,7 @@ private:
     };
     std::unique_ptr<Snapshot> prior[16];
     unsigned prompts=0;
+    unsigned nextSlot=1;
     bool writable=false, dirty=false;
     unsigned dialog=0,opened=0;
     bool dialogShown=false;

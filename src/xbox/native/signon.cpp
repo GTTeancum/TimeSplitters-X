@@ -104,9 +104,8 @@ bool SignOn::readBank()
 {
     SaveScan scan;
     bool current=false;
-    for (auto path:paths) {
-        auto f=scan.open(path);
-        if (!f) continue;
+    unsigned validMask=0, lengths[2]{};
+    for (unsigned slot=0;slot<2;++slot) {
         struct LegacyBank {
             uint32_t format,generation;
             LegacyProfile entries[16];
@@ -143,35 +142,34 @@ bool SignOn::readBank()
                       offsetof(Bank,legacyCoop)==33288 && offsetof(Bank,teams)==33292 && offsetof(Bank,combat)==33308 &&
                       sizeof(LifetimeCombat)==12 && offsetof(Bank,visits)==33884 && sizeof(Bank)==37728);
         Bank b{};
-        const auto size=std::fread(&b,1,sizeof b,f);
-        const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
-        if (std::ferror(f)) scan.failed=true;
-        if (std::fclose(f)) scan.failed=true;
-        bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        const auto size=scan.readRecord(paths[slot],b);
+        lengths[slot]=size;
+        if (!size) continue;
+        bool valid=size==sizeof b && b.format==bank.format && b.checksum==b.digest();
         // TSND had no per-level counts. Do not infer them from best times.
-        if (exact && size==offsetof(Bank,visits)+4 && b.format==0x444e5354) {
+        if (size==offsetof(Bank,visits)+4 && b.format==0x444e5354) {
             valid=b.visits[0].story[0]==checksumOf(&b,offsetof(Bank,visits));
             b.visits[0]={};
             b.format=bank.format;
         }
-        if (exact && size==offsetof(Bank,combat)+4 && b.format==0x434e5354) {
+        if (size==offsetof(Bank,combat)+4 && b.format==0x434e5354) {
             valid=b.combat[0][0].shotOff==checksumOf(&b,offsetof(Bank,combat));
             b.combat[0][0]={};
             b.format=bank.format;
         }
-        if (exact && size==offsetof(Bank,teams)+4 && b.format==0x424e5354) {
+        if (size==offsetof(Bank,teams)+4 && b.format==0x424e5354) {
             uint32_t checksum;
             std::memcpy(&checksum,b.teams,4);
             valid=checksum==checksumOf(&b,offsetof(Bank,teams));
             std::memset(b.teams,1,sizeof b.teams);
             b.format=bank.format;
         }
-        if (exact && size==offsetof(Bank,coop)+4 && b.format==0x414e5354) {
+        if (size==offsetof(Bank,coop)+4 && b.format==0x414e5354) {
             valid=b.coop[0][0][0]==checksumOf(&b,offsetof(Bank,coop));
             b.coop[0][0][0]=0;
             b.format=bank.format;
         }
-        if (exact && size==offsetof(Bank,names)+4 && b.format==0x394e5354) {
+        if (size==offsetof(Bank,names)+4 && b.format==0x394e5354) {
             uint32_t checksum;
             std::memcpy(&checksum,b.names,4);
             valid=checksum==checksumOf(&b,offsetof(Bank,names));
@@ -180,7 +178,7 @@ bool SignOn::readBank()
         }
         // TSN8 only saved shared Challenge records. Leave personal wins
         // empty until that profile actually completes the challenge.
-        if (exact && size==offsetof(Bank,challenges)+4 && b.format==0x384e5354) {
+        if (size==offsetof(Bank,challenges)+4 && b.format==0x384e5354) {
             valid=b.challenges[0][0].wins==checksumOf(&b,offsetof(Bank,challenges));
             b.challenges[0][0]={};
             b.format=bank.format;
@@ -188,7 +186,7 @@ bool SignOn::readBank()
         }
         // TSN7 had only shared campaign times. No individual can be
         // credited for those clears. Keep the existing shared records.
-        if (exact && size==offsetof(Bank,solo)+4 && b.format==0x374e5354) {
+        if (size==offsetof(Bank,solo)+4 && b.format==0x374e5354) {
             valid=b.solo[0][0][0]==checksumOf(&b,offsetof(Bank,solo));
             b.solo[0][0][0]=0;
             b.format=bank.format;
@@ -196,7 +194,7 @@ bool SignOn::readBank()
         }
         // TSN6 ends with its checksum in the first four bytes of the new
         // handicap array. Validate that prefix in place before replacing it.
-        if (exact && size==offsetof(Bank,handicaps)+4 && b.format==0x364e5354) {
+        if (size==offsetof(Bank,handicaps)+4 && b.format==0x364e5354) {
             uint32_t checksum;
             std::memcpy(&checksum,b.handicaps,4);
             valid=checksum==checksumOf(&b,offsetof(Bank,handicaps));
@@ -213,20 +211,20 @@ bool SignOn::readBank()
                 std::memcpy(&b.entries[i],old.entries[i],sizeof old.entries[i]);
             b.checksum=b.digest();
         };
-        if (exact && size==sizeof(CharacterBank) && b.format==0x354e5354) {
+        if (size==sizeof(CharacterBank) && b.format==0x354e5354) {
             CharacterBank old{};
             migrate(old);
-        } else if (exact && size==sizeof(SightBank) && b.format==0x344e5354) {
+        } else if (size==sizeof(SightBank) && b.format==0x344e5354) {
             SightBank old{};
             migrate(old);
-        } else if (exact && size==sizeof(FeedbackBank) && b.format==0x334e5354) {
+        } else if (size==sizeof(FeedbackBank) && b.format==0x334e5354) {
             FeedbackBank old{};
             migrate(old);
-        } else if (exact && size==sizeof(CustomBank) && b.format==0x324e5354) {
+        } else if (size==sizeof(CustomBank) && b.format==0x324e5354) {
             CustomBank old{};
             migrate(old);
         }
-        if (exact && size==sizeof(LegacyBank) && b.format==0x314e5354) {
+        if (size==sizeof(LegacyBank) && b.format==0x314e5354) {
             LegacyBank old{};
             std::memcpy(&old,&b,sizeof old);
             valid=old.checksum==checksumOf(&old,offsetof(LegacyBank,checksum));
@@ -251,14 +249,25 @@ bool SignOn::readBank()
             if (name[30] || std::strncmp(name,prefix,15)) valid=false;
             for (char c:name) if (c && !validCharacter(c)) valid=false;
         }
-        if (valid && b.generation && b.generation>=bank.generation) current=true;
-        if (valid && b.generation>bank.generation) {
+        if (!valid || !b.generation) continue;
+        validMask|=1u<<slot;
+        if (b.generation<bank.generation || (current && b.generation==bank.generation)) continue;
+        // Backups can be restored under either filename. Protect the
+        // actual current file, even on a reload of the same generation.
+        current=true;
+        nextSlot=slot^1u;
+        if (b.generation>bank.generation) {
             b.checksum=b.digest();
             bank=b;
         }
     }
     // A stale reload must not turn an older disk copy into a write target.
     writable=scan.writable(current) && (current || !bank.generation);
+    char line[160];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:profileBanks] validMask=%x generation=%u current=%u nextSlot=%u writable=%u readBytes=%u,%u ioError=%u\n",
+        validMask,bank.generation,unsigned(current),nextSlot,unsigned(writable),lengths[0],lengths[1],unsigned(scan.failed));
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     logStage(scan.failed ? "sign on read error, protecting save slots" :
              writable ? "sign on storage ready" : "invalid sign on storage preserved");
     return current && writable;
@@ -350,17 +359,18 @@ bool SignOn::save(unsigned approved)
 bool SignOn::writeBank()
 {
     dirty=true;
-    if (!writable) return false;
+    if (!writable || bank.generation==UINT32_MAX) return false;
     // Avoid a second 37 KiB bank on the game stack. A failed attempt
     // must retry the same slot with the same generation.
     const auto previous=bank.checksum;
     ++bank.generation;
     bank.checksum=bank.digest();
-    if (!writeSaveSlot(paths[bank.generation&1],bank)) {
+    if (!writeSaveSlot(paths[nextSlot],bank)) {
         --bank.generation;
         bank.checksum=previous;
         return false;
     }
+    nextSlot^=1u;
     dirty=false;
     return true;
 }

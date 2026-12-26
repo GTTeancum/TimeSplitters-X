@@ -434,26 +434,18 @@ bool MapMaker::readSlot(unsigned index,Layout &dest,unsigned &generation,bool *c
     for (unsigned copy=0;copy<2;++copy) {
         char name[64];
         savePath(name,index,copy);
-        File f(scan.open(name),std::fclose);
-        if (!f) continue;
+        SaveScan::Reader input(scan,name);
         uint32_t header[3];
-        if (std::fread(header,sizeof header,1,f.get())!=1) {
-            if (std::ferror(f.get())) scan.failed=true;
-            continue;
-        }
+        if (!input.read(header,sizeof header)) continue;
         if (header[0]!=0x31534d58 || (header[1]&1)!=copy || header[1]<=generation) continue;
         if (!candidate) candidate.reset(new(std::nothrow) Layout{});
         if (!candidate) return false;
         auto &m=*candidate;
-        if (std::fread(&m.info,sizeof m.info,1,f.get())!=1 ||
+        if (!input.read(&m.info,sizeof m.info) ||
             m.info.count>220 || m.info.items>2048 ||
-            std::fread(m.tiles,sizeof(Tile),m.info.count,f.get())!=m.info.count ||
-            std::fread(m.items,sizeof(Item),m.info.items,f.get())!=m.info.items ||
-            std::fgetc(f.get())!=EOF || std::ferror(f.get()) ||
-            header[2]!=digest(m,header[1]) || !validate(m)) {
-            if (std::ferror(f.get())) scan.failed=true;
-            continue;
-        }
+            !input.read(m.tiles,sizeof(Tile)*m.info.count) ||
+            !input.read(m.items,sizeof(Item)*m.info.items) || input.left ||
+            header[2]!=digest(m,header[1]) || !validate(m)) continue;
         dest=m;
         generation=header[1];
     }
