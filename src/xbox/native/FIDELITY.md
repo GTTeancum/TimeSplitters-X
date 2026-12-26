@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 201
+## Current player path audit through build 202
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3695,3 +3695,29 @@ Actual memory headroom, root travel, visibility, sound and repeated
 casts need live verification. Navigation and target selection still use
 the native AI. Idle variations, turn clips and hand effects need further
 comparison. No game was launched.
+
+## Build 202 - Idle, turns and scream effects
+
+setTimeSplitterAnimation compares an idle draw with 0.6 and 0.8 to
+choose standing, the long scream or the short scream. Both vocal clips
+request cue 170 after 65 ticks. Use clips 560 and 561 for stationary
+turns beyond 45 degrees. An idle scream no longer implies a firing
+request. The native destination and yaw logic still determine when
+the actor turns. Check turn direction and interruption against gameplay.
+
+chrPropTickAfter at 0x26ea44 checks clip 553. A single random bit selects
+group 10 or 11. Restore the blue or amber ambient override from 1.3 to
+3.5 clip seconds. Group 10 joins the posed hands with an electric ribbon
+and expands a flare above each hand. Group 11 uses six rotating tapered
+arcs and three ground bursts. Use the original tselec and tsblast assets.
+Build the geometry once, then use the actor's current visibility mask and
+shared vertex packets for split screen. The splitterMotion counters record
+requests and frame preparation. They cannot establish visibility.
+
+The ordinary XBE compiled. Offline checks matched the original effect
+constants, texture dimensions, turn thresholds and three additional clips.
+The combined 437-clip list fits in 4,689,024 aligned bytes. No launch.
+The separate type 20 particle streams remain missing. Confirm the ambient
+override, UV orientation, winding, clipping, animation timing, sound delay,
+camera masks and memory headroom on hardware. Exact visibility-dependent
+random consumption and delayed audio during pause remain unverified.

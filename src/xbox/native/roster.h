@@ -303,12 +303,21 @@ struct MuzzlePulse {
 // Clip IDs in the shared TimeSplitter bank are independent of costume.
 struct SplitterMotion {
     enum Clip : uint16_t { Run=530, LowRun=533, Bound=534, Walk=538, Rise=549,
-                           Scream=553, Shoot=555, Stand=556, Lower=559 };
+                           Scream=553, ShortScream=554, Shoot=555, Stand=556, Lower=559,
+                           TurnLeft=560, TurnRight=561 };
     Clip clip=Stand, pursuit=LowRun;
     unsigned voiceDelay=0;
-    bool closing=false;
+    bool closing=false, idleVoice=false, radius=false;
+    constexpr bool turning() const { return clip==TurnLeft || clip==TurnRight; }
+    static constexpr Clip idle(float draw) {
+        return draw<.6f ? Stand : draw<.8f ? Scream : ShortScream;
+    }
+    static constexpr Clip face(float delta) {
+        // anglediff uses current minus requested yaw, opposite to walk.
+        return delta>45 ? TurnLeft : delta< -45 ? TurnRight : Stand;
+    }
     constexpr bool running() const { return clip==LowRun || clip==Bound; }
-    constexpr bool committed() const { return clip==Rise || clip==Scream || clip==Shoot; }
+    constexpr bool committed() const { return clip==Rise || (clip==Scream && !idleVoice) || clip==Shoot; }
     constexpr void advance(bool target,bool complete,bool close,float speed) {
         if (committed()) {
             if (!complete) return;
@@ -387,7 +396,7 @@ struct ActionStats {
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
     unsigned poseWait, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
-    unsigned lowRuns, bounds, rises, screams;
+    unsigned lowRuns, bounds, rises, screams, idleVocals, turns, handFrames, radiusFrames;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;

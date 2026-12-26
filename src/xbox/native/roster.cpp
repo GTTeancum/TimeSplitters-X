@@ -136,7 +136,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     file.reset();
     heads={};
     MatchSetup plan = setup;
-    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+4+
+    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+6+
                                 sizeof(Effects::streakAssets)/sizeof(*Effects::streakAssets);
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
     std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
@@ -203,9 +203,15 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             models[actors[i].model].separateParts=true;
         }
     }
+    unsigned chargeSlots=0;
+    for (unsigned i=local;i<size;++i) chargeSlots+=actors[i].splitter(setup.rules);
+    // Wave entries share the same ten recycling slots. Reserve geometry
+    // for simultaneous casters only, regardless of reinforcement count.
     for (unsigned i=0;i<waveCount;++i) {
         auto &w=waves[i];
         const unsigned original=w.data.character;
+        if (splitterAttackClass(original,setup.rules.mode,setup.rules.flags))
+            chargeSlots=std::min(capacity-local,chargeSlots+w.data.simultaneous);
         w.original=original;
         w.data.character=setup.rules.enemyCharacter(original);
         w.data.choice=setup.rules.weaponChoice(w.data.choice);
@@ -215,14 +221,19 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (unsigned i=0;i<stand.header.sites;++i) {
         const auto &site=stand.sites[i];
         if (!registerModel(site.character,stand.models[i],site.character)) return false;
+        if (splitterAttackClass(site.character,setup.rules.mode,setup.rules.flags))
+            chargeSlots=capacity-local;
         if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
     uint16_t ids[448];
     unsigned n = 0;
     ids[n++] = 471;
     if (plan.splitterAttacks) {
+        art[plan.effectCount++]=Effects::handAsset;
+        art[plan.effectCount++]=Effects::electricAsset;
         using S=SplitterMotion;
-        for (auto id:{S::Run,S::LowRun,S::Bound,S::Walk,S::Rise,S::Scream,S::Shoot,S::Stand,S::Lower})
+        for (auto id:{S::Run,S::LowRun,S::Bound,S::Walk,S::Rise,S::Scream,S::ShortScream,
+                      S::Shoot,S::Stand,S::Lower,S::TurnLeft,S::TurnRight})
             ids[n++]=id;
     }
     for (unsigned set=0; set<2; ++set) {
@@ -294,7 +305,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !effects.open(world,setup.players)) {
+    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !effects.open(world,setup.players,chargeSlots)) {
         session.end();
         return false;
     }
@@ -541,10 +552,12 @@ void Roster::report() const
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots,
         actions.poseWait,actions.leftAttempts,actions.pairedAttempts,actions.splitterCasts,actions.splitterReleases);
     if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
-    if (actions.lowRuns || actions.bounds || actions.rises || actions.splitterCasts) {
+    if (actions.lowRuns || actions.bounds || actions.rises || actions.splitterCasts || actions.idleVocals || actions.turns) {
         const int motion=std::snprintf(line,sizeof line,
-            "[TS:splitterMotion] lowRuns=%u bounds=%u rises=%u screams=%u\n",
-            actions.lowRuns,actions.bounds,actions.rises,actions.screams);
+            "[TS:splitterMotion] lowRuns=%u bounds=%u rises=%u screams=%u "
+            "idleVocals=%u turns=%u handFrames=%u radiusFrames=%u\n",
+            actions.lowRuns,actions.bounds,actions.rises,actions.screams,
+            actions.idleVocals,actions.turns,actions.handFrames,actions.radiusFrames);
         if (motion>0 && unsigned(motion)<sizeof line) xboxLogWrite(line,unsigned(motion));
     }
     const int reflectionLength=std::snprintf(line,sizeof line,
@@ -864,7 +877,7 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
                 rate=speed*(m.duration()+1.f/60)/(distance*1.05f);
             // Finish a pursuit stride before rising. The decision on the
             // next tick either starts the rise or restarts this stride.
-            return layer.travel(dt,rate,id==S::Run || id==S::Walk || id==S::Stand);
+            return layer.travel(dt,rate,id==S::Run || id==S::Walk);
         }
         if (distance>0.0001f && speed>0)
             rate = speed*(m.duration()+1.f/60)*(1-std::abs(turn)*(0.7f/180))/(distance*1.05f);
@@ -1001,6 +1014,9 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
 // to nine metres, then finishes the stride, stands up and screams.
 static_assert([] {
     using S=SplitterMotion;
+    if (S::idle(.59f)!=S::Stand || S::idle(.6f)!=S::Scream || S::idle(.8f)!=S::ShortScream ||
+        S::face(45)!=S::Stand || S::face(-45)!=S::Stand || S::face(46)!=S::TurnLeft ||
+        S::face(-46)!=S::TurnRight) return false;
     for (auto run:{S::LowRun,S::Bound}) {
         S m{};
         m.pursuit=run;
@@ -1054,7 +1070,37 @@ bool Roster::walkSplitter(unsigned slot,float turn)
     const auto &requested=a.pose.incoming.clip ? a.pose.incoming : layer;
     const bool complete=(a.pose.incoming.clip ? a.incomingId : a.movementId)==before &&
                         requested.seconds>=requested.clip->duration();
-    m.advance(a.settings.autonomous && (actor || base),complete,near,a.speed);
+    const bool targetLocked=a.settings.autonomous && (actor || base);
+    const bool resting=!targetLocked && !a.speed && !m.committed();
+    if (resting) {
+        m.closing=false;
+        // Finish the current turn before requesting another.
+        if (m.turning() && !complete) {
+            animate(a,m.clip,0,turn);
+            return applyTravel(slot,{});
+        }
+        if (S::face(turn)!=S::Stand) {
+            m.clip=S::face(turn);
+            if (m.clip==before) layer.seconds=0;
+            m.idleVoice=false;
+            ++actions.turns;
+        } else if (m.turning() || (!m.idleVoice && before!=S::Stand)) {
+            m.clip=S::Stand;
+        } else if (complete) {
+            m.clip=S::idle(float(session.sequence().next())*0x1p-32f);
+            m.idleVoice=m.clip!=S::Stand;
+            if (m.clip==before) layer.seconds=0;
+            if (m.idleVoice) {
+                m.voiceDelay=65;
+                ++actions.idleVocals;
+            }
+        }
+    } else {
+        m.advance(targetLocked,complete,near,a.speed);
+        m.idleVoice=false;
+    }
+    if (m.clip==S::Scream && (before!=m.clip || complete))
+        m.radius=(session.sequence().next()&1)!=0;
     if (before!=m.clip) {
         if (m.clip==S::Lower) m.pursuit=session.sequence().next()>0x80000000u ? S::Bound : S::LowRun;
         if (m.clip==S::LowRun) ++actions.lowRuns;
@@ -1265,6 +1311,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     // once for all views, then blend only the ambient lighting term.
     const unsigned phase=unsigned(float(time.level)*32.59493f+.5f)&2047;
     const float pulse=.75f+.25f*std::sin(phase*(6.283185307f/2048));
+    effects.beginHands();
     // Collection and switching can change the final choice after pose sampling.
     for (unsigned i=0;i<count;++i) {
         auto &a=actors[i];
@@ -1289,6 +1336,31 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
             auto &c=a.lighting.spawnColor;
             c=colors[shieldTeam-1];
             c.w=pulse*std::sqrt(a.protectionTicks/150.f);
+        }
+        // chrPropTickAfter ties both special effects to the long scream.
+        // Keep the same sampled joints for collision, the body and the flares.
+        const auto &motion=a.action.splitter;
+        if (a.active && motion.clip==SplitterMotion::Scream && a.movementId==SplitterMotion::Scream) {
+            const float t=a.pose.current.seconds;
+            if (t>=1.3f && t<3.5f) {
+                const float strength=.7f*Effects::wave(1.57079633f*(1+(t-1.3f)/2.2f));
+                a.lighting.spawnColor=motion.radius ? Float4{1,220.f/255,196.f/255,strength} :
+                                                      Float4{128.f/255,128.f/255,1,strength};
+            }
+            if (motion.radius && t>=.7f && t<3.3f) {
+                effects.charge(a.palette,t,a.feet,nullptr);
+                ++actions.radiusFrames;
+            } else if (!motion.radius && t>=1.5f && t<2.3f) {
+                const auto *joints=contactPose(i);
+                if (!joints || *mesh->rigCount()<=10) return false;
+                Point hands[2];
+                for (unsigned side=0;side<2;++side) {
+                    const auto &p=joints[mesh->rig()[side ? 10 : 6].output].world.rows[3];
+                    hands[side]={p.x,p.y,p.z};
+                }
+                effects.charge(a.palette,t,a.feet,hands);
+                ++actions.handFrames;
+            }
         }
         instance.actorClips=a.actorClips;
         instance.sampled=a.sampled;

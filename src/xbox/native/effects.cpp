@@ -66,10 +66,11 @@ float sampleAge(unsigned styleAge,unsigned index,unsigned count,bool star,bool c
 }
 }
 
-bool Effects::open(const World &world,unsigned players)
+bool Effects::open(const World &world,unsigned players,unsigned splitters)
 {
     if (!players || players>4) return false;
     viewCount=players;
+    handCount=chargeCount=0;
     active=trailCount=serial=puffCount=0;
     stats={};
     variation={};
@@ -81,6 +82,13 @@ bool Effects::open(const World &world,unsigned players)
         key=materials->overlay(id);
         return id!=Textures::None && key.program()!=3;
     };
+    charges.reset();
+    chargeLimit=std::min(splitters,effectLimit);
+    if (chargeLimit) {
+        charges.reset(new(std::nothrow) Charge[chargeLimit]);
+        if (!charges || !resolve(handAsset,handBinding) || !resolve(electricAsset,electricBinding)) return false;
+        stats.storage+=chargeLimit*sizeof(Charge);
+    }
     if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding) ||
         !resolve(starAsset,starBinding) || !resolve(gunAsset,gunBinding)) return false;
     for (unsigned i=0;i<4;++i)
@@ -104,7 +112,7 @@ bool Effects::open(const World &world,unsigned players)
         trails[i]={samples.get()+i*trailCapacity,0,0,0,0};
         vacant[i]=uint8_t(i);
     }
-    stats.storage=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
+    stats.storage+=sizeof(Group)*capacity+sizeof(Trail)*trailLimit+sizeof(Frame)+
                   sizeof(Puff)*total+sizeof(StreakView)*players;
     stats.storage+=flightLimit*sizeof(Geometry::Streak);
     for (unsigned i=0;i<2048;++i) rotation[i]=std::sin(i*0.0030679615757712823f);
@@ -287,6 +295,75 @@ void Effects::advanceSmoke(unsigned ticks)
     trailCount=keep;
 }
 
+// specialfxTimeSplitterHandsGfx uses the same screen projection as
+// additive arrival sprites. Both hands share one clock across all views.
+void Effects::charge(const ActorPalette &actor,float seconds,Point feet,const Point *hands)
+{
+    if (chargeCount>=chargeLimit) return;
+    auto &group=charges[chargeCount++];
+    group.actor=&actor;
+    group.total=group.electric=0;
+    auto quad=[&](Point a,Point b,Point c,Point d,uint32_t color,uint32_t edge) {
+        auto &q=group.quads[group.total++];
+        q.packet={0,0,0,true};
+        q.corners[0]={a.x,a.y,a.z,color,0,0,1};
+        q.corners[1]={b.x,b.y,b.z,edge,1,0,1};
+        q.corners[2]={d.x,d.y,d.z,edge,1,1,1};
+        q.corners[3]={c.x,c.y,c.z,color,0,1,1};
+    };
+    if (hands) {
+        if (seconds>=1.5f && seconds<2.1f) {
+            const float t=(seconds-1.5f)/.6f;
+            const auto tint=0x007f7f7fu|(unsigned(90*(1-t*t))<<24);
+            auto a=hands[0],b=hands[1];
+            a.y+=.4f;
+            b.y+=.4f;
+            quad(a,b,hands[0],hands[1],tint,tint);
+            group.electric=1;
+        }
+        if (seconds>=1.7f && seconds<2.3f) {
+            const float t=(seconds-1.7f)/.6f;
+            const float width=600.f*std::sqrt(t);
+            for (unsigned i=0;i<2;++i) {
+                auto p=hands[i];
+                p.y+=.25f;
+                frame->hands[handCount++]={p,width,127.f*(1-t),&actor};
+            }
+        }
+        return;
+    }
+    // specialfxTimeSplitterRadiusGfx rotates six tapered arcs over two
+    // seconds. Three independent blast fronts expand along the ground.
+    if (seconds>=1.2f && seconds<3.2f) {
+        const float t=(seconds-1.2f)*.5f;
+        const float root=std::sqrt(t);
+        const float lift=wave(root*3.14159265f);
+        const float width=25-10*lift;
+        const auto tint=0x007f6a4fu|(unsigned(127*(1-t*t))<<24);
+        auto point=[&](float angle,float radius,float y) {
+            const float r=angle*.01745329252f;
+            return Point{feet.x+radius*wave(r),feet.y+y,feet.z+radius*wave(r+1.57079633f)};
+        };
+        for (unsigned j=0;j<6;++j) {
+            const float center=60*j+180*t;
+            quad(point(center-25,.3f,0),point(center-width,2.5f*root,2.5f*lift),
+                 point(center+25,.3f,0),point(center+width,2.5f*root,2.5f*lift),
+                 tint,0x007f6a4fu);
+        }
+        group.electric=6;
+    }
+    auto blast=[&](float start,float duration) {
+        const float t=(seconds-start)/duration;
+        if (t<0 || t>=1) return;
+        const float r=3*t,x=feet.x,y=feet.y+.05f,z=feet.z;
+        const auto tint=0x007f6a3fu|(unsigned(127*(1-t))<<24);
+        quad({x-r,y,z+r},{x+r,y,z+r},{x-r,y,z-r},{x+r,y,z-r},tint,tint);
+    };
+    blast(.7f,1.5f);
+    blast(1,1.5f);
+    blast(1.4f,1.9f);
+}
+
 void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance)
 {
     if (players!=viewCount) { viewCount=0; return; }
@@ -296,7 +373,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         list.zoom=60/views[v].fov;
     }
     particleCode=worldCode={};
-    if (!active && !puffCount) return;
+    if (!active && !puffCount && !handCount) return;
     unsigned spans=0;
     // Keep the same lane order for every camera. Each list references
     // complete draws. The shader clips individual samples in each view.
@@ -377,6 +454,8 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             select(slot,first,std::min(spanLength,t.count-first),
                    [&](unsigned j) { return t.samples[j].center; });
     }
+    for (unsigned first=0;first<handCount;first+=2)
+        append(trailLimit+1,first,2,frame->hands[first].actor->visibleViews&((1u<<players)-1));
     for (unsigned v=0;v<players;++v) frame->lists[v].explosions=frame->lists[v].count;
     unsigned liveCount=0;
     for (unsigned i=0;i<active;++i) {
@@ -584,6 +663,31 @@ void Effects::prepareStreaks(const Camera *cameras,const Flight *flights,unsigne
 bool Effects::drawViews(Commands &out,const Camera *cameras,unsigned players)
 {
     if (!viewCount || players!=viewCount) return false;
+    // Actor visibility is final after World::prepare. Submit world fans
+    // before the billboard shader occupies the shared program slots.
+    for (unsigned v=0;v<players && chargeCount;++v) {
+        ResidentState state{};
+        bool started=false;
+        for (unsigned i=0;i<chargeCount;++i) {
+            auto &group=charges[i];
+            if (!group.total || !(group.actor->visibleViews&(1u<<v))) continue;
+            if (!started) {
+                if (!out.reserve(30+Geometry::layoutWords) || !Geometry::setView(out,cameras[v].view)) return false;
+                Geometry::spriteLayout(out);
+                started=true;
+            }
+            for (unsigned j=0;j<group.total;++j) {
+                if (j==0 || j==group.electric) {
+                    const auto binding=j<group.electric ? electricBinding : handBinding;
+                    if (!out.reserve(ResidentState::maxWords) ||
+                        !state.bind(out,*materials,binding,materials->raster[MaterialBank::Additive],
+                                    cameras[v].viewport,stats.materialCalls)) return false;
+                }
+                auto &q=group.quads[j];
+                if (!Geometry::decal(out,q.corners,4,q.packet)) return false;
+            }
+        }
+    }
     bool particles=false,pulse=false;
     unsigned longest=0;
     for (unsigned v=0;v<players;++v) {
@@ -699,7 +803,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         auto &span=frame->spans[list.indices[i]];
         const bool manual=!smoke && i<list.explosions;
         const unsigned style=span.trail<trailLimit ? trails[span.trail].style : 0;
-        const auto binding=manual ? (style>=stars ? starBinding : streakBindings[3]) :
+        const bool hands=span.trail==trailLimit+1;
+        const auto binding=hands ? handBinding : manual ? (style>=stars ? starBinding : streakBindings[3]) :
                            smoke ? (style==ember ? starBinding : smokeBinding) : sparkBinding;
         const bool layout=!i || i==list.transparent || i==list.explosions;
         if (layout && !Geometry::particlePass(out,list.zoom,smoke || manual)) return false;
@@ -715,7 +820,14 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const unsigned words=batch.packetWords(count);
         if (!out.reserve(words+3)) return false;
         const bool replay=out.canReplay(span.packet,words);
-        if (!replay && manual) {
+        if (!replay && hands) {
+            for (unsigned j=0;j<count;++j) {
+                const auto &hand=frame->hands[span.first+j];
+                const auto p=hand.position;
+                batch.put(j,p.x,p.y,p.z,1,0,0x003f3f7f);
+                shapes[j]={hand.width,1,hand.opacity,1};
+            }
+        } else if (!replay && manual) {
             const auto &t=trails[span.trail];
             const auto &d=arrivals[style-planet];
             const float fade=t.age<d.rise ? t.age/d.rise : std::min(1.f,(d.life-t.age)/d.fall);
@@ -764,7 +876,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         ++stats.batches;
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
-        if (manual) {
+        if (manual && !hands) {
             if (style==planet) stats.planetViews+=count;
             else if (style==sphere) stats.sphereViews+=count;
             else if (style==pickupStars) stats.returnViews+=count;

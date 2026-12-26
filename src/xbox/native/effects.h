@@ -48,15 +48,25 @@ private:
     unsigned period=1, trailCapacity=0;
     // Each camera selects shared draws in blend order.
     struct Span { uint16_t first; uint8_t trail, count; ConstantPacket packet; };
-    static constexpr unsigned spanLimit=(capacity*69+spanLength-1)/spanLength+
+    static constexpr unsigned effectLimit=56; // specialfxGfx group limit
+    static constexpr unsigned spanLimit=effectLimit+(capacity*69+spanLength-1)/spanLength+
                                         trailLimit*((sampleLimit+spanLength-1)/spanLength);
-    static_assert(trailLimit<256 && sampleLimit<=255 && spanLimit<=65535);
+    static_assert(trailLimit+1<256 && sampleLimit<=255 && spanLimit<=65535);
     struct List {
         float zoom;
         unsigned count, transparent, explosions;
         uint16_t indices[spanLimit];
     };
+    struct Charge {
+        struct Quad { Geometry::SpriteVertex corners[4]; ConstantPacket packet; };
+        const ActorPalette *actor;
+        unsigned electric,total;
+        Quad quads[9];
+    };
+    std::unique_ptr<Charge[]> charges;
+    unsigned chargeCount=0,chargeLimit=0;
     struct Frame {
+        struct Hand { Point position; float width,opacity; const ActorPalette *actor; } hands[effectLimit*2];
         const Spark *live[capacity*69];
         Span spans[spanLimit];
         List lists[4];
@@ -71,7 +81,8 @@ private:
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
-    MaterialKey streakBindings[4], gunBinding;
+    MaterialKey streakBindings[4], gunBinding, handBinding, electricBinding;
+    unsigned handCount=0;
     // updateFuse emits twice per three ticks. Twelve groups span its
     // 18-tick lifetime, with one spare for a gun spark during a change.
     struct GunGroup {
@@ -123,7 +134,11 @@ public:
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
-    bool open(const World &world,unsigned players);
+    static constexpr const char *handAsset="textures/misc/tsblast.qpm";
+    static constexpr const char *electricAsset="textures/misc/tselec.qpm";
+    bool open(const World &world,unsigned players,unsigned splitters);
+    void beginHands() { handCount=chargeCount=0; }
+    void charge(const ActorPalette &actor,float seconds,Point feet,const Point *hands);
     void explode(Point center, unsigned style, Random &random);
     void gunSparks(unsigned slot,Point center,Point movement);
     void planetCloud(Point origin,bool reverse,Random &random) {
