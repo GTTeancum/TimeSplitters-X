@@ -218,6 +218,7 @@ void Effects::arrivalCloud(Point origin,unsigned style,unsigned color,bool rever
 void Effects::impactSmoke(Point center,Random &random)
 {
     auto &t=newTrail(impact);
+    t.origin=center;
     t.count=5/period;
     for (unsigned j=0;j<t.count;++j) {
         auto &p=t.samples[j];
@@ -397,7 +398,59 @@ void Effects::charge(const ActorPalette &actor,float seconds,Point feet,const Po
     blast(1.4f,1.9f);
 }
 
-void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance)
+namespace {
+// particleNewSmoke and particleNewExplosion assign rooms from fixed spawn
+// bounds. Edge contact counts even when only the upper smoke plume touches.
+constexpr bool overlapsEffect(const Room &room,Point center,bool smoke)
+{
+    const float reach=smoke ? 2.f : 3.5f;
+    return center.x+reach>=room.lower.x && center.x-reach<=room.upper.x &&
+           center.y+3.5f>=room.lower.y && center.y-reach<=room.upper.y &&
+           center.z+reach>=room.lower.z && center.z-reach<=room.upper.z;
+}
+static_assert([] {
+    constexpr Room box{{0,0,0},{1,1,1},0,0};
+    return overlapsEffect(box,{3,-3.5f,3},true) && !overlapsEffect(box,{3.01f,0,0},true) &&
+           !overlapsEffect(box,{0,3.01f,0},true) && overlapsEffect(box,{0,4.5f,0},false) &&
+           overlapsEffect(box,{4.5f,-3.5f,-3.5f},false) && !overlapsEffect(box,{0,0,-3.51f},false);
+}());
+
+// Intersect once per group with the union of active rooms. A room can
+// contribute several players and a group can span several distinct rooms.
+template<class Graph>
+constexpr unsigned effectViews(const Graph &rooms,Point center,bool smoke,unsigned all)
+{
+    unsigned result=0;
+    for (unsigned i=0;i<rooms.activeRooms() && result!=all;++i) {
+        const unsigned id=rooms.activeRoom(i);
+        const unsigned candidates=rooms.viewMask(id)&all&~result;
+        if (candidates && overlapsEffect(rooms.get(id),center,smoke)) result|=candidates;
+    }
+    return result;
+}
+
+static_assert([] {
+    struct TestRooms {
+        constexpr unsigned activeRooms() const { return 3; }
+        constexpr unsigned activeRoom(unsigned i) const { return 3-i; }
+        constexpr unsigned viewMask(unsigned id) const { return id==1 ? 3 : id==2 ? 6 : 8; }
+        constexpr Room get(unsigned id) const {
+            const float x=id==1 ? 0 : id==2 ? 3 : 7;
+            return {{x,0,0},{x+1,1,1},0,0};
+        }
+    } graph;
+    return effectViews(graph,{0,0,0},true,15)==3 &&
+           effectViews(graph,{0,0,0},false,15)==7 &&
+           effectViews(graph,{1,0,0},true,15)==7 &&
+           effectViews(graph,{5,0,0},true,15)==14 &&
+           effectViews(graph,{5,0,0},true,3)==2 &&
+           effectViews(graph,{5,0,0},true,1)==0 &&
+           effectViews(graph,{10,0,0},true,15)==8 &&
+           effectViews(graph,{12,0,0},false,15)==0;
+}());
+}
+
+void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms)
 {
     if (players!=viewCount) { viewCount=0; return; }
     for (unsigned v=0;v<players;++v) {
@@ -425,7 +478,9 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     };
     SmokeClip clip[4];
     for (unsigned i=0;i<players;++i) clip[i].load(cameras[i]);
-    auto select=[&](unsigned trail,unsigned first,unsigned count,auto center) {
+    const unsigned all=(1u<<players)-1;
+    auto select=[&](unsigned trail,unsigned first,unsigned count,unsigned candidates,auto center) {
+        if (!candidates) return;
         Point low=center(first),high=low;
         for (unsigned j=1;j<count;++j) {
             const auto p=center(first+j);
@@ -434,6 +489,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         }
         unsigned mask=0;
         for (unsigned v=0;v<players;++v) {
+            if (!(candidates&(1u<<v))) continue;
             if (clip[v].intersects(low,high,trail==trailLimit)) mask|=1u<<v;
             else if (trail==trailLimit) stats.sparkCulled+=count;
             else stats.smokeCulled+=count;
@@ -472,9 +528,15 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         }
         if (first>=end) continue;
         stats.smokeCandidates+=(end-first)*players;
+        const unsigned candidates=cloud ? effectViews(rooms,t.origin,true,all) : all;
+        if (candidates!=all) {
+            const unsigned hidden=(end-first)*__builtin_popcount(all^candidates);
+            stats.hiddenCloudViews+=hidden;
+            stats.smokeCulled+=hidden;
+        }
         for (;first<end;first+=spanLength) {
             const unsigned limit=std::min(end,first+spanLength);
-            select(slot,first,limit-first,[&](unsigned j) { return t.samples[j].center; });
+            select(slot,first,limit-first,candidates,[&](unsigned j) { return t.samples[j].center; });
         }
     }
     for (unsigned v=0;v<players;++v) frame->lists[v].transparent=frame->lists[v].count;
@@ -487,22 +549,35 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         if (t.style>=handGlow)
             while (first<t.count && t.age-t.samples[first].born>=60) ++first;
         for (;first<t.count;first+=spanLength)
-            select(slot,first,std::min(spanLength,t.count-first),
+            select(slot,first,std::min(spanLength,t.count-first),all,
                    [&](unsigned j) { return t.samples[j].center; });
     }
     for (unsigned first=0;first<handCount;first+=2)
         append(trailLimit+1,first,2,frame->hands[first].actor->visibleViews&((1u<<players)-1));
     for (unsigned v=0;v<players;++v) frame->lists[v].explosions=frame->lists[v].count;
-    unsigned liveCount=0;
+    // Keep adjacent explosions in one span only when their view sets agree.
+    unsigned liveCount=0,first=0,mask=0;
+    auto finish=[&] {
+        while (first<liveCount) {
+            const unsigned count=std::min(spanLength,liveCount-first);
+            select(trailLimit,first,count,mask,[&](unsigned j) { return frame->live[j]->center; });
+            first+=count;
+        }
+    };
     for (unsigned i=0;i<active;++i) {
         const auto &g=groups[i];
+        const unsigned candidates=effectViews(rooms,g.center,false,all);
+        if (mask!=candidates) { finish(); mask=candidates; }
+        const unsigned before=liveCount;
         for (unsigned j=0;j<g.count;++j)
             if (g.sprites[j].radius) frame->live[liveCount++]=g.sprites+j;
+        if (candidates!=all) {
+            const unsigned hidden=(liveCount-before)*__builtin_popcount(all^candidates);
+            stats.hiddenExplosionViews+=hidden;
+            stats.sparkCulled+=hidden;
+        }
     }
-    for (unsigned first=0;first<liveCount;first+=spanLength) {
-        select(trailLimit,first,std::min(spanLength,liveCount-first),
-               [&](unsigned j) { return frame->live[j]->center; });
-    }
+    finish();
 }
 
 void Effects::explode(Point center,unsigned style,Random &random)

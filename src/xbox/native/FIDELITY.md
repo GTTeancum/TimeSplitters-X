@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 218
+## Current player path audit through build 219
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4200,3 +4200,28 @@ at tick 667 had 12.381 ms target wait and 34.188 ms submit to ready.
 The frame floor failed. No starvation or audio errors logged. Physical
 controls, sound, manual play, multiplayer and 720p remain unverified.
 Removed the diagnostic copy and verified manual 217 remains installed.
+
+## Build 219 - Impact smoke and explosion visibility
+
+Build 218 submitted 4,132 impact smoke samples across views during the
+first idle recording. Its worst displayed interval included a 12.381 ms
+target wait. The log cannot identify which effects were visible during
+that interval or establish that overdraw caused the delay.
+
+particleNewSmoke (0x297f7c) and particleNewExplosion (0x297de0) register
+spawn bounds with bgCalcRoomArray. particleTick (0x29bd7c..0x29bdd0)
+queries visible rooms separately for each player. particleGroupIsVisible
+uses those bits before particleGfx dispatches either group. The native
+renderer previously tested camera bounds alone. It now intersects each
+group with the current shared room list, combining the player masks from
+all overlapping rooms. Hidden particles still age. Adjacent explosion
+groups share packets only when the same players can see them. The
+billboards log reports rejected particle views for each effect.
+
+The Xbox build compiled. Checked touching bounds, vertical smoke extent,
+overlapping split-screen masks, the original constants and query sites,
+all 2,048 ways to partition twelve adjacent explosion groups and the
+110 staged files. No hardware result for this build. Verify doorway
+transitions, explosions in adjacent rooms, impact smoke, split-screen
+views and displayed frame intervals at both resolutions. The three
+previous floor violations and recording divergence remain unresolved.

@@ -785,8 +785,8 @@ void Roster::report() const
         fx.impacts,fx.impactSprites,fx.impactViews);
     if (clouds>0 && unsigned(clouds)<sizeof line) xboxLogWrite(line,unsigned(clouds));
     const int sprites=std::snprintf(line,sizeof line,
-        "[TS:billboards] drawPackets=%u drawReplays=%u sparkViewsCulled=%u\n",
-        fx.worldPackets,fx.worldReplays,fx.sparkCulled);
+        "[TS:billboards] drawPackets=%u drawReplays=%u sparkViewsCulled=%u hiddenCloudViews=%u hiddenExplosionViews=%u\n",
+        fx.worldPackets,fx.worldReplays,fx.sparkCulled,fx.hiddenCloudViews,fx.hiddenExplosionViews);
     if (sprites>0 && unsigned(sprites)<sizeof line) xboxLogWrite(line,unsigned(sprites));
     const int projection=std::snprintf(line,sizeof line,
         "[TS:fxViews] uniqueSamples=%u submittedViews=%u sharedSpans=%u peakSpansPerView=%u storageBytes=%u\n",
@@ -1530,7 +1530,8 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     }
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
-        r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0);
+        r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0,
+                          r.session.game().environment().graph());
         r.effects.prepareStreaks(cameras,r.flights.get(),r.flying,r.time.level);
         r.hudState.prepare(r);
     };

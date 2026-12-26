@@ -49,7 +49,7 @@ private:
     // Each camera selects shared draws in blend order.
     struct Span { uint16_t first; uint8_t trail, count; ConstantPacket packet; };
     static constexpr unsigned effectLimit=56; // specialfxGfx group limit
-    static constexpr unsigned spanLimit=effectLimit+(capacity*69+spanLength-1)/spanLength+
+    static constexpr unsigned spanLimit=effectLimit+capacity*((69+spanLength-1)/spanLength)+
                                         trailLimit*((sampleLimit+spanLength-1)/spanLength);
     static_assert(trailLimit+1<256 && sampleLimit<=255 && spanLimit<=65535);
     struct List {
@@ -122,6 +122,7 @@ public:
     struct Stats {
         unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
+        unsigned hiddenCloudViews, hiddenExplosionViews;
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, sparkCulled;
         unsigned uniqueSprites, sharedSpans, peakSpans, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;
@@ -166,7 +167,7 @@ public:
                unsigned &handle);
     void timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,bool moving);
     void advance(unsigned ticks);
-    void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance);
+    void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms);
     void prepareStreaks(const Camera *cameras,const Flight *flights,
                         unsigned count,unsigned tick);
     void light(World &world);
