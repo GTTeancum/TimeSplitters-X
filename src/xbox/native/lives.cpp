@@ -219,6 +219,7 @@ void Roster::beginDeathView(unsigned slot,unsigned source)
     const auto &motion=session.motion(slot);
     d.eyeHeight=motion.eyeHeight;
     d.offset=motion.eyeOffset;
+    d.stepOffset=motion.stepOffset;
     view.yaw+=view.yawOffset;
     view.pitch+=view.pitchOffset;
     view.yawOffset=view.pitchOffset=0;
@@ -250,8 +251,9 @@ void Roster::advanceDeathView(unsigned slot)
     // previous inset. playerDeathView advances the inset for the next tick.
     d.eyeHeight=Movement::approachEye(d.eyeHeight,1.8f-d.inset,1);
     d.inset=nextDeathInset(d.inset,d.offset);
-    view.eye={view.feet.x,view.feet.y+d.eyeHeight+d.offset,view.feet.z};
-    if (d.eyeHeight+d.offset<=1.01f) ++deathLowTicks;
+    d.stepOffset=Movement::advanceStep(d.stepOffset,d.eyeHeight+d.offset);
+    view.eye={view.feet.x,view.feet.y+d.eyeHeight+d.offset+d.stepOffset,view.feet.z};
+    if (d.eyeHeight+d.offset+d.stepOffset<=1.01f) ++deathLowTicks;
     if (d.target>=count) return;
     auto direction=[&](unsigned id,Point &unit,Point &target) {
         if (id>=count || !actors[id].active || id==slot) return false;

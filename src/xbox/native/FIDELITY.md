@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 222
+## Current player path audit through build 223
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4292,3 +4292,24 @@ Checked original call sites and compared active draw indices and final
 counts against full traversal for all 27 mission and difficulty pairs.
 Compiled the manual Xbox build and checked 110 staged files. No console
 run, new performance measurement or proof of restored playback.
+
+## Build 223 - Steps, landings and controller feedback
+
+playerTick accumulates the previous floor minus the new floor at
+0x282c84. The stair correction is independent of landing compression.
+At 0x2836cc through 0x2837ac it loses a quarter per tick and preserves
+at least 0.3 units of eye height. Carry it through playerDeathView
+separately from the offset used for the inset limit at 0x280ba8.
+The landing frame still uses the airborne offset decay at 0x283024.
+The next grounded tick begins compression with the landing velocity.
+
+The original landing branch at 0x2830a4 through 0x28313c sets the hit
+motor above a drop of two units. Strength is (drop - 2) / 12 below ten
+and jumps to one at ten. Both branches decay by 0.85. Use the existing
+per-port impact path and vibration preferences. The player log counts
+floor changes and generated impulses before controller filtering.
+
+Checked original instructions and constants, compiled threshold and
+step assertions and verified 110 staged files. No Xbox run. Verify stairs,
+falls, crouched clearance, death transitions and physical vibration.
+This does not establish a cause for the early Story recording death.

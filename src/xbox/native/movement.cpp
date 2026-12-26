@@ -210,6 +210,7 @@ void Movement::start(const World &world, const PlayerView &view)
     *this = {};
     lastFeet=view.feet;
     floor = world.groundAt({view.feet.x,view.feet.y+step,view.feet.z},0xffff);
+    fallStart=floor.height; // No previous floor at spawn means no landing pulse.
     falling = !floor.room;
 }
 
@@ -314,25 +315,45 @@ void Movement::resolvePlayers(const World &world,LocalPlayers &players,Movement 
     group.finish(false);
 }
 
+static_assert([] {
+    float offset=Movement::advanceStep(-.5f,1.7f);
+    if (offset!=-.375f || Movement::advanceStep(offset,1.7f)!=-.28125f) return false;
+    if (Movement::advanceStep(.5f,1.7f)!=.375f || Movement::advanceStep(-1,.8f)!=.3f-.8f) return false;
+    return Movement::landing(-1)==0 && Movement::landing(2)==0 && Movement::landing(5)==.25f &&
+           Movement::landing(9.99f)<.67f && Movement::landing(10)==1 && Movement::landing(15)==1;
+}());
+
 void Movement::settle(const World &world,PlayerView &view,float ticks,Point next,const Ground &ground)
 {
     const Point old=view.feet;
+    const bool airborne=falling;
     if (falling) vertical = std::max(-0.6f,vertical-0.01f*ticks);
     next.y += (falling ? vertical : -0.02f)*ticks;
     if (ground.room && (ground.height>=next.y ||
         (!falling && floor.room && std::abs(floor.height-ground.height)<=step))) {
-        if (falling) ++landings;
-        else eyeOffset += old.y-ground.height;
+        if (falling) {
+            ++landings;
+            landingStrength=landing(fallStart-ground.height);
+            if (landingStrength>0) ++landingImpulses;
+        } else if (floor.room && floor.height!=ground.height) {
+            stepOffset+=floor.height-ground.height;
+            ++stepChanges;
+        }
         next.y = ground.height;
         view.room = ground.room;
         falling = false;
     } else {
         view.room = world.graph().follow(view.room,old,{next.x-old.x,next.y-old.y,next.z-old.z});
-        if (!falling) vertical = 0;
+        if (!falling) {
+            fallStart=floor.height;
+            vertical=0;
+        }
         falling = true;
     }
     floor = ground;
-    if (falling) eyeOffset *= 0.8f;
+    // The landing frame still uses the airborne update. Compression
+    // starts on the next grounded tick with the retained fall velocity.
+    if (airborne || falling) eyeOffset *= 0.8f;
     else if (vertical<0 || eyeOffset<0) {
         vertical = std::max(-0.3f,vertical)+0.03f*ticks;
         eyeOffset = std::clamp(eyeOffset+vertical*ticks,0.3f-eyeHeight,0.f);
@@ -342,6 +363,7 @@ void Movement::settle(const World &world,PlayerView &view,float ticks,Point next
         vertical = 0;
     }
     view.feet = next;
-    view.eye = {next.x,next.y+eyeHeight+eyeOffset,next.z};
+    stepOffset=advanceStep(stepOffset,eyeHeight+eyeOffset);
+    view.eye = {next.x,next.y+eyeHeight+eyeOffset+stepOffset,next.z};
 }
 }

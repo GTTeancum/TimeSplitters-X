@@ -604,9 +604,9 @@ void Session::reportSession()
         look[i]={};
         const int bytes = std::snprintf(line,sizeof line,
             "[TS:player] slot=%u port=%u disconnectedPolls=%u contacts=%u landings=%u "
-            "room=%u falling=%u swayRateMilli=%d swayAmplitudeMilli=%d\n",i,profiles[i].port,disconnected[i],m.contacts,
+            "room=%u falling=%u swayRateMilli=%d swayAmplitudeMilli=%d stepChanges=%u landingImpulses=%u\n",i,profiles[i].port,disconnected[i],m.contacts,
             m.landings,match.local().views[i].room,unsigned(m.falling),
-            int(m.sway.rate*1000),int(m.sway.amplitude*1000));
+            int(m.sway.rate*1000),int(m.sway.amplitude*1000),m.stepChanges,m.landingImpulses);
         if (bytes>0 && unsigned(bytes)<sizeof line) xboxLogWrite(line,unsigned(bytes));
     }
     display.resetMeasurements();
@@ -771,6 +771,7 @@ FrameTime Session::step()
         unsigned moving=0;
         for (unsigned i=0; i<players.count; ++i) {
             movement[i].path.count=0;
+            movement[i].landingStrength=0;
             const auto &pad = input(i);
             if (!bodies[i].solid || (frozen & (1u<<i))) continue;
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);

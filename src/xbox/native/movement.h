@@ -13,6 +13,18 @@ Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contac
 struct Movement {
     SlidePath path{};
     float forward = 0, strafe = 0, eyeHeight = 1.7f, eyeOffset = 0;
+    // playerTick keeps the stair correction independent of landing compression.
+    float stepOffset=0,fallStart=0,landingStrength=0;
+    unsigned stepChanges=0,landingImpulses=0;
+    static constexpr float advanceStep(float offset,float base)
+    {
+        const float next=offset-offset*.25f;
+        return base+next<.3f ? .3f-base : next;
+    }
+    static constexpr float landing(float drop)
+    {
+        return drop>=10 ? 1.f : drop>2 ? (drop-2)/12.f : 0.f;
+    }
     float vertical = 0, reticleX = 0, reticleY = 0;
     float desiredX=0, desiredY=0;
     struct Sway {

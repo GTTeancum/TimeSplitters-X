@@ -789,7 +789,7 @@ class Roster {
         Point direction{};
         unsigned target=~0u, candidate=~0u, lane=0;
         float best=-2;
-        float eyeHeight=1.7f,inset=.1f,offset=0;
+        float eyeHeight=1.7f,inset=.1f,offset=0,stepOffset=0;
         bool searching=false;
     } deathViews[4]{};
     struct Message {

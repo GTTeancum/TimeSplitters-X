@@ -1300,6 +1300,10 @@ bool Roster::simulateTick()
             auto &pain=actors[i].painTicks;
             pain-=std::min(pain,unsigned(time.elapsed));
             const auto &m=session.motion(i);
+            if (m.landingStrength>0 && actors[i].active) {
+                actors[i].impact=m.landingStrength;
+                actors[i].impactDecay=.85f;
+            }
             const float speed=std::sqrt(m.momentum.x*m.momentum.x+m.momentum.z*m.momentum.z);
             auto &phase=foreground.phase[i];
             phase=std::fmod(phase+speed*time.elapsed*.15f,1.f);
