@@ -148,8 +148,8 @@ public:
         duration=ticks;
         demoDrift=firstDrift=0;
     }
-    // Roster effects run after step advances the level clock.
-    unsigned effectSpan() const {
+    // Roster actions and effects run after step advances the level clock.
+    unsigned updateSpan() const {
         if (!recording) return time.elapsed;
         return time.elapsed && time.level ? recordedSpan(recording,duration,time.level-1) : 0;
     }

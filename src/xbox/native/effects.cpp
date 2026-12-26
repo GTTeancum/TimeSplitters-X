@@ -290,7 +290,7 @@ void Effects::startVents(const Level &map)
 void Effects::tickVents(Session &session)
 {
     if (!ventCount) return;
-    const unsigned span=session.effectSpan();
+    const unsigned span=session.updateSpan();
     const unsigned modulus=span ? 2040/span : 0;
     auto &rng=session.sequence();
     for (unsigned i=0;i<ventCount;++i) {

@@ -663,9 +663,9 @@ void Roster::report() const
         actions.plantedShots,actions.chestShots);
     if (poseLength>0 && unsigned(poseLength)<sizeof line) xboxLogWrite(line,unsigned(poseLength));
     const int hiddenLength=std::snprintf(line,sizeof line,
-        "[TS:offscreen] skillTotal=%u volleys=%u contacts=%u accepted=%u storySkips=%u reactionSamples=%u objectWaits=%u\n",
+        "[TS:offscreen] skillTotal=%u volleys=%u contacts=%u accepted=%u storySkips=%u reactionSamples=%u objectWaits=%u reactionResets=%u\n",
         botSkillTotal,actions.hiddenVolleys,actions.hiddenContacts,actions.hiddenAccepted,actions.hiddenStorySkips,
-        actions.reactionSamples,actions.objectWaits);
+        actions.reactionSamples,actions.objectWaits,actions.reactionResets);
     if (hiddenLength>0 && unsigned(hiddenLength)<sizeof line) xboxLogWrite(line,unsigned(hiddenLength));
     const int volleyLength=std::snprintf(line,sizeof line,
         "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u splitterCasts=%u splitterReleases=%u specialPoseWait=%u undeadStops=%u blendWait=%u bearingWait=%u\n",

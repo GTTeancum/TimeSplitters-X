@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 229
+## Current player path audit through build 230
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,26 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 230 reaction timing after enemy shots
+
+enemyTick advances the clock at 0x2bb53c. Both attack and
+enemyAttackObject use that clock to request fire. gunChrFire passes
+source 2 at 0x28f9b0 and 0x28ff70. gunFire skips the reset for sources
+3 and 4 only, so 0x290760 clears this clock on an ordinary volley.
+
+Restart the native clock on either hand's actual release. A failed
+clearance check or direct hidden damage leaves it running. The scripted
+cover counts and the two hand timers stay independent. reactionResets
+counts volleys that clear a nonzero clock. The earlier port let the
+clock run continuously against the same visible target, which allowed
+new requests as soon as the preceding request cleared.
+
+During idle playback, ordinary enemy firing decisions now use the
+original recorded update span. The player and active projectile paths
+still advance every simulation tick. Exact hand timing across long
+spans, movement-dependent burst requests, reacquisition after brief
+occlusion and the impact on Story survival remain unverified.
 
 ### Build 229 enemy firing during turns and blends
 

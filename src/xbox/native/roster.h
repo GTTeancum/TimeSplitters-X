@@ -358,7 +358,7 @@ struct ActionState {
     unsigned weapon(unsigned side) const { return side ? leftChoice : selected; }
     bool armed() const { return selected || leftChoice; }
     bool needsCycle=false;
-    unsigned selected = 0, target = ~0u, sightTicks = 0;
+    unsigned selected = 0, target = ~0u, reactionTicks = 0;
     bool fireRequested=false;
     SplitterMotion splitter{};
     unsigned age[2]{}, hand = 0;
@@ -409,7 +409,7 @@ struct ActionStats {
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
     unsigned storyHits, rawImpactChanges, easyUndeadFinishes, pairedMotorTicks;
     float storyRaw, storyScaled;
-    unsigned reactionSamples, objectWaits, plantedShots, chestShots;
+    unsigned reactionSamples, reactionResets, objectWaits, plantedShots, chestShots;
     unsigned blendWait, bearingWait;
     unsigned poseWait, specialPoseWait, undeadStops, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
     unsigned lowRuns, bounds, rises, screams, idleVocals, turns, handFrames, radiusFrames;

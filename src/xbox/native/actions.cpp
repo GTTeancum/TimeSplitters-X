@@ -1100,7 +1100,7 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     if (dir.x*facingX+dir.z*facingZ<=0 ||
         game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
     if (state.target!=target) {
-        state.sightTicks=0;
+        state.reactionTicks=0;
         state.fireRequested=false;
         state.target=target;
     }
@@ -1115,14 +1115,19 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     } else if (wall) {
         if (!a.coverShots) return;
     } else if (!splitter) {
-        state.sightTicks+=time.elapsed;
+        // enemyTick advances the clock by the recorded elapsed time.
+        // attack samples a delay once for that update, even while waiting
+        // on a previous request. Live play advances one tick per step.
+        const unsigned elapsed=session.updateSpan();
+        if (!elapsed) return;
+        state.reactionTicks+=elapsed;
         if (goal.kind==Destination::Base) {
-            if (objectRequest(state.sightTicks,undead)) state.fireRequested=true;
+            if (objectRequest(state.reactionTicks,undead)) state.fireRequested=true;
             else ++actions.objectWaits;
         } else {
             ++actions.reactionSamples;
             const float delay=reactionSeconds(rules.mode==7,rules.difficulty,a.settings.skill,unit(session.sequence()));
-            if (state.sightTicks/60.f>delay) state.fireRequested=true;
+            if (state.reactionTicks/60.f>delay) state.fireRequested=true;
         }
         if (!state.fireRequested) return;
     }
@@ -1222,6 +1227,11 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         p=muzzle;
         if (posed) ++actions.muzzleShots;
         else ++actions.chestShots;
+        // gunChrFire passes source 2 to gunFire. The reaction clock
+        // restarts once per volley, including a left-hand release.
+        // Failed clearance and hidden direct damage never reach gunFire.
+        if (state.reactionTicks) ++actions.reactionResets;
+        state.reactionTicks=0;
         state.muzzle.fire(time.level,hand,rule.kind);
         emit(slot,hand,p,dir,rule,false,false);
     };
