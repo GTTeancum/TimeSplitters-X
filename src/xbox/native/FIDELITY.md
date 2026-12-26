@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 228
+## Current player path audit through build 229
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,27 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 229 enemy firing during turns and blends
+
+setAnim stores blend duration alongside the incoming clip at 0x2151c0.
+calMatrices promotes the incoming clip at 0x212f30 and clears duration
+at 0x212f6c. enemyGunUpdate at 0x2c0048 requires zero duration before
+either hand can fire. Native actors now hold requests while the incoming
+layer exists. The npcFire report counts these waits under blendWait.
+
+rotateChr measures horizontal target bearing from actor positions at
+0x2bc660 through 0x2bc714. The comparison at 0x2c0090 uses 10 degrees.
+The second limit at 0x3a9d08 is 45 degrees and requires clip 477 or 478.
+The native check uses the actor's current facing and the target base.
+Both limits are strict. The report counts rejected bearings under
+bearingWait. The unseen Arcade pair and separate Splitter release
+path still bypass these checks. Player firing is unchanged.
+
+The original also has scripted facing overrides. Their exact timing,
+the order of rotation relative to shot release, enemy accuracy and
+Story playback survival need verification. The earlier hardware 218
+recording ended after 675 ticks. No new runtime result is available.
 
 ### Build 228 recorded vent timing
 

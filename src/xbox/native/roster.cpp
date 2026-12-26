@@ -668,10 +668,10 @@ void Roster::report() const
         actions.reactionSamples,actions.objectWaits);
     if (hiddenLength>0 && unsigned(hiddenLength)<sizeof line) xboxLogWrite(line,unsigned(hiddenLength));
     const int volleyLength=std::snprintf(line,sizeof line,
-        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u splitterCasts=%u splitterReleases=%u specialPoseWait=%u undeadStops=%u\n",
+        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u splitterCasts=%u splitterReleases=%u specialPoseWait=%u undeadStops=%u blendWait=%u bearingWait=%u\n",
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots,
         actions.poseWait,actions.leftAttempts,actions.pairedAttempts,actions.splitterCasts,actions.splitterReleases,
-        actions.specialPoseWait,actions.undeadStops);
+        actions.specialPoseWait,actions.undeadStops,actions.blendWait,actions.bearingWait);
     if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
     if (actions.lowRuns || actions.bounds || actions.rises || actions.splitterCasts || actions.idleVocals || actions.turns) {
         const int motion=std::snprintf(line,sizeof line,

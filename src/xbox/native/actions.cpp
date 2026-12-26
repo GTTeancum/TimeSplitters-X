@@ -990,6 +990,18 @@ static constexpr unsigned poseFireMask(unsigned id)
 static_assert(poseFireMask(455) && !poseFireMask(456) && poseFireMask(457) &&
               !poseFireMask(458) && !poseFireMask(459) && poseFireMask(477) &&
               poseFireMask(478) && poseFireMask(519) && !poseFireMask(520) && !poseFireMask(608) && poseFireMask(609));
+// enemyGunUpdate tests horizontal target bearing before either hand.
+// Compare the lateral component with forward * tan(limit) so elevation
+// and animated target offsets cannot widen the permitted angle.
+static constexpr bool fireBearing(unsigned clip,float forward,float side)
+{
+    const float limit=(clip==477 || clip==478) ? forward : forward*.1763269807f;
+    return side>-limit && side<limit;
+}
+static_assert(fireBearing(25,1,.176f) && !fireBearing(25,1,-.177f) &&
+              !fireBearing(449,1,.5f) && fireBearing(477,1,-.999f) &&
+              fireBearing(478,1,.999f) && !fireBearing(478,1,1) &&
+              !fireBearing(477,-1,0) && !fireBearing(25,0,0));
 static constexpr unsigned readyHands(unsigned mask,unsigned hands,unsigned interval,
                                      unsigned right,unsigned left)
 {
@@ -1084,7 +1096,8 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     if (square<=0 || square>speed*speed*14400.f) { state.target=~0u; return; }
     dir = add({},delta,1.f/std::sqrt(square));
     const float yaw = a.yaw*radians;
-    if (dir.x*std::sin(yaw)+dir.z*std::cos(yaw)<=0 ||
+    const float facingX=std::sin(yaw),facingZ=std::cos(yaw);
+    if (dir.x*facingX+dir.z*facingZ<=0 ||
         game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
     if (state.target!=target) {
         state.sightTicks=0;
@@ -1133,6 +1146,20 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         ++actions.poseWait;
         if (a.activeClip>=443) ++actions.specialPoseWait;
         return;
+    }
+    if (!bothHidden) {
+        // Keep pending requests and both hand timers intact while turning
+        // or blending. Neither wait consumes a cover attempt.
+        if (a.pose.incoming.clip) {
+            ++actions.blendWait;
+            return;
+        }
+        const auto bearing=minus(target<count ? actors[target].feet : aim,a.feet);
+        if (!fireBearing(a.activeClip,bearing.x*facingX+bearing.z*facingZ,
+                         bearing.x*facingZ-bearing.z*facingX)) {
+            ++actions.bearingWait;
+            return;
+        }
     }
     const unsigned ready=readyHands(mask,hands,rule.pressTicks,state.age[0],state.age[1]);
     if (!ready) return;
