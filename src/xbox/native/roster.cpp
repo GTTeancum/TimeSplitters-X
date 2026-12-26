@@ -52,6 +52,7 @@ void Roster::end()
     session.end();
     effects=Effects{};
     flying=0;
+    destructions.reset();
     flights.reset();
     flightPoses.reset();
     count = 0;
@@ -337,7 +338,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         session.end();
         return false;
     }
-    for (auto &cue : delayedCues) cue=0;
+    destroyed=0;
+    const auto targets=session.game().defenseCount();
+    destructions.reset(targets ? new(std::nothrow) Destruction[targets]{} : nullptr);
+    if (targets && !destructions) { session.end(); return false; }
     objective = {};
     objective.deadline = setup.timeLimitTicks;
     standings = {};
@@ -555,8 +559,8 @@ void Roster::report() const
     if (session.game().defenseCount()) {
         const auto &game=session.game();
         const int damage=std::snprintf(line,sizeof line,
-            "[TS:scenery] targets=%u barrelsLeft=%u levelTicks=%u\n",
-            game.defenseCount(),game.barrelsLeft(),time.level);
+            "[TS:scenery] targets=%u barrelsLeft=%u levelTicks=%u destroyed=%u sceneryPulses=%u\n",
+            game.defenseCount(),game.barrelsLeft(),time.level,destroyed,actions.sceneryPulses);
         if (damage>0 && unsigned(damage)<sizeof line) xboxLogWrite(line,unsigned(damage));
     }
     if (rules.mode==7 && count) {
@@ -1361,7 +1365,9 @@ bool Roster::simulateTick()
             auto &phase=foreground.phase[i];
             phase=std::fmod(phase+speed*time.elapsed*.15f,1.f);
         }
-        for (auto &cue : delayedCues) if (cue) {
+        for (unsigned i=0;i<destroyed;++i) {
+            auto &cue=destructions[i].cue;
+            if (!cue) continue;
             cue-=std::min(cue,unsigned(time.elapsed));
             if (!cue) session.effect(25);
         }

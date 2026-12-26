@@ -65,18 +65,24 @@ Point socket(const Matrix &m,Point p)
 }
 }
 
-void Roster::hitBase(unsigned base,float power)
+void Roster::hitBase(unsigned base,float power,unsigned source,unsigned kind)
 {
     auto &game=session.game();
     if (game.defenseDamage(base)>=1) return;
     game.damageDefense(base,power);
     if (game.defenseDamage(base)<1) return;
+    auto &batch=bursts[burstCursor];
+    if (!batch.targets) batch.firstTarget=destroyed;
+    ++batch.targets;
+    auto &entry=destructions[destroyed++];
+    const auto center=game.defenseCenter(base);
+    entry.event={center,source,kind};
     const bool blue=game.defenseModel(base)==201;
     if (blue) {
         session.effect(24);
-        delayedCues[base]=10;
-    } else session.effectAt(98+session.sequence().next()%6,game.defenseCenter(base));
-    effects.explode(game.defenseCenter(base),blue ? 2 : 5,session.sequence());
+        entry.cue=10;
+    } else session.effectAt(98+session.sequence().next()%6,center);
+    effects.explode(center,blue ? 2 : 5,session.sequence());
 }
 
 void Roster::burstAt(const Flight &f,Point center,unsigned style)
@@ -716,13 +722,15 @@ void Roster::advanceBursts()
     // Chain reactions and damage are shared across all views and advance
     // independently of sprite life.
     const auto &chains=bursts[(burstCursor+burstHistory-18)%burstHistory];
-    for (unsigned i=0;i<chains.count && flying;++i) chainMines(chains.events[i].center);
+    for (unsigned i=0;i<chains.count+chains.targets && flying;++i)
+        chainMines(chains.at(i,destructions.get()).center);
     constexpr float weights[]={1,.15f,.05f};
     for (unsigned phase=0;phase<3;++phase) {
         const unsigned age=6+30*phase;
         const auto &batch=bursts[(burstCursor+burstHistory-age)%burstHistory];
-        for (unsigned i=0;i<batch.count;++i) {
-            const auto &b=batch.events[i];
+        for (unsigned i=0;i<batch.count+batch.targets;++i) {
+            const auto &b=batch.at(i,destructions.get());
+            if (i>=batch.count) ++actions.sceneryPulses;
             ++actions.pulses;
             const float radius=blastRadius(b.kind);
             const float energy=2.3f*weights[phase]*(.8f+.2f*float(rng.next())*0x1p-32f);
@@ -750,11 +758,11 @@ void Roster::advanceBursts()
             for (unsigned j=0;j<game.defenseCount();++j) {
                 if (game.defenseDamage(j)>=1) continue;
                 const float amount=strength(game.defenseCenter(j));
-                if (amount>0) hitBase(j,.5f*amount);
+                if (amount>0) hitBase(j,.5f*amount,b.source,b.kind);
             }
         }
     }
     burstCursor=(burstCursor+1)%burstHistory;
-    bursts[burstCursor].count=0;
+    bursts[burstCursor].count=bursts[burstCursor].targets=0;
 }
 }

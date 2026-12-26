@@ -1857,7 +1857,7 @@ bool Roster::advanceFlight(Flight &f)
     }
     if (target!=~0u) {
         session.surfaceImpact(f.kind,contactPoint,0,session.sequence().next());
-        hitBase(target-count,f.power);
+        hitBase(target-count,f.power,f.source,f.kind);
         return false;
     }
     f.origin = end;

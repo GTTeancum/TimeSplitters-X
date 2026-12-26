@@ -421,7 +421,7 @@ struct ActionStats {
     unsigned mechanismResets[2], leverReturns;
     unsigned candidates, samples, reused, parts, triangles, contacts, reactions;
     unsigned contactBlocks, contactPoints;
-    unsigned chainBursts, chainReleased, chainBlocked;
+    unsigned chainBursts, chainReleased, chainBlocked, sceneryPulses;
     unsigned bursts, rebounds, pulses, affected, obstructed, outerContacts;
     unsigned reflectedLines=0,reflectedPulses=0,glassStops=0;
     unsigned flightPlacements, flightCrossings;
@@ -603,7 +603,6 @@ class Roster {
     bool drawForeground(Commands &out,const Camera &camera,unsigned slot);
     struct GunPass;
     bool drawGuns(Commands &out,GunPass &pass,unsigned slot,unsigned first,unsigned hands,bool mixed);
-    unsigned delayedCues[10]{};
     Display::Overlay extraOverlay = nullptr;
     void *overlayContext = nullptr;
     static bool drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context);
@@ -725,7 +724,18 @@ class Roster {
         Point center;
         unsigned source, kind;
     };
-    struct BurstTick { Burst events[flightLimit]; unsigned count; };
+    // Each target breaks at most once. Keep destruction events in order
+    // outside the flight pool, even when every projectile bursts at once.
+    struct Destruction { Burst event; unsigned cue; };
+    std::unique_ptr<Destruction[]> destructions;
+    unsigned destroyed=0;
+    struct BurstTick {
+        Burst events[flightLimit];
+        unsigned count, firstTarget, targets;
+        const Burst &at(unsigned i,const Destruction *list) const {
+            return i<count ? events[i] : list[firstTarget+(i-count)].event;
+        }
+    };
     static constexpr unsigned burstHistory=67;
     std::unique_ptr<BurstTick[]> bursts;
     unsigned burstCursor=0;
@@ -737,7 +747,7 @@ class Roster {
     void followFlight(Flight &f,Point before);
     void chainMines(Point center);
     void advanceBursts();
-    void hitBase(unsigned base,float power);
+    void hitBase(unsigned base,float power,unsigned source,unsigned kind);
     unsigned flying = 0;
     ActionStats actions{};
     bool updateActions();

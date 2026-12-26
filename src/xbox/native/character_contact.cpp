@@ -259,7 +259,7 @@ void Roster::swipePlayer(unsigned slot)
                 const auto offset=difference(f.origin,impact);
                 if (dot(offset,offset)<=.25f*.25f) f.attachment.triggered=true;
             }
-            if (victim>=count) hitBase(victim-count,.4f);
+            if (victim>=count) hitBase(victim-count,.4f,slot,1);
             else {
                 const bool rear=std::cos((actors[victim].yaw-a.yaw)*.01745329252f)>.5f;
                 if (damage(victim,{slot,rear ? .8f : .5f,1,region,false,rear,{},impact,true}))

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 237
+## Current player path audit through build 238
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,21 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 238 base and barrel damage chains
+
+The original baseDamage passes the initiating attack class and attacker
+to particleNewExplosion at 0x274d70 and 0x274df8. The Xbox paths for
+direct fire, punches and blast damage now retain both fields when the
+target breaks. The resulting explosion participates in damage at ticks
+6, 36 and 66 and the mine check at tick 18. Its sound and sprites
+still start once. The delayed blue base sound uses the same destruction
+record. Storage is sized once from the level target count and independent
+of projectile capacity. The scenery log counts destruction and pulses.
+
+Verify attribution, cover, overlapping blasts, cue timing and match end
+on hardware. The additional mode 6 debris from particleNewBurst at
+0x274d9c and 0x274e20 remains outstanding. Timing and cost are unmeasured.
 
 ### Build 237 mine chain reactions
 
@@ -41,7 +56,7 @@ effects such as base destruction still lack a corresponding damage event.
 
 The original explosionDamage subtracts eight from the projectile kind
 at 0x2751f8. Its table at 0x3a80e0 selects radii of three for kinds
-8â€“9, four for 10â€“12 and five for 13â€“18. The default also uses five.
+8Ã¢â‚¬â€œ9, four for 10Ã¢â‚¬â€œ12 and five for 13Ã¢â‚¬â€œ18. The default also uses five.
 The previous four-unit cap shortened the damage falloff and excluded
 targets in the outer unit. The shared simulation now uses the full
 range for actor selection, obstruction checks and actor and base damage.
