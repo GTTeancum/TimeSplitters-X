@@ -586,6 +586,11 @@ void Roster::report() const
             unsigned(actions.storyScaled*1000));
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }
+    const int feedbackLength=std::snprintf(line,sizeof line,
+        "[TS:damageResponse] rawImpactChanges=%u easyUndeadFinishes=%u pairedMotorTicks=%u\n",
+        actions.rawImpactChanges,actions.easyUndeadFinishes,actions.pairedMotorTicks);
+    if (feedbackLength>0 && unsigned(feedbackLength)<sizeof line)
+        xboxLogWrite(line,unsigned(feedbackLength));
     const auto &st=actions.stances;
     const int poseLength=std::snprintf(line,sizeof line,
         "[TS:stance] ticks=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u muzzle=%u posed=%u low=%u alignmentWait=%u planted=%u chest=%u\n",
@@ -1378,7 +1383,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     foreground.currentHands=0;
     foreground.gunSample.choice=0;
     unsigned advanced=0;
-    float impacts[4]{},shots[4]{};
+    unsigned impacts[4]{},shots[4]{};
     for (;;) {
         if (!simulateTick()) return false;
         // Preserve a short pulse across catch-up ticks. Submit once per pad.
@@ -1389,15 +1394,16 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
                 foreground.skippedMuzzles+=(pulse&1)+(pulse>>1);
             }
             if (!a.active || objective.outcome!=ObjectiveState::Playing || !session.input(i).attached) {
-                impacts[i]=shots[i]=a.impact=0;
+                impacts[i]=shots[i]=0;
+                a.impact=0;
                 for (auto &hand:a.action.recoil) hand.motor=0;
                 continue;
             }
-            impacts[i]=std::max(impacts[i],a.impact);
+            impacts[i]=std::max(impacts[i],shockLevel(a.impact));
             a.impact*=a.impactDecay;
-            float fire=0;
-            for (const auto &hand:foreground.recoil[i]) if (hand.motor>.1f) fire+=hand.motor;
-            shots[i]=std::max(shots[i],fire);
+            const auto &hands=foreground.recoil[i];
+            if (hands[0].motor>.1f && hands[1].motor>.1f) ++actions.pairedMotorTicks;
+            shots[i]=std::max(shots[i],fireLevel(hands[0].motor,hands[1].motor));
         }
         advanced+=time.elapsed;
         if (!session.moreTicks()) break;

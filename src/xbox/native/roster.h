@@ -400,7 +400,7 @@ struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
-    unsigned storyHits;
+    unsigned storyHits, rawImpactChanges, easyUndeadFinishes, pairedMotorTicks;
     float storyRaw, storyScaled;
     unsigned reactionSamples, objectWaits, plantedShots, chestShots;
     unsigned poseWait, specialPoseWait, undeadStops, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;

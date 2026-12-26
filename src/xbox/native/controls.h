@@ -8,6 +8,20 @@ enum Button : uint32_t {
     LeftClick=256, RightClick=512, StartButton=1024, BackButton=2048,
     Up=4096, Down=8192, Left=16384, Right=32768
 };
+// gunUpdateParts converts each active hand before joySetShock adds
+// and saturates the two impulses. Keep levels in seven-bit units.
+constexpr unsigned shockLevel(float value)
+{
+    return !(value>.1f) ? 0 : value>=127.f/128 ? 127 : unsigned(value*128+.5f);
+}
+constexpr unsigned fireLevel(float right,float left)
+{
+    const unsigned sum=shockLevel(right)+shockLevel(left);
+    return sum>127 ? 127 : sum;
+}
+static_assert(shockLevel(.1f)==0 && shockLevel(1)==127 && shockLevel(5)==127 &&
+              fireLevel(.1f,.1f)==0 && fireLevel(.25f,.5f)==96 &&
+              fireLevel(.3f,.3f)==76 && fireLevel(.75f,.5f)==127);
 struct Pad {
     float lx, ly, rx, ry;
     uint32_t held, pressed, released;
@@ -137,7 +151,7 @@ public:
     ~Controllers();
     bool open();
     void poll();
-    void feedback(unsigned port,float hit,float fire);
+    void feedback(unsigned port,unsigned hit,unsigned fire);
     void silence();
     bool dashboardRequested() const { return resetRequested; }
     // Use the same physical input threshold for idle time and demo exit.

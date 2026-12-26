@@ -119,7 +119,7 @@ public:
         profiles[i]=settings;
         match.equipment(i).autoSwitch=settings.autoSwitch;
     }
-    void feedback(unsigned slot,float hit,float fire) {
+    void feedback(unsigned slot,unsigned hit,unsigned fire) {
         const auto &p=profiles[slot];
         const unsigned mode=!recording && p.motors && !paused ? p.vibration : 0;
         pads.feedback(p.port,mode&2 ? hit : 0,mode&1 ? fire : 0);

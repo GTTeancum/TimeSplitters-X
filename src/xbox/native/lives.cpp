@@ -31,6 +31,29 @@ static_assert(storyDamage(1,0,true,false,1,100,1)>.079f &&
               storyDamage(1,0,false,true,1,100,1)==5 &&
               storyDamage(1,2,false,false,1,100,1)==1);
 
+// propDamage keeps the unmodified input for impact feedback even when
+// difficulty, handicap or armour changes the health loss.
+struct ImpactResponse { float strength, decay; };
+static constexpr ImpactResponse impactResponse(int kind,float incoming)
+{
+    if (kind==-1) return {std::min(1.f,4*incoming),.7f};
+    if (kind>=8 && kind<=18) return {5*incoming,.95f};
+    if (kind>=1 && kind<=3) return {.9f,kind==3 ? .8f : .7f};
+    if (kind>=4 && kind<=7) return {1,.8f};
+    return {};
+}
+static_assert(impactResponse(-1,.125f).strength==.5f && impactResponse(-1,1).strength==1 &&
+              impactResponse(8,.25f).strength==1.25f && impactResponse(18,1).decay==.95f &&
+              impactResponse(19,1).strength==0 && impactResponse(3,0).decay==.8f);
+
+static constexpr bool easyUndead(unsigned mode,unsigned difficulty,bool localPlayer,unsigned id)
+{
+    return mode==7 && !difficulty && !localPlayer && undeadClass(id);
+}
+static_assert(easyUndead(7,0,false,40) && easyUndead(7,0,false,64) &&
+              !easyUndead(7,1,false,40) && !easyUndead(7,0,true,40) &&
+              !easyUndead(6,0,false,40) && !easyUndead(7,0,false,45));
+
 bool Roster::damage(unsigned victim, const Hit &hit)
 {
     if (victim>=count || !(hit.amount>0) ||
@@ -131,23 +154,20 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     } else amount*=part;
     // propDamage uses the impact type before armour subtraction.
     if (victim<local) {
-        const int kind=hit.animationClass;
-        if (kind<0) {
-            a.impact=std::min(1.f,4*amount);
-            a.impactDecay=.7f;
-        } else if (kind>=8 && kind<=18) {
-            a.impact=5*amount;
-            a.impactDecay=.95f;
-        } else {
-            a.impact=kind>=1 && kind<=3 ? .9f : kind>=4 && kind<=7 ? 1.f : 0.f;
-            a.impactDecay=kind<=2 ? .7f : .8f;
-        }
+        const auto response=impactResponse(hit.animationClass,hit.amount);
+        a.impact=response.strength;
+        a.impactDecay=response.decay;
+        if (response.strength!=impactResponse(hit.animationClass,amount).strength)
+            ++actions.rawImpactChanges;
     }
     const float absorbed = std::min(inv.armour,amount);
     inv.armour -= absorbed;
     float remaining = amount-absorbed;
     const Point soundAt=hit.hasContact ? hit.contact : a.feet;
-    if (remaining<=0) {
+    // The class-1 Easy check follows the armour and health subtraction
+    // even if armour consumed the entire hit. Use the original Story ID.
+    const bool lethal=easyUndead(rules.mode,rules.difficulty,victim<local,a.settings.post.character);
+    if (remaining<=0 && !lethal) {
         session.damageSound(a.settings.character,false,hit.animationClass,soundAt);
         ++a.absorbedHits;
         return true;
@@ -156,7 +176,8 @@ bool Roster::damage(unsigned victim, const Hit &hit)
     if (victim==objective.escort) remaining *= 0.1f;
     if (victim<local)
         a.painTicks=std::min(600u,a.painTicks+unsigned(600*std::min(remaining,1.f)));
-    inv.health = std::max(0.f,inv.health-remaining);
+    if (lethal && inv.health>remaining) ++actions.easyUndeadFinishes;
+    inv.health = lethal ? 0.f : std::max(0.f,inv.health-remaining);
     session.damageSound(a.settings.character,!inv.health,hit.animationClass,soundAt);
     if (!inv.health) fall(victim,hit);
     else if (rules.mode==7 && victim>=local && hit.source<local &&

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 219
+## Current player path audit through build 220
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4225,3 +4225,30 @@ all 2,048 ways to partition twelve adjacent explosion groups and the
 transitions, explosions in adjacent rooms, impact smoke, split-screen
 views and displayed frame intervals at both resolutions. The three
 previous floor violations and recording divergence remain unresolved.
+
+## Build 220 - Controller impulses and Easy Story hits
+
+propDamage at 0x2719d0 saves the incoming amount. At 0x2723bc through
+0x27244c, generic and explosive hits use that amount for controller
+strength even when Story scaling changed health loss. Other hit classes
+use the response table at 0x365ea0. gunUpdateParts at 0x2914d4 converts
+each firing hand to an integer before adding the existing strength.
+joySetShock saturates at 127. Keep the native nearest-integer convention
+and apply the threshold per hand before summing. The peak across catch-up
+ticks still goes to the assigned pad through its saved vibration filters.
+Exact rounding on the original hardware remains unverified.
+
+After armour and health subtraction, 0x27231c through 0x272340 clears
+health for class 1 on Easy Story. This includes fully absorbed contacts.
+Use the original enemy identity from the post, including wave arrivals.
+The nine installed initial casts contain 12 matching Easy posts, one on
+level 2, nine on level 8 and two on level 23. This excludes wave spawns.
+It does not explain the first recording's early death on level 14.
+
+The damageResponse log counts changed impact strengths, Easy finishes
+that would otherwise leave health, and ticks with two firing impulses.
+These are simulation counters. Physical vibration, perceived recoil,
+reload timing, held fire and weapon swaps still require verification.
+Checked the original code and tables, compiled the manual Xbox build
+with threshold, class and mode assertions and verified 110 staged files.
+No hardware run or new frame timing for this build.

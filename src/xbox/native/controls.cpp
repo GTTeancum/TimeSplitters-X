@@ -105,13 +105,10 @@ bool Controllers::open()
     return initialized;
 }
 
-void Controllers::feedback(unsigned port,float hit,float fire)
+void Controllers::feedback(unsigned port,unsigned hit,unsigned fire)
 {
     if (port>=4 || !devices[port] || failed[port]) return;
-    // joySetShock rounds to seven bits and saturates after adding both hands.
-    auto strength=[](float value) -> Uint16 {
-        if (!(value>.1f)) return 0;
-        const unsigned level=value>=1 ? 127 : unsigned(value*128+.5f);
+    auto strength=[](unsigned level) -> Uint16 {
         return Uint16((level>=127 ? 127 : level)*65535/127);
     };
     const auto low=strength(hit), high=strength(fire);
