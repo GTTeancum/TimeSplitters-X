@@ -794,8 +794,8 @@ void Roster::report() const
     const auto &fx=effects.stats;
     if (fx.ventSites) {
         const int vents=std::snprintf(line,sizeof line,
-            "[TS:vents] sites=%u checks=%u bursts=%u puffs=%u views=%u\n",
-            fx.ventSites,fx.ventChecks,fx.ventBursts,fx.ventPuffs,fx.ventViews);
+            "[TS:vents] sites=%u checks=%u continuations=%u bursts=%u puffs=%u views=%u\n",
+            fx.ventSites,fx.ventChecks,fx.ventContinuations,fx.ventBursts,fx.ventPuffs,fx.ventViews);
         if (vents>0 && unsigned(vents)<sizeof line) xboxLogWrite(line,unsigned(vents));
     }
     const int returnsLog=std::snprintf(line,sizeof line,

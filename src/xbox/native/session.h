@@ -21,6 +21,22 @@ struct DemoSample {
     }
 };
 static_assert(sizeof(DemoSample)==12);
+// Only the first expanded tick owns events sampled once per recorded update.
+constexpr unsigned recordedSpan(const DemoSample *track,unsigned ticks,unsigned index) {
+    if (index>=ticks || !track[index].carry) return 0;
+    unsigned end=index+1;
+    while (end<ticks && !track[end].carry) ++end;
+    return end-index;
+}
+static_assert([] {
+    DemoSample samples[7]{};
+    samples[0].carry=1;
+    samples[5].carry=2;
+    samples[6].carry=1;
+    return recordedSpan(samples,7,0)==5 && !recordedSpan(samples,7,4) &&
+           recordedSpan(samples,7,5)==1 && recordedSpan(samples,7,6)==1 &&
+           !recordedSpan(samples,7,7);
+}());
 static_assert([] {
     const Pad p=DemoSample{RightTrigger,0,255,128,64}.input(LeftTrigger);
     return p.attached && p.lx==0 && p.ly==1 && p.rx==-.5f && p.ry==-1 &&
@@ -131,6 +147,11 @@ public:
         recording=track;
         duration=ticks;
         demoDrift=firstDrift=0;
+    }
+    // Roster effects run after step advances the level clock.
+    unsigned effectSpan() const {
+        if (!recording) return time.elapsed;
+        return time.elapsed && time.level ? recordedSpan(recording,duration,time.level-1) : 0;
     }
     unsigned driftCount() const { return demoDrift; }
     unsigned driftStart() const { return firstDrift; }

@@ -289,13 +289,20 @@ void Effects::startVents(const Level &map)
 // The simulation advances one 60 Hz tick at a time even during catch-up.
 void Effects::tickVents(Session &session)
 {
+    if (!ventCount) return;
+    const unsigned span=session.effectSpan();
+    const unsigned modulus=span ? 2040/span : 0;
     auto &rng=session.sequence();
     for (unsigned i=0;i<ventCount;++i) {
         auto &v=vents[i];
         if (v.handle && trails[v.handle%trailLimit].serial!=v.handle) v.handle=0;
         if (!v.handle) {
+            if (!span) {
+                ++stats.ventContinuations;
+                continue;
+            }
             ++stats.ventChecks;
-            if (rng.next()%2040!=unsigned(v.target*1999.f+.5f)) continue;
+            if (rng.next()%modulus!=unsigned(v.target*1999.f+.5f)) continue;
             v.target=float(rng.next())*0x1p-32f;
             v.age=0;
             v.credit=30; // Round cumulative particles to the nearest whole sample.

@@ -3401,6 +3401,7 @@ struct TitleDemo {
         for (unsigned i=0;i<ticks;++i) {
             const auto &s=samples[i];
             if ((s.buttons&~0x80e1u) || s.carry>2 || (!s.carry && (!i || s.low))) return false;
+            if (s.carry && recordedSpan(samples,ticks,i)>5) return false;
             checkpoints+=s.carry!=0;
         }
         if (checkpoints!=3600) return false;
@@ -3836,9 +3837,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-227-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-228-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-227-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-228-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -128,7 +128,7 @@ public:
         "textures/misc/plasma_001b.qpm","textures/misc/glow_004b.qpm"};
     struct Stats {
         unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
-        unsigned ventSites,ventChecks,ventBursts,ventPuffs,ventViews;
+        unsigned ventSites,ventChecks,ventContinuations,ventBursts,ventPuffs,ventViews;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
         unsigned hiddenCloudViews, hiddenExplosionViews;
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, sparkCulled;

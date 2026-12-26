@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 227
+## Current player path audit through build 228
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,22 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 228 recorded vent timing
+
+replayTick stores the recorded elapsed ticks at 0x202e58. The idle vent
+test at 0x2ac55c uses one draw modulo (2040 / elapsed) per update.
+Only the first tick of an expanded recording span now performs this
+test. Live play still tests once per simulation tick. Active smoke
+continues to advance on every tick. The vent log counts skipped idle
+checks under continuations.
+
+All seven converted recordings contain 3,600 updates spanning one to
+five ticks each. On level 14 the opening five ticks allow two idle
+checks across both sites. Build 227 allowed ten if both stayed idle.
+The table below assumes the original two checks. One additional draw
+remains unexplained in that first Story interval. Playback drift,
+survival and visible smoke still need hardware verification.
 
 ### Build 227 authored smoke vents and startup order
 
@@ -43,7 +59,7 @@ predicted initial draw counts from the supplied seed and authored data.
 | 5 | 86 | 2 |
 | 27 | 45 | 6 |
 
-specialfxOccasionalRocketSmokeTick checks an idle emitter once per tick.
+Build 227 checked an idle emitter once per expanded tick.
 On activation, cues 13 and 10 use a 40-unit range. The two-second
 emission curve feeds stream definition 8 into the shared smoke pool.
 Each puff lives four seconds. The vent report counts checks, activations,
