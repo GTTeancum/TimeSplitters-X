@@ -20,6 +20,16 @@ static_assert(spawnAngle(294,0,40)==0 && spawnAngle(304,0,60)==0 &&
               spawnAngle(300,0,22)==220 && spawnAngle(296,0,13)==104 &&
               spawnAngle(299,270,12)==6);
 
+// explosionDamage selects the range by projectile kind, independently
+// of the sprite style. The default entry also uses the widest range.
+constexpr float blastRadius(unsigned kind)
+{
+    return kind==8 || kind==9 ? 3.f : kind>=10 && kind<=12 ? 4.f : 5.f;
+}
+static_assert(blastRadius(8)==3 && blastRadius(9)==3 &&
+              blastRadius(10)==4 && blastRadius(12)==4 &&
+              blastRadius(13)==5 && blastRadius(18)==5 && blastRadius(19)==5);
+
 Matrix propPose(Point origin,Point rotation)
 {
     constexpr float radians=.017453292519943295f;
@@ -671,7 +681,7 @@ void Roster::advanceBursts()
         for (unsigned i=0;i<batch.count;++i) {
             const auto &b=batch.events[i];
             ++actions.pulses;
-            const float radius=b.kind<=9 ? 3.f : 4.f;
+            const float radius=blastRadius(b.kind);
             const float energy=2.3f*weights[phase]*(.8f+.2f*float(rng.next())*0x1p-32f);
             auto strength=[&](Point p) {
                 const Point delta{b.center.x-p.x,b.center.y-p.y,b.center.z-p.z};
@@ -681,6 +691,7 @@ void Roster::advanceBursts()
                     ++actions.obstructed;
                     return 0.f;
                 }
+                if (square>=16.f) ++actions.outerContacts;
                 return energy*(1-std::sqrt(square)/radius);
             };
             auto nearby=contactCandidates(b.center,b.center,radius);

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 235
+## Current player path audit through build 236
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,19 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 236 blast range
+
+The original explosionDamage subtracts eight from the projectile kind
+at 0x2751f8. Its table at 0x3a80e0 selects radii of three for kinds
+8–9, four for 10–12 and five for 13–18. The default also uses five.
+The previous four-unit cap shortened the damage falloff and excluded
+targets in the outer unit. The shared simulation now uses the full
+range for actor selection, obstruction checks and actor and base damage.
+The burst log counts unobstructed contacts at distances from four up
+to five per pulse, before damage acceptance. Verify damage through
+cover and at each boundary on hardware. Lighting, chain reactions,
+simultaneous sounds and the cost of additional contacts remain unverified.
 
 ### Build 235 explosion projection and slow frames
 

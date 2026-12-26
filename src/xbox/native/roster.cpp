@@ -737,8 +737,9 @@ void Roster::report() const
         actions.bagLower,actions.stows,actions.redraws);
     if (switchLength>0 && unsigned(switchLength)<sizeof line) xboxLogWrite(line,unsigned(switchLength));
     const int burstsLength=std::snprintf(line,sizeof line,
-        "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u\n",
-        actions.bursts,actions.rebounds,actions.pulses,actions.affected,actions.obstructed);
+        "[TS:bursts] started=%u rebounds=%u pulses=%u affected=%u obstructed=%u outerContacts=%u\n",
+        actions.bursts,actions.rebounds,actions.pulses,actions.affected,actions.obstructed,
+        actions.outerContacts);
     if (burstsLength>0 && unsigned(burstsLength)<sizeof line) xboxLogWrite(line,unsigned(burstsLength));
     const int broad = std::snprintf(line,sizeof line,
         "[TS:contactIndex] queries=%u rosterSlots=%u spatialCandidates=%u\n",

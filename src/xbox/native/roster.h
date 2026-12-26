@@ -421,7 +421,7 @@ struct ActionStats {
     unsigned mechanismResets[2], leverReturns;
     unsigned candidates, samples, reused, parts, triangles, contacts, reactions;
     unsigned contactBlocks, contactPoints;
-    unsigned bursts, rebounds, pulses, affected, obstructed;
+    unsigned bursts, rebounds, pulses, affected, obstructed, outerContacts;
     unsigned reflectedLines=0,reflectedPulses=0,glassStops=0;
     unsigned flightPlacements, flightCrossings;
     unsigned throws, settled, faded, timedThrows, timedBursts;
