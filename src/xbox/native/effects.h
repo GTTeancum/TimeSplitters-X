@@ -130,7 +130,7 @@ public:
         unsigned spawned, peak, replaced, submitted, batches, lights, billboardWords;
         unsigned ventSites,ventChecks,ventContinuations,ventBursts,ventPuffs,ventViews;
         unsigned smokeEmitted, smokePeak, smokeReplaced, smokeSubmitted;
-        unsigned hiddenCloudViews, hiddenExplosionViews;
+        unsigned hiddenCloudViews, hiddenExplosionViews, explosionViews;
         unsigned smokeCandidates, smokeCulled, worldPackets, worldReplays, sparkCulled;
         unsigned uniqueSprites, sharedSpans, peakSpans, storage;
         unsigned movingSegments, streakQuads, pulseQuads, streakBatches, materialCalls;

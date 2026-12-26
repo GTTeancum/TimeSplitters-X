@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 234
+## Current player path audit through build 235
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,31 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 235 explosion projection and slow frames
+
+particleGfx dispatches particleExplosionGfx at 0x2a1c74. Its six
+inclusive comparisons at 0x29d684 through 0x29d6dc reject centers
+outside the clip volume. The Xbox explosion path previously allowed
+centers outside the left, right, top and bottom planes, even when
+the resulting quad covered most of a view. Shared preparation now
+rejects whole spans outside those planes. The NV2A program tests each
+remaining center per camera before expanding its corners.
+
+The original uses W for center position and signed clip Z for radius
+at 0x29d7a8. The native explosion now selects that divisor and keeps
+the original integer half-width for height. Explosion alpha remains
+independent of depth. The existing near-zero divisor guard remains.
+
+worstDisplay includes submitted smoke and explosion quads across views.
+The counts include shader-rejected samples and cannot measure pixel
+coverage or separate queued work. The three build 218 Story misses
+remain unexplained. No frame time recovery is claimed.
+
+Both Xbox builds compiled. The offline projection model covered 1,536
+center coordinates, including equalities and negative depth. Inspect
+close explosions, screen edges and split views at both sizes on hardware.
+The build 211 timing table remains historical evidence only.
 
 ### Build 234 save recovery and overwrite confirmation
 

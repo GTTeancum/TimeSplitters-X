@@ -423,7 +423,7 @@ bool Geometry::particlePass(Commands &out,float zoom,bool smoke)
 {
     if (!out.reserve(15)) return false;
     const Float4 rows[]={
-        {zoom,smoke ? 1.f : 1.e20f,smoke ? 100.f/32767 : 0,smoke ? 1.f : 0},
+        {zoom,1.f,smoke ? 100.f/32767 : 0,1.f},
         {1.e-20f,1.f/255,32767.f/32768,127},
         {-float(outputMode.height)*(smoke ? .5f : 1.f)/224.f,smoke ? 1.f : .5f,smoke ? 1.f : 2.f,2147483648.f}
     };

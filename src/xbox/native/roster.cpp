@@ -1623,7 +1623,12 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     extraOverlay = hud;
     overlayContext = context;
     auto drawEffects=[](Commands &out,const Camera *cameras,unsigned players,void *context) {
-        return static_cast<Roster *>(context)->effects.drawViews(out,cameras,players);
+        auto &fx=static_cast<Roster *>(context)->effects;
+        const auto smoke=fx.stats.smokeSubmitted,explosions=fx.stats.explosionViews;
+        if (!fx.drawViews(out,cameras,players)) return false;
+        if (out.owner) out.owner->recordParticles(fx.stats.smokeSubmitted-smoke,
+                                                 fx.stats.explosionViews-explosions);
+        return true;
     };
     return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this,drawEffects});
 }

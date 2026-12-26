@@ -414,11 +414,11 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
     const int length=std::snprintf(line,sizeof line,
         "[TS:worstDisplay] frame=%u tick=%u ticks=%u blanks=%u gapMs=%s "
         "simulationMs=%s prepareMs=%s drawMs=%s ringMs=%s targetMs=%s presentMs=%s "
-        "submitToReadyMs=%s readyToScanMs=%s\n",
+        "submitToReadyMs=%s readyToScanMs=%s smokeQuads=%u explosionQuads=%u\n",
         c.id,worstTick,c.ticks,worstGap,Decimal(s.worstMs()).text,
         Decimal(c.simulation*ms).text,Decimal(c.prepare*ms).text,Decimal(c.draw*ms).text,
         Decimal(c.ring*ms).text,Decimal(c.target*ms).text,Decimal(c.present*ms).text,
-        Decimal(worstTail*ms).text,Decimal(worstReady*ms).text);
+        Decimal(worstTail*ms).text,Decimal(worstReady*ms).text,c.smoke,c.explosions);
     if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
 }
 

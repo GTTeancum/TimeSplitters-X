@@ -15,7 +15,7 @@ Output main(Input v, uniform float4 k[93] : C0)
     float b=v.corner.z;
     float4 world=k[b], tint=k[b+1], shape=k[v.corner.w];
     float4 p=world.x*k[89]+world.y*k[90]+world.z*k[91]+k[92];
-    float4 mode=k[30];  // zoom, center clip multiplier, depth bias, smoke
+    float4 mode=k[30];  // zoom, center clip multiplier, depth bias, unity
     float4 units=k[31]; // minimum divisor, alpha scale, depth ratio, alpha cap
     float4 size=k[32];  // height scale, half-width factor, minimum width, width limit
     float edge=max(abs(p.x),abs(p.y));
@@ -23,8 +23,9 @@ Output main(Input v, uniform float4 k[93] : C0)
     float3 ndc=p.xyz*(visible/max(p.w,units.x));
     float depth=max(-k[34].y,ndc.z-mode.z);
 
-    // Impact smoke uses signed clip Z for its radius. All other sprites
-    // use W. Explosion height is based on integer half-width.
+    // Explosion, impact and manual sprites use signed clip Z for radius.
+    // Free trails use W and depth attenuation. Explosion height uses
+    // the integer half-width.
     float divisor=lerp(p.w,p.z,shape.w);
     float extent=shape.x*mode.x/max(abs(divisor),units.x)*shape.y;
     visible*=step(size.z,extent)*(k[34].y-step(size.w,extent));

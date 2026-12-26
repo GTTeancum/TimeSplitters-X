@@ -53,6 +53,7 @@ class Display {
     struct FrameCost {
         unsigned id,ticks;
         uint64_t simulation,prepare,draw,target,ring,present;
+        unsigned smoke=0,explosions=0;
     };
     FrameCost gameTags[8]{},worstCost{};
     unsigned worstTick=0,worstGap=0,worstTail=0,worstReady=0;
@@ -91,6 +92,13 @@ public:
     bool captureLast(const char *path, Audio *audio=nullptr);
     bool lastWasGameplay() const {
         return inMatch && lastSubmitted && gameTags[lastSubmitted&7].id==lastSubmitted;
+    }
+    void recordParticles(unsigned smoke,unsigned explosions) {
+        auto &tag=gameTags[nextFrame()&7];
+        if (inMatch && tag.id==nextFrame()) {
+            tag.smoke=smoke;
+            tag.explosions=explosions;
+        }
     }
     unsigned lastFrame() const { return lastSubmitted; }
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);

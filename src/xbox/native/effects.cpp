@@ -38,7 +38,7 @@ struct SmokeClip {
         for (unsigned i=0;i<4;++i)
             rows[i]=_mm_loadu_ps(&camera.view.projectionView.rows[i].x);
     }
-    bool intersects(Point low,Point high,bool depthOnly) const
+    bool intersects(Point low,Point high) const
     {
         const auto x0=_mm_mul_ps(rows[0],_mm_set1_ps(low.x));
         const auto x1=_mm_mul_ps(rows[0],_mm_set1_ps(high.x));
@@ -53,8 +53,9 @@ struct SmokeClip {
         const auto w=_mm_shuffle_ps(maximum,maximum,_MM_SHUFFLE(3,3,3,3));
         const auto outside=_mm_or_ps(_mm_cmpgt_ps(minimum,w),
                                      _mm_cmplt_ps(maximum,_mm_sub_ps(_mm_setzero_ps(),w)));
-        // Explosion quads can overlap a side plane with the center off screen.
-        return !(_mm_movemask_ps(outside)&(depthOnly ? 12 : 15));
+        // particleExplosionGfx rejects centers outside any of the six
+        // planes before computing the signed half-width, even for large quads.
+        return !_mm_movemask_ps(outside);
     }
 };
 
@@ -559,7 +560,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         unsigned mask=0;
         for (unsigned v=0;v<players;++v) {
             if (!(candidates&(1u<<v))) continue;
-            if (clip[v].intersects(low,high,trail==trailLimit)) mask|=1u<<v;
+            if (clip[v].intersects(low,high)) mask|=1u<<v;
             else if (trail==trailLimit) stats.sparkCulled+=count;
             else stats.smokeCulled+=count;
         }
@@ -1077,7 +1078,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto &s=*frame->live[span.first+j];
                 const auto p=s.center;
                 batch.put(j,p.x,p.y,p.z,1,0,s.color);
-                shapes[j]={s.radius,1,float(s.color>>24),0};
+                // Project the radius with clip Z, not the center's W.
+                shapes[j]={s.radius,1,float(s.color>>24),1};
             }
         }
         auto *start=out.cursor;
@@ -1087,6 +1089,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         ++stats.batches;
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
+        if (!smoke && !manual) stats.explosionViews+=count;
         if (manual && !hands) {
             if (style>=handGlow) stats.chargeViews+=count;
             else if (style==planet) stats.planetViews+=count;
