@@ -162,7 +162,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     counters = {};
     impacts = {};
     random.seed(seed);
-    auto stage=[](const char *name) {
+    auto stage=[this](const char *name) {
+        setRunPhase(name,display.nextFrame());
         char line[80];
         const int n=std::snprintf(line,sizeof line,"[TS:load] stage=%s\n",name);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
@@ -295,9 +296,6 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
         "[TS:assets] foregroundMask=%08x npcOnlyMask=%08x\n",
         unsigned(match.foregroundChoices()),unsigned(audible & ~match.foregroundChoices()));
     if (length>0 && unsigned(length)<sizeof selection) xboxLogWrite(selection,unsigned(length));
-    const unsigned tune = match.map().tune();
-    stage("music");
-    if (tune && sound.music>0 && !audio.music(tune,sound.music)) return false;
     stage("roster");
     gain = sound.effects;
     if (gain>0) for (unsigned i=0;i<scene.count;++i) {

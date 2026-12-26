@@ -3589,11 +3589,22 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         outputMode.width,outputMode.height,game.players,size,unsigned(memory.AvailablePages*4),
         unsigned(memory.TotalPhysicalPages*4),unsigned(memory.PoolPagesCommitted*4));
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (!demo) video.beginFlashCapture(measure);
+    // DirectSoundDoWork runs with the game loop. Starting the stream
+    // before roster loading and disk reports can exhaust the six packets
+    // before the first service call. Finish all loading I/O first.
+    const unsigned tune=session.game().map().tune();
+    if (tune && sound.music>0) {
+        logStage("starting match music");
+        if (!audio.music(tune,sound.music)) {
+            logStage("match music failed");
+            return false;
+        }
+    }
     logStage("gameplay");
 #ifdef TSX_HARNESS
     if (measure) video.beginTrace();
 #endif
-    if (!demo) video.beginFlashCapture(measure);
     MenuInput pauseInput[4]{};
     unsigned elapsed=0;
     while (roster.objectives().outcome==ObjectiveState::Playing || roster.finishingEffects()) {
@@ -3752,9 +3763,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-210-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-211-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-210-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-211-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

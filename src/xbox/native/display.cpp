@@ -4,6 +4,7 @@
 #include "../xbox_log.h"
 #include <cstdio>
 #include <cstring>
+#include <xmmintrin.h>
 #include <xboxkrnl/xboxkrnl.h>
 #include <hal/video.h>
 #include <pbkit/pbkit.h>
@@ -29,6 +30,7 @@ struct FlashSample {
 };
 FlashSample flash[2];
 unsigned flashCount,flashSeat,flashHands,flashRejected;
+unsigned flashCopyUs[2];
 int flashX,flashY;
 bool flashEnabled;
 
@@ -37,12 +39,24 @@ void retireFlash(bool drained=false)
     for (unsigned i=0;i<flashCount;++i) {
         auto &s=flash[i];
         if (!s.buffer || (!drained && s.buffer!=pb_back_buffer())) continue;
-        const auto *row=static_cast<const uint8_t *>(s.buffer)
-            +flashY*pb_back_buffer_pitch()+2*flashX;
+        // Scanout memory is write-combined. Read aligned vectors into
+        // cached storage before cropping an unaligned muzzle rectangle.
+        // Both supported pitches are multiples of 16, so rounding the
+        // right edge up to a vector boundary stays inside the same row.
+        const auto start=__builtin_ia32_rdtsc();
+        const unsigned pitch=pb_back_buffer_pitch(),skip=(2*flashX)&15;
+        const auto *row=static_cast<const uint8_t *>(s.buffer)+flashY*pitch+2*flashX-skip;
+        constexpr unsigned width=sizeof s.pixels[0];
+        static_assert(width%16==0);
+        alignas(16) __m128 cache[width/16+1];
+        const unsigned vectors=width/16+(skip!=0);
         for (auto &line:s.pixels) {
-            std::memcpy(line,row,sizeof line);
-            row+=pb_back_buffer_pitch();
+            const auto *source=reinterpret_cast<const volatile __m128 *>(row);
+            for (unsigned v=0;v<vectors;++v) cache[v]=source[v];
+            std::memcpy(line,reinterpret_cast<const uint8_t *>(cache)+skip,width);
+            row+=pitch;
         }
+        flashCopyUs[i]=unsigned((__builtin_ia32_rdtsc()-start)*3/2200);
         s.buffer=nullptr;
     }
 }
@@ -188,6 +202,7 @@ bool Display::needsGunSample(unsigned hand,bool pulse)
 void Display::beginFlashCapture(bool harness)
 {
     flashCount=flashRejected=0;
+    flashCopyUs[0]=flashCopyUs[1]=0;
     flashEnabled=harness;
     if (!harness) {
         if (auto *request=std::fopen("D:\\capture.flash","rb")) {
@@ -241,6 +256,7 @@ void Display::observeFlash(unsigned hands,unsigned tick,const GunSample &gun)
         if (hands&(3u<<(2*flashSeat))) return;
     }
     auto &s=flash[flashCount++];
+    flashCopyUs[flashCount-1]=0;
     s.gun=gun;
     s.buffer=submittedPixels;
     s.frame=lastSubmitted;
@@ -271,9 +287,9 @@ void Display::saveFlashCapture()
         const auto &g=s.gun;
         const int count=std::snprintf(line,sizeof line,
             "[TS:gunPose] frame=%u tick=%u seat=%u hand=%u choice=%u socket=%d,%d "
-            "kickMilli=%d pitchMilliDeg=%d slideMilli=%d rejected=%u\n",
+            "kickMilli=%d pitchMilliDeg=%d slideMilli=%d rejected=%u copyUs=%u\n",
             s.frame,s.tick,g.hand/2+1,g.hand%2,g.choice,g.x,g.y,
-            int(g.kick*1000),int(g.pitch*1000),int(g.slide*1000),flashRejected);
+            int(g.kick*1000),int(g.pitch*1000),int(g.slide*1000),flashRejected,flashCopyUs[i]);
         if (count>0 && unsigned(count)<sizeof line) writeRunLog(line,unsigned(count));
     }
     const int n=written ? std::snprintf(line,sizeof line,

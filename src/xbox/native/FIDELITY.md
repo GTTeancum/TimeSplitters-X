@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 210
+## Current player path audit through build 211
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3933,3 +3933,56 @@ Submit-to-ready took 409.926 ms and ready-to-scan 1.508 ms. This frame
 was already queued before the previous scan. The startup delay remains
 unresolved. No audio capture device was reported. Verify on hardware
 before drawing conclusions about console performance or transition latency.
+
+## Build 210 - Stock Xbox observations
+
+The manual 640 x 480 XBE reached the original loading artwork, title and
+controller prompt. No ordinary gamepad was confirmed. The external feed
+showed the blue title and the native captures showed the boot, player
+count and loading screens. After 5,401 idle ticks the demo opened level 14.
+Its 401 displayed frames averaged 59.940 FPS with a 16.702 ms worst gap.
+It ended at tick 401 of 3,612 with PlayersLost. Check that early end against
+the original recording. The network drop after launch did not indicate a
+startup crash. The dashboard exposed the journal after reboot.
+
+Separate 30-second Tomb runs with four players and six bots produced
+1,800 distinct frames each. At 640 x 480 the average was 59.940 FPS and
+the worst interval was 16.705 ms. At 1280 x 720 the average was 59.907 FPS
+and frame 113 missed one refresh (33.370 ms). That frame reused the
+diagnostic capture target from frame 110. Its 15.574 ms draw time included
+synchronous readback. Both capture pairs show the muzzle flash disappearing
+and barrel rising on the following frame. Both logs recorded one music
+starvation beginning at packet 1. These are scripted measurements.
+
+## Build 211 - Music startup and diagnostic readback
+
+Start the match stream after roster setup and synchronous reports, just
+before regular DirectSound servicing begins. Six 32 KiB stereo packets at
+44.1 kHz cover about 1.11 seconds. Previously the stream was already running
+during asset loading and reporting. Load stages also advance the stall
+observer, which previously reported video startup during roster loading.
+
+Copy aligned 16-byte vectors from the write-combined capture target to a
+cached row, preserving the exact pixel origin. The gun pose log now gives
+readback microseconds. Checked every valid crop origin at both widths,
+compiled both variants and verified the 110-file manual package.
+
+Stock 64 MiB Xbox, four Tomb players plus six bots, 30 seconds per size.
+Independently checked all 1,800 frame IDs, scan times, refresh counters and
+simulation ticks per run against the summaries in Timesplitters.log.
+
+| Scanout | FPS | Average ms | Worst ms | Missed refreshes | Over 33.333 ms |
+|---|---:|---:|---:|---:|---:|
+| 640 x 480 | 59.940 | 16.683 | 16.706 | 0 | 0 |
+| 1280 x 720 | 59.940 | 16.683 | 16.709 | 0 | 0 |
+
+Both runs logged zero music starvation and zero audio errors. Readbacks
+took 1.143 to 1.208 ms. Inspected both four-view final frames and both
+pairs of consecutive gun images. At 640 x 480 the flash cleared between
+frames 35 and 36 and the barrel rose. At 1280 x 720 it cleared between
+79 and 80 with the casing visible and slide displaced. These samples
+do not establish all weapon timings, audible output, controller behavior
+or sustained performance outside the measured sequence. The 640 x 480
+log alone does not establish progressive output. The installed manual
+build was read back byte for byte after removing the test executables
+and markers. It remains to be exercised with a standard controller.
