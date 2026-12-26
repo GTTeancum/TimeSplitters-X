@@ -86,7 +86,8 @@ bool Effects::open(const World &world,unsigned players,unsigned splitters)
     chargeLimit=std::min(splitters,effectLimit);
     if (chargeLimit) {
         charges.reset(new(std::nothrow) Charge[chargeLimit]);
-        if (!charges || !resolve(handAsset,handBinding) || !resolve(electricAsset,electricBinding)) return false;
+        if (!charges || !resolve(handAsset,handBinding) || !resolve(electricAsset,electricBinding) ||
+            !resolve(chargeStarAsset,chargeStarBinding)) return false;
         stats.storage+=chargeLimit*sizeof(Charge);
     }
     if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding) ||
@@ -257,6 +258,26 @@ void Effects::emitTrail(Point center,unsigned style,Random &random,unsigned &han
     stats.smokePeak=std::max(stats.smokePeak,puffCount);
 }
 
+void Effects::handParticle(unsigned &handle,Point center,bool radius,Random &random)
+{
+    auto *t=&trails[handle%trailLimit];
+    if (!handle || t->serial!=handle) {
+        t=&newTrail(radius ? handStar : handGlow);
+        handle=t->serial;
+    }
+    if (t->count>=trailCapacity) return;
+    auto velocity=[&]() { return float(random.next())*0x1p-32f-.5f; };
+    auto &p=t->samples[t->count++];
+    p.born=t->age;
+    p.driftX=velocity()*1.25f;
+    p.speedY=velocity()*.1f-3.5f/60;
+    p.driftZ=velocity()*1.25f;
+    random.next(); // Zero spin range still takes a draw.
+    p.center={center.x+p.driftX/60,center.y+.25f+p.speedY/60,center.z+p.driftZ/60};
+    ++puffCount;
+    ++stats.chargeEmitted;
+}
+
 void Effects::advanceSmoke(unsigned ticks)
 {
     // Short-lived stars can expire before older smoke. Compact only the
@@ -266,12 +287,24 @@ void Effects::advanceSmoke(unsigned ticks)
         const auto slot=order[i];
         auto &t=trails[slot];
         t.age+=ticks;
-        const unsigned lifetime=t.style>=planet ? arrivals[t.style-planet].life :
+        const unsigned lifetime=t.style>=handGlow ? t.samples[t.count-1].born+60 :
+                                t.style>=planet ? arrivals[t.style-planet].life :
                                 t.style==ember ? 42u : t.style==impact ? 120u : 330u;
         if (t.age<lifetime) {
             if (t.style==ember)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
-            if (t.style>=planet) {
+            if (t.style>=handGlow) {
+                for (unsigned j=0;j<t.count;++j) {
+                    auto &p=t.samples[j];
+                    if (t.age-p.born>=60) continue;
+                    for (unsigned k=0;k<ticks;++k) {
+                        p.speedY-=3.5f/60;
+                        p.center.x+=p.driftX/60;
+                        p.center.y+=p.speedY/60;
+                        p.center.z+=p.driftZ/60;
+                    }
+                }
+            } else if (t.style>=planet) {
                 // Apply the original incremental scale and yaw once per game update.
                 const auto &d=arrivals[t.style-planet];
                 const float dt=ticks/60.f;
@@ -449,8 +482,11 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         const auto &t=trails[slot];
-        if (t.style<planet || !t.age) continue;
-        for (unsigned first=0;first<t.count;first+=spanLength)
+        if (t.style<planet || (!t.age && t.style<handGlow)) continue;
+        unsigned first=0;
+        if (t.style>=handGlow)
+            while (first<t.count && t.age-t.samples[first].born>=60) ++first;
+        for (;first<t.count;first+=spanLength)
             select(slot,first,std::min(spanLength,t.count-first),
                    [&](unsigned j) { return t.samples[j].center; });
     }
@@ -804,7 +840,9 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const bool manual=!smoke && i<list.explosions;
         const unsigned style=span.trail<trailLimit ? trails[span.trail].style : 0;
         const bool hands=span.trail==trailLimit+1;
-        const auto binding=hands ? handBinding : manual ? (style>=stars ? starBinding : streakBindings[3]) :
+        const auto binding=hands ? handBinding :
+                           style==handStar ? chargeStarBinding : style==handGlow ? streakBindings[3] :
+                           manual ? (style>=stars ? starBinding : streakBindings[3]) :
                            smoke ? (style==ember ? starBinding : smokeBinding) : sparkBinding;
         const bool layout=!i || i==list.transparent || i==list.explosions;
         if (layout && !Geometry::particlePass(out,list.zoom,smoke || manual)) return false;
@@ -826,6 +864,16 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto p=hand.position;
                 batch.put(j,p.x,p.y,p.z,1,0,0x003f3f7f);
                 shapes[j]={hand.width,1,hand.opacity,1};
+            }
+        } else if (!replay && style>=handGlow) {
+            const auto &t=trails[span.trail];
+            const bool star=style==handStar;
+            for (unsigned j=0;j<count;++j) {
+                const auto &sample=t.samples[span.first+j];
+                const auto p=sample.center;
+                const float age=float(t.age-sample.born)/60;
+                batch.put(j,p.x,p.y,p.z,1,0,star ? 0x007f4f2f : 0x006f6f7f);
+                shapes[j]={star ? 20.f : 10.f,1+age,40*std::min(1.f,2*(1-age)),1};
             }
         } else if (!replay && manual) {
             const auto &t=trails[span.trail];
@@ -877,7 +925,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
         if (manual && !hands) {
-            if (style==planet) stats.planetViews+=count;
+            if (style>=handGlow) stats.chargeViews+=count;
+            else if (style==planet) stats.planetViews+=count;
             else if (style==sphere) stats.sphereViews+=count;
             else if (style==pickupStars) stats.returnViews+=count;
             else stats.ringViews+=count;

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 202
+## Current player path audit through build 203
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3721,3 +3721,20 @@ The separate type 20 particle streams remain missing. Confirm the ambient
 override, UV orientation, winding, clipping, animation timing, sound delay,
 camera masks and memory headroom on hardware. Exact visibility-dependent
 random consumption and delayed audio during pause remain unverified.
+
+## Build 203 - TimeSplitter hand particles
+
+The two long scream variants use different streams. The original calls
+at 0x2ad5d0 and 0x2ad838 request 20 star2 or 40 glow_004b particles
+per second per hand. Read the style records at 0x36a148 and 0x36a0e0
+for size, expansion, tint, velocity, gravity and fade. Emit on simulation
+ticks at the posed hands plus 0.25 vertical units. Share the existing
+bounded trail pool and additive sprite packets across all cameras.
+The splitterMotion log counts particles emitted and per-view submissions.
+
+The ordinary Xbox build compiled. Offline checks matched both original
+records and texture names in the XBE and installer archive. The schedule
+produces 40/20/10 glow or 20/10/5 star samples per hand for one, two
+or three to four views over 60 ticks. No launch. Verify the hand offsets,
+first and last emission ticks, brightness, random sequence and pool
+pressure during simultaneous attacks in play.

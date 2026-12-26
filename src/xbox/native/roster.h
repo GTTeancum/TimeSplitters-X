@@ -306,7 +306,7 @@ struct SplitterMotion {
                            Scream=553, ShortScream=554, Shoot=555, Stand=556, Lower=559,
                            TurnLeft=560, TurnRight=561 };
     Clip clip=Stand, pursuit=LowRun;
-    unsigned voiceDelay=0;
+    unsigned voiceDelay=0, handTicks=0, handStreams[2]{};
     bool closing=false, idleVoice=false, radius=false;
     constexpr bool turning() const { return clip==TurnLeft || clip==TurnRight; }
     static constexpr Clip idle(float draw) {

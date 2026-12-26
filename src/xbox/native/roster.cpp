@@ -136,7 +136,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     file.reset();
     heads={};
     MatchSetup plan = setup;
-    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+6+
+    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+7+
                                 sizeof(Effects::streakAssets)/sizeof(*Effects::streakAssets);
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
     std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
@@ -231,6 +231,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (plan.splitterAttacks) {
         art[plan.effectCount++]=Effects::handAsset;
         art[plan.effectCount++]=Effects::electricAsset;
+        art[plan.effectCount++]=Effects::chargeStarAsset;
         using S=SplitterMotion;
         for (auto id:{S::Run,S::LowRun,S::Bound,S::Walk,S::Rise,S::Scream,S::ShortScream,
                       S::Shoot,S::Stand,S::Lower,S::TurnLeft,S::TurnRight})
@@ -555,9 +556,10 @@ void Roster::report() const
     if (actions.lowRuns || actions.bounds || actions.rises || actions.splitterCasts || actions.idleVocals || actions.turns) {
         const int motion=std::snprintf(line,sizeof line,
             "[TS:splitterMotion] lowRuns=%u bounds=%u rises=%u screams=%u "
-            "idleVocals=%u turns=%u handFrames=%u radiusFrames=%u\n",
+            "idleVocals=%u turns=%u handFrames=%u radiusFrames=%u particles=%u particleViews=%u\n",
             actions.lowRuns,actions.bounds,actions.rises,actions.screams,
-            actions.idleVocals,actions.turns,actions.handFrames,actions.radiusFrames);
+            actions.idleVocals,actions.turns,actions.handFrames,actions.radiusFrames,
+            effects.stats.chargeEmitted,effects.stats.chargeViews);
         if (motion>0 && unsigned(motion)<sizeof line) xboxLogWrite(line,unsigned(motion));
     }
     const int reflectionLength=std::snprintf(line,sizeof line,
@@ -1099,8 +1101,10 @@ bool Roster::walkSplitter(unsigned slot,float turn)
         m.advance(targetLocked,complete,near,a.speed);
         m.idleVoice=false;
     }
-    if (m.clip==S::Scream && (before!=m.clip || complete))
+    if (m.clip==S::Scream && (before!=m.clip || complete)) {
         m.radius=(session.sequence().next()&1)!=0;
+        m.handTicks=m.handStreams[0]=m.handStreams[1]=0;
+    }
     if (before!=m.clip) {
         if (m.clip==S::Lower) m.pursuit=session.sequence().next()>0x80000000u ? S::Bound : S::LowRun;
         if (m.clip==S::LowRun) ++actions.lowRuns;
@@ -1243,6 +1247,24 @@ bool Roster::simulateTick()
         graph.trackLights({p.x,p.y+1,p.z},a.lighting.sources,time.elapsed);
     }
     if (time.elapsed && objective.outcome==ObjectiveState::Playing && !updateActions()) return false;
+    if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
+        for (unsigned i=local;i<count;++i) {
+            auto &a=actors[i];
+            auto &m=a.action.splitter;
+            if (!a.active || a.movementId!=SplitterMotion::Scream || m.clip!=SplitterMotion::Scream) continue;
+            const float t=a.pose.current.seconds;
+            if (t<1.5f || t>=2.5f || (!m.handTicks && t>=2.f)) continue;
+            if (!effects.emitHands(++m.handTicks,m.radius)) continue;
+            const auto *mesh=a.contactMesh;
+            if (!mesh || *mesh->rigCount()<=10) return false;
+            const auto *joints=contactPose(i);
+            if (!joints) return false;
+            for (unsigned side=0;side<2;++side) {
+                const auto &p=joints[mesh->rig()[side ? 10 : 6].output].world.rows[3];
+                effects.handParticle(m.handStreams[side],{p.x,p.y,p.z},m.radius,session.sequence());
+            }
+        }
+    }
     session.trackBodies();
     if (time.elapsed && objective.outcome==ObjectiveState::Playing) {
         if (!session.collect(collectors.get(),count)) return false;

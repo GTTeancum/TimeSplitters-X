@@ -23,8 +23,8 @@ private:
     std::unique_ptr<Group[]> groups;
     struct Puff {
         Point center;
-        float spin;
-        union { float previousAngle=0; uint32_t tint; };
+        union { float spin; float speedY; };
+        union { float previousAngle=0; unsigned born; uint32_t tint; };
         union { float driftX; float baseHeight; };
         float driftZ;
         void drift(unsigned ticks)
@@ -75,13 +75,13 @@ private:
     unsigned viewCount=0;
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
-    static constexpr unsigned ember=5, impact=6, planet=9, sphere=10, ring=11, stars=12, pickupStars=13;
+    static constexpr unsigned ember=5, impact=6, planet=9, sphere=10, ring=11, stars=12, pickupStars=13, handGlow=14, handStar=15;
     void arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random);
     Trail &newTrail(unsigned style);
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
-    MaterialKey streakBindings[4], gunBinding, handBinding, electricBinding;
+    MaterialKey streakBindings[4], gunBinding, handBinding, electricBinding, chargeStarBinding;
     unsigned handCount=0;
     // updateFuse emits twice per three ticks. Twelve groups span its
     // 18-tick lifetime, with one spare for a gun spark during a change.
@@ -129,6 +129,7 @@ public:
         unsigned linePackets, lineCopies, lineCulled, streakWords, personalShots, carriedShots;
         unsigned embers, impacts, impactSprites, impactViews;
         unsigned planetGroups,planetSprites,planetViews;
+        unsigned chargeEmitted,chargeViews;
         unsigned returnGroups,returnViews;
         unsigned ringGroups,sphereGroups,ringViews,sphereViews;
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
@@ -138,6 +139,12 @@ public:
     static constexpr const char *electricAsset="textures/misc/tselec.qpm";
     bool open(const World &world,unsigned players,unsigned splitters);
     void beginHands() { handCount=chargeCount=0; }
+    static constexpr const char *chargeStarAsset="textures/misc/star2.qpm";
+    bool emitHands(unsigned tick,bool radius) const {
+        const unsigned rate=(radius ? 20u : 40u)/period;
+        return tick<=60 && tick && tick*rate/60!=(tick-1)*rate/60;
+    }
+    void handParticle(unsigned &handle,Point center,bool radius,Random &random);
     void charge(const ActorPalette &actor,float seconds,Point feet,const Point *hands);
     void explode(Point center, unsigned style, Random &random);
     void gunSparks(unsigned slot,Point center,Point movement);
