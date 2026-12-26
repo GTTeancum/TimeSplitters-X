@@ -280,10 +280,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!level.selectItems(setup.selection,pickups.get(),maxItems,pickupCount,sequence)) return false;
     states.reset(new(std::nothrow) ItemState[pickupCount]);
     if (pickupCount && !states) return false;
-    acquired=tracking=aligned=returns=0;
+    acquired=tracking=aligned=returns=discharges=0;
     propCount = pickupCount;
     for (unsigned i=0;i<level.gunSites();++i)
-        if (level.gunSite(i).placement.model!=425) ++propCount;
+        if (level.gunSite(i).placement.model!=425) propCount+=2;
     for (unsigned i=0; i<level.propCount(); ++i) if (level.prop(i)) ++propCount;
     World::Limits limits = setup.dynamic;
     if (propCount>65535/Placement::roomLimit || limits.instances>65535-propCount ||
@@ -345,6 +345,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             if (p->kind==512 && (p->model==420 || p->model==423)) {
                 if (unsigned(p->extra)>=level.gunSites() || p!=&level.gunSite(p->extra).placement)
                     return false;
+                append(p->asset,p,nullptr);
                 append(p->asset,p,nullptr);
                 list[items[slot-1].model].separateParts=true;
             }
@@ -468,6 +469,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         // Gun meshes can change during play. Keep them out of the immutable
         // scenery command list and reuse the placement's resident room links.
         if (p && p->kind==512 && (p->model==420 || p->model==423)) {
+            if (i>=2 && props[i-2].source==p) {
+                obj.part=2;
+                obj.playerMask=0;
+                continue;
+            }
             if (i && props[i-1].source==p) {
                 obj.part=1;
                 poseTurret(i-1,turrets[p->extra]);
@@ -479,6 +485,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             const auto &m=props[i].pose.root.world.rows;
             const auto q=site.pivot;
             gun={};
+            for (unsigned n=1;n<=32;++n) {
+                const auto &entry=level.equipment(n);
+                if (entry.primary==int(site.weapon)) { gun.rule=&entry.actions[0]; break; }
+            }
+            if (!gun.rule || !gun.rule->pressTicks || obj.mesh->partCount!=3) return false;
             gun.pivot={p->position.x+m[0].x*q.x+m[2].x*q.z,p->position.y+q.y,
                        p->position.z+m[0].z*q.x+m[2].z*q.z};
             const float x=gun.pivot.x-site.target.x,z=gun.pivot.z-site.target.z;
@@ -540,8 +551,9 @@ void Match::poseTurret(unsigned prop,const Turret &gun)
     obj.bounds=rotatedBounds(obj.mesh->bounds(),head);
 }
 
-void Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence)
+unsigned Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence,TurretShot (&shots)[9])
 {
+    unsigned fired=0;
     for (unsigned i=baseCount;i<targetCount;++i) {
         if (targetBroken(i)) continue;
         const auto prop=bases[i].prop;
@@ -549,6 +561,10 @@ void Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence)
         const auto &site=level.gunSite(index);
         const auto *limits=site.parameters;
         auto &g=turrets[index];
+        auto &flash=items[prop+2].object;
+        flash.playerMask=0;
+        if (g.sinceShot<g.rule->pressTicks) ++g.sinceShot;
+        bool trigger=false;
         const auto p=g.pivot;
         auto visible=[&](unsigned j) {
             auto at=seats[j].feet;
@@ -592,7 +608,10 @@ void Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence)
             if (pitch<0) pitch+=360;
             if (std::abs(goal-g.yaw)<5.f) g.pitch=stepAngle(g.pitch,pitch,4);
             g.yaw=stepAngle(g.yaw,goal,4);
-            if (yaw==goal && g.age%100>=31 && g.yaw==goal && g.pitch==pitch) ++aligned;
+            if (yaw==goal && g.age%100>=31 && g.yaw==goal && g.pitch==pitch) {
+                ++aligned;
+                trigger=g.sinceShot>=g.rule->pressTicks;
+            }
             if (++g.age>=300) {
                 g.age=0;
                 if (!visible(g.target)) { g.target=~0u; g.returning=true; ++returns; }
@@ -600,8 +619,30 @@ void Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence)
         }
         poseTurret(prop,g);
         // The original rolls the flash socket each tick even when hidden.
-        sequence.next();
+        const float roll=float(sequence.next())*0x1p-32f*360.f*gunRadians;
+        if (!trigger) continue;
+        g.sinceShot=0;
+        ++discharges;
+        const auto &h=props[prop+1].pose.root.world.rows;
+        const auto q=site.muzzle[0];
+        const Point tip{h[3].x+h[0].x*q.x+h[1].x*q.y+h[2].x*q.z,
+                        h[3].y+h[0].y*q.x+h[1].y*q.y+h[2].y*q.z,
+                        h[3].z+h[0].z*q.x+h[1].z*q.y+h[2].z*q.z};
+        // Class 3 passes the head axis directly to gunFire.
+        shots[fired++]={tip,{h[2].x,h[2].y,h[2].z},g.rule,i,items[prop].rooms[0]};
+        auto &pose=props[prop+2].pose.root.world;
+        const float c=std::cos(roll),s=std::sin(roll);
+        auto &r=pose.rows;
+        r[0]={c*h[0].x+s*h[1].x,c*h[0].y+s*h[1].y,c*h[0].z+s*h[1].z,0};
+        r[1]={c*h[1].x-s*h[0].x,c*h[1].y-s*h[0].y,c*h[1].z-s*h[0].z,0};
+        r[2]=h[2];
+        r[3]={tip.x-r[0].x*q.x-r[1].x*q.y-r[2].x*q.z,
+              tip.y-r[0].y*q.x-r[1].y*q.y-r[2].y*q.z,
+              tip.z-r[0].z*q.x-r[1].z*q.y-r[2].z*q.z,1};
+        flash.bounds=rotatedBounds(flash.mesh->bounds(),pose);
+        flash.playerMask=15;
     }
+    return fired;
 }
 
 void Match::reportTurrets() const
@@ -609,8 +650,8 @@ void Match::reportTurrets() const
     if (targetCount==baseCount) return;
     char line[144];
     const int n=std::snprintf(line,sizeof line,
-        "[TS:turrets] activeSites=%u acquired=%u trackingTicks=%u alignedTicks=%u returns=%u\n",
-        targetCount-baseCount,acquired,tracking,aligned,returns);
+        "[TS:turrets] activeSites=%u acquired=%u trackingTicks=%u alignedTicks=%u returns=%u shots=%u\n",
+        targetCount-baseCount,acquired,tracking,aligned,returns,discharges);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
 }
 
@@ -650,6 +691,7 @@ void Match::damageDefense(unsigned i, float damage)
         if (targetBroken(i)) {
             auto &item=items[base.prop];
             items[base.prop+1].object.playerMask=0;
+            items[base.prop+2].object.playerMask=0;
             item.object.part=0;
             item.model=base.wreck;
             item.object.mesh=world.model(item.model);

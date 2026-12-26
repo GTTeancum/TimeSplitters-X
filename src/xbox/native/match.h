@@ -109,11 +109,12 @@ class Match {
     struct Turret {
         Point pivot;
         float pitch,yaw,homePitch,homeYaw,rate;
-        unsigned target,age;
+        unsigned target,age,sinceShot;
+        const ActionRule *rule;
         bool returning;
     };
     Turret turrets[9]{};
-    unsigned acquired=0,tracking=0,aligned=0,returns=0;
+    unsigned acquired=0,tracking=0,aligned=0,returns=0,discharges=0;
     void poseTurret(unsigned prop,const Turret &gun);
     struct Door {
         unsigned prop, held;
@@ -137,7 +138,13 @@ class Match {
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     bool advanceDoors(unsigned ticks);
-    void tickTurrets(const Collector *players,unsigned count,Random &sequence);
+    struct TurretShot {
+        Point origin,direction;
+        const ActionRule *rule;
+        unsigned mount;
+        uint16_t room;
+    };
+    unsigned tickTurrets(const Collector *players,unsigned count,Random &sequence,TurretShot (&shots)[9]);
     void reportTurrets() const;
     void advanceVehicles() { level.advanceVehicles(); }
     bool mansionEncounter(unsigned active);

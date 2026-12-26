@@ -371,7 +371,7 @@ struct Flight {
     Point origin, velocity;
     unsigned source, kind, age;
     float power;
-    unsigned rebounds=0, trailHandle=0;
+    unsigned rebounds=0, trailHandle=0, mount=~0u;
     float ricochet=0;
     uint16_t room=0;
     // One-based local hand. Consumed by the first advanceFlight in the
@@ -795,7 +795,7 @@ class Roster {
     unsigned hitGlass(Point from,Point to,float power,unsigned source,unsigned kind,bool crossing=false,bool *touched=nullptr);
     void crossGlass(unsigned slot,const SlidePath &path);
     struct ShotContact { float fraction=2; unsigned target=~0u,region=0; };
-    ShotContact shotContact(unsigned source,Point origin,Point delta);
+    ShotContact shotContact(unsigned source,Point origin,Point delta,unsigned mount=~0u);
     bool carriedMuzzle(unsigned slot,unsigned hand,Point &origin,Point &forward);
     bool manualTarget(unsigned slot,Point ray,Point &target);
     void discharge(unsigned slot,unsigned hand,Point direction,const Point *target);

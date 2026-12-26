@@ -324,7 +324,7 @@ float contact(Point p, Point d, Point feet, float height, float radius2)
 
 // Use the same posed triangles, active objectives and tie order for
 // sight acquisition and flight. Only flight is allowed to apply damage.
-Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d)
+Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d,unsigned mount)
 {
     float nearest = 2;
     unsigned target = ~0u;
@@ -349,7 +349,7 @@ Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d)
         if (t<nearest) { nearest=t; target=i; region=part; }
     }
     for (unsigned i=0; i<game.damageTargets(); ++i) {
-        if (game.targetBroken(i)) continue;
+        if (i==mount || game.targetBroken(i)) continue;
         const float t = game.defenseContact(i,origin,d);
         if (t<nearest) { nearest=t; target=count+i; }
     }
@@ -1810,7 +1810,7 @@ bool Roster::advanceFlight(Flight &f)
     auto &game=session.game();
     // A player's own shot can return after the initial 50 ms.
     const auto ignore=f.source<local && f.age>3 ? ~0u : f.source;
-    const auto hit=shotContact(ignore,f.origin,d);
+    const auto hit=shotContact(ignore,f.origin,d,f.rebounds ? ~0u : f.mount);
     const auto nearest=hit.fraction;
     const auto target=hit.target,region=hit.region;
     const Point end = add(f.origin,d,std::min(1.f,nearest));
@@ -1876,7 +1876,25 @@ bool Roster::updateActions()
     foreground.rising=risingHalf(Effects::wave(float((time.level+359)%360)*radians),foreground.wave);
     const float clock=time.level/20.f;
     foreground.shake={Effects::wave(clock*1.1f),Effects::wave(clock),Effects::wave(clock*1.2f)};
-    session.game().tickTurrets(collectors.get(),local,session.sequence());
+    Match::TurretShot shots[9];
+    auto &game=session.game();
+    const unsigned fired=game.tickTurrets(collectors.get(),local,session.sequence(),shots);
+    for (unsigned i=0;i<fired;++i) {
+        const auto &shot=shots[i];
+        const auto &rule=*shot.rule;
+        session.effectAt(rule.sound(rules),game.defensePosition(shot.mount));
+        if (flying==flightLimit) { ++actions.exhausted; continue; }
+        auto &f=flights[flying++];
+        f={shot.origin,shot.direction,~0u,rule.kind,0,rule.power};
+        f.mount=shot.mount;
+        f.ricochet=rule.ricochet;
+        if (ActionRule::movingModel(rule.kind)) {
+            const auto room=game.environment().roomAt(shot.origin,.1f,0xffff);
+            f.room=room ? uint16_t(room) : shot.room;
+            f.axis={0,1,0};
+            f.angle=std::atan2(shot.direction.x,shot.direction.z)/radians+180.f;
+        }
+    }
     tickCases();
     tickHeads();
     // Install every player's swing before any visibility or shot query

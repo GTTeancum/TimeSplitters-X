@@ -136,7 +136,7 @@ bool Roster::advanceBurstFlight(Flight &f,const SegmentHit *obstruction)
             }
         }
         for (unsigned i=0;i<game.damageTargets();++i) {
-            if (game.targetBroken(i)) continue;
+            if (i==f.mount || game.targetBroken(i)) continue;
             const float t=game.defenseContact(i,f.origin,d);
             if (t<=hit.fraction) {
                 hit.fraction=t;
