@@ -58,7 +58,7 @@ struct Menu {
     const char *heading=nullptr;
     uint32_t arrows[2]{};
     int selector=-1;
-    bool previous=false, next=false;
+    bool previous=false, next=false, cheatsOn=false;
     unsigned seats=0, available=0;
     struct ProfileList {
         const char *names[8]{};

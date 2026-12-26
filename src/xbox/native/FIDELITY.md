@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 225
+## Current player path audit through build 226
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,25 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 226 Story times and active cheats
+
+The build 224 Story capture shows the selected Easy time picking up the
+difficulty pulse. story_pageDraw at 0x23bdac and 0x23bdb8 uses a fixed
+0x407f7f80 face for every time, including an empty record. The mission
+title now uses the standard heading tint. Selection still pulses on the
+difficulty label. The alternate text palette remains unverified.
+
+pagebackgroundGfx at 0x23094c through 0x230a44 checks the mode's active
+cheats and centers string 407 at (529, 26). Show CHEATS ON independently
+of the X button hint in level setup, options, weapon and bot sets and
+the cheats list. Character selection bypasses this warning. The menuCheats
+record logs visible mask changes for comparison with the match rules.
+
+Both Xbox targets linked. Checked the original color, label and positioning
+instructions and verified 110 staged files. No hardware run. Check warning
+visibility when switching modes, cancelling or disabling the last cheat,
+and inspect the Story times at both output sizes.
 
 ### Build 225 menu audio during diagnostic captures
 

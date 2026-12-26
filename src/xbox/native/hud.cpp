@@ -368,11 +368,11 @@ struct Canvas {
                 {x+w,y+h,1,bottom,right,lower,1},{x,y+h,1,bottom,u,lower,1});
     }
     // textOutline on the 640 x 224 front-end canvas.
-    void menuOutline(const Hud::Label &line,int x,int y,unsigned red)
+    void menuOutline(const Hud::Label &line,int x,int y,unsigned rgba)
     {
         constexpr int offsets[][2]={{-2,0},{0,-1},{2,0},{0,1},{0,0}};
         for (const auto &d:offsets) {
-            const uint32_t tint=menuColor(d[0] || d[1] ? 0x5080u : ((red<<24)|0x00787880u));
+            const uint32_t tint=menuColor(d[0] || d[1] ? 0x5080u : rgba);
             for (unsigned i=0;i<line.count;++i) {
                 const auto *v=line.vertices+4*i;
                 rect(x+d[0]+v[0].x,y+d[1]+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
@@ -380,7 +380,7 @@ struct Canvas {
             }
         }
     }
-    enum Ink : unsigned { Normal=0, Disabled=1, Heading=64 };
+    enum Ink : unsigned { Normal=0, Disabled=1, Heading=0x40787880u, Record=0x407f7f80u };
     void text(unsigned index,const char *s,int x,int y,int align,unsigned ink=Normal)
     {
         Hud::Line<64> line;
@@ -416,7 +416,7 @@ struct Canvas {
     void label(Hud::Label &line,int x,int y,int align=1,bool shared=true,unsigned ink=Normal)
     {
         x-=(line.width-1)*align/2;
-        if (!materials && ink>=Heading) {
+        if (!materials && ink>Disabled) {
             menuOutline(line,x,y,ink);
             return;
         }
@@ -619,7 +619,7 @@ static bool paintLoading(Canvas &b)
         height=std::max(height,int(line.vertices[4*i+2].y));
     const int x=(640-(line.width-1))/2,y=(224-height)/2;
     b.rect(0,0,640,224,menuColor(0x2850u),menuColor(0x2850u));
-    b.menuOutline(line,x,y,64);
+    b.menuOutline(line,x,y,Canvas::Heading);
     b.flush();
     return b.ok;
 }
@@ -836,7 +836,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     const unsigned pulse=64+std::min(phase,128u-phase);
     auto itemInk=[&](bool selected,bool enabled=true) -> unsigned {
         if (!enabled) return Canvas::Disabled;
-        return selected ? pulse : Canvas::Normal;
+        return selected ? ((pulse<<24)|0x00787880u) : Canvas::Normal;
     };
     auto selectors=[&](float y) {
         for (unsigned i=0;i<2;++i) {
@@ -1162,14 +1162,16 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         // story_pageDraw uses the mission selector and a separate
         // right-aligned record for each of the three difficulty boxes.
         selectors(100);
-        b.text(0,m.labels[1],320,100,1);
+        b.text(0,m.labels[1],320,100,1,Canvas::Heading);
         constexpr const char *names[]={"EASY","NORMAL","HARD"};
         for (unsigned d=0;d<3;++d) {
             const int y=115+11*d;
             if (m.row==2+d) highlight(320,y,320,11);
             const auto ink=itemInk(m.row==2+d,m.difficulties&(1u<<d));
             b.text(1,names[d],320,y,1,ink);
-            b.text(1,m.labels[2+d],540,y,2,ink);
+            // story_pageDraw uses the same ink for all three times,
+            // including the empty record on a locked difficulty.
+            b.text(1,m.labels[2+d],540,y,2,Canvas::Record);
         }
         b.text(1,"Y Back",112,174,1);
         if (m.difficulties&(1u<<(m.row-2))) b.text(1,"A Select",256,174,1);
@@ -1291,6 +1293,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (m.selector>=0) selectors(top+18*m.selector);
         for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*18+1,1,itemInk(i==m.row));
     }
+    // pagebackgroundGfx places the mode warning independently of
+    // the button hints at the bottom of the page.
+    if (m.cheatsOn) b.text(1,"CHEATS ON",640-111,26,1,Canvas::Heading);
     b.flush();
     return b.ok && (!m.loadingLevel || paintLoading(b));
 }

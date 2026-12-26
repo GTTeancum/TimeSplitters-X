@@ -1814,7 +1814,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     bool updateFailed=false, updateArmed=false;
     const char *lastHeading=nullptr;
     bool reconnecting=false;
-    unsigned lastMissing=0;
+    unsigned lastMissing=0, lastCheatMask=0;
     unsigned choice=0;
     if (!title && game.mode>6) menu.row=1;
     const char *error=nullptr;
@@ -2424,7 +2424,21 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         }
         if (page==Setup && game.mode!=8 && !reconnectPanel &&
             (game.availableCheats()&Arcade::supported) && menu.rows<(menu.layout==Menu::Arcade ? 9u : 10u) && menu.rows) {
-            std::snprintf(label[menu.rows++],48,"X Cheats Menu%s",game.activeCheats() ? "    ON" : "");
+            std::snprintf(label[menu.rows++],48,"X Cheats Menu");
+        }
+        // The character pages bypass the warning in pagebackgroundGfx.
+        // Use the rendered page and the same mode mask as match setup.
+        const bool showCheats=drawnPage==Setup || drawnPage==Cheats || drawnPage==Options ||
+                              drawnPage==Bots || drawnPage==Weapons;
+        const unsigned cheatMask=showCheats && !reconnectPanel && !menu.loadingLevel && game.enabled
+                                 ? game.activeCheats() : 0;
+        menu.cheatsOn=cheatMask!=0;
+        if (cheatMask!=lastCheatMask) {
+            lastCheatMask=cheatMask;
+            char line[96];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:menuCheats] page=%u mode=%u active=%x\n",unsigned(drawnPage),game.mode,cheatMask);
+            if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
         }
         const unsigned missing=reconnectPanel && !connected ?
             (drawnPage==Update ? 1u<<updateSeat : ((1u<<game.players)-1)&~present) : 0;
@@ -3822,9 +3836,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-225-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-226-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-225-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-226-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
