@@ -312,7 +312,6 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     captureMenuButtons();
     time = {};
     debt = remaining = 0;
-    measuringPause = false;
     display.beginMatch();
     active = resume = true;
     lastBlank = pb_vbl_count();
@@ -458,16 +457,16 @@ void Session::resultSound(unsigned cue,unsigned elapsed)
     if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
 }
 
-void Session::closeSegment()
+void Session::reportSession()
 {
     char line[384];
     const auto a = audio.service();
     const int n = std::snprintf(line,sizeof line,
-        "[TS:session] level=%u mode=%u players=%u segment=%s levelTicks=%u "
+        "[TS:session] level=%u mode=%u players=%u segment=session levelTicks=%u "
         "updates=%u over2ticks=%u longest=%u items=%u taken=%u "
         "returned=%u carried=%u delivered=%u secured=%u missedCues=%u activeVoices=%u "
         "starved=%u audioErrors=%u samplesBytes=%u worldBytes=%u levelBytes=%u\n",
-        match.map().number(),match.map().mode(),match.local().count,measuringPause?"paused":"game",
+        match.map().number(),match.map().mode(),match.local().count,
         time.level,counters.updates,counters.lateUpdates,counters.longestUpdate,
         match.itemCount(),counters.taken,counters.returned,
         counters.carried,counters.delivered,counters.secured,counters.missedCues,a.active,a.starved,
@@ -620,7 +619,7 @@ void Session::end()
         pads.silence();
         logStage("session reports");
         match.reportDoors();
-        closeSegment();
+        reportSession();
         display.endMatch(match.map().number(),match.map().mode(),match.local().count,
                          recording ? "demo" : measurementRead ? "benchmark" : "player");
         logStage("stopping music");
@@ -638,10 +637,8 @@ FrameTime Session::begin(bool playing,unsigned waiting)
 {
     startOwner=4;
     if (!active || pending) return {};
-    if (measuringPause!=paused) {
-        closeSegment();
-        measuringPause = paused;
-    }
+    // Pause transitions must not drain the GPU and synchronously flush a
+    // full report. Display tracks contiguous active runs by submitted ID.
     const uint32_t blank = resume ? pb_vbl_count() : pb_ts_wait_after(lastBlank);
     const uint32_t elapsed = resume ? 1u : blank-lastBlank;
     lastBlank = blank;

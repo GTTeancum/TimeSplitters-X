@@ -92,12 +92,12 @@ class Session {
     uint32_t frameStartTick = 0;
     uint64_t frameStartCycles = 0;
     bool active = false, paused = false, resume = false, pending = false;
-    bool measuringPause = false, playingFrame = false;
+    bool playingFrame = false;
     float gain = 1;
     ItemNotify listener = nullptr;
     void *recipient = nullptr;
     static void event(const ItemEvent &item, void *context);
-    void closeSegment();
+    void reportSession();
     FrameTime step();
 public:
     Session(Display &video, Audio &mixer,Controllers &input) : display(video), audio(mixer), pads(input) {}

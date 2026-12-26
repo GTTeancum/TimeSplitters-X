@@ -49,7 +49,12 @@ class Display {
     uint64_t lastCycles = 0;
     ScanStats scans{},gameplay{};
     // At most two prior frames are queued. Match tags by full frame ID.
-    uint32_t gameTags[8]{};
+    struct FrameCost {
+        unsigned id,ticks;
+        uint64_t simulation,prepare,draw,target,ring,present;
+    };
+    FrameCost gameTags[8]{},worstCost{};
+    unsigned worstTick=0,worstGap=0,worstTail=0,worstReady=0;
     unsigned gameplayRuns=0,gameplaySubmitted=0;
     bool inMatch=false,previousPlaying=false;
 
@@ -82,7 +87,7 @@ public:
     void saveFlashCapture();
     bool captureLast(const char *path);
     bool lastWasGameplay() const {
-        return inMatch && lastSubmitted && gameTags[lastSubmitted&7]==lastSubmitted;
+        return inMatch && lastSubmitted && gameTags[lastSubmitted&7].id==lastSubmitted;
     }
     unsigned lastFrame() const { return lastSubmitted; }
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);

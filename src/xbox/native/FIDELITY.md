@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 209
+## Current player path audit through build 210
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3908,3 +3908,28 @@ and zero seconds for seats 2 and 4. This confirms the prior save and
 decline choices survived a new boot on that disk. No match was launched.
 Physical saves, input, audio, display timing and exact pulse phase remain
 unverified. The manual package contains no fixture input.
+
+## Build 210 - Pause transitions and displayed gameplay timing
+
+Session::begin previously drained the renderer and wrote the entire session
+report on both pause and resume. Each journal write requests a disk flush.
+Retain live pause events and issue the full report once at session teardown.
+The generic display report now includes panels and results. Use matchDisplay
+for active gameplay. It counts consecutive tagged frames within each run.
+The debugger and Timesplitters.log receive the same match summary and the
+costs for the frame ending the worst interval. Ring wait overlaps drawing.
+Submit-to-ready measures time through the completion interrupt, including
+any earlier work still queued. It cannot isolate GPU execution time.
+
+Verified 110 manual package files. A separate XEMU input fixture ran four
+players and six bots in Tomb at 1280 x 720. Inspected nine captures from
+sign-on, ready, both pauses, confirmation, scores, save and level selection.
+The two pause entries at ticks 210 and 320 each advanced zero ticks. No
+images were read during active play. All 308 submitted gameplay frames
+displayed across two runs, yielding 306 intervals at 57.703 FPS, 17.330 ms
+average, three over 33.333 ms. Worst was 124.290 ms at frame 525, tick 3.
+Simulation took 5.152 ms, preparation 2.019 ms and drawing 3.532 ms.
+Submit-to-ready took 409.926 ms and ready-to-scan 1.508 ms. This frame
+was already queued before the previous scan. The startup delay remains
+unresolved. No audio capture device was reported. Verify on hardware
+before drawing conclusions about console performance or transition latency.

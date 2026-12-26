@@ -118,6 +118,7 @@ void Display::collect()
     while (scanIndex!=end) {
         const volatile TsScanSample &s = ts60_scan_samples[scanIndex%TS_SCAN_COUNT];
         const uint32_t frame = s.game, blank = s.vblank;
+        const uint32_t tick=s.scriptRead,tail=s.submitToReady,ready=s.readyToScan;
         const uint64_t now = s.cyclesLo | (uint64_t(s.cyclesHi)<<32);
         __asm__ volatile("" ::: "memory");
         const unsigned distance = ts60_scan_next-scanIndex;
@@ -132,8 +133,7 @@ void Display::collect()
             continue;
         }
         if (tracing && sampleCount<1800)
-            samples[sampleCount++]={frame,s.scriptRead,blank,uint32_t(now),uint32_t(now>>32),
-                                    s.submitToReady,s.readyToScan};
+            samples[sampleCount++]={frame,tick,blank,uint32_t(now),uint32_t(now>>32),tail,ready};
         ++scanIndex;
         if (!frame) {
             ++scans.untagged;
@@ -144,7 +144,7 @@ void Display::collect()
         }
         if (queued) --queued;
         if (frame==previous) { ++scans.repeated; continue; }
-        const bool playing=inMatch && gameTags[frame&7]==frame;
+        const bool playing=inMatch && gameTags[frame&7].id==frame;
         if (playing) {
             ++gameplay.distinct;
             if (!previousPlaying) ++gameplayRuns;
@@ -154,7 +154,16 @@ void Display::collect()
             const unsigned blanks = blank-lastBlank;
             const uint64_t dt = now-lastCycles;
             interval(scans,previous,frame,blanks,dt);
-            if (playing && previousPlaying) interval(gameplay,previous,frame,blanks,dt);
+            if (playing && previousPlaying) {
+                if (dt>gameplay.worstCycles) {
+                    worstCost=gameTags[frame&7];
+                    worstTick=tick;
+                    worstGap=blanks;
+                    worstTail=tail;
+                    worstReady=ready;
+                }
+                interval(gameplay,previous,frame,blanks,dt);
+            }
         }
         previousPlaying=playing;
         previous = frame;
@@ -315,7 +324,8 @@ void Display::beginMatch()
     gameplay={};
     gameplaySubmitted=gameplayRuns=0;
     previousPlaying=false;
-    for (auto &tag:gameTags) tag=0;
+    for (auto &tag:gameTags) tag={};
+    worstCost={};
     inMatch=true;
 }
 
@@ -337,14 +347,33 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
         gameplaySubmitted,s.distinct,gameplayRuns,s.intervals,Decimal(s.fps()).text,
         Decimal(s.averageMs()).text,Decimal(s.worstMs()).text,s.worstFrame,s.missedRefresh,
         s.over33ms,s.overTwoRefreshes,s.skipped,s.lost,s.untagged);
-    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    // Attach costs to the frame actually displayed after the longest gap.
+    // Ring waits are inside draw. Submit-to-ready overlaps CPU work and
+    // can also include older queued work. These times are not additive.
+    if (!worstCost.id) return;
+    const auto &c=worstCost;
+    constexpr double ms=1000.0/cpuHz;
+    const int length=std::snprintf(line,sizeof line,
+        "[TS:worstDisplay] frame=%u tick=%u ticks=%u blanks=%u gapMs=%s "
+        "simulationMs=%s prepareMs=%s drawMs=%s ringMs=%s targetMs=%s presentMs=%s "
+        "submitToReadyMs=%s readyToScanMs=%s\n",
+        c.id,worstTick,c.ticks,worstGap,Decimal(s.worstMs()).text,
+        Decimal(c.simulation*ms).text,Decimal(c.prepare*ms).text,Decimal(c.draw*ms).text,
+        Decimal(c.ring*ms).text,Decimal(c.target*ms).text,Decimal(c.present*ms).text,
+        Decimal(worstTail*ms).text,Decimal(worstReady*ms).text);
+    if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
 }
 
 void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles,bool playing)
 {
     if (inMatch) {
         const auto frame=nextFrame();
-        gameTags[frame&7]=playing && ticks ? frame : 0;
+        // Snapshot cumulative submission counters before view preparation.
+        auto &cost=gameTags[frame&7];
+        cost.id=playing && ticks ? frame : 0;
+        if (cost.id) cost={frame,ticks,elapsedCycles,submits.prepareCycles,submits.drawCycles,
+                          submits.ownershipCycles,submits.rewindCycles,submits.presentCycles};
     }
     if (!ticks || ticks>5) return;
     auto &bucket=simulation[ticks-1];
@@ -748,7 +777,15 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     }
     submits.presentCycles += cycles()-before;
     ++queued;
-    if (inMatch && gameTags[gameFrame&7]==gameFrame) ++gameplaySubmitted;
+    auto &cost=gameTags[gameFrame&7];
+    if (inMatch && cost.id==gameFrame) {
+        cost.prepare=submits.prepareCycles-cost.prepare;
+        cost.draw=submits.drawCycles-cost.draw;
+        cost.target=submits.ownershipCycles-cost.target;
+        cost.ring=submits.rewindCycles-cost.ring;
+        cost.present=submits.presentCycles-cost.present;
+        ++gameplaySubmitted;
+    }
     ++submits.frames;
     lastSubmitted = gameFrame;
     collect();
