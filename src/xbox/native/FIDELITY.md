@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 199
+## Current player path audit through build 200
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3641,3 +3641,29 @@ Align the intermediate image to 4096 bytes. The manual XBE rebuilt and
 passed offline checks. All seven packaged program sections matched the
 linked bytes and the three dashboard assets matched their stored digests.
 No launch or timing measurement.
+
+## Build 200 - TimeSplitter attack animation and innate weapon
+
+chrNew assigns class 2 to characters 69 through 72 in Story or with
+flag 0x400. chrRespawn at 0x288218 branches to 0x2883fc and assigns
+weapon record 26. chrClearGuns leaves it intact. None of the ordinary
+inventory choices maps to that record. Of 112 converted Story wave rows
+for this class, 80 specify no inventory choice. Those enemies could not
+shoot. The other 32 used an ordinary weapon in the native firing path.
+
+Use the dedicated kind 6 pulse, normal cue 173 or Gun Sounds cue 236
+and preload the impact effects for this class. enemyGunUpdate exits for
+class 2. setTimeSplitterAnimation selects shoot_b0 (555) at double speed
+with a quarter-second blend and calls gunChrFire on every update strictly
+between 1.25 and 1.325 clip seconds. Sample the posed right hand for the
+origin and keep the class-specific unit velocity and jitter. The npcFire
+log counts started casts and release requests separately from emitted shots.
+
+The manual XBE compiled. Offline checks compared the firing window,
+weapon parameters, sample bank and wave records. The 18-bone clip lasts
+2.4 seconds and adds 23,360 bytes to affected matches. The conservative
+combined set of 426 clips occupies 4,565,088 aligned bytes within 6 MiB.
+No hardware launch. Target acquisition and rearming still use native AI
+decisions. Compare movement, casts, hand effects, sound, hits, interruption
+and pursuit against the original in play. The other special attack and
+locomotion clips remain outside this change.

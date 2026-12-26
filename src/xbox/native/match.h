@@ -57,7 +57,7 @@ struct MatchSetup {
     unsigned timeLimitTicks = 0;
     unsigned scoreLimit = 0;
     uint32_t playerStarts = 0, npcStarts = 0;
-    bool guardGrenades=false;
+    bool guardGrenades=false, splitterAttacks=false;
     const Challenge *scenario = nullptr;
     const MapMaker *map = nullptr;
 };

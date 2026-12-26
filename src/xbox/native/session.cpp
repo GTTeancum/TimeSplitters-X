@@ -172,7 +172,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=5+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
+    constexpr unsigned extraCues=6+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -211,7 +211,8 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound, uint32_t
     if (tnt) { cues[total++]=186; cues[total++]=178; }
     if (launcher) cues[total++]=215;
     if (breakAction) cues[total++]=197;
-    bool lineShots=false,pulses=false;
+    if (setup.splitterAttacks) cues[total++]=splitterPulse.sound(setup.rules);
+    bool lineShots=false,pulses=setup.splitterAttacks;
     bool burst=match.defenseCount()!=0 || setup.guardGrenades, rebound=setup.guardGrenades;
     bool thrown=false, attached=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))

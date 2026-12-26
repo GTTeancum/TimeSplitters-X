@@ -51,6 +51,10 @@ constexpr bool undeadClass(unsigned id)
     return (id>=40 && id<=44) || id==60 || id==61 || id==64;
 }
 constexpr bool splitterClass(unsigned id) { return id>=69 && id<=72; }
+constexpr bool splitterAttackClass(unsigned id,unsigned mode,unsigned flags)
+{
+    return splitterClass(id) && (mode==7 || (flags&0x400));
+}
 constexpr bool storyAppearance(unsigned id)
 {
     return undeadClass(id) || splitterClass(id);
@@ -304,7 +308,7 @@ struct ActionState {
     bool armed() const { return selected || leftChoice; }
     bool needsCycle=false;
     unsigned selected = 0, target = ~0u, sightTicks = 0;
-    bool reacted=false;
+    bool reacted=false, splitterCasting=false;
     unsigned age[2]{}, hand = 0;
     HandRecoil recoil[2]{};
     MuzzlePulse muzzle{};
@@ -351,7 +355,7 @@ struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
-    unsigned poseWait, leftAttempts, pairedAttempts;
+    unsigned poseWait, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
@@ -437,12 +441,17 @@ struct Character {
     enum class Cover { Idle, Down, Ready, Firing, Crate, Throw, Pursue };
     Cover cover=Cover::Idle;
     bool guarding() const { return cover!=Cover::Idle && cover!=Cover::Pursue; }
-    bool scriptedPose() const { return cover==Cover::Crate || cover==Cover::Throw; }
+    static constexpr unsigned splitterShot=555;
+    bool scriptedPose() const { return action.splitterCasting || cover==Cover::Crate || cover==Cover::Throw; }
     unsigned coverShots=0, postClip=0;
     bool grenadeReleased=false;
     float coverDelay=0, postYaw=0;
     Point postFeet{};
     Participant settings;
+    bool splitter(const Rules &rules) const {
+        return splitterAttackClass(rules.mode==7 ? settings.post.character : settings.character,
+                                   rules.mode,rules.flags);
+    }
     MotionPose pose{};
     const Mesh *contactMesh=nullptr;
     float contactWidth=0;

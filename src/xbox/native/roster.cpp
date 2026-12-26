@@ -168,6 +168,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     bool sets[2]{};
     auto registerModel=[&](unsigned character,auto &a,unsigned original,bool npc=true) {
         if (character>=80) return false;
+        if (npc && splitterAttackClass(original,setup.rules.mode,setup.rules.flags)) plan.splitterAttacks=true;
         const auto &def = table[character];
         if (!def.name[0] || def.name[47] || def.female>1 || !(def.scale>0)) return false;
         sets[def.female] = true;
@@ -219,6 +220,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     uint16_t ids[432];
     unsigned n = 0;
     ids[n++] = 471;
+    if (plan.splitterAttacks) ids[n++]=Character::splitterShot;
     for (unsigned set=0; set<2; ++set) {
         if (!sets[set]) continue;
         ids[n++]=set ? 503 : 465;
@@ -531,9 +533,9 @@ void Roster::report() const
         botSkillTotal,actions.hiddenVolleys,actions.hiddenContacts,actions.hiddenAccepted,actions.hiddenStorySkips);
     if (hiddenLength>0 && unsigned(hiddenLength)<sizeof line) xboxLogWrite(line,unsigned(hiddenLength));
     const int volleyLength=std::snprintf(line,sizeof line,
-        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u\n",
+        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u splitterCasts=%u splitterReleases=%u\n",
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots,
-        actions.poseWait,actions.leftAttempts,actions.pairedAttempts);
+        actions.poseWait,actions.leftAttempts,actions.pairedAttempts,actions.splitterCasts,actions.splitterReleases);
     if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
     const int reflectionLength=std::snprintf(line,sizeof line,
         "[TS:ricochet] lines=%u pulses=%u glassDisabled=%u\n",
@@ -758,8 +760,7 @@ bool Roster::specialMovement(const Character &a) const
     const unsigned id=rules.mode==7 ? a.settings.post.character : a.settings.character;
     const bool undead=undeadClass(id) && (rules.mode==7 || (rules.flags&0x100) ||
                         (rules.mode==6 && stand.header.level==8));
-    const bool splitter=splitterClass(id) && (rules.mode==7 || (rules.flags&0x400));
-    return undead || splitter || id>=79;
+    return undead || a.splitter(rules) || id>=79;
 }
 
 unsigned Roster::locomotion(unsigned slot,unsigned clip)
@@ -820,7 +821,8 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
 {
     MotionPose &pose = a.pose;
     const bool scripted=a.scriptedPose();
-    const MotionClip *desired = bank.get(scripted ? a.postClip : clip+a.clipOffset);
+    const unsigned oneShot=a.action.splitterCasting ? Character::splitterShot : a.postClip;
+    const MotionClip *desired = bank.get(scripted ? oneShot : clip+a.clipOffset);
     if (desired!=(pose.incoming.clip ? pose.incoming.clip : pose.current.clip)) {
         if (pose.blend>=0.5f) {
             pose.current = pose.incoming;
@@ -834,7 +836,7 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         const float duration=pose.current.clip->duration();
         const float phase=sameStride && duration>0 ? pose.current.seconds/duration : 0;
         pose.incoming = {desired,phase*desired->duration(),a.scale};
-        a.movementBlend=a.cover==Character::Cover::Throw ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
+        a.movementBlend=(a.action.splitterCasting || a.cover==Character::Cover::Throw) ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
         pose.blend = 0;
     }
     const float dt = float(time.elapsed)/60;
@@ -848,7 +850,10 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         // Movement ID zero marks a one-shot post pose, including the
         // outgoing layer while we blend back into regular movement.
         const bool loop=(&layer==&pose.current ? a.movementId : a.incomingId)!=0;
-        if (!loop && a.cover==Character::Cover::Throw && layer.clip==desired) rate=1.6f;
+        if (!loop && layer.clip==desired) {
+            if (a.action.splitterCasting) rate=2.f;
+            else if (a.cover==Character::Cover::Throw) rate=1.6f;
+        }
         return layer.travel(dt,rate,loop);
     };
     Float4 result = advance(pose.current);
@@ -963,8 +968,11 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
                         run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
     const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
+    // Finish the one-shot even if the target disappeared during windup.
+    if (a.action.splitterCasting && a.pose.current.clip==bank.get(Character::splitterShot) &&
+        a.pose.current.seconds>=a.pose.current.clip->duration()) a.action.splitterCasting=false;
     if (a.scriptedPose()) {
-        // The post anchors the root. The pose drives the arms and muzzle.
+        // The pose drives the arms and muzzle while the root stays planted.
         animate(a,3,0,turn);
         return true;
     }
@@ -1203,7 +1211,8 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         objects[i]={instance,a.model,&a.room,1,&a.lighting};
         auto &body=objects[i].object;
         const auto &inv=equipment(i);
-        const unsigned visible=i<local ? (a.action.selected ? a.action.selected : a.action.leftChoice) : inv.selected;
+        const unsigned visible=i<local ? (a.action.selected ? a.action.selected : a.action.leftChoice) :
+                               a.splitter(rules) ? 0 : inv.selected;
         if (i<local && a.active && (visible || a.pose.strike.clip)) {
             // A first-person model needs lighting even if no other player
             // sees the body. World preparation inherits this palette.

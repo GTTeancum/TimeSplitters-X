@@ -445,8 +445,7 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
     auto &shooter=actors[slot];
     const auto &settings=shooter.settings;
     const bool story=rules.mode==7;
-    const bool splitter=!view && (story || (rules.flags&0x400)) &&
-                        splitterClass(story ? settings.post.character : settings.character);
+    const bool splitter=!view && shooter.splitter(rules);
     const unsigned n=volleyCount(view!=nullptr,splitter,rule.kind);
     shooter.stats.fired+=n;
     if (!view) ++actions.npcVolleys;
@@ -981,6 +980,15 @@ static_assert(reactionSeconds(true,0,1,0)==.5f && reactionSeconds(true,0,1,1)==1
 
 // enemyGunUpdate owns character fire timing. Player magazine transfers,
 // trigger repeats and empty-weapon auto-selection belong to gunPlayerFire.
+// setTimeSplitterAnimation tests the authored clip time on every tick.
+// The open interval can contain multiple releases at double playback speed.
+constexpr bool splitterRelease(float seconds)
+{
+    return seconds>1.25f && seconds<1.325f;
+}
+static_assert(!splitterRelease(1.25f) && splitterRelease(1.27f) &&
+              splitterRelease(1.3f) && !splitterRelease(1.325f));
+
 void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
 {
     auto &game=session.game();
@@ -988,7 +996,8 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     auto &state=a.action;
     if (!a.settings.autonomous) return;
     const auto &goal = a.goal;
-    const auto &rule=gear.actions[0];
+    const bool splitter=a.splitter(rules);
+    const auto &rule=splitter ? splitterPulse : gear.actions[0];
     bool hidden=false;
     Point p{},dir{};
     unsigned target = ~0u;
@@ -1001,7 +1010,7 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         if (hidden) {
             aim=feet;
             aim.y+=1.4f;
-        } else if (aimLow(gear.primary,a.feet,feet)) {
+        } else if (!splitter && aimLow(gear.primary,a.feet,feet)) {
             aim=feet;
             aim.y+=.4f;
             ++actions.lowTargets;
@@ -1017,7 +1026,10 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     p.y += 1.5f;
     const auto delta = minus(aim,p);
     const float square = length2(delta);
-    if (square<=0 || square>rule.speed*rule.speed*14400.f) { state.target=~0u; return; }
+    // Class 2 supplies a unit velocity directly to gunFire. Match emit's
+    // travel over the projectile lifetime instead of using inventory speed.
+    const float speed=splitter ? 1.f : rule.speed;
+    if (square<=0 || square>speed*speed*14400.f) { state.target=~0u; return; }
     dir = add({},delta,1.f/std::sqrt(square));
     const float yaw = a.yaw*radians;
     if (dir.x*std::sin(yaw)+dir.z*std::cos(yaw)<=0 ||
@@ -1040,6 +1052,28 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         const float delay=reactionSeconds(rules.mode==7,rules.difficulty,a.settings.skill,unit(session.sequence()));
         if (state.sightTicks/60.f<=delay) return;
         state.reacted=true;
+    }
+    // Class 2 exits enemyGunUpdate before the ordinary hand timers.
+    if (splitter) {
+        const auto *clip=bank.get(Character::splitterShot);
+        if (!state.splitterCasting) {
+            if (!clip || a.pose.current.clip==clip || a.scriptedPose()) return;
+            state.splitterCasting=true;
+            ++actions.splitterCasts;
+            return;
+        }
+        if (a.pose.current.clip!=clip || !splitterRelease(a.pose.current.seconds)) return;
+        // gunChrFire uses the right hand itself, without a weapon offset.
+        const auto *joints=contactPose(slot);
+        if (!joints || *a.contactMesh->rigCount()<=10) return;
+        const auto &hand=joints[a.contactMesh->rig()[10].output].world.rows[3];
+        const Point origin{hand.x,hand.y,hand.z};
+        const Point ray=minus(aim,origin);
+        const float range=length2(ray);
+        if (!(range>0)) return;
+        ++actions.splitterReleases;
+        emit(slot,0,origin,add({},ray,1.f/std::sqrt(range)),rule,false,false);
+        return;
     }
     const bool bothHidden=hidden && !a.palette.visibleViews;
     unsigned mask=1;
@@ -1082,10 +1116,8 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
             const float distance2=length2(ray);
             if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
             const auto shot=add({},ray,1.f/std::sqrt(distance2));
-            const bool splitter=(rules.mode==7 || (rules.flags&0x400)) &&
-                splitterClass(rules.mode==7 ? a.settings.post.character : a.settings.character);
             const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
-            if (!splitter && !barrelAligned(axis,shot,dx)) {
+            if (!barrelAligned(axis,shot,dx)) {
                 ++actions.alignmentWait;
                 return;
             }
@@ -1316,6 +1348,10 @@ void Roster::act(unsigned slot)
     const unsigned leftBefore=state.age[1];
     for (auto &age : state.age) age = std::min(65535u,age+time.elapsed);
     if (!allowed) return;
+    if (!player && a.splitter(rules)) {
+        enemyFire(slot,gear,1);
+        return;
+    }
     if (gear.primary<0) {
         if (player && !state.armed() && a.pose.strike.clip) swipePlayer(slot);
         return;

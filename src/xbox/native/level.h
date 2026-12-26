@@ -115,6 +115,13 @@ struct ActionRule {
     }
     bool supported() const { return (kind>=2 && kind<=7) || movingModel(kind); }
 };
+// chrRespawn assigns weapon record 26 directly. It has no inventory
+// choice and no carried model. Its attack emits from the animated hand.
+inline constexpr ActionRule splitterPulse{
+    .kind=6, .pressTicks=8, .repeatTicks=8, .cost=1,
+    .power=.5f, .speed=.1f, .scatter=.01f, .ricochet=.25f,
+    .cue=173, .alternateCue=236
+};
 struct CartridgeRule {
     Point origin,velocity,spread;
     uint16_t model[2]; // 0 for no case, otherwise one-based catalog slot.
