@@ -310,7 +310,8 @@ def check_install(stage):
     if textures.get(b"textures/misc/mm_edge.qpm") != (24, 24, 32, 32):
         raise ValueError("Invalid sign-on window border")
     for cursor, w, h in ((4, 16, 16), (6, 16, 16), (7, 16, 16),
-                         (18, 16, 8), (19, 32, 32), (20, 32, 32), (37, 16, 16)):
+                         (18, 16, 8), (19, 32, 32), (20, 32, 32),
+                         (23, 16, 16), (24, 16, 16), (37, 16, 16)):
         if textures.get(f"textures/misc/mm_cursor{cursor}.qpm".encode()) != (w, h, w, h):
             raise ValueError(f"Invalid bot editor cursor {cursor}")
     for asset in ("font07", "font09", "logoglow", "logoback", "logo10", "logotop1",
@@ -920,7 +921,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-248-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-249-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

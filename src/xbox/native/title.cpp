@@ -1085,7 +1085,7 @@ struct CharacterSelection {
             return select ? A : 0;
         }
     } slides[4];
-    unsigned teamChoices=0,botTeams=0;
+    unsigned teamChoices=0,botTeams=0,lastLineup=~0u;
     // selectableTeam allows any legal team until the last undecided
     // player. That player must leave an opponent in the match.
     constexpr unsigned choicesFor(unsigned player,unsigned players) const {
@@ -1226,6 +1226,30 @@ struct CharacterSelection {
             }
         }
         menu.seats=game.players;
+        auto &lineup=menu.lineup;
+        lineup={};
+        if (game.mode<=5) {
+            lineup.escort=game.mode==4;
+            if (game.options[game.mode].teams) lineup.mask=game.teamMask(true)|game.teamMask(false);
+            for (unsigned i=0;i<game.players;++i) {
+                const auto &s=seat[i];
+                if (s.stage==Team || s.stage==Ready)
+                    lineup.add(game.cast[available[s.index]].id,lineup.escort ? 1 : s.team);
+            }
+            const auto &bots=game.story.bots();
+            for (unsigned j=0;j<10;++j) if (game.activeBot(bots,j))
+                lineup.add(game.botId(bots,j),bots.slots[j].team);
+            {
+                const unsigned state=lineup.count|(lineup.mask<<8)|(readyMask<<16);
+                if (state!=lastLineup) {
+                    lastLineup=state;
+                    char report[96];
+                    const int n=std::snprintf(report,sizeof report,
+                        "[TS:lineup] mode=%u entries=%u teams=%x ready=%x\n",game.mode,lineup.count,lineup.mask,readyMask);
+                    if (n>0 && unsigned(n)<sizeof report) xboxLogWrite(report,n);
+                }
+            }
+        }
         for (unsigned i=0;i<game.players;++i) {
             auto &p=menu.panels[i];
             const auto &s=seat[i];
@@ -1742,6 +1766,11 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     for (unsigned i=0;i<2;++i) {
         auto &id=menu.arrows[i];
         id=art.find(i ? "textures/misc/mm_cursor22.qpm" : "textures/misc/mm_cursor21.qpm");
+        if (id==Textures::None || !art.select(id)) return false;
+    }
+    for (unsigned i=0;i<2;++i) {
+        auto &id=menu.rosterIcons[i];
+        id=art.find(i ? "textures/misc/mm_cursor24.qpm" : "textures/misc/mm_cursor23.qpm");
         if (id==Textures::None || !art.select(id)) return false;
     }
     // guiPreload IDs for skill, state, warning, scrolling and moving a bot.
@@ -3868,9 +3897,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-248-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-249-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-248-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-249-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

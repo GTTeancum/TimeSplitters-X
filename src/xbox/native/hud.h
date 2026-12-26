@@ -19,6 +19,15 @@ struct Menu {
     const MapMaker *maker=nullptr;
     Previews *previews=nullptr;
     unsigned character[4]{};
+    uint32_t rosterIcons[2]{};
+    struct Lineup {
+        struct Entry { uint8_t id,team; } entries[14];
+        unsigned count,mask;
+        bool escort;
+        void add(unsigned id,unsigned team) {
+            if (id<80 && team<=4 && count<14) entries[count++]={uint8_t(id),uint8_t(mask ? team : 0)};
+        }
+    } lineup{};
     bool ready[4]{};
     float flash[4]{},slide[4]{};
     const Credits *credits=nullptr;

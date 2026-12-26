@@ -10,6 +10,7 @@ class Previews {
         uint16_t clips[3]{}, voice=0, loops=0;
         float scale=1;
     } models[80]{};
+    uint8_t silhouette[80]{};
     struct Seat {
         unsigned id=80, started=0;
         bool ready=false;
@@ -26,6 +27,7 @@ class Previews {
 public:
     ~Previews();
     bool load(const unsigned *ids,unsigned count);
+    unsigned rosterIcon(unsigned id) const { return silhouette[id]; }
     unsigned voice(unsigned id) const { return id<80 ? models[id].voice : 0; }
     bool draw(Commands &out,const Menu &menu);
 };

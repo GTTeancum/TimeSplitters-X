@@ -1112,6 +1112,42 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             for (int j=0;j<6;++j) if (p.lines[j][0])
                 b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8,1,itemInk(p.highlight==j));
         }
+        // characterselect_pageDrawAfter restores the full canvas before
+        // drawLittleGuys. A single strip serves all seats, players first.
+        if (m.arcadePreview && (m.lineup.count || m.lineup.mask)) {
+            const auto &line=m.lineup;
+            int counts[5]{},groups=0,largest=0;
+            for (unsigned i=0;i<line.count;++i) ++counts[line.entries[i].team];
+            for (unsigned team=1;team<=4;++team) if (line.mask&(1u<<team)) {
+                ++groups;
+                if (counts[team]>counts[largest]) largest=team;
+            }
+            const int width=608/std::max(1,groups);
+            const int extra=std::max(0,counts[largest]*16+8-width);
+            int left=16;
+            for (unsigned team=0;team<=4;++team) {
+                if (line.mask ? !(line.mask&(1u<<team)) : team!=0) continue;
+                const int size=width+(team==unsigned(largest) ? extra : -extra/std::max(1,groups-1));
+                const int right=std::min(624,left+size);
+                const unsigned color=team ? menuColor(teamInk[team-1]) : menuColor(0x50505080);
+                b.rect(left,215,right-left,9,color&0xffffff,color);
+                int x=left+4;
+                if (line.escort) {
+                    b.text(2,team==1 ? "DEFENDERS" : "ATTACKERS",x,216,0,Canvas::Heading);
+                    x=std::min(x+608/5,right-4-counts[team]*16);
+                }
+                for (unsigned i=0;i<line.count;++i) {
+                    const auto &e=line.entries[i];
+                    if (e.team!=team) continue;
+                    const auto id=m.rosterIcons[m.previews->rosterIcon(e.id)];
+                    const unsigned face=menuColor(0x80808080),shadow=menuColor(0x40);
+                    b.rect(x+3,215,16,8,shadow,shadow,id,0,0,15.f/16,15.f/16);
+                    b.rect(x,214,16,8,face,face,id,0,0,15.f/16,15.f/16);
+                    x+=16;
+                }
+                left=right;
+            }
+        }
     } else if (m.seats) {
         for (unsigned i=0;i<m.seats;++i) {
             const auto &p=m.panels[i];

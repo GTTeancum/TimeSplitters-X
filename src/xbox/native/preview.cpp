@@ -130,6 +130,14 @@ bool Previews::load(const unsigned *ids,unsigned count)
     if (!roster || !archive.open() || std::fread(magic,4,1,roster.get())!=1 ||
         std::memcmp(magic,"XRC1",4) || std::fread(&total,4,1,roster.get())!=1 || total!=80)
         return false;
+    // Bot-only characters also need their roster icon, without loading
+    // their models or clips. Read the small directory in one pass.
+    std::unique_ptr<Definition[]> definitions(new(std::nothrow) Definition[80]);
+    if (!definitions || std::fread(definitions.get(),sizeof(Definition),80,roster.get())!=80) return false;
+    for (unsigned i=0;i<80;++i) {
+        if (definitions[i].female>1) return false;
+        silhouette[i]=uint8_t(definitions[i].female);
+    }
     MeshLocation location{};
     if (!archive.find("ob/props/frontend_stage.raw",0,location) || location.size>8192) return false;
     stage=static_cast<Mesh *>(MmAllocateContiguousMemoryEx(8192,0,0x03ffafffu,4096,PAGE_READWRITE));
@@ -151,11 +159,10 @@ bool Previews::load(const unsigned *ids,unsigned count)
         const unsigned id=ids[i];
         if (id>=80) return false;
         auto &m=models[id];
-        Definition d{};
+        const auto &d=definitions[id];
         MeshLocation loc{};
-        if (m.mesh || !m.clips[0] || std::fseek(roster.get(),8+id*sizeof d,SEEK_SET) ||
-            std::fread(&d,sizeof d,1,roster.get())!=1 || !d.name[0] || d.name[47] ||
-            d.female>1 || !(d.scale>0 && d.scale<=3) || !archive.find(d.name,0,loc) ||
+        if (m.mesh || !m.clips[0] || !d.name[0] || d.name[47] ||
+            !(d.scale>0 && d.scale<=3) || !archive.find(d.name,0,loc) ||
             loc.size>(6u<<20)-bytes) return false;
         const unsigned allocation=(loc.size+4095)&~4095u;
         bytes+=allocation;
