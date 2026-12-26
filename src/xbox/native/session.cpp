@@ -458,6 +458,10 @@ void Session::reportSession()
 {
     char line[384];
     const auto a = audio.service();
+    const int len=std::snprintf(line,sizeof line,
+        "[TS:musicBoundary] lastFramePackets=%u lastFrameDry=%u retiredPackets=%u retiredDry=%u\n",
+        counters.audio.completions,counters.audio.starved,a.completions,a.starved);
+    if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,unsigned(len));
     const int n = std::snprintf(line,sizeof line,
         "[TS:session] level=%u mode=%u players=%u segment=session levelTicks=%u "
         "updates=%u over2ticks=%u longest=%u items=%u taken=%u "
@@ -615,14 +619,13 @@ void Session::end()
 {
     if (active) {
         pads.silence();
+        retireMusic();
         logStage("session reports");
         match.reportDoors();
         match.reportTurrets();
         reportSession();
         display.endMatch(match.map().number(),match.map().mode(),match.local().count,
                          recording ? "demo" : measurementRead ? "benchmark" : "player");
-        logStage("stopping music");
-        audio.stopMusic();
         logStage("releasing samples");
         audio.preload(nullptr,0,0);
         audio.pause(false);

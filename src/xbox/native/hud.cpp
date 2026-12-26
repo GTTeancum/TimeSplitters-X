@@ -1741,7 +1741,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
     if (gameplay->visiblePanels&(1u<<slot)) {
         const auto &panel=gameplay->pause[slot];
         const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;
-        if (panel.pauseView!=Menu::Panel::Other) {
+        if (panel.pauseView!=Menu::Panel::Other || panel.tabHeading) {
             // main_pageGfx and drawPause use the vertical center and
             // bottom independently. Do not use the six-row editor grid.
             const auto win=GameWindow::player(slot,gameplay->players);
@@ -1761,7 +1761,8 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
                 caption(1,"Awaiting other players",win.bottom-30,0x64646480,0x40);
             } else {
                 const int top=win.top+(split ? 8 : 26);
-                const char *heading=view==Menu::Panel::Paused ? "PAUSE" :
+                const char *heading=panel.tabHeading ? panel.lines[0] :
+                                    view==Menu::Panel::Paused ? "PAUSE" :
                                     view==Menu::Panel::SetupTab ? "SETUP" : "END GAME";
                 caption(split ? 1 : 0,heading,top,0x007f0080,0x00180080);
                 const auto tint=menuColor(gameplay->interfaceTicks&32 ? 0x007f0080 : 0x007f0040);
@@ -1793,7 +1794,8 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
                     item(1,"Confirm",x+offset,row);
                 }
             }
-        } else if (panel.challengeResult) {
+        }
+        if (panel.challengeResult) {
             // Challenge is single-player. Give the full title and score the
             // same width as the briefing instead of a split-screen panel.
             for (unsigned i=0;i<6;++i) if (panel.lines[i][0])
@@ -1801,7 +1803,7 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
         } else if (panel.briefing) {
             const auto win=GameWindow::player(slot,gameplay->players);
             const int width=std::min(544,win.right-win.left-24);
-            b.panelText(1,panel.lines[0],x,y,width-16);
+            if (panel.lines[1][0]) b.panelText(1,panel.lines[1],x,y,width-16);
             const char *cursor=panel.briefing;
             for (unsigned row=0;row<5 && *cursor;++row) {
                 char line[64]{};
@@ -1811,8 +1813,8 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
                 if (n) b.panelText<64>(1,line,x,y+16+12*row,width-16);
             }
             b.panelText(1,panel.lines[5],x,y+82,width-16);
-        } else {
-            for (int i=0;i<6;++i) if (panel.lines[i][0]) {
+        } else if (panel.pauseView==Menu::Panel::Other) {
+            for (int i=panel.tabHeading ? 1 : 0;i<6;++i) if (panel.lines[i][0]) {
                 const auto ink=panel.highlight==i ? Canvas::Heading : Canvas::Normal;
                 if (panel.promptRows&(1u<<i))
                     b.prompt(gameplay->buttons,1,panel.lines[i],x,y+i*16,280,ink);

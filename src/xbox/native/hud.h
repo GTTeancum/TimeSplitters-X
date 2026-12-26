@@ -88,7 +88,7 @@ struct Menu {
         char lines[6][40];
         int highlight, key;
         enum PauseView : uint8_t { Other, Paused, Waiting, SetupTab, EndTab, ConfirmEnd } pauseView=Other;
-        bool lower=false,challengeResult=false;
+        bool lower=false,challengeResult=false,tabHeading=false;
         unsigned team=0, promptRows=0;
         const char *briefing=nullptr;
     } panels[4];

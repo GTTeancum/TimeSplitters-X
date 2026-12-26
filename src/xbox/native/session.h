@@ -140,6 +140,8 @@ public:
         const unsigned mode=!recording && p.motors && !paused ? p.vibration : 0;
         pads.feedback(p.port,mode&2 ? hit : 0,mode&1 ? fire : 0);
     }
+    // Roster diagnostics can occupy the disk longer than the music queue.
+    void retireMusic() { if (active) audio.stopMusic(); }
     void end();
     FrameTime begin(bool playing,unsigned waiting);
     unsigned pauseStarter() const { return startOwner; }

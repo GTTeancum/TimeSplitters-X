@@ -48,6 +48,7 @@ unsigned stride(float forward, float right, bool crouching)
 void Roster::end()
 {
     if (!count) return;
+    session.retireMusic();
     report();
     session.end();
     effects=Effects{};

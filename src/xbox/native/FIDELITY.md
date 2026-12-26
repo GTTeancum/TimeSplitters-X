@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258 and 259 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259 and 260 exercised the menu path with process-local input.
 
-## Current player path audit through build 259
+## Current player path audit through build 260
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 259
+### Verification coverage through build 260
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -35,8 +35,59 @@ controller samples inside the game and kept save data isolated.
 | Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
-| Pause and progression | Pause, waiting views, setup, Cancel, resume and preference bank reload | Results, awards, mission progression, unlocks and save recovery |
+| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals and return to setup | Awards, mission progression, unlocks, declined updates and save recovery |
 | Rendering and sound | Tomb gameplay captures, displayed intervals, audio event and stream counters | Audible output, external video, other maps and modes, sustained performance |
+
+### Build 260 results, pause headings and music lifetime
+
+The original topmenuGfx (0x20dd58) selects ten strings through the
+halfword table at 0x32a220. IDs 1034 through 1043 were checked against
+the supplied game. The two opponent labels replace # with the player
+number. Pause and results now share the green heading and cursor images
+on these pages. Paging remains available without a fraction in the
+heading. Story, Challenge, Last Stand and Awards still need capture
+checks. The table body, pagination and footer prompts need comparisons
+with original play.
+
+Build 259 reported its first music starvation at completion 195 of 195
+on the 720p test. Capture 2929 was still clean. The last submitted frame
+was 2959. Between exiting the test and retiring music, synchronous roster
+and session reports ran for about two seconds. Six stereo 32 KiB packets
+at 44.1 kHz cover only 1.115 seconds. Retire the stream at teardown
+before either report, preserving music across pause and results when
+the mode calls for it. The musicBoundary record compares the final frame
+with the retired stream. This cannot establish the exact cause of the
+earlier event or the sound at the speakers.
+
+The private test now confirms End Game after tick 1800, visits results
+tabs on independent seats, readies each player, accepts the four isolated
+updates and waits for the level selector. At 720p the captured tabs
+showed Statistics, P2 Losses, P3 Kills and Scores. Save Sign On showed
+the first profile and A Yes / Y No. Select Level returned to Tomb with
+Deathmatch selected. The final and retired stream counts both read 212
+with zero starvation.
+
+At 480p all four initial score panels highlighted their own teams.
+Player one entered the waiting view while the others continued browsing.
+The same four tabs, save prompt and return to Tomb were visible. Music
+returned 213 packets by the last frame and remained at 213 after retirement
+with zero starvation. Neither run measured audible output.
+
+Each run advanced the ready mask through 1, 3, 7 and 15. Four individual
+acceptances produced generations 6 through 9. Both archived banks per run
+passed their checksums. Generation 8 held three approved Arcade results
+and no fourth result. Generation 9 retained the first three and contained
+one game of 1,800 ticks for each of the four profiles. Reloading those
+results, declining saves and recovery after interruption remain open.
+
+| Tomb team Deathmatch, four players and six bots | FPS | Mean ms | Worst ms | Above 33.333 ms |
+|---|---:|---:|---:|---:|
+| 480p | 59.940 | 16.683 | 16.708 | 0 |
+| 720p | 59.940 | 16.683 | 16.710 | 0 |
+
+Each run displayed 1,800 distinct gameplay frames and 1,799 intervals.
+The figures exclude menu and pause captures. Both warm reboots returned
+to XShell and XBDM. The ordinary XBE was read back without launching it.
 
 ### Build 259 display interrupts and score panel
 
