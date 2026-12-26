@@ -341,8 +341,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (objective.escort==~0u || !map.escortCount()) { session.end(); return false; }
     }
     if (!session.reserveRoster(capacity)) { session.end(); return false; }
+    rules = setup.rules;
     int occupied[BodyPool::capacity];
     for (unsigned i=0; i<size; ++i) {
+        setSpawnSpeeds(i);
         auto &a = actors[i];
         const Mesh *mesh = world.model(a.model);
         if (!mesh || !*mesh->rigCount() || !*mesh->shapeCount() || mesh->jointCount>32)
@@ -378,7 +380,6 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     }
     session.trackBodies();
     count = size;
-    rules = setup.rules;
     rankRound();
     botSkillTotal=0;
     for (unsigned i=local;i<count;++i) {
@@ -389,6 +390,41 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     roundEndTick=0;
     report();
     return true;
+}
+
+// chrRespawn assigns independent run and walk limits once per life.
+// The turn limit is degrees per tick. Player movement uses its own controls.
+namespace {
+struct SpawnSpeeds { float run, walk, turn; };
+constexpr SpawnSpeeds spawnSpeeds(unsigned kind,float run,float walk)
+{
+    if (kind==1) return {2+run,1+.75f*walk,3.5f};
+    if (kind==2) return {8,3,6.5f};
+    if (kind==3) return {8,4,10};
+    return {8-2*run,4-walk,8};
+}
+static_assert(spawnSpeeds(0,.75f,.25f).run==6.5f && spawnSpeeds(0,.75f,.25f).walk==3.75f &&
+              spawnSpeeds(1,.25f,.5f).run==2.25f && spawnSpeeds(1,.25f,.5f).walk==1.375f &&
+              spawnSpeeds(1,0,0).turn==3.5f && spawnSpeeds(2,1,1).walk==3 &&
+              spawnSpeeds(2,0,0).turn==6.5f && spawnSpeeds(3,1,1).turn==10);
+}
+
+void Roster::setSpawnSpeeds(unsigned slot)
+{
+    auto &p=actors[slot].settings;
+    const unsigned id=rules.mode==7 && slot>=local ? p.post.character : p.character;
+    const unsigned kind=id>=79 ? 3 : splitterAttackClass(id,rules.mode,rules.flags) ? 2 :
+        slot>=local && undeadAttackClass(id,rules.mode,rules.flags,stand.header.level) ? 1 : 0;
+    float run=0,walk=0;
+    if (kind<2) {
+        auto &random=session.sequence();
+        run=float(random.next())*0x1p-32f;
+        walk=float(random.next())*0x1p-32f;
+    }
+    const auto limits=spawnSpeeds(kind,run,walk);
+    p.runSpeed=limits.run;
+    p.walkSpeed=limits.walk;
+    p.turnSpeed=limits.turn;
 }
 
 void Roster::rollBotSkill(unsigned slot)
@@ -420,9 +456,9 @@ void Roster::report() const
     }
     char line[320];
     const int n = std::snprintf(line,sizeof line,
-        "[TS:roster] levelTicks=%u participants=%u local=%u motionBytes=%u "
+        "[TS:roster] levelTicks=%u participants=%u local=%u randomDraws=%u motionBytes=%u "
         "unreachable=%u contacts=%u stationaryTicks=%u choices=%u reroutes=%u\n",time.level,count,local,
-        bank.residentBytes(),blocked,contacts,stopped,choices,failures);
+        session.sequence().draws(),bank.residentBytes(),blocked,contacts,stopped,choices,failures);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     const auto &scenery=session.game().environment();
     const int assistBytes=std::snprintf(line,sizeof line,
@@ -1018,7 +1054,7 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
     const float limit = a.settings.turnSpeed*ticks;
     a.yaw += std::clamp(turn,-limit,limit);
     const float speed = slot==objective.escort ? 1.4f :
-                        run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
+                        run ? a.settings.runSpeed : a.settings.walkSpeed;
     const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
     if (a.splitter(rules)) return walkSplitter(slot,turn);

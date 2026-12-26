@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 217
+## Current player path audit through build 218
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4174,3 +4174,29 @@ audio errors recorded. Audible output, pad controls, reset, manual
 menu-to-match flow, 720p and multiplayer remain unverified on this build.
 Removed the diagnostic files and verified the installed manual XBE by
 readback without launching it.
+
+## Build 218 - Character movement at spawn
+
+chrNew calls chrRespawn at 0x287f74. The class branches at 0x2881f8
+select independent run and walk speeds and the turn limit. Normal
+characters draw 8 - 2u and 4 - v, undead draw 2 + u and 1 + 0.75v.
+Splitters and class 3 use fixed values. robotAI reads the turn limit at
+0x2c7670 and approaches the chosen movement speed at 0x2c7760.
+Apply these settings to initial characters, respawns and wave entries.
+The local controller still uses player movement. Verified the four draw
+sites and original constants, compiled both Xbox variants for manual
+and idle playback and checked the 110 staged files.
+
+Stock Xbox, first idle recording, Easy, 480p. The native roster at tick
+zero logged 22 participants and 54 draws. The first recorded state is
+draw 98 from seed 1. The missing 44 draws are unresolved. PlayersLost
+at tick 675 of 3612 with 654 corrections starting at zero. The tick
+480 crop shows DEMO over a close textured surface in room 78. The
+capture cannot establish the correct route or character movement.
+
+673 distinct frames over 672 intervals, 59.674 FPS, mean 16.758 ms,
+worst 33.368 ms. Three intervals exceeded 33.333 ms. Worst frame 912
+at tick 667 had 12.381 ms target wait and 34.188 ms submit to ready.
+The frame floor failed. No starvation or audio errors logged. Physical
+controls, sound, manual play, multiplayer and 720p remain unverified.
+Removed the diagnostic copy and verified manual 217 remains installed.

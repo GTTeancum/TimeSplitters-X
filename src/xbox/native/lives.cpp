@@ -563,6 +563,7 @@ bool Roster::respawn(unsigned slot)
     inv = {};
     inv.captures = captures;
     if (player) inv.autoSwitch=session.profile(slot).autoSwitch;
+    setSpawnSpeeds(slot);
     equipStart(slot);
     if (!player) rollBotSkill(slot);
     a.feet = start.view.feet;

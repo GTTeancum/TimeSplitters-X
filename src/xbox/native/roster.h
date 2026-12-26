@@ -117,7 +117,7 @@ struct LastStand {
 struct Participant {
     unsigned character, team;
     int startReference = -1;
-    float runSpeed = 8, turnSpeed = 8, acceleration = 0.25f;
+    float runSpeed = 8, walkSpeed = 4, turnSpeed = 8, acceleration = 0.25f;
     unsigned skill = 2;
     bool autonomous = true;
     unsigned startingChoice = 0;
@@ -798,6 +798,7 @@ class Roster {
     void advanceDeathView(unsigned slot);
     bool advanceLives();
     bool respawn(unsigned slot);
+    void setSpawnSpeeds(unsigned slot);
     void rollBotSkill(unsigned slot);
     void equipStart(unsigned slot);
     void updateObjectives();

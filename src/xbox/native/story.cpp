@@ -132,6 +132,7 @@ bool Roster::advanceWaves()
         settings.post.trigger=d.watch;
         settings.post.options=d.options;
         settings.post.awake=d.flags&1;
+        setSpawnSpeeds(slot);
         a.startPost();
         equipStart(slot);
         a.feet=start.view.feet;
