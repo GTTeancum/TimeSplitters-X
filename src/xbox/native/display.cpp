@@ -32,7 +32,7 @@ FlashSample flash[2];
 unsigned flashCount,flashSeat,flashHands,flashRejected;
 unsigned flashCopyUs[2];
 int flashX,flashY;
-bool flashEnabled;
+bool flashEnabled,routePending;
 
 void retireFlash(bool drained=false)
 {
@@ -45,7 +45,8 @@ void retireFlash(bool drained=false)
         // right edge up to a vector boundary stays inside the same row.
         const auto start=__builtin_ia32_rdtsc();
         const unsigned pitch=pb_back_buffer_pitch(),skip=(2*flashX)&15;
-        const auto *row=static_cast<const uint8_t *>(s.buffer)+flashY*pitch+2*flashX-skip;
+        const unsigned top=flashY+(routePending ? i*144 : 0);
+        const auto *row=static_cast<const uint8_t *>(s.buffer)+top*pitch+2*flashX-skip;
         constexpr unsigned width=sizeof s.pixels[0];
         static_assert(width%16==0);
         alignas(16) __m128 cache[width/16+1];
@@ -263,6 +264,44 @@ void Display::observeFlash(unsigned hands,unsigned tick,const GunSample &gun)
     s.tick=tick;
 }
 
+// Demo and player captures are mutually exclusive. Reuse the two cached
+// rectangles for one vertical slice without draining the GPU mid-match.
+void Display::observeRoute(unsigned tick)
+{
+    if (flashEnabled || routePending || !submittedPixels ||
+        outputMode.width<192 || outputMode.height<288 ||
+        pb_back_buffer_pitch()<2*outputMode.width) return;
+    flashX=(outputMode.width-192)/2;
+    flashY=0;
+    flashCount=2;
+    routePending=true;
+    for (auto &s:flash) {
+        s.buffer=submittedPixels;
+        s.frame=lastSubmitted;
+        s.tick=tick;
+    }
+}
+
+void Display::saveRoute()
+{
+    if (!routePending) return;
+    drain();
+    retireFlash(true);
+    bool saved=false;
+    if (auto *file=std::fopen("D:\\route.565","wb")) {
+        saved=std::fwrite(flash[0].pixels,sizeof flash[0].pixels,1,file)==1 &&
+              std::fwrite(flash[1].pixels,sizeof flash[1].pixels,1,file)==1;
+        if (std::fclose(file)) saved=false;
+    }
+    char line[160];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:route] frame=%u tick=%u origin=%d,0 size=192x288 copyUs=%u saved=%u\n",
+        flash[0].frame,flash[0].tick,flashX,flashCopyUs[0]+flashCopyUs[1],unsigned(saved));
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+    routePending=false;
+    flashCount=0;
+}
+
 void Display::saveFlashCapture()
 {
     if (!flashEnabled) return;
@@ -352,6 +391,7 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
     // Dashboard reset can unwind the session before the results path.
     // Save only an armed capture. A normal finish already disarmed it.
     saveFlashCapture();
+    saveRoute();
     inMatch=previousPlaying=false;
     const auto &s=gameplay;
     char line[448];
@@ -735,7 +775,7 @@ bool Display::begin(uint32_t color,bool variableLight)
         pb_ts_wait_after(observed);
     }
     submits.ownershipCycles += cycles()-before;
-    if (flashEnabled && flashCount) retireFlash();
+    if ((flashEnabled || routePending) && flashCount) retireFlash();
     if (!acquire(1024)) return false;
     if (!installed || roomLighting!=variableLight) {
         if (!Geometry::install(commands,variableLight)) return false;

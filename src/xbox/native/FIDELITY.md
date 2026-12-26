@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 215
+## Current player path audit through build 216
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4085,8 +4085,8 @@ captured three frames to disk during playback and returned to the
 dashboard. No simulated input. At 640x480 progressive, level 14 ended
 in PlayersLost at tick 410 of 3612. There were 398 random corrections
 starting at tick zero. The player picked up the SciFi Handgun and
-Proximity Mine. Frames near ticks 250 and 390 show enemies through
-overhead geometry and pipes. Investigate depth and visibility. The
+Proximity Mine. Frames near ticks 250 and 390 appeared to show enemies through
+overhead geometry and pipes. See the corrected interpretation in build 216. The
 player took damage, fired nine rounds and died. The recording is open.
 
 298 distinct frames over 297 intervals averaged 24.267 ms (41.209 FPS).
@@ -4115,3 +4115,33 @@ the two calls and thresholds in the original executable and verified
 110 installed files. Read back the manual XBE and seven recordings on
 the Xbox after clearing the temporary diagnostic copy and its captures.
 Build 215 has not run. Physical controller and sound checks remain open.
+
+## Build 216 - Deferred demo capture and corridor visibility
+
+A capture.route request contains one positive little-endian uint32 tick.
+During demo playback only, reuse the two flash buffers to retain the
+upper center 192 by 288 pixels of the submitted frame. Copy when scanout
+releases the buffer and write route.565 after gameplay. Record the eye,
+orientation, field of view and up to 16 visible actors in Timesplitters.log.
+No synchronous file reads or writes for this feature during simulation.
+
+Stock 64 MiB Xbox, level 14, 640x480 progressive, diagnostic copy with
+a four-second idle wait and automatic dashboard return. No pad simulation.
+Tick 250, frame 495, eye (56.409,1.533,25.218), yaw 279.322, pitch -0.274,
+vertical FOV 60. Compared the crop with pixel-center rays against opaque
+triangles in the converted room meshes. At screen x=284, rows 40, 60
+and 79 reach the upper sentry at depth 8.76. The ledge in room 33 blocks
+row 80. At x=386 the pipes in room 34 block rows 233 and 263, leaving
+rows 240 through 262 open at the sampled points toward the lower guard
+at depth 9.76. Both edges agree with the picture. These are openings,
+so the earlier report of a depth failure was incorrect for this view.
+Other cameras and later frames still need independent checks.
+
+The copy took 2272 microseconds. 404 distinct frames, 403 intervals,
+59.940 FPS, average 16.683 ms, worst 16.708 ms, zero missed refreshes,
+zero floor violations, no audio starvation. No audible verification.
+PlayersLost at tick 404 of 3612 with 390 random corrections starting at
+tick zero. Route fidelity remains unresolved even at one tick per frame.
+Removed the diagnostic XBE, request and crop from the console. Installed
+and read back build 216 manual as the only XBE in the game directory.
+The manual XBE has not run.

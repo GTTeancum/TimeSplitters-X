@@ -3595,7 +3595,19 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         outputMode.width,outputMode.height,game.players,size,unsigned(memory.AvailablePages*4),
         unsigned(memory.TotalPhysicalPages*4),unsigned(memory.PoolPagesCommitted*4));
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    unsigned routeTick=0;
+    struct RouteActor { Point feet; unsigned slot,room,clip; };
+    struct RouteView {
+        PlayerView camera;
+        RouteActor subjects[16];
+        unsigned count;
+    } route{};
     if (!demo) video.beginFlashCapture(measure);
+    else if (auto *request=std::fopen("D:\\capture.route","rb")) {
+        unsigned tick=0;
+        if (std::fread(&tick,sizeof tick,1,request)==1 && tick<=demo->ticks) routeTick=tick;
+        std::fclose(request);
+    }
     // DirectSoundDoWork runs with the game loop. Starting the stream
     // before roster loading and disk reports can exhaust the six packets
     // before the first service call. Finish all loading I/O first.
@@ -3652,6 +3664,16 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             return false;
         }
         if (!demo) roster.observeFlash(video);
+        else if (routeTick && time.level>=routeTick) {
+            routeTick=0;
+            video.observeRoute(time.level);
+            route.camera=session.game().local().views[0];
+            for (unsigned i=1;i<roster.size() && route.count<16;++i) {
+                const auto &a=roster.actor(i);
+                if (a.active && (a.palette.visibleViews&1))
+                    route.subjects[route.count++]={a.feet,i,a.room,a.activeClip};
+            }
+        }
         if (evidence.enabled && !demo && !measure && session.isPaused() && !time.elapsed)
             pause.capture(video,time.level);
 #ifdef TSX_HARNESS
@@ -3694,6 +3716,22 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
                         roster.levelTicks(),demo->ticks,unsigned(roster.objectives().outcome),
                         session.driftCount(),session.driftStart());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        if (route.camera.room) {
+            video.saveRoute();
+            const auto &v=route.camera;
+            n=std::snprintf(line,sizeof line,
+                "[TS:routeEye] room=%u mm=%d,%d,%d milliDegrees=%d,%d fovMilli=%d\n",
+                v.room,int(v.eye.x*1000),int(v.eye.y*1000),int(v.eye.z*1000),
+                int((v.yaw+v.yawOffset)*1000),int((v.pitch+v.pitchOffset)*1000),int(v.fov*1000));
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+            for (unsigned i=0;i<route.count;++i) {
+                const auto &a=route.subjects[i];
+                n=std::snprintf(line,sizeof line,
+                    "[TS:routeActor] slot=%u room=%u clip=%u feetMm=%d,%d,%d\n",
+                    a.slot,a.room,a.clip,int(a.feet.x*1000),int(a.feet.y*1000),int(a.feet.z*1000));
+                if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+            }
+        }
         return true;
     }
     video.saveFlashCapture();
@@ -3770,9 +3808,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-215-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-216-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-215-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-216-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

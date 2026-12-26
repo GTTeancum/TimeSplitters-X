@@ -85,6 +85,8 @@ public:
     void beginFlashCapture(bool harness);
     void observeFlash(unsigned hands,unsigned tick,const GunSample &sample);
     void saveFlashCapture();
+    void observeRoute(unsigned tick);
+    void saveRoute();
     bool captureLast(const char *path);
     bool lastWasGameplay() const {
         return inMatch && lastSubmitted && gameTags[lastSubmitted&7].id==lastSubmitted;
