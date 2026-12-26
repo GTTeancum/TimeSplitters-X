@@ -126,7 +126,14 @@ struct Participant {
     unsigned handicap=3;
 };
 
-bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsigned &count);
+constexpr unsigned spawnClass(unsigned id,unsigned mode,unsigned flags,unsigned level,bool npc)
+{
+    return id>=79 ? 3 : splitterAttackClass(id,mode,flags) ? 2 :
+        npc && undeadAttackClass(id,mode,flags,level) ? 1 : 0;
+}
+static_assert(spawnClass(36,7,0,14,true)==0 && spawnClass(40,7,0,8,true)==1 &&
+              spawnClass(69,7,0,14,true)==2 && spawnClass(79,7,0,14,true)==3);
+bool loadStoryCast(MatchSetup &setup,Participant *members,unsigned &count);
 
 struct Hit {
     unsigned source = ~0u;

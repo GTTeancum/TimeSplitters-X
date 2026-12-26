@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 221
+## Current player path audit through build 222
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4270,3 +4270,25 @@ Checked the original key tables and cue branches, compiled all 55 key
 positions with feedback assertions and checked 110 staged files. The
 ordinary controller path, audible feedback and persistence across a real
 restart remain unverified. No hardware run or new performance measurement.
+
+## Build 222 - Story character initialization order
+
+enemySetup walks the entire setup count at 0x2ba1c8 and 0x2ba2cc.
+It calls chrNew at 0x2ba24c for every post before difficulty filtering.
+chrRespawn rolls run and walk speeds for ordinary and undead characters.
+The Xbox loader omitted those rolls for inactive posts. Preserve their
+ordinals in a 16-byte mask and consume each pair at the original position,
+including the tail after the last active guard. Only active characters
+need bodies, meshes, animation state or gameplay slots.
+
+Level 14 Easy has 42 ordinary posts, 21 active. The omitted 21 pairs
+predict 96 draws instead of 54 at startup, still two short of the first
+recorded checkpoint at 98. No padding or recording-specific overrides.
+The storySetup log reports active posts, omitted actors with roll pairs
+and the resulting draw count. The recording's route, early death and
+later random corrections still require investigation.
+
+Checked original call sites and compared active draw indices and final
+counts against full traversal for all 27 mission and difficulty pairs.
+Compiled the manual Xbox build and checked 110 staged files. No console
+run, new performance measurement or proof of restored playback.

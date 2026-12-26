@@ -60,6 +60,9 @@ struct MatchSetup {
     bool guardGrenades=false, splitterAttacks=false;
     const Challenge *scenario = nullptr;
     const MapMaker *map = nullptr;
+    // Original placement indices for difficulty-filtered Story characters
+    // whose movement limits use random draws. No bodies or meshes needed.
+    uint32_t inactiveSpeeds[4]{};
 };
 
 class Match {

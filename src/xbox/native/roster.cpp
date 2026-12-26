@@ -343,7 +343,19 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (!session.reserveRoster(capacity)) { session.end(); return false; }
     rules = setup.rules;
     int occupied[BodyPool::capacity];
+    // enemySetup constructs every authored post in order. Inactive
+    // characters still receive run and walk rolls before the next post.
+    unsigned ordinal=0,filtered=0;
+    auto inactiveBefore=[&](unsigned end) {
+        for (;ordinal<end;++ordinal) {
+            if (!(setup.inactiveSpeeds[ordinal/32]&(1u<<(ordinal%32)))) continue;
+            session.sequence().next();
+            session.sequence().next();
+            ++filtered;
+        }
+    };
     for (unsigned i=0; i<size; ++i) {
+        if (rules.mode==7 && i>=local) inactiveBefore(members[i].post.ordinal);
         setSpawnSpeeds(i);
         auto &a = actors[i];
         const Mesh *mesh = world.model(a.model);
@@ -377,6 +389,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         a.pose.consumeTravel = true;
         if (i>=local && !session.spawnBody(i,a.feet)) { session.end(); return false; }
         collectors[i] = {a.feet,&equipment(i),true,false,members[i].team};
+    }
+    if (rules.mode==7) {
+        inactiveBefore(128);
+        char line[112];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:storySetup] activePosts=%u inactiveRollPairs=%u draws=%u\n",
+            size-local,filtered,session.sequence().draws());
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }
     session.trackBodies();
     count = size;
@@ -413,8 +433,7 @@ void Roster::setSpawnSpeeds(unsigned slot)
 {
     auto &p=actors[slot].settings;
     const unsigned id=rules.mode==7 && slot>=local ? p.post.character : p.character;
-    const unsigned kind=id>=79 ? 3 : splitterAttackClass(id,rules.mode,rules.flags) ? 2 :
-        slot>=local && undeadAttackClass(id,rules.mode,rules.flags,stand.header.level) ? 1 : 0;
+    const unsigned kind=spawnClass(id,rules.mode,rules.flags,stand.header.level,slot>=local);
     float run=0,walk=0;
     if (kind<2) {
         auto &random=session.sequence();

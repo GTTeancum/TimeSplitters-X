@@ -3476,7 +3476,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         }
     }
     if (story) {
-        if (!loadStoryCast(setup.number,setup.rules.difficulty,actors,size)) return false;
+        if (!loadStoryCast(setup,actors,size)) return false;
         for (unsigned i=game.players;i<size;++i) {
             auto &a=actors[i];
             a.character=setup.rules.enemyCharacter(a.character);
@@ -3814,9 +3814,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-221-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-222-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-221-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-222-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

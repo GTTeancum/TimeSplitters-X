@@ -6,8 +6,10 @@
 #include <new>
 
 namespace tsx {
-bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsigned &count)
+bool loadStoryCast(MatchSetup &setup,Participant *members,unsigned &count)
 {
+    const unsigned level=setup.number,difficulty=setup.rules.difficulty;
+    for (auto &word:setup.inactiveSpeeds) word=0;
     static_assert(sizeof(StoryPost)==28);
     if (!members || !count || count>2 || difficulty>2) return false;
     char path[48];
@@ -22,7 +24,11 @@ bool loadStoryCast(unsigned level,unsigned difficulty,Participant *members,unsig
             post.character>=80 || post.choice>32 || post.role>StoryPost::Pillar ||
             post.length>8 || (post.role==StoryPost::Patrol)!=(post.length!=0) ||
             post.difficulties>7 || post.awake>1) return false;
-        if (!(post.difficulties&(1u<<difficulty))) continue;
+        if (!(post.difficulties&(1u<<difficulty))) {
+            if (spawnClass(post.character,7,setup.rules.flags,level,true)<2)
+                setup.inactiveSpeeds[i/32]|=1u<<(i%32);
+            continue;
+        }
         auto &p=members[count++];
         p={};
         p.post=post;
