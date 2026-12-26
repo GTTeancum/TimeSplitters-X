@@ -544,7 +544,6 @@ bool Roster::respawn(unsigned slot)
     a.seenBy=0;
     a.palette.visibleViews=15;
     a.stance=0;
-    a.movementId=3;
     a.incomingId=0;
     if (player) for (unsigned j=0;j<count;++j) {
         actors[j].alignment[slot]=0;
@@ -554,7 +553,7 @@ bool Roster::respawn(unsigned slot)
     a.impact=0;
     a.action = {};
     a.pose = {};
-    a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
+    a.pose.current = {bank.get(a.initialMotion(rules,!player)),0,a.scale};
     a.pose.consumeTravel = true;
     a.detached=false;
     a.active = true;

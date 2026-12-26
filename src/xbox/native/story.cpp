@@ -137,7 +137,7 @@ bool Roster::advanceWaves()
         a.feet=start.view.feet;
         a.room=uint16_t(start.view.room);
         a.yaw=start.view.yaw;
-        a.pose.current={bank.get(a.clipOffset+3),0,a.scale};
+        a.pose.current={bank.get(a.initialMotion(rules,true)),0,a.scale};
         a.pose.consumeTravel=true;
         if (!session.spawnBody(slot,a.feet)) return false;
         appear(slot);

@@ -217,10 +217,14 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         if (!registerModel(site.character,stand.models[i],site.character)) return false;
         if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
-    uint16_t ids[432];
+    uint16_t ids[448];
     unsigned n = 0;
     ids[n++] = 471;
-    if (plan.splitterAttacks) ids[n++]=Character::splitterShot;
+    if (plan.splitterAttacks) {
+        using S=SplitterMotion;
+        for (auto id:{S::Run,S::LowRun,S::Bound,S::Walk,S::Rise,S::Scream,S::Shoot,S::Stand,S::Lower})
+            ids[n++]=id;
+    }
     for (unsigned set=0; set<2; ++set) {
         if (!sets[set]) continue;
         ids[n++]=set ? 503 : 465;
@@ -350,7 +354,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         a.feet = start.view.feet;
         a.yaw = start.view.yaw;
         a.room = uint16_t(start.view.room);
-        a.pose.current = {bank.get(a.clipOffset+3),0,a.scale};
+        a.pose.current = {bank.get(a.initialMotion(setup.rules,i>=local)),0,a.scale};
         a.pose.consumeTravel = true;
         if (i>=local && !session.spawnBody(i,a.feet)) { session.end(); return false; }
         collectors[i] = {a.feet,&equipment(i),true,false,members[i].team};
@@ -537,6 +541,12 @@ void Roster::report() const
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots,
         actions.poseWait,actions.leftAttempts,actions.pairedAttempts,actions.splitterCasts,actions.splitterReleases);
     if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
+    if (actions.lowRuns || actions.bounds || actions.rises || actions.splitterCasts) {
+        const int motion=std::snprintf(line,sizeof line,
+            "[TS:splitterMotion] lowRuns=%u bounds=%u rises=%u screams=%u\n",
+            actions.lowRuns,actions.bounds,actions.rises,actions.screams);
+        if (motion>0 && unsigned(motion)<sizeof line) xboxLogWrite(line,unsigned(motion));
+    }
     const int reflectionLength=std::snprintf(line,sizeof line,
         "[TS:ricochet] lines=%u pulses=%u glassDisabled=%u\n",
         actions.reflectedLines,actions.reflectedPulses,actions.glassStops);
@@ -820,9 +830,9 @@ unsigned Roster::locomotion(unsigned slot,unsigned clip)
 Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
 {
     MotionPose &pose = a.pose;
-    const bool scripted=a.scriptedPose();
-    const unsigned oneShot=a.action.splitterCasting ? Character::splitterShot : a.postClip;
-    const MotionClip *desired = bank.get(scripted ? oneShot : clip+a.clipOffset);
+    const bool splitter=clip>=SplitterMotion::Run;
+    const bool scripted=!splitter && a.scriptedPose();
+    const MotionClip *desired = bank.get(splitter ? clip : scripted ? a.postClip : clip+a.clipOffset);
     if (desired!=(pose.incoming.clip ? pose.incoming.clip : pose.current.clip)) {
         if (pose.blend>=0.5f) {
             pose.current = pose.incoming;
@@ -830,13 +840,13 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         }
         // chrPropTick changes the stance in the same stride with a .3 s
         // blend. Keep the leg cycle instead of restarting at each aim change.
-        const bool sameStride=!scripted && (clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
+        const bool sameStride=!splitter && !scripted && (clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
                               pose.current.clip==bank.get(a.movementId+a.clipOffset);
         a.incomingId=uint16_t(scripted ? 0 : clip);
         const float duration=pose.current.clip->duration();
         const float phase=sameStride && duration>0 ? pose.current.seconds/duration : 0;
         pose.incoming = {desired,phase*desired->duration(),a.scale};
-        a.movementBlend=(a.action.splitterCasting || a.cover==Character::Cover::Throw) ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
+        a.movementBlend=(splitter || a.cover==Character::Cover::Throw) ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
         pose.blend = 0;
     }
     const float dt = float(time.elapsed)/60;
@@ -845,16 +855,21 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         const auto start = m.root(0), end = m.root(m.duration());
         const float distance = std::max(std::abs(end.x-start.x),std::abs(end.z-start.z))*layer.scale;
         float rate = 1;
+        const unsigned id=&layer==&pose.current ? a.movementId : a.incomingId;
+        if (id>=SplitterMotion::Run) {
+            using S=SplitterMotion;
+            const bool stride=id==S::Run || id==S::Walk || id==S::LowRun || id==S::Bound;
+            if (id==S::Shoot) rate=2;
+            else if (stride && speed>0 && distance>0)
+                rate=speed*(m.duration()+1.f/60)/(distance*1.05f);
+            // Finish a pursuit stride before rising. The decision on the
+            // next tick either starts the rise or restarts this stride.
+            return layer.travel(dt,rate,id==S::Run || id==S::Walk || id==S::Stand);
+        }
         if (distance>0.0001f && speed>0)
             rate = speed*(m.duration()+1.f/60)*(1-std::abs(turn)*(0.7f/180))/(distance*1.05f);
-        // Movement ID zero marks a one-shot post pose, including the
-        // outgoing layer while we blend back into regular movement.
-        const bool loop=(&layer==&pose.current ? a.movementId : a.incomingId)!=0;
-        if (!loop && layer.clip==desired) {
-            if (a.action.splitterCasting) rate=2.f;
-            else if (a.cover==Character::Cover::Throw) rate=1.6f;
-        }
-        return layer.travel(dt,rate,loop);
+        if (!id && layer.clip==desired && a.cover==Character::Cover::Throw) rate=1.6f;
+        return layer.travel(dt,rate,id!=0);
     };
     Float4 result = advance(pose.current);
     if (pose.incoming.clip) {
@@ -968,9 +983,7 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
                         run ? a.settings.runSpeed : a.settings.runSpeed*0.5f;
     const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
-    // Finish the one-shot even if the target disappeared during windup.
-    if (a.action.splitterCasting && a.pose.current.clip==bank.get(Character::splitterShot) &&
-        a.pose.current.seconds>=a.pose.current.clip->duration()) a.action.splitterCasting=false;
+    if (a.splitter(rules)) return walkSplitter(slot,turn);
     if (a.scriptedPose()) {
         // The pose drives the arms and muzzle while the root stays planted.
         animate(a,3,0,turn);
@@ -982,6 +995,77 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
     const auto movement=crouch ? 113u : stride(a.speed,0,false);
     const auto delta=animate(a,locomotion(slot,movement),a.speed,turn);
     return a.guarding() || applyTravel(slot,delta);
+}
+
+// enemyTimeSplitterAttack chooses either low run after each shot, closes
+// to nine metres, then finishes the stride, stands up and screams.
+static_assert([] {
+    using S=SplitterMotion;
+    for (auto run:{S::LowRun,S::Bound}) {
+        S m{};
+        m.pursuit=run;
+        m.advance(true,false,false,8);
+        if (m.clip!=S::Lower) return false;
+        auto close=m;
+        close.advance(true,false,true,0);
+        if (close.clip!=S::Shoot || close.voiceDelay) return false;
+        m.advance(true,true,false,8);
+        if (m.clip!=run) return false;
+        m.advance(true,true,false,8);
+        m.advance(true,false,true,8);
+        if (m.clip!=run) return false;
+        m.advance(true,true,false,8);
+        if (m.clip!=S::Rise) return false;
+        m.advance(true,true,true,0);
+        if (m.clip!=S::Scream || m.voiceDelay!=65) return false;
+        auto lost=m;
+        lost.advance(false,true,false,0);
+        if (lost.clip!=S::Stand) return false;
+        m.advance(true,true,true,0);
+        if (m.clip!=S::Shoot) return false;
+        m.advance(true,true,true,0);
+        if (m.clip!=S::Lower) return false;
+    }
+    return true;
+}());
+
+bool Roster::walkSplitter(unsigned slot,float turn)
+{
+    using S=SplitterMotion;
+    auto &a=actors[slot];
+    auto &m=a.action.splitter;
+    if (m.voiceDelay && !--m.voiceDelay) {
+        session.effectAt(170,a.feet);
+        ++actions.screams;
+    }
+    Point target{};
+    const auto &goal=a.goal;
+    const bool actor=goal.kind==Destination::Actor && goal.index<count && actors[goal.index].active &&
+        (!(rules.flags&1) || actors[goal.index].settings.team!=a.settings.team);
+    const bool base=goal.kind==Destination::Base && goal.index<session.game().defenseCount();
+    if (actor) target=actors[goal.index].feet;
+    else if (base) target=session.game().defensePosition(goal.index);
+    const float x=target.x-a.feet.x,y=target.y-a.feet.y,z=target.z-a.feet.z;
+    const bool near=x*x+y*y+z*z<81.f;
+    const auto before=m.clip;
+    auto &layer=a.pose.current;
+    // A close target can interrupt Lower while the previous shot is
+    // blending out. Only the requested layer owns the completion event.
+    const auto &requested=a.pose.incoming.clip ? a.pose.incoming : layer;
+    const bool complete=(a.pose.incoming.clip ? a.incomingId : a.movementId)==before &&
+                        requested.seconds>=requested.clip->duration();
+    m.advance(a.settings.autonomous && (actor || base),complete,near,a.speed);
+    if (before!=m.clip) {
+        if (m.clip==S::Lower) m.pursuit=session.sequence().next()>0x80000000u ? S::Bound : S::LowRun;
+        if (m.clip==S::LowRun) ++actions.lowRuns;
+        if (m.clip==S::Bound) ++actions.bounds;
+        if (m.clip==S::Rise) ++actions.rises;
+        if (m.clip==S::Shoot) ++actions.splitterCasts;
+    } else if (complete && m.running()) layer.seconds=0;
+    const bool moving=m.running() || m.clip==S::Walk || m.clip==S::Run;
+    const auto delta=animate(a,m.clip,moving ? a.speed : 0,turn);
+    if (!moving || a.holdPost || !a.speed) return applyTravel(slot,{});
+    return applyTravel(slot,delta);
 }
 
 bool Roster::applyTravel(unsigned slot,Float4 move)

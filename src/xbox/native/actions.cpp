@@ -997,6 +997,8 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     if (!a.settings.autonomous) return;
     const auto &goal = a.goal;
     const bool splitter=a.splitter(rules);
+    if (splitter && (state.splitter.clip!=SplitterMotion::Shoot || a.pose.incoming.clip ||
+        a.pose.current.clip!=bank.get(SplitterMotion::Shoot) || !splitterRelease(a.pose.current.seconds))) return;
     const auto &rule=splitter ? splitterPulse : gear.actions[0];
     bool hidden=false;
     Point p{},dir{};
@@ -1047,7 +1049,7 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
                               a.cover!=Character::Cover::Crate)) return;
     } else if (wall) {
         if (!a.coverShots) return;
-    } else if (!state.reacted) {
+    } else if (!splitter && !state.reacted) {
         state.sightTicks+=time.elapsed;
         const float delay=reactionSeconds(rules.mode==7,rules.difficulty,a.settings.skill,unit(session.sequence()));
         if (state.sightTicks/60.f<=delay) return;
@@ -1055,14 +1057,6 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     }
     // Class 2 exits enemyGunUpdate before the ordinary hand timers.
     if (splitter) {
-        const auto *clip=bank.get(Character::splitterShot);
-        if (!state.splitterCasting) {
-            if (!clip || a.pose.current.clip==clip || a.scriptedPose()) return;
-            state.splitterCasting=true;
-            ++actions.splitterCasts;
-            return;
-        }
-        if (a.pose.current.clip!=clip || !splitterRelease(a.pose.current.seconds)) return;
         // gunChrFire uses the right hand itself, without a weapon offset.
         const auto *joints=contactPose(slot);
         if (!joints || *a.contactMesh->rigCount()<=10) return;

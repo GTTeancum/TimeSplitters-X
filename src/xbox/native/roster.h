@@ -300,6 +300,36 @@ struct MuzzlePulse {
         return elapsed && tick==now ? hands : 0;
     }
 };
+// Clip IDs in the shared TimeSplitter bank are independent of costume.
+struct SplitterMotion {
+    enum Clip : uint16_t { Run=530, LowRun=533, Bound=534, Walk=538, Rise=549,
+                           Scream=553, Shoot=555, Stand=556, Lower=559 };
+    Clip clip=Stand, pursuit=LowRun;
+    unsigned voiceDelay=0;
+    bool closing=false;
+    constexpr bool running() const { return clip==LowRun || clip==Bound; }
+    constexpr bool committed() const { return clip==Rise || clip==Scream || clip==Shoot; }
+    constexpr void advance(bool target,bool complete,bool close,float speed) {
+        if (committed()) {
+            if (!complete) return;
+            if (clip==Rise) { clip=Scream; voiceDelay=65; return; }
+            if (clip==Scream && target) { clip=Shoot; return; }
+            clip=Stand;
+        }
+        if (!target) {
+            closing=false;
+            clip=speed>3 ? Run : speed>0 ? Walk : Stand;
+        } else if (running()) {
+            closing|=close;
+            if (closing && complete) { clip=Rise; closing=false; }
+        } else if (clip==Lower) {
+            // An approach inside nine metres can skip the low run.
+            // Once the run begins, state 1 waits for stride completion.
+            if (close && !complete) clip=Shoot;
+            else if (complete) { clip=pursuit; closing=close; }
+        } else clip=Lower;
+    }
+};
 struct ActionState {
     WeaponChange change[2]{};
     ReloadMotion reload[2]{};
@@ -308,7 +338,8 @@ struct ActionState {
     bool armed() const { return selected || leftChoice; }
     bool needsCycle=false;
     unsigned selected = 0, target = ~0u, sightTicks = 0;
-    bool reacted=false, splitterCasting=false;
+    bool reacted=false;
+    SplitterMotion splitter{};
     unsigned age[2]{}, hand = 0;
     HandRecoil recoil[2]{};
     MuzzlePulse muzzle{};
@@ -356,6 +387,7 @@ struct ActionStats {
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
     unsigned poseWait, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
+    unsigned lowRuns, bounds, rises, screams;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
     unsigned windups, windupShots[2], lateShots;
@@ -441,8 +473,7 @@ struct Character {
     enum class Cover { Idle, Down, Ready, Firing, Crate, Throw, Pursue };
     Cover cover=Cover::Idle;
     bool guarding() const { return cover!=Cover::Idle && cover!=Cover::Pursue; }
-    static constexpr unsigned splitterShot=555;
-    bool scriptedPose() const { return action.splitterCasting || cover==Cover::Crate || cover==Cover::Throw; }
+    bool scriptedPose() const { return action.splitter.committed() || cover==Cover::Crate || cover==Cover::Throw; }
     unsigned coverShots=0, postClip=0;
     bool grenadeReleased=false;
     float coverDelay=0, postYaw=0;
@@ -451,6 +482,11 @@ struct Character {
     bool splitter(const Rules &rules) const {
         return splitterAttackClass(rules.mode==7 ? settings.post.character : settings.character,
                                    rules.mode,rules.flags);
+    }
+    unsigned initialMotion(const Rules &rules,bool npc) {
+        if (npc && splitter(rules)) return movementId=SplitterMotion::Stand;
+        movementId=3;
+        return clipOffset+3;
     }
     MotionPose pose{};
     const Mesh *contactMesh=nullptr;
@@ -767,6 +803,7 @@ class Roster {
     unsigned locomotion(unsigned slot,unsigned clip);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
     bool walk(unsigned slot, Point destination, bool run);
+    bool walkSplitter(unsigned slot,float turn);
     bool applyTravel(unsigned slot,Float4 move);
     bool pursue(unsigned slot);
     void orient(unsigned slot);

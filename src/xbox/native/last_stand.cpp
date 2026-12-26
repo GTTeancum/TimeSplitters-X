@@ -84,7 +84,7 @@ bool Roster::spawnStand(unsigned group,unsigned target,bool extra)
         a.room=uint16_t(start.view.room);
         a.yaw=start.view.yaw;
         if (stand.header.level==8 && !site.choice) a.zombie.clip=518;
-        a.pose.current={bank.get(a.zombie.clip ? a.zombie.clip : a.clipOffset+3),0,a.scale};
+        a.pose.current={bank.get(a.zombie.clip ? a.zombie.clip : a.initialMotion(rules,true)),0,a.scale};
         a.pose.consumeTravel=true;
         if (!session.spawnBody(slot,a.feet)) return false;
         appear(slot);

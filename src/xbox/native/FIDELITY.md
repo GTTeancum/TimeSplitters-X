@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 200
+## Current player path audit through build 201
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3667,3 +3667,31 @@ No hardware launch. Target acquisition and rearming still use native AI
 decisions. Compare movement, casts, hand effects, sound, hits, interruption
 and pursuit against the original in play. The other special attack and
 locomotion clips remain outside this change.
+
+## Build 201 - TimeSplitter pursuit and attack transitions
+
+attack calls enemyTimeSplitterAttack at 0x2c1c34. Follow the five states
+at 0x3a9e20 for the approach and rearm. Select the low run or bound after
+lowering. Crossing inside nine metres commits a running attacker to
+finishing its stride, rising and screaming before release. An enemy
+already close while lowering can enter the firing pose directly. Only
+the requested layer can finish that action during an interrupted blend.
+The shot window still belongs to shoot_b0. Avoid testing aim and cover
+on every tick outside that window. The voice request at 0x2c3b38 uses
+cue 170 after 65 ticks. The splitterMotion log counts both approaches,
+rises and voice requests. It does not prove audible playback.
+
+Initial spawn, reinforcements and respawn select the shared standing
+pose for class 2 NPCs. Keep player costumes on the player movement bank.
+Use the shared animation clock for the nine selected clips, including
+standing, walking and running. Reserve their data only for affected casts.
+
+The ordinary XBE compiled. Compile-time checks covered the two strides,
+the close shortcut, a retreating target and target loss during the scream.
+Offline checks matched the jump table, distance and voice constants,
+sample presence, clip timelines and positive forward root travel. The
+combined list of 434 clips occupies 4,661,760 aligned bytes under 6 MiB.
+Actual memory headroom, root travel, visibility, sound and repeated
+casts need live verification. Navigation and target selection still use
+the native AI. Idle variations, turn clips and hand effects need further
+comparison. No game was launched.
