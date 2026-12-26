@@ -1486,6 +1486,7 @@ struct AVMenu {
             if (v.musicGain()!=before) sound.audio.musicLevel(.5f*v.musicGain());
         }
         menu.calibrating=row==4;
+        menu.promptRows=1u<<6;
         menu.rows=7;
         menu.row=row;
         auto &label=menu.labels;
@@ -1761,6 +1762,15 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     if (menu.edge==Textures::None || !art.select(menu.edge)) return false;
     // Briefings and name entry are also reachable after a match.
     if (!art.select(fonts.atlas[1]) || !art.select(fonts.atlas[2]) || !art.select(fonts.atlas[4])) return false;
+    // Same order as the replacement art in xboxglyphs.py (B, A, Y, X, White).
+    constexpr const char *buttons[]={"textures/misc/mm_button01.qpm","textures/misc/mm_button02.qpm",
+                                     "textures/misc/mm_button03.qpm","textures/misc/mm_button04.qpm",
+                                     "textures/misc/mm_cursor13.qpm"};
+    for (unsigned i=0;i<5;++i) {
+        auto &id=menu.buttons[i];
+        id=art.find(buttons[i]);
+        if (id==Textures::None || !art.select(id)) return false;
+    }
     // guiPreload numbers the cursor files from 1. Image IDs 20 and 21
     // are the two selectors used on level and challenge pages.
     for (unsigned i=0;i<2;++i) {
@@ -1900,6 +1910,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         menu.zoomSeat=0;
         for (auto &list:menu.signOns) list.rows=0;
         menu.layout=Menu::List;
+        menu.promptRows=0;
         menu.rewardAge=0;
         menu.brief=nullptr;
         menu.mapDescription=nullptr;
@@ -2121,6 +2132,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             std::snprintf(label[0],48,"Player %u",seat+1);
             std::snprintf(label[1],48,"%s",game.profiles.name(seat));
             std::snprintf(label[2],48,"%s",updateFailed ? "Save failed" : "Update saved game data ?");
+            menu.promptRows=1u<<3;
             std::snprintf(label[3],48,"%s",updateFailed ? "A Retry    Y Cancel" : "A Yes    Y No");
             if (!updateArmed) updateArmed=!(pads.get(port).held&(A|cancel));
             else if (keys[port]&(A|cancel)) {
@@ -2360,6 +2372,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 std::snprintf(label[i],48,"%s   %s",game.cheats[id].name,
                               game.enabled&(1u<<id) ? "On" : "Off");
             }
+            if (!game.activeCheats()) menu.promptRows=1u<<shown;
             std::snprintf(label[shown],48,"%s",game.activeCheats() ?
                           "Cheats on - no stats or progress" : "A Toggle    Y Back");
         } else if (game.mode==8) {
@@ -3897,9 +3910,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-249-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-251-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-249-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-251-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

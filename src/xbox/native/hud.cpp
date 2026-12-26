@@ -86,14 +86,13 @@ bool Hud::openGameplay(const Textures &textures,const char *bag)
 }
 
 bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const char *s,
-                        Float4 *storage,unsigned capacity)
+                        Float4 *storage,unsigned capacity,bool half)
 {
     vertices=storage;
     Surface a{};
     if (!art.surface(hud.atlas[index],a)) return false;
     const float du=1.f/a.pitchWidth,dv=1.f/a.pitchHeight;
     const auto &f=hud.fonts[index];
-    const unsigned half=index==2;
     packet={};
     count=0;
     font=index;
@@ -438,6 +437,59 @@ struct Canvas {
         hud.glyphs+=line.count;
         hud.textWords+=unsigned(out.cursor-start);
     }
+    // Original textPrint advances inline images independently of the font.
+    // Only authored prompts opt in. Player names and map text stay literal.
+    void prompt(const Menu &m,unsigned font,const char *s,int center,int y,
+                int limit=608,unsigned ink=Normal)
+    {
+        struct Icon { unsigned id; int x; } icons[8];
+        unsigned used=0;
+        Hud::Line<64> line{};
+        line.vertices=line.storage;
+        line.font=font;
+        const int size=font==2 ? 12 : 24;
+        auto append=[&](const char *start,unsigned length) {
+            if (!length) return true;
+            char text[65]{};
+            if (length>64) return false;
+            std::memcpy(text,start,length);
+            Hud::Label run{};
+            if (!run.layout(hud,art,font,text,line.storage+4*line.count,64-line.count,font==2)) return false;
+            for (unsigned i=0;i<4*run.count;++i) run.vertices[i].x+=line.width;
+            line.count+=run.count;
+            line.width+=run.width;
+            return true;
+        };
+        const char *start=s;
+        for (const char *p=s;*p;) {
+            if (p!=s && p[-1]!=' ') { ++p; continue; }
+            unsigned id=5,bytes=1;
+            if (*p=='B') id=0;
+            else if (*p=='A') id=1;
+            else if (*p=='Y') id=2;
+            else if (*p=='X') id=3;
+            else if (!std::strncmp(p,"White",5)) { id=4; bytes=5; }
+            if (id==5 || (p[bytes] && p[bytes]!=' ')) { ++p; continue; }
+            if (used==8 || !append(start,p-start)) { ok=false; return; }
+            icons[used++]={id,line.width};
+            line.width+=size;
+            p+=bytes;
+            start=p;
+        }
+        if (!append(start,std::strlen(start))) { ok=false; return; }
+        const float scale=line.width>limit ? float(limit)/line.width : 1.f;
+        const int left=center-std::min(limit,line.width)/2;
+        for (unsigned i=0;i<used;++i) {
+            const auto &icon=icons[i];
+            const bool small=icon.id==4;
+            const float h=small ? size*.3f : size*.5f;
+            const float top=y+(font==0 ? 8.f : font==1 ? 5.5f : 3.f)-h*.5f;
+            rect(left+scale*icon.x,top,size*scale,h,white,white,m.buttons[icon.id],
+                 0,0,small ? 31.f/32 : 24.f/32,small ? 17.f/32 : 24.f/32);
+        }
+        for (unsigned i=0;i<4*line.count;++i) line.vertices[i].x*=scale;
+        if (line.count) label(line,left,y,0,false,ink);
+    }
     void radar(float x,float y,float radius,const Hud::Radar &dots)
     {
         flush();
@@ -668,7 +720,7 @@ static bool paintReward(Canvas &b,const Menu &m)
     }
     b.flush();
     b.blend=Blend::Alpha;
-    if (m.rewardAge>=60 && m.rewardAge<180) b.text(0,"A Ok",320,180,1);
+    if (m.rewardAge>=60 && m.rewardAge<180) b.prompt(m,0,"A Ok",320,180);
     b.flush();
     return b.ok;
 }
@@ -916,7 +968,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         zoomBox(44,48,552,46,0x2880);
         description(map.draft,49);
         keyboard(320,79,TextKeys::command(map.key),map.lower);
-        b.text(1,map.notice ? map.notice : "A Select    X Delete    Y Cancel",320,191,1);
+        b.prompt(m,1,map.notice ? map.notice : "A Select    X Delete    Y Cancel",320,191);
     } else if (m.maker) {
         const auto &map=*m.maker;
         const auto &info=map.active.info;
@@ -934,7 +986,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             map.floor,map.valid ? "A Place" : "Cannot place");
         else std::snprintf(line,sizeof line,"Floor %d    %u tiles    %u items    %u / 5000%s",
             map.floor,info.count,info.items,map.cost(map.active),map.dirty ? " *" : "");
-        b.text(1,line,320,52,1);
+        if (placing) b.prompt(m,1,line,320,52);
+        else b.text(1,line,320,52,1);
         const float size=editing ? 11.f :
             std::min(32.f,std::min(528.f/(map.right-map.left),224.f/(map.bottom-map.top)));
         const float ox=editing ? 320 : 320-(map.left+map.right)*size*.5f;
@@ -971,7 +1024,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             b.rect(u-1,v-.5f,size+2,size*.5f+1,0x607f6810,0x607f6810);
         }
         if (routes) {
-            b.text(1,"Green reached    Red unreachable    Up/Down Floor    Y Back",320,194,1);
+            b.prompt(m,1,"Green reached    Red unreachable    Up/Down Floor    Y Back",320,194);
         } else if (map.mode==MapMaker::Items) {
             const auto &tile=map.active.tiles[map.source];
             const auto &list=map.points[info.theme][tile.type];
@@ -1008,8 +1061,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             b.text(1,old<0 ? "Empty" : map.kinds[map.active.items[old].kind].name,468,101,1);
             highlight(468,124,110,18);
             b.text(1,map.kinds[map.kind].name,468,126,1);
-            b.text(1,map.notice ? map.notice : "A Place    White Clear",468,158,1);
-            b.text(1,"Left/Right Point   Up/Down Item   Y Back",320,194,1);
+            b.prompt(m,1,map.notice ? map.notice : "A Place    White Clear",468,158);
+            b.prompt(m,1,"Left/Right Point   Up/Down Item   Y Back",320,194);
         } else if (map.mode==MapMaker::Light || map.mode==MapMaker::Settings) {
             const bool light=map.mode==MapMaker::Light;
             zoomBox(106,72,428,110,0x2850);
@@ -1035,14 +1088,14 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 b.text(1,"Enter Map Description...",320,145,1);
                 if (map.notice) b.text(1,map.notice,320,165,1);
             }
-            b.text(1,!light && map.field>=2 ? "A Edit    Start Apply    Y Cancel" :
-                       "Left/Right Change    A Apply    Y Cancel",320,194,1);
+            b.prompt(m,1,!light && map.field>=2 ? "A Edit    Start Apply    Y Cancel" :
+                       "Left/Right Change    A Apply    Y Cancel",320,194);
         } else if (map.mode==MapMaker::Options || map.mode==MapMaker::Confirm) {
             zoomBox(130,74,380,134,0x2850);
             if (map.mode==MapMaker::Confirm) {
                 b.text(1,map.option==MapMaker::Save ? "Overwrite saved map?" :
                     map.option==MapMaker::Clear ? "Clear the map?" : "Discard unsaved changes?",320,108,1);
-                b.text(1,"A Confirm    Y Cancel",320,134,1);
+                b.prompt(m,1,"A Confirm    Y Cancel",320,134);
             } else {
                 std::snprintf(line,sizeof line,"< Save Map %u   %s >",map.slot+1,
                               map.occupied[map.slot] ? "Used" : "Empty");
@@ -1052,11 +1105,11 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 for (int j=0;j<MapMaker::Commands;++j) b.text(1,rows[j],320,84+j*18,1);
             }
         } else {
-            b.text(1,map.notice ? map.notice : map.selecting ? "Left/Right Map    Up/Down Floor    A Select    Y Back" :
+            b.prompt(m,1,map.notice ? map.notice : map.selecting ? "Left/Right Map    Up/Down Floor    A Select    Y Back" :
                 !editing ? "Left/Right Map    Up/Down Floor    A Edit    Y Back" :
                 placing ? "X Rotate    White/Black Tile    B Cancel" :
-                "A Insert/Move   Black Copy   B Delete   LT/RT Floor",320,190,1);
-            if (editing) b.text(1,placing ? "Triggers Floor    A Place" : "White Items   Right Stick Light   Start Options",320,205,1);
+                "A Insert/Move   Black Copy   B Delete   LT/RT Floor",320,190);
+            if (editing) b.prompt(m,1,placing ? "Triggers Floor    A Place" : "White Items   Right Stick Light   Start Options",320,205);
             else {
                 std::snprintf(line,sizeof line,"Deathmatch%s%s%s",
                     info.modes&1 ? "   BagTag" : "",info.modes&2 ? "   Capture the Bag" : "",
@@ -1088,29 +1141,34 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 const int row=win.top+m.arcadeRow();
                 const unsigned font=shift ? 2 : 1;
                 if (p.highlight<0) {
-                    b.panelText(font,p.lines[1],center,row,win.right-win.left,1,itemInk(true));
+                    b.prompt(m,font,p.lines[1],center,row,win.right-win.left,itemInk(true));
                 } else {
                     Hud::Line<40> name;
-                    if (!name.layout(b.hud,b.art,p.team ? 2 : font,p.lines[1])) return false;
+                    // textSelect(2) changes the atlas, not the half-size flag.
+                    // chrplayer_pageDraw uses the seat scale for the team name.
+                    if (!name.Label::layout(b.hud,b.art,p.team ? 2 : font,p.lines[1],
+                                            name.storage,40,shift!=0)) return false;
                     const int radius=std::max(400>>shift,int(name.width))/2;
                     selector(0,center-radius-18,row+3);
                     selector(1,center+radius,row+3);
                     if (p.team) {
                         const auto color=menuColor(teamInk[p.team-1]);
-                        ramp(center-(180>>shift),row-1,360>>shift,14,color,color&0xffffff);
+                        ramp(center-(180>>shift),row-1,360>>shift,2+(16>>shift),color,color&0xffffff);
                     }
                     if (p.highlight==4) b.text(font,"Select Handicap",center,row-12,1);
                     const bool cyan=bool(m.ticks&32)==(p.highlight==1);
                     b.menuOutline(name,center-name.width/2,row,cyan ? 0x40787880 : 0x7f7f7f80);
                 }
-                b.panelText(font,p.lines[5],center,row+(12>>shift),win.right-win.left);
+                b.prompt(m,font,p.lines[5],center,row+((p.team ? 16 : 12)>>shift),win.right-win.left);
                 continue;
             }
             const int x=m.seats==1 ? 460 : 226+int(i%2)*320;
             const int y=m.seats<=2 ? 70 : (i<2 ? 2 : 114);
             const int half=m.seats==1 ? 156 : 90;
-            for (int j=0;j<6;++j) if (p.lines[j][0])
-                b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8,1,itemInk(p.highlight==j));
+            for (int j=0;j<6;++j) if (p.lines[j][0]) {
+                if (j==5) b.prompt(m,0,p.lines[j],x,y+4+17*j,2*half-8);
+                else b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8,1,itemInk(p.highlight==j));
+            }
         }
         // characterselect_pageDrawAfter restores the full canvas before
         // drawLittleGuys. A single strip serves all seats, players first.
@@ -1169,14 +1227,16 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                     b.rect(x+134,top+h*list.first/list.total,3,h*list.rows/list.total,
                            0x7f7f7f7f,0x7f7f7f7f);
                 }
-                b.panelText(1,p.lines[5],x,bottom,300);
+                b.prompt(m,1,p.lines[5],x,bottom,300);
                 continue;
             }
             if (p.key>=0) {
                 if (*p.lines[0]) b.panelText(1,p.lines[0],x,y+4,300);
                 keyboard(x,y,p.key,p.lower);
-            } else for (int j=0;j<6;++j)
-                if (p.lines[j][0]) b.panelText(0,p.lines[j],x,y+4+17*j,300,1,itemInk(p.highlight==j));
+            } else for (int j=0;j<6;++j) if (p.lines[j][0]) {
+                if (p.promptRows&(1u<<j)) b.prompt(m,1,p.lines[j],x,y+4+17*j,300);
+                else b.panelText(0,p.lines[j],x,y+4+17*j,300,1,itemInk(p.highlight==j));
+            }
         }
         if (m.zoomSeat) {
             // soZoomStart and soZoomGfx use ten integer steps from the
@@ -1196,7 +1256,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (m.zoomTick==10 && m.deleting) {
                 b.text(0,"Are you sure you want to delete",320,75,1);
                 b.panelText(1,m.panels[seat].lines[3],320,102,464);
-                b.text(0,"A Yes    Y No",320,132,1);
+                b.prompt(m,0,"A Yes    Y No",320,132);
             }
         }
     } else if (m.title) {
@@ -1222,7 +1282,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (m.creditsOpen) item(3,"View Credits",130);
         item(4,"View Statistics",141);
         item(5,"Audio / Video Options",152);
-        b.text(1,"Y Back",320,174,1);
+        b.prompt(m,1,"Y Back",320,174);
         if (m.labels[0][0]) b.text(1,m.labels[0],320,193,1);
     } else if (m.layout==Menu::Story) {
         // story_pageDraw uses the mission selector and a separate
@@ -1239,9 +1299,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             // including the empty record on a locked difficulty.
             b.text(1,m.labels[2+d],540,y,2,Canvas::Record);
         }
-        b.text(1,"Y Back",112,174,1);
-        if (m.difficulties&(1u<<(m.row-2))) b.text(1,"A Select",256,174,1);
-        if (m.rows>5) b.text(1,m.labels[5],464,174,1);
+        b.prompt(m,1,"Y Back",112,174);
+        if (m.difficulties&(1u<<(m.row-2))) b.prompt(m,1,"A Select",256,174);
+        if (m.rows>5) b.prompt(m,1,m.labels[5],464,174);
         if (m.labels[9][0]) b.text(1,m.labels[9],320,194,1);
     } else if (m.layout==Menu::Sets) {
         const auto &p=m.sets;
@@ -1329,8 +1389,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (p.above) icon(5,p.bots ? 32 : 40,top+14,tint);
             if (p.below) icon(4,p.bots ? 32 : 40,top+112,tint);
         }
-        if (*p.help) b.text(1,p.help,320,194,1);
-        if (!p.pending) b.text(1,"Y Back",320,206,1);
+        if (*p.help) b.prompt(m,1,p.help,320,194);
+        if (!p.pending) b.prompt(m,1,"Y Back",320,206);
     } else if (m.layout==Menu::Options) {
         // arcadeoptions_pageTick builds the mode fields above the two
         // set selectors and GO. Last Stand omits both selectors.
@@ -1347,8 +1407,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         }
         if (m.row==m.rows) highlight(320,173,256,17);
         b.text(0,"GO!",320,174,1,itemInk(m.row==m.rows));
-        b.text(1,"Y Back",100,196,1);
-        b.text(1,m.labels[1],450,196,1);
+        b.prompt(m,1,"Y Back",100,196);
+        b.prompt(m,1,m.labels[1],450,196);
         if (m.labels[2][0]) b.text(1,m.labels[2],320,208,1);
     } else if (m.layout==Menu::Arcade) {
         if (m.mapDescription) {
@@ -1368,8 +1428,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                             i==m.modes ? "Load Map..." : "Edit/Create New Map...";
             b.text(1,text,320,y,1,itemInk(i==m.row));
         }
-        b.text(1,"Y Back",112,184,1);
-        if (m.rows>count+1) b.text(1,m.labels[count+1],400,184,1);
+        b.prompt(m,1,"Y Back",112,184);
+        if (m.rows>count+1) b.prompt(m,1,m.labels[count+1],400,184);
         if (m.labels[9][0]) b.text(1,m.labels[9],320,198,1);
     } else if (m.brief) {
         // challenge_pageDraw uses the selector and briefing boxes at
@@ -1386,14 +1446,17 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         }
         b.text(0,"Best:",64,155,0);
         b.panelText<48>(0,m.labels[2],540,155,376,2);
-        b.text(1,"Y Back",112,174,1);
-        b.text(1,"A Start",256,174,1);
+        b.prompt(m,1,"Y Back",112,174);
+        b.prompt(m,1,"A Start",256,174);
         if (m.labels[3][0]) b.text(1,m.labels[3],320,194,1);
     } else {
         const int top=126-int(m.rows)*9;
         if (m.row<m.rows) highlight(320,top+18*m.row,320,17);
         if (m.selector>=0) selectors(top+18*m.selector);
-        for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*18+1,1,itemInk(i==m.row));
+        for (unsigned i=0;i<m.rows;++i) {
+            if (m.promptRows&(1u<<i)) b.prompt(m,0,m.labels[i],320,top+i*18+1,608,itemInk(i==m.row));
+            else b.text(0,m.labels[i],320,top+i*18+1,1,itemInk(i==m.row));
+        }
     }
     // pagebackgroundGfx places the mode warning independently of
     // the button hints at the bottom of the page.

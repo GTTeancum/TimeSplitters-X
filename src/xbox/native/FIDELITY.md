@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248 and 249 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250 and 251 exercised the menu path with process-local input.
 
-## Current player path audit through build 249
+## Current player path audit through build 251
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,49 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Builds 250 and 251 inline Xbox controller prompts
+
+textPrint at 0x2025d8-0x20268c measures and draws button images in the
+text flow. The installer already substituted Duke artwork before converting
+the texture catalog. Matched the packed base-level RGB values against all
+eight supplied replacement textures. The menu now loads B, A, Y, X and
+White and includes their widths when centering and fitting prompts.
+Button labels follow native controls, including X for copying a bot
+setting and White for removing a weapon. Only designated action lines
+parse standalone button names. Player names and keyboard input stay text.
+
+Inspected build 250 at 480p on the Xbox using isolated saves and input
+inside the game. Sign-on showed A Select and Y Back with button images.
+The name A stayed a letter on the keyboard. Game type, level, options,
+bot and weapon sets, the focused bot skill, character selection, team
+selection and Start Game all showed the expected A, X or Y hints.
+Enabling Teamplay showed four color bands with three red and three blue
+bots. Changing to Blue put the fourth figure on blue. Logs confirmed
+team 2, then Ready and a separate launch. Inspected loading, consecutive
+flash and recoil captures, death message and pause. Tomb Deathmatch
+displayed 600 distinct frames at 59.940 FPS, 16.683 ms average and
+16.716 ms worst, with no intervals above 33.333 ms.
+
+The 480p capture exposed a small team label. chrplayer_pageDraw selects
+font 2 at 0x237354 and checks the size flag separately at 0x23738c.
+The font record at 0x3198a8 + 2 * 24 has height 16. Build 251 passes
+the seat scale to the label layout and uses the scaled height for the
+team gradient. Existing gameplay HUD labels keep their own half scale.
+
+On build 251 at 720p, inspected the custom weapon editor showing A Add
+Weapon, White Remove Weapon, Y Back and the down arrow. The team frame
+showed full-size BLUE above the prompts and four figures on blue. Start
+Game appeared separately. The muzzle flash cleared on the next captured
+tick as the pistol recoiled. The 600 displayed gameplay frames averaged
+59.940 FPS and 16.683 ms, worst 16.699 ms, with no floor misses.
+Both tests used process-local input on stock hardware and ended in the
+debug shell after warm reboots. The manual XBE was read back unlaunched.
+
+Open checks include split-screen scales, Escort, physical controls, audio,
+B and secondary menus. Start, Black, triggers and stick hints still use
+words. Pause and results have separate text paths. Build 251 at 480p and
+busy four-player play still need verification.
 
 ### Build 249 Arcade roster strip
 

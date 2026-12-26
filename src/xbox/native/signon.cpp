@@ -917,6 +917,7 @@ void SignOn::draw(Menu &menu,unsigned count)
         if (s.page==SaveFailed) {
             line(1,s.name);
             line(2,"Sign On save failed");
+            p.promptRows=1u<<3;
             line(3,"A Retry    Y Edit");
             line(4,"Start   Continue unsaved");
             line(5,"Later saves may include it");
@@ -925,15 +926,18 @@ void SignOn::draw(Menu &menu,unsigned count)
         if (s.page==Ready) {
             line(2,name);
             line(3,"Awaiting other players");
+            p.promptRows=1u<<5;
             line(5,"Y Back");
         } else if (s.page==Options) {
             line(0,name);
             line(2,"Setup Controls...");
             line(3,"Preferences...");
             p.highlight=2+s.key;
+            p.promptRows=1u<<5;
             line(5,"A Select    Y Back");
         } else if (s.page==Settings) {
             s.editor.draw(p.lines,p.highlight);
+            p.promptRows=s.editor.bindingsOpen ? 1u|(1u<<5) : 1u;
         } else if (s.page==Edit) {
             p.key=command(s.key);
             if (s.name[0]) line(0,s.name);

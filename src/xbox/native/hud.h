@@ -20,6 +20,8 @@ struct Menu {
     Previews *previews=nullptr;
     unsigned character[4]{};
     uint32_t rosterIcons[2]{};
+    uint32_t buttons[5]{};
+    unsigned promptRows=0;
     struct Lineup {
         struct Entry { uint8_t id,team; } entries[14];
         unsigned count,mask;
@@ -82,7 +84,7 @@ struct Menu {
         char lines[6][40];
         int highlight, key;
         bool lower=false,challengeResult=false;
-        unsigned team=0;
+        unsigned team=0, promptRows=0;
         const char *briefing=nullptr;
     } panels[4];
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);
@@ -102,12 +104,12 @@ struct Hud {
         unsigned count, font;
         int width;
         bool layout(const Hud &hud,const Textures &textures,unsigned index,const char *text,
-                    Float4 *storage,unsigned capacity);
+                    Float4 *storage,unsigned capacity,bool half);
     };
     template<unsigned N> struct Line : Label {
         Float4 storage[4*N];
         bool layout(const Hud &hud,const Textures &art,unsigned index,const char *text) {
-            return Label::layout(hud,art,index,text,storage,N);
+            return Label::layout(hud,art,index,text,storage,N,index==2);
         }
     };
     struct Radar {
