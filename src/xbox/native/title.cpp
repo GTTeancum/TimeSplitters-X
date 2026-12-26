@@ -3837,9 +3837,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-231-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-232-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-231-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-232-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
@@ -3865,13 +3865,7 @@ int title()
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
         // The host finishes measurements with an XBDM warm reboot. A timed
         // dashboard exit can load the retail dashboard before it arrives.
-        logStage("waiting for XBDM warm reboot");
-        for (;;) {
-            pb_ts_wait_after(pb_vbl_count());
-            pads.poll();
-            if (pads.dashboardRequested()) return 0;
-            setRunPhase("waiting for XBDM warm reboot",video.nextFrame()-1);
-        }
+        waitForWarmReboot();
     }
 #endif
     bool first=true;
@@ -3928,6 +3922,12 @@ int title()
 int main()
 {
     const int result=tsx::guardTitle(tsx::title);
+#ifdef TSX_HARNESS
+    // A test may exit before play(), including while loading the catalog.
+    // Keep all harness exits under host control, including a physical IGR.
+    tsx::logStage(result ? "test exited with failure" : "test reset requested");
+    tsx::waitForWarmReboot();
+#else
     if (result==0) {
         // XLaunchXBE(NULL) requests the dashboard explicitly and clears
         // stale title launch data before the kernel's quick reboot.
@@ -3936,5 +3936,6 @@ int main()
         tsx::logStage("dashboard request returned unexpectedly");
     } else tsx::logStage("main returning failure");
     return result;
+#endif
 }
 #endif

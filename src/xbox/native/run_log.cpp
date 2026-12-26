@@ -108,6 +108,19 @@ void runtimeExit()
 }
 }
 
+#ifdef TSX_HARNESS
+[[noreturn]] void waitForWarmReboot()
+{
+    // Early exits can arrive before display or controller initialization.
+    // Leave the machine idle for XBDM without requiring vblank or polling.
+    logStage("waiting for XBDM warm reboot");
+    for (;;) {
+        Sleep(500);
+        progress.fetch_add(1,std::memory_order_relaxed);
+    }
+}
+#endif
+
 int guardTitle(int (*entry)())
 {
     __try { return entry(); }

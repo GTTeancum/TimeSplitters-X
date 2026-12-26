@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 231
+## Current player path audit through build 232
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,23 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 232 hardware test exit paths
+
+The benchmark's successful completion already waited for XBDM. A reset
+chord during the wait could still request the retail dashboard, and an
+initialization failure could return to the runtime before the wait.
+All normal test XBE exits now wait for the host. The wait uses a timed
+sleep and advances the stall observer without requiring working video
+or controllers. Timesplitters.log distinguishes an early failure or
+reset request from completed measurements. Only the manual build keeps
+the ordinary dashboard request for the physical reset chord.
+
+Both Xbox builds linked and the exit log markers were checked separately
+in each executable. The host still needs to issue the warm reboot and
+confirm the debug shell as described under build 225. This change does
+not restore an unreachable monitor or handle a hardware lockup. A
+physical return to the debug shell remains unverified.
 
 ### Build 231 interrupted enemy sight
 
