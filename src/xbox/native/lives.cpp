@@ -4,14 +4,9 @@
 #include <cstdio>
 
 namespace tsx {
-// chrNew class 1 is limited to undead NPCs in these encounters.
-static constexpr bool fatalRemoval(unsigned id,unsigned mode,unsigned flags,unsigned level)
-{
-    return undeadClass(id) && (mode==7 || (flags&0x100) || (mode==6 && level==8));
-}
-static_assert(fatalRemoval(40,7,1,1) && fatalRemoval(64,3,0x123,1) &&
-              fatalRemoval(42,6,0,8) && !fatalRemoval(42,6,0,9) &&
-              !fatalRemoval(45,3,0x20023,1) && !fatalRemoval(69,7,1,1));
+static_assert(undeadAttackClass(40,7,1,1) && undeadAttackClass(64,3,0x123,1) &&
+              undeadAttackClass(42,6,0,8) && !undeadAttackClass(42,6,0,9) &&
+              !undeadAttackClass(45,3,0x20023,1) && !undeadAttackClass(69,7,1,1));
 
 bool Roster::damage(unsigned victim, const Hit &hit)
 {
@@ -25,7 +20,7 @@ bool Roster::damage(unsigned victim, const Hit &hit)
             hit.source<count && hit.source!=victim) {
             const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
             const bool undead=victim>=local &&
-                fatalRemoval(id,rules.mode,rules.flags,session.game().map().number());
+                undeadAttackClass(id,rules.mode,rules.flags,session.game().map().number());
             actors[hit.source].stats.shotContact(hit.part,!undead && equipment(hit.source).selected);
         }
         return false;
@@ -74,7 +69,7 @@ bool Roster::damage(unsigned victim, const Hit &hit)
             ++p.heads;
             if (!equipment(hit.source).selected) ++p.punchedOff;
             const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
-            if (fatalRemoval(id,rules.mode,rules.flags,session.game().map().number())) {
+            if (undeadAttackClass(id,rules.mode,rules.flags,session.game().map().number())) {
                 a.lastSource=hit.source;
                 inv.health=0;
                 session.damageSound(a.settings.character,true,hit.animationClass,a.feet);

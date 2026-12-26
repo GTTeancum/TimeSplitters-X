@@ -50,6 +50,11 @@ constexpr bool undeadClass(unsigned id)
 {
     return (id>=40 && id<=44) || id==60 || id==61 || id==64;
 }
+// chrNew class 1 is limited to undead NPCs in these encounters.
+constexpr bool undeadAttackClass(unsigned id,unsigned mode,unsigned flags,unsigned level)
+{
+    return undeadClass(id) && (mode==7 || (flags&0x100) || (mode==6 && level==8));
+}
 constexpr bool splitterClass(unsigned id) { return id>=69 && id<=72; }
 constexpr bool splitterAttackClass(unsigned id,unsigned mode,unsigned flags)
 {
@@ -395,7 +400,7 @@ struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
-    unsigned poseWait, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
+    unsigned poseWait, specialPoseWait, undeadStops, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
     unsigned lowRuns, bounds, rises, screams, idleVocals, turns, handFrames, radiusFrames;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;
     unsigned emitted, peak, exhausted, stopped, expired, specialRequests, reloads;
@@ -493,9 +498,10 @@ struct Character {
                                    rules.mode,rules.flags);
     }
     unsigned initialMotion(const Rules &rules,bool npc) {
-        if (npc && splitter(rules)) return movementId=SplitterMotion::Stand;
+        incomingClip=0;
+        if (npc && splitter(rules)) return activeClip=movementId=SplitterMotion::Stand;
         movementId=3;
-        return clipOffset+3;
+        return activeClip=clipOffset+3;
     }
     MotionPose pose{};
     const Mesh *contactMesh=nullptr;
@@ -509,6 +515,8 @@ struct Character {
     float alignment[4]{};
     unsigned seenBy=0, stance=0;
     uint16_t movementId=3, incomingId=0;
+    // Motion data may be shared by clips with different firing permissions.
+    uint16_t activeClip=0, incomingClip=0;
     float movementBlend=.1f;
     unsigned painTicks=0;
     float impact=0, impactDecay=0;

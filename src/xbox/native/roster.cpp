@@ -165,10 +165,12 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (setup.modelCount) std::copy_n(setup.models,setup.modelCount,models.get());
     plan.models = models.get();
     local = setup.players;
-    bool sets[2]{};
+    bool sets[2]{},undeadActors=false;
     auto registerModel=[&](unsigned character,auto &a,unsigned original,bool npc=true) {
         if (character>=80) return false;
         if (npc && splitterAttackClass(original,setup.rules.mode,setup.rules.flags)) plan.splitterAttacks=true;
+        if (npc && undeadAttackClass(original,setup.rules.mode,setup.rules.flags,stand.header.level))
+            undeadActors=true;
         const auto &def = table[character];
         if (!def.name[0] || def.name[47] || def.female>1 || !(def.scale>0)) return false;
         sets[def.female] = true;
@@ -225,7 +227,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             chargeSlots=capacity-local;
         if (site.choice) plan.npcStarts|=1u<<(site.choice-1);
     }
-    uint16_t ids[448];
+    uint16_t ids[456];
     unsigned n = 0;
     ids[n++] = 471;
     if (plan.splitterAttacks) {
@@ -250,6 +252,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             ids[n++]=uint16_t(id+11*stance+220*set);
         }
         for (unsigned id=566; id<=585; ++id) ids[n++] = uint16_t(id+21*set);
+    }
+    if (undeadActors) {
+        for (unsigned id : {516,517,519}) ids[n++]=uint16_t(id);
     }
     if (stand.header.level==8) {
         for (unsigned id : {513,514,515,518,526,527,529}) ids[n++]=uint16_t(id);
@@ -549,9 +554,10 @@ void Roster::report() const
         botSkillTotal,actions.hiddenVolleys,actions.hiddenContacts,actions.hiddenAccepted,actions.hiddenStorySkips);
     if (hiddenLength>0 && unsigned(hiddenLength)<sizeof line) xboxLogWrite(line,unsigned(hiddenLength));
     const int volleyLength=std::snprintf(line,sizeof line,
-        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u splitterCasts=%u splitterReleases=%u\n",
+        "[TS:npcFire] volleys=%u emitted=%u shotgunPellets=%u splitterShots=%u poseWait=%u leftAttempts=%u pairedAttempts=%u splitterCasts=%u splitterReleases=%u specialPoseWait=%u undeadStops=%u\n",
         actions.npcVolleys,actions.npcProjectiles,actions.npcPellets,actions.splitterShots,
-        actions.poseWait,actions.leftAttempts,actions.pairedAttempts,actions.splitterCasts,actions.splitterReleases);
+        actions.poseWait,actions.leftAttempts,actions.pairedAttempts,actions.splitterCasts,actions.splitterReleases,
+        actions.specialPoseWait,actions.undeadStops);
     if (volleyLength>0 && unsigned(volleyLength)<sizeof line) xboxLogWrite(line,unsigned(volleyLength));
     if (actions.lowRuns || actions.bounds || actions.rises || actions.splitterCasts || actions.idleVocals || actions.turns) {
         const int motion=std::snprintf(line,sizeof line,
@@ -783,8 +789,7 @@ void Roster::report() const
 bool Roster::specialMovement(const Character &a) const
 {
     const unsigned id=rules.mode==7 ? a.settings.post.character : a.settings.character;
-    const bool undead=undeadClass(id) && (rules.mode==7 || (rules.flags&0x100) ||
-                        (rules.mode==6 && stand.header.level==8));
+    const bool undead=undeadAttackClass(id,rules.mode,rules.flags,stand.header.level);
     return undead || a.splitter(rules) || id>=79;
 }
 
@@ -846,24 +851,30 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
 {
     MotionPose &pose = a.pose;
     const bool splitter=clip>=SplitterMotion::Run;
-    const bool scripted=!splitter && a.scriptedPose();
-    const MotionClip *desired = bank.get(splitter ? clip : scripted ? a.postClip : clip+a.clipOffset);
+    const bool armedZombie=clip==516 || clip==517 || clip==519;
+    const bool scripted=!armedZombie && !splitter && a.scriptedPose();
+    const unsigned desiredId=(splitter || armedZombie) ? clip : scripted ? a.postClip : clip+a.clipOffset;
+    const MotionClip *desired = bank.get(desiredId);
     if (desired!=(pose.incoming.clip ? pose.incoming.clip : pose.current.clip)) {
         if (pose.blend>=0.5f) {
             pose.current = pose.incoming;
             a.movementId=a.incomingId;
+            a.activeClip=a.incomingClip;
         }
         // chrPropTick changes the stance in the same stride with a .3 s
         // blend. Keep the leg cycle instead of restarting at each aim change.
-        const bool sameStride=!splitter && !scripted && (clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
+        const bool sameStride=!armedZombie && !splitter && !scripted && (clip>=113)==(a.movementId>=113) && clip%11==a.movementId%11 &&
                               pose.current.clip==bank.get(a.movementId+a.clipOffset);
         a.incomingId=uint16_t(scripted ? 0 : clip);
         const float duration=pose.current.clip->duration();
         const float phase=sameStride && duration>0 ? pose.current.seconds/duration : 0;
         pose.incoming = {desired,phase*desired->duration(),a.scale};
-        a.movementBlend=(splitter || a.cover==Character::Cover::Throw) ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
+        a.movementBlend=(armedZombie || splitter || a.cover==Character::Cover::Throw) ? .25f : scripted ? .4f : sameStride ? .3f : .1f;
         pose.blend = 0;
     }
+    // A logical animation change can reuse the same compressed keys.
+    if (pose.incoming.clip) a.incomingClip=uint16_t(desiredId);
+    else a.activeClip=uint16_t(desiredId);
     const float dt = float(time.elapsed)/60;
     auto advance = [&](MotionLayer &layer) {
         const auto &m = *layer.clip;
@@ -871,6 +882,8 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         const float distance = std::max(std::abs(end.x-start.x),std::abs(end.z-start.z))*layer.scale;
         float rate = 1;
         const unsigned id=&layer==&pose.current ? a.movementId : a.incomingId;
+        if (id==516 || id==517 || id==519)
+            return layer.travel(dt,2,id==519);
         if (id>=SplitterMotion::Run) {
             using S=SplitterMotion;
             const bool stride=id==S::Run || id==S::Walk || id==S::LowRun || id==S::Bound;
@@ -895,6 +908,7 @@ Float4 Roster::animate(Character &a, unsigned clip, float speed, float turn)
         if (pose.blend>=1) {
             pose.current = pose.incoming;
             a.movementId=a.incomingId;
+            a.activeClip=a.incomingClip;
             pose.incoming = {};
             pose.blend = 0;
         }
@@ -1003,6 +1017,26 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
         // The pose drives the arms and muzzle while the root stays planted.
         animate(a,3,0,turn);
         return true;
+    }
+    const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+    if (undeadAttackClass(id,rules.mode,rules.flags,stand.header.level) &&
+        equipment(slot).selected && rules.gunAllowed(equipment(slot).bag)) {
+        // setZombieAnimation uses armed idle and two equally likely walks.
+        // Retain each choice until its root travel finishes.
+        unsigned clip=519;
+        if (a.speed>0) {
+            const bool blending=a.pose.incoming.clip!=nullptr;
+            const auto current=blending ? a.incomingClip : a.activeClip;
+            const auto &layer=blending ? a.pose.incoming : a.pose.current;
+            if ((current==516 || current==517) && (blending || layer.seconds<layer.clip->duration()))
+                clip=current;
+            else {
+                clip=float(session.sequence().next())*0x1p-32f<.5f ? 516 : 517;
+                if (current==clip && !blending) a.pose.current.seconds=0;
+            }
+        }
+        const auto delta=animate(a,clip,a.speed,turn);
+        return a.guarding() || applyTravel(slot,delta);
     }
     const bool crouch=a.cover==Character::Cover::Down ||
         (rules.mode==7 && a.settings.post.role==StoryPost::Crouch &&

@@ -948,6 +948,26 @@ static constexpr unsigned movementFireMask(unsigned id)
     if (stance==5 || stance==6) return index%11<9 ? 3 : 1;
     return stance==2 || stance==4 || stance==8 || stance==9 ? 1 : 0;
 }
+// animMake replaces the raw properties for scripted poses. Only the
+// right hand is enabled by any of these overrides (bit 6).
+static constexpr unsigned poseFireMask(unsigned id)
+{
+    if (id<443) return movementFireMask(id);
+    switch (id) {
+    case 446: case 447: case 448: case 449: case 455: case 457:
+    case 462: case 463: case 464: case 473: case 474: case 477: case 478:
+    case 484: case 485: case 486: case 487: case 493: case 495:
+    case 499: case 500: case 501: case 511: case 512:
+    case 513: case 514: case 515: case 516: case 517: case 518: case 519:
+    case 524: case 525: case 526: case 527: case 528: case 529:
+    case 568: case 572: case 589: case 593:
+    case 609: case 610: case 612: case 613: return 1;
+    default: return 0;
+    }
+}
+static_assert(poseFireMask(455) && !poseFireMask(456) && poseFireMask(457) &&
+              !poseFireMask(458) && !poseFireMask(459) && poseFireMask(477) &&
+              poseFireMask(478) && poseFireMask(519) && !poseFireMask(520) && !poseFireMask(608) && poseFireMask(609));
 static constexpr unsigned readyHands(unsigned mask,unsigned hands,unsigned interval,
                                      unsigned right,unsigned left)
 {
@@ -1069,13 +1089,12 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         emit(slot,0,origin,add({},ray,1.f/std::sqrt(range)),rule,false,false);
         return;
     }
-    const bool bothHidden=hidden && !a.palette.visibleViews;
-    unsigned mask=1;
-    if (!bothHidden) {
-        const unsigned clip=a.movementId+a.clipOffset;
-        if (a.cover!=Character::Cover::Crate && !specialMovement(a) && a.pose.current.clip==bank.get(clip))
-            mask=movementFireMask(clip);
-        if (!mask) { ++actions.poseWait; return; }
+    const bool bothHidden=rules.mode!=7 && hidden && !a.palette.visibleViews;
+    const unsigned mask=bothHidden ? 1 : poseFireMask(a.activeClip);
+    if (!mask) {
+        ++actions.poseWait;
+        if (a.activeClip>=443) ++actions.specialPoseWait;
+        return;
     }
     const unsigned ready=readyHands(mask,hands,rule.pressTicks,state.age[0],state.age[1]);
     if (!ready) return;
@@ -1084,11 +1103,14 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     // already fired or failed its muzzle clearance check.
     auto release=[&](unsigned hand,Point p,Point dir) {
         state.age[hand]=0;
+        // enemyGunUpdate draws for every attempt. Only the unseen target
+        // branch of gunChrFire uses that choice to select its damage record.
+        const bool alternate=unit(session.sequence())<=.1f;
         if (hidden) {
             // gunChrFire handles unseen character targets directly. There is
             // no muzzle effect, shot sound, flight, or body region selection.
             if (rules.mode==7) { ++actions.hiddenStorySkips; return; }
-            const auto &mode=gear.actions[unit(session.sequence())<=.1f];
+            const auto &mode=gear.actions[alternate];
             const unsigned shots=fullVolley(mode.kind);
             const auto skill=std::min(a.settings.skill,4u);
             const float strength=botSkillTotal/40.f;
@@ -1126,6 +1148,11 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         if (wall) { --a.coverShots; ++wallAttempts; }
         if (a.guarding()) { --a.coverShots; ++coverAttempts; }
         release(0,p,dir);
+        const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+        if (!bothHidden && undeadAttackClass(id,rules.mode,rules.flags,game.map().number())) {
+            ++actions.undeadStops;
+            return;
+        }
     }
     if ((ready&2) && (target>=count || actors[target].active)) {
         ++actions.leftAttempts;

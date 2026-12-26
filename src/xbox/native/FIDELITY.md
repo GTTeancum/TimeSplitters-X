@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 213
+## Current player path audit through build 214
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4048,3 +4048,32 @@ Known gaps, not an exhaustive comparison of all modes:
 Hardware still has build 211. Physical pad recognition, reset chord,
 audible mix, player-driven progression and frame pacing outside the
 measured Tomb scenario remain verification tasks.
+
+## Build 214 - Enemy firing permissions and armed undead
+
+enemyGunUpdate tests the animation's firing bits at 0x2c001c and
+0x2c0310. Track the clip number across blends, direct Story entrances
+and shared animation data. Replace the unmatched right-hand default
+with animMake's overrides. Only the non-Story unseen pair bypasses
+the pose gate. The class 1 branch at 0x2c0118 ends after a right-hand
+attempt. Restore the random draw at each attempt, including visible
+shots. gunChrFire selects the alternate damage record for an unseen
+target at 0x28f3f8. Player trigger logic is unchanged.
+
+Armed undead previously used an unarmed stride. setZombieAnimation
+uses clip 519 at rest and chooses between 516 and 517 on travel.
+Load those clips for the affected rosters. Retain each stride until
+completion. Verify exact turn and blend timing, ambush transitions,
+per-hand fire, burst lengths and audio against play. The npcFire log
+counts special pose waits and class 1 returns. Generic enemy burst
+scheduling and target selection still need comparison.
+
+The ordinary Xbox build compiled and 110 installed files passed checks.
+Compared 166 explicit special animation overrides in the supplied
+executable with the native mask. 45 enable right-hand fire, none left.
+The three armed clips cost 61,536 aligned bytes. The combined 440-clip
+set used 4,750,560 bytes with shared data, within the 6 MiB clip budget.
+
+The XEMU session stopped after the original title and Connect Controller
+prompt were inspected with no controller attached. No gameplay, audio,
+recording outcome or hardware performance was verified in this session.

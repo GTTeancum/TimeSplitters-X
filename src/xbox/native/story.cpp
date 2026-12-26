@@ -176,6 +176,8 @@ bool Roster::storyEntrance(unsigned slot)
         return (p.x-a.postFeet.x)*std::sin(yaw)+(p.z-a.postFeet.z)*std::cos(yaw)>0;
     };
     auto beginClip=[&](unsigned id) {
+        a.activeClip=uint16_t(id);
+        a.incomingClip=0;
         a.pose.current={bank.get(id),0,a.scale};
         a.pose.incoming={};
         a.pose.blend=0;
