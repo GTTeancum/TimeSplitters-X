@@ -500,17 +500,28 @@ bool Display::open()
     if (active) return true;
     // Establish the full display mode before switching to the RGB565
     // scanout format. XVideoSetMode releases the startup buffer on switch.
-    auto *request=std::fopen("D:\\720p.flag","rb");
-    if (request) std::fclose(request);
-    outputMode=request ? OutputMode{1280,720,2.f,1.5f} : OutputMode{};
-    const int width=outputMode.width,height=outputMode.height;
-    logStage(height==720 ? "opening 1280x720" : "opening 640x480");
-    if (!XVideoSetMode(width,height,32,REFRESH_60HZ) ||
-        !XVideoSetMode(width,height,16,REFRESH_60HZ)) {
+    auto select=[](OutputMode mode) {
+        logStage(mode.height==720 ? "opening 1280x720" : "opening 640x480");
+        if (!XVideoSetMode(mode.width,mode.height,32,REFRESH_60HZ) ||
+            !XVideoSetMode(mode.width,mode.height,16,REFRESH_60HZ)) return false;
+        outputMode=mode;
+        return true;
+    };
+    bool hd=false;
+    if (auto *request=std::fopen("D:\\720p.flag","rb")) {
+        std::fclose(request);
+        hd=select({1280,720,2.f,1.5f});
+        if (!hd) {
+            constexpr char fallback[]="[TS:video] 720p unavailable, trying 640x480\n";
+            xboxLogWrite(fallback,sizeof fallback-1);
+        }
+    }
+    if (!hd && !select({})) {
         constexpr char failure[]="[TS:video] requested mode unavailable\n";
         xboxLogWrite(failure,sizeof failure-1);
         return false;
     }
+    const int width=outputMode.width,height=outputMode.height;
     pb_set_color_format(NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5,false);
     pb_ts_set_depth_format(NV097_SET_SURFACE_FORMAT_ZETA_Z24S8);
     pb_ts_native_targets(1);

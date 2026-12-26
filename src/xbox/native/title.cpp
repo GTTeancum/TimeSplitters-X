@@ -8,6 +8,7 @@
 #include "../xbox_log.h"
 #include <cstdio>
 #include <hal/xbox.h>
+#include <xboxkrnl/xboxkrnl.h>
 #include <cstring>
 #include <new>
 
@@ -3580,6 +3581,14 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     n=std::snprintf(line,sizeof line,"[TS:lighting] sources=%u actors=%u\n",
                     session.game().environment().graph().sources(),size);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+    MM_STATISTICS memory{};
+    memory.Length=sizeof memory;
+    MmQueryStatistics(&memory);
+    n=std::snprintf(line,sizeof line,
+        "[TS:matchMemory] size=%ux%u players=%u actors=%u freeKiB=%u totalKiB=%u poolKiB=%u\n",
+        outputMode.width,outputMode.height,game.players,size,unsigned(memory.AvailablePages*4),
+        unsigned(memory.TotalPhysicalPages*4),unsigned(memory.PoolPagesCommitted*4));
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     logStage("gameplay");
 #ifdef TSX_HARNESS
     if (measure) video.beginTrace();
@@ -3743,9 +3752,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-206-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-207-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-206-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-207-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

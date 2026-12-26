@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 206
+## Current player path audit through build 207
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3831,3 +3831,39 @@ Do not use these runs for timing. The tests bypassed physical device
 polling. No real controller, reset chord, audible mix, four-player
 session, 720p output or hardware performance was established. The
 ordinary executable and matching installation passed offline checks.
+
+## Build 207 - Video startup and four-player verification
+
+Build 206 returned from boot when 720p.flag was present but the Xbox
+video settings did not enable HD. Retry the full 32-bit to 16-bit mode
+sequence at 640 by 480 if either HD step fails. Keep the marker intact.
+Use the selected dimensions for layout and retain the scanout checks.
+Only count a 1280 by 720 scanout as HD. The matchMemory line reports
+physical pages at the end of loading, not the lowest free memory in play.
+
+Private 64 MiB XEMU tests used in-process pad samples through four-player
+sign-on and setup. With HD enabled, build 206 showed four separate views
+of Tomb with six bots. Build 207 loaded the same match at 640 by 480 with
+HD disabled and the marker present. Inspected both sets of captures for
+the four names, Ready, HUDs, aiming, controller 3 disconnect and explicit
+resume, global pause and movement. In both pairs of pistol crops the
+flash cleared on the next draw and the slide moved. The 640 by 480
+load reported 47,164 KiB free. That scanout alone cannot confirm 480p.
+
+A stale image path in the results fixture opened build 205. That session
+was stopped and excluded. The corrected build 207 run loaded four saved
+names at 1280 by 720 and reported 39,964 KiB free with ten actors. The
+screens showed end-game confirmation, scores, waiting for the fourth
+player, four sequential save prompts and return to Tomb selection.
+Inputs accepted seats 1 and 3 and declined 2 and 4. The virtual DVD
+journal was unavailable. Verify persisted statistics after another boot.
+
+The 720p build 207 game segment logged 370 distinct frames, 369 intervals,
+57.953 FPS, 17.255 ms average, 118.534 ms worst at frame 525 and three
+intervals over 33.333 ms. No capture pauses occurred during active play
+in this session. The 640 by 480 segment included capture pauses and
+reported 149 distinct frames, 148 intervals, 55.990 FPS, 17.860 ms
+average, 120.737 ms worst at frame 525 and two over 33.333 ms. Both are
+emulator segment reports, not clean matchDisplay records. Check the
+early spike on hardware. Physical input, reset, sound and sustained
+hardware performance remain open. The production XBE excludes test input.
