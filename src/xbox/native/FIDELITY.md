@@ -3780,3 +3780,25 @@ The manual build compiled. Offline checks covered capture ordering,
 diagnostics and the staged installer data. All 109 data files matched
 the fresh build 204 conversion. No launch. Inspect actual frames, both
 muzzle crops, dashboard return, sound and input on the console.
+
+## Build 205 - Ordinary 480-line boot in XEMU
+
+The 64 MiB emulator loaded the manual XBE from an image containing the
+110 staged files. No controller was assigned and no input was sent.
+The startup log reported 640 by 480, 16-bit color, 1280-byte pitch and
+60 Hz. Both storage loaders returned success. Refresh rate alone says
+nothing about the number of game frames displayed.
+
+The first scanout showed loading artwork, publisher and developer logos
+and legal text. The first capture reader could not reliably read a live
+target before reuse and timed out. Repeat capture held the emulator
+clock during readback and matched the last scanout tag to the source
+buffer before and after reading. Frame 53 showed the expanding logo and
+flare. Frame 236 showed the settled logo, Connect Controller and four
+disabled counts from 1up to 4up. The repeat session exited cleanly.
+These images show the no-controller branch only. They cannot establish
+continuous animation quality, original pixel accuracy or timing.
+
+No audio device was exposed to the monitor for recording. Sound, attached
+controllers, sign-on, match entry, gameplay, saves, reset and both output
+modes on the physical Xbox still need independent verification.
