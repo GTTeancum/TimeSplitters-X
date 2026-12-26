@@ -15,6 +15,7 @@ typedef struct TsScanSample
 
 extern volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];
 extern volatile uint32_t ts60_scan_next;
+extern volatile uint32_t ts60_scan_deferrals[TS_SCAN_COUNT];
 extern volatile unsigned int g_tsPbkitDeferredSwaps;
 unsigned int pb_vbl_count(void);
 uint32_t pb_ts_wait_after(uint32_t observed);

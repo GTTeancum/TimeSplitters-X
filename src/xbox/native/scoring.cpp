@@ -3,6 +3,26 @@
 
 namespace tsx {
 namespace {
+constexpr bool scoreTiming()
+{
+    Character::ScorePanel panel{};
+    panel.show(304);
+    for (unsigned i=1;i<=600;++i) {
+        if (panel.slide()!=(i<32 ? i : 32)) return false;
+        panel.advance(1);
+        panel.show(304);
+    }
+    if (panel.elapsed!=121) return false;
+    panel.advance(183);
+    if (panel.slide()!=0) return false;
+    panel.show(184);
+    panel.advance(169);
+    if (panel.slide()!=14) return false;
+    panel.show(184);
+    return panel.elapsed==14 && panel.slide()==14;
+}
+static_assert(scoreTiming());
+
 // Equal scores keep the order in which the slots or teams entered the match.
 constexpr void order(Standing *rows, unsigned count)
 {
@@ -143,6 +163,13 @@ void Roster::itemNotice(const ItemEvent &e,const char (*weaponNames)[24])
     }
     const bool took=e.kind==ItemEvent::BagTaken;
     if (!took && e.kind!=ItemEvent::BagDelivered) return;
+    // propDropBagOnDrop shows the score to the scoring side.
+    if (!took && e.variant<session.game().itemCount() &&
+        session.game().item(e.variant).group!=actors[e.actor].settings.team) {
+        for (unsigned i=0;i<local;++i)
+            if (actors[i].settings.team==actors[e.actor].settings.team)
+                actors[i].scorePanel.show(304);
+    }
     notify(e.actor,took ? "Got the bag!" : "Score!");
     if (rules.mode!=2 || (took && !e.first)) return;
     const unsigned bag=took ? e.item : e.variant;
@@ -177,6 +204,7 @@ void Roster::fall(unsigned victim, const Hit &hit)
     if (source==victim) ++a.stats.suicides;
     // StatsKillMade increments stat 0 before resolving suicides. The
     // separate propDamage stat checks manual sight at lethal impact.
+    if (rules.mode==3 && source<local) actors[source].scorePanel.show(184);
     if (source<count) ++actors[source].stats.creditedKills;
     if (source<local && session.motion(source).aiming) ++playerStats[source].aimedKills;
     if (source<count && victim>=local) {
@@ -304,6 +332,7 @@ void Roster::scoreRound()
                     else notify(j,message,false);
             }
             actors[i].possessionTicks += time.elapsed;
+            if (i<local) actors[i].scorePanel.show(304);
             break;
         }
     }

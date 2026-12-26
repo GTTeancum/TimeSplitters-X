@@ -540,6 +540,22 @@ struct Character {
     unsigned model = 0, clipOffset = 0, contacts = 0;
     unsigned blockedRoutes = 0, stationaryTicks = 0;
     unsigned kills = 0, deaths = 0, choices = 0, routeFailures = 0;
+    // hudShowScore starts at one and mirrors the outgoing slide on refresh.
+    struct ScorePanel {
+        unsigned elapsed=0, duration=0;
+        constexpr void show(unsigned ticks) {
+            duration=ticks;
+            if (!elapsed) elapsed=1;
+            else if (elapsed>=ticks-32) elapsed=ticks-elapsed;
+        }
+        constexpr void advance(unsigned ticks) {
+            if (elapsed && (elapsed+=ticks)>=duration) elapsed=0;
+        }
+        constexpr unsigned slide() const {
+            const unsigned edge=elapsed<duration-elapsed ? elapsed : duration-elapsed;
+            return edge<32 ? edge : 32;
+        }
+    } scorePanel;
     unsigned possessionTicks = 0, rank = 0, teamRank = 0;
     unsigned objectivePoints = 0, respawns = 0, deathClip = 0, lastSource = ~0u;
     unsigned hits = 0, absorbedHits = 0, blockedHits = 0, protectedHits = 0;

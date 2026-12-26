@@ -133,6 +133,7 @@ void Display::collect()
     const unsigned end = ts60_scan_next;
     while (scanIndex!=end) {
         const volatile TsScanSample &s = ts60_scan_samples[scanIndex%TS_SCAN_COUNT];
+        const unsigned deferrals=ts60_scan_deferrals[scanIndex%TS_SCAN_COUNT];
         const uint32_t frame = s.game, blank = s.vblank;
         const uint32_t tick=s.scriptRead,tail=s.submitToReady,ready=s.readyToScan;
         const uint64_t now = s.cyclesLo | (uint64_t(s.cyclesHi)<<32);
@@ -172,9 +173,9 @@ void Display::collect()
             interval(scans,previous,frame,blanks,dt);
             if (playing && previousPlaying) {
                 if (dt>gameplay.worstCycles)
-                    worst={gameTags[frame&7],dt,tick,blanks,tail,ready,previousTail,previousReady};
+                    worst={gameTags[frame&7],dt,tick,blanks,tail,ready,previousTail,previousReady,deferrals};
                 if (dt>cpuHz/30 && sampled<sampleLimit)
-                    misses[sampled++]={gameTags[frame&7],dt,tick,blanks,tail,ready,previousTail,previousReady};
+                    misses[sampled++]={gameTags[frame&7],dt,tick,blanks,tail,ready,previousTail,previousReady,deferrals};
                 interval(gameplay,previous,frame,blanks,dt);
             }
         }
@@ -426,9 +427,9 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
         const uint64_t submitDelta=readyDelta+gap.priorTail-gap.tail;
         const int window=std::snprintf(line,sizeof line,
             "[TS:queue] frame=%u submitIntervalMs=%s readyIntervalMs=%s "
-            "priorSubmitToReadyMs=%s priorReadyToScanMs=%s\n",
+            "priorSubmitToReadyMs=%s priorReadyToScanMs=%s deferredSwaps=%u\n",
             c.id,Decimal(submitDelta*ms).text,Decimal(readyDelta*ms).text,
-            Decimal(gap.priorTail*ms).text,Decimal(gap.priorReady*ms).text);
+            Decimal(gap.priorTail*ms).text,Decimal(gap.priorReady*ms).text,gap.deferrals);
         if (window>0 && unsigned(window)<sizeof line) xboxLogWrite(line,unsigned(window));
     };
     if (worst.cost.id) reportGap("worstDisplay",worst);

@@ -1539,7 +1539,6 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     int sx=r.local>2, sy=r.local>1;
     int left=win.left+(32>>sx), w=160>>sx, h=8>>sy;
     auto &st=status[slot];
-    st.scoreTicks-=std::min(st.scoreTicks,unsigned(r.time.elapsed));
     const float hp=std::clamp(inv.health,0.f,1.f), armour=std::clamp(inv.armour,0.f,1.f);
     if (!a.painTicks || !a.active) {
         st.health=hp;
@@ -1591,10 +1590,9 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         const int y=panelY;
         panelY+=panelStep;
         int score=r.standings.teams[a.teamRank].score;
-        if (st.score!=score) { st.score=score; st.scoreTicks=304; }
         bool last=r.rules.mode==6, timed=r.rules.mode==1;
         int width=timed ? 100 : 54;
-        int slide=last ? width+4 : (width+4)*int(std::min(32u,std::min(st.scoreTicks,304-st.scoreTicks)))/32;
+        int slide=last ? width+4 : (width+4)*int(a.scorePanel.slide())/32;
         if (slide) {
             auto *line=readout(art,timed ? Clock : Score,3,score);
             if (!line) return false;

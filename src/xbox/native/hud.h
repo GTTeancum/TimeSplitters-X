@@ -99,8 +99,7 @@ struct Hud {
     struct Font { Glyph glyphs[96]; int8_t pairs[121]; };
     struct Status {
         float health = 1;
-        unsigned scoreTicks = 0, damageTicks = 0, painPeak = 0;
-        int score = 0;
+        unsigned damageTicks = 0, painPeak = 0;
     };
     Font fonts[5];
     struct Label {

@@ -168,12 +168,16 @@ typedef struct { uint32_t game, read, submitted, ready; } TsDrawTag;
 static volatile TsDrawTag ts_buffer_tag[3], ts_flip_tag[3];
 volatile TsScanSample ts60_scan_samples[TS_SCAN_COUNT];
 volatile uint32_t ts60_scan_next;
+volatile uint32_t ts60_scan_deferrals[TS_SCAN_COUNT];
+static uint32_t ts_pending_deferrals;
 
 static void ts_record_scan(int slot)
 {
     const uint64_t now = __builtin_ia32_rdtsc();
     const uint32_t seq = ts60_scan_next;
     volatile TsScanSample *s = &ts60_scan_samples[seq % TS_SCAN_COUNT];
+    ts60_scan_deferrals[seq % TS_SCAN_COUNT] = ts_pending_deferrals;
+    ts_pending_deferrals = 0;
     s->game = ts_flip_tag[slot].game;
     s->scriptRead = ts_flip_tag[slot].read;
     s->vblank = pb_vbl_counter;
@@ -323,7 +327,7 @@ static void pb_vbl_handler(void)
         next=(next+1)%pb_FrameBuffersCount; //TS: was %3 (triple buffering)
         pb_BackBufferNxtVBL=next;
         }
-        else ++g_tsPbkitDeferredSwaps;
+        else { ++g_tsPbkitDeferredSwaps; ++ts_pending_deferrals; }
     }
 
     do
@@ -866,7 +870,15 @@ static void __stdcall DPC(PKDPC Dpc, PVOID DeferredContext, PVOID SystemArgument
             more=VIDEOREG(NV_PTIMER_INTR_0);
         }
 
-        if (status&NV_PMC_INTR_0_PCRTC_PENDING) pb_vbl_handler();
+        if (status&NV_PMC_INTR_0_PCRTC_PENDING)
+        {
+            // Only acknowledge the blank observed by this ISR. A new blank
+            // during GPU service needs its own ISR to select PCRTC_START.
+            // Leave the source asserted and restore INTA below immediately.
+            if (!SystemArgument1) break;
+            SystemArgument1=NULL;
+            pb_vbl_handler();
+        }
 
         if (status&NV_PMC_INTR_0_PGRAPH_PENDING) more|=pb_gr_handler();
 
@@ -885,7 +897,7 @@ static void __stdcall DPC(PKDPC Dpc, PVOID DeferredContext, PVOID SystemArgument
 static BOOLEAN __stdcall ISR(PKINTERRUPT Interrupt, PVOID ServiceContext)
 {
     //Interruption Service Routine (triggered by interrupt signal IRQ3)
-    int         next;
+    PVOID blank=NULL;
 
     if (pb_running==0) return FALSE;
 
@@ -895,6 +907,7 @@ static BOOLEAN __stdcall ISR(PKINTERRUPT Interrupt, PVOID ServiceContext)
     //is it the VBlank event? (if so, proceed screen swapping immediately & in DPC)
     if (VIDEOREG(NV_PMC_INTR_0)&NV_PMC_INTR_0_PCRTC_PENDING)
     {
+        blank=&pb_DPCObject;
         //Need to show next back buffer to show up? (do it now, it's urgent)
         if (pb_debug_screen_active==0)
         if (pb_BackBufferbReady[pb_BackBufferNxtVBL]==1) VIDEOREG(PCRTC_START)=pb_FBAddr[pb_BackBufferIndex[pb_BackBufferNxtVBL]]&0x03FFFFFF;
@@ -903,7 +916,7 @@ static BOOLEAN __stdcall ISR(PKINTERRUPT Interrupt, PVOID ServiceContext)
     VIDEOREG(NV_PMC_INTR_EN_0)=NV_PMC_INTR_EN_0_INTA_DISABLED;
 
     //handle longer & non urgent stuff later with the Dpc
-    KeInsertQueueDpc(&pb_DPCObject,NULL,NULL);
+    KeInsertQueueDpc(&pb_DPCObject,blank,NULL);
 
     return TRUE;
 }

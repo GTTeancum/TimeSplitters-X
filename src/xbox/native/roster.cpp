@@ -1362,6 +1362,7 @@ bool Roster::simulateTick()
         effects.advance(time.elapsed);
         advanceSpawns();
         for (unsigned i=0;i<local;++i) {
+            actors[i].scorePanel.advance(time.elapsed);
             auto &pain=actors[i].painTicks;
             pain-=std::min(pain,unsigned(time.elapsed));
             const auto &m=session.motion(i);

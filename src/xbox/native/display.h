@@ -61,7 +61,7 @@ class Display {
         FrameCost cost;
         uint64_t cycles;
         unsigned tick,blanks,tail,ready;
-        unsigned priorTail,priorReady;
+        unsigned priorTail,priorReady,deferrals;
     };
     // Defer logging until the match ends. Bound storage on the 64 MiB console.
     static constexpr unsigned sampleLimit=8;

@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257 and 258 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258 and 259 exercised the menu path with process-local input.
 
-## Current player path audit through build 258
+## Current player path audit through build 259
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,58 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Verification coverage through build 259
+
+The seven earlier acceptance areas are broad and unequal. Six have partial
+hardware evidence. None has passed every acceptance check. Tests supplied
+controller samples inside the game and kept save data isolated.
+
+| Area | Observed on Xbox | Still open |
+|---|---|---|
+| Startup and menus | Boot to four-seat Arcade setup, Story Tomb Easy start, character and team selection | Other modes, original colors, transitions and full menu comparison |
+| Accidental launch | Separate Ready and host confirmation led to loading | Repeated Start, simultaneous back and reconnect during acceptance |
+| Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
+| Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked | Physical ports, stick feel, layouts, vibration and hotplug |
+| Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
+| Pause and progression | Pause, waiting views, setup, Cancel, resume and preference bank reload | Results, awards, mission progression, unlocks and save recovery |
+| Rendering and sound | Tomb gameplay captures, displayed intervals, audio event and stream counters | Audible output, external video, other maps and modes, sustained performance |
+
+### Build 259 display interrupts and score panel
+
+In build 258 the GPU service loop could acknowledge a new vertical blank
+with the interrupt line masked. This skipped the ISR's buffer selection
+and could cost a refresh even with a ready frame. The ISR now passes a
+single-use indication of the blank it saw. If another blank arrives in
+the main service loop, leave it pending and restore interrupts so that
+the ISR selects the buffer. Only confirmed PCRTC_START ownership permits
+normal retirement. The queue log reports deferrals since the preceding
+scan alongside the existing aggregate. The 28-byte scan layout is intact.
+
+The previous HUD restarted the panel whenever the displayed team value
+changed. Continuous BagTag possession therefore held the score offscreen.
+The simulation now requests it for the local Deathmatch killer (184 ticks,
+0x272620), BagTag carrier (304 ticks, 0x21d8f8) and scoring side on bag
+delivery (304 ticks, 0x26b1c0 and 0x26b284). The original hudShowScore
+at 0x2b0f70 starts at one, retains elapsed time during entry and hold,
+and mirrors the exit on another request. Last Stand remains fixed open.
+Compile-time checks cover sustained possession, expiry and a repeat kill
+during exit. Bag modes still need visual confirmation on hardware.
+
+On the stock Xbox each Tomb team Deathmatch run had four players, six
+bots and 1,800 distinct gameplay frames. All 1,799 intervals per size
+took one refresh, averaging 16.683 ms (59.940 FPS). Worst intervals
+were 16.705 ms at 480p and 16.709 ms at 720p. There were zero deferred
+swaps and zero floor misses in play. Menu and pause capture stalls are
+excluded. These short samples cannot establish the cause of older misses.
+
+Inspected both gameplay views and the third seat's muzzle at ticks 24
+and 25. The flash cleared and the gun moved back. At 480p the fourth
+seat showed Score 1 beside Rank 2nd. Other seats showed rank only.
+Pause setup and team scores still use different arrow styles. The 720p
+session logged one music starvation at packet 195 with no device errors.
+Both warm reboots returned to the debug shell. The installed manual XBE
+matched the staged copy on readback and was left unlaunched.
 
 ### Build 258 room submission and display queue timing
 
