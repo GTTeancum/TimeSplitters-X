@@ -839,6 +839,7 @@ public:
     void report() const;
     bool submit(const Placement *extra, unsigned extraCount, uint32_t clearColor,
                 Display::Overlay hud, void *context);
+    bool lastHadPanels() const { return hudState.gameplay->visiblePanels!=0; }
     void livePanels(unsigned seats) { hudState.gameplay->livePanels=seats; }
     Menu::Panel &pausePanel(unsigned i) { return hudState.gameplay->pause[i]; }
     Character &actor(unsigned i) { return actors[i]; }

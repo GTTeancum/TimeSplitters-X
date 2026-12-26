@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 204
+## Current player path audit through build 205
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3757,3 +3757,26 @@ matched the current offline references. The previous install folder was
 preserved and is incompatible. Deploy the matching executable and data.
 The timing of a real press, return to the title and audio still need
 hardware checks. A press entirely between polls can still be missed.
+
+## Build 205 - Preserve match pictures through pause and reset
+
+An orderly controller reset bypassed the results call that saved a
+completed flash pair. End the outstanding capture after the match drains.
+Normal completion disarms the request first. An incomplete pair still
+logs its sample count. Only trust flash.565 with a matching successful
+log entry from this session. An abrupt crash can still lose both crops.
+
+With capture.menu present, the first eligible global Start pause for
+each player count saves game-1p.565 through game-4p.565. Read the last
+submitted gameplay frame after the simulation stops and before the pause
+overlay draws. Exclude demos, benchmarks, loading, previous panels and
+nonadvancing frames. Match the gameCapture entry to the file by player
+count and check saved=1, size, mode, level, tick and frame. A failed save
+can retry at another pause. This uses the existing display target without
+a second full-screen allocation. The synchronous write can delay pause
+presentation. The ordinary match timing excludes the pause interval.
+
+The manual build compiled. Offline checks covered capture ordering,
+diagnostics and the staged installer data. All 109 data files matched
+the fresh build 204 conversion. No launch. Inspect actual frames, both
+muzzle crops, dashboard return, sound and input on the console.

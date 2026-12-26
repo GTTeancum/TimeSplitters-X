@@ -81,6 +81,10 @@ public:
     void observeFlash(unsigned hands,unsigned tick,const GunSample &sample);
     void saveFlashCapture();
     bool captureLast(const char *path);
+    bool lastWasGameplay() const {
+        return inMatch && lastSubmitted && gameTags[lastSubmitted&7]==lastSubmitted;
+    }
+    unsigned lastFrame() const { return lastSubmitted; }
     using Overlay = bool (*)(Commands &, const Camera &, unsigned view, void *context);
     struct GameOverlay {
         void (*prepare)(const Camera *,unsigned,void *);

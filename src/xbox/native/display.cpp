@@ -323,7 +323,10 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
 {
     if (!inMatch) return;
     drain();
-    inMatch=previousPlaying=flashEnabled=false;
+    // Dashboard reset can unwind the session before the results path.
+    // Save only an armed capture. A normal finish already disarmed it.
+    saveFlashCapture();
+    inMatch=previousPlaying=false;
     const auto &s=gameplay;
     char line[448];
     const int n=std::snprintf(line,sizeof line,

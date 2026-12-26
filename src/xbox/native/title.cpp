@@ -1627,7 +1627,7 @@ static_assert(!leaveDisconnected(1,0,false,false,true,4) &&
 // Opt-in captures from ordinary menus, global pauses and results. Never
 // generate pad input or write images while the simulation is running.
 struct MenuEvidence {
-    unsigned taken=0;
+    unsigned taken=0, gameLayouts=0;
     bool enabled=false;
     void open() {
         if (auto *f=std::fopen("D:\\capture.menu","rb")) {
@@ -1635,12 +1635,29 @@ struct MenuEvidence {
             enabled=true;
         }
     }
+    // Pause has stopped simulation, but its overlay has not yet been
+    // submitted. Read the preceding gameplay target without staging an
+    // additional full-screen buffer or writing during an advancing tick.
+    void gameFrame(Display &video,unsigned players,unsigned level,unsigned mode,unsigned tick) {
+        if (!enabled || !players || players>4 || !video.lastWasGameplay()) return;
+        const unsigned bit=1u<<(players-1);
+        if (gameLayouts&bit) return;
+        char path[48],line[192];
+        std::snprintf(path,sizeof path,"D:\\game-%up.565",players);
+        const bool saved=video.captureLast(path);
+        if (saved) gameLayouts|=bit;
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:gameCapture] frame=%u tick=%u players=%u level=%u mode=%u size=%ux%u saved=%u\n",
+            video.lastFrame(),tick,players,level,mode,unsigned(outputMode.width),
+            unsigned(outputMode.height),unsigned(saved));
+        if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+    }
     void save(Display &video,unsigned id,const char *screen,unsigned tick) {
         if (!enabled || id>=32 || (taken&(1u<<id))) return;
         taken|=1u<<id;
         char path[48],line[144];
         std::snprintf(path,sizeof path,"D:\\menu-%s.565",screen);
-        const auto frame=video.nextFrame()-1;
+        const auto frame=video.lastFrame();
         const bool ok=video.captureLast(path);
         const int n=std::snprintf(line,sizeof line,
             "[TS:menuCapture] screen=%s frame=%u tick=%u size=%ux%u saved=%u\n",
@@ -3592,6 +3609,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         // Paint every paused viewport on the initiating frame. Consume
         // these edges only once, even when other seats join or back out.
         const bool entering=!interrupted && session.pauseStarter()<game.players;
+        if (entering && !demo && !measure && !roster.lastHadPanels() &&
+            session.isPaused() && !time.elapsed)
+            evidence.gameFrame(video,game.players,setup.number,setup.rules.mode,time.level);
         const bool endOnEntry=entering && pause.tick(game,session,roster,keys);
         if (entering) {
             n=std::snprintf(line,sizeof line,
@@ -3723,9 +3743,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-204-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-205-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-204-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-205-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
