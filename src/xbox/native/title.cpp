@@ -410,11 +410,12 @@ struct FrontSound {
     {
         audio.stopMusic();
         const auto stats=audio.service();
-        char line[192];
+        char line[256];
         const int n=std::snprintf(line,sizeof line,
-            "[TS:front] cues=%u failed=%u voices=%u packets=%u returned=%u dry=%u errors=%u peaks=%u,%u\n",
+            "[TS:front] cues=%u failed=%u voices=%u packets=%u returned=%u dry=%u errors=%u peaks=%u,%u peakReadUs=%u firstDryPacket=%u\n",
             cues,failed,voices,stats.packets,stats.completions,stats.starved,
-            stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight);
+            stats.deviceErrors+stats.streamErrors,stats.peakLeft,stats.peakRight,
+            stats.worstReadUs,stats.firstDryPacket);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
         const int nav=std::snprintf(line,sizeof line,
             "[TS:pages] entered=%u backOrDenied=%u\n",entries,departures);
@@ -1630,7 +1631,9 @@ static_assert(!leaveDisconnected(1,0,false,false,true,4) &&
 struct MenuEvidence {
     unsigned taken=0, gameLayouts=0;
     bool enabled=false;
-    void open() {
+    Audio *audio=nullptr;
+    void open(Audio &mixer) {
+        audio=&mixer;
         if (auto *f=std::fopen("D:\\capture.menu","rb")) {
             std::fclose(f);
             enabled=true;
@@ -1645,7 +1648,7 @@ struct MenuEvidence {
         if (gameLayouts&bit) return;
         char path[48],line[192];
         std::snprintf(path,sizeof path,"D:\\game-%up.565",players);
-        const bool saved=video.captureLast(path);
+        const bool saved=video.captureLast(path,audio);
         if (saved) gameLayouts|=bit;
         const int n=std::snprintf(line,sizeof line,
             "[TS:gameCapture] frame=%u tick=%u players=%u level=%u mode=%u size=%ux%u saved=%u\n",
@@ -1656,13 +1659,18 @@ struct MenuEvidence {
     void save(Display &video,unsigned id,const char *screen,unsigned tick) {
         if (!enabled || id>=32 || (taken&(1u<<id))) return;
         taken|=1u<<id;
-        char path[48],line[144];
+        char path[48],line[192];
         std::snprintf(path,sizeof path,"D:\\menu-%s.565",screen);
         const auto frame=video.lastFrame();
-        const bool ok=video.captureLast(path);
+        const auto before=audio->service();
+        const auto start=__builtin_ia32_rdtsc();
+        const bool ok=video.captureLast(path,audio);
+        const unsigned ms=unsigned((__builtin_ia32_rdtsc()-start)*3/2200000);
+        const auto after=audio->service();
         const int n=std::snprintf(line,sizeof line,
-            "[TS:menuCapture] screen=%s frame=%u tick=%u size=%ux%u saved=%u\n",
-            screen,frame,tick,unsigned(outputMode.width),unsigned(outputMode.height),unsigned(ok));
+            "[TS:menuCapture] screen=%s frame=%u tick=%u size=%ux%u saved=%u ms=%u dryBefore=%u dryAfter=%u\n",
+            screen,frame,tick,unsigned(outputMode.width),unsigned(outputMode.height),unsigned(ok),
+            ms,before.starved,after.starved);
         if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     }
 };
@@ -1751,7 +1759,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
         setRunPhase("boot notice",video.nextFrame());
         if (!video.menu(Menu::boot,&menu,pb_vbl_count())) return false;
         video.drain();
-        evidence.open();
+        evidence.open(audio);
         evidence.save(video,16,"boot",0);
         const unsigned start=pb_vbl_count();
         for (unsigned now=start;now-start<10;now=pb_ts_wait_after(now)) {
@@ -3814,9 +3822,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-224-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-225-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-224-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-225-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

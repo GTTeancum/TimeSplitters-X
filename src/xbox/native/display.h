@@ -3,6 +3,7 @@
 #include "camera.h"
 
 namespace tsx {
+class Audio;
 struct ScanStats {
     uint32_t distinct, intervals, repeated, skipped, lost, untagged, heldRefreshes;
     uint32_t missedRefresh, over33ms, overTwoRefreshes, worstFrame, worstBlanks;
@@ -87,7 +88,7 @@ public:
     void saveFlashCapture();
     void observeRoute(unsigned tick);
     void saveRoute();
-    bool captureLast(const char *path);
+    bool captureLast(const char *path, Audio *audio=nullptr);
     bool lastWasGameplay() const {
         return inMatch && lastSubmitted && gameTags[lastSubmitted&7].id==lastSubmitted;
     }

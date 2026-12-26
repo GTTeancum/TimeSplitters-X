@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 224
+## Current player path audit through build 225
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,27 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 225 menu audio during diagnostic captures
+
+Build 224 saved each 640 by 480 frame with 480 synchronous row writes.
+DirectSound service on the title thread could not run inside that loop.
+Six 32 KiB stereo packets at 44.1 kHz cover about 1.11 seconds when full.
+The earlier log does not place any of the three underruns at a specific write.
+
+The capture path now services the mixer between groups of at most 32 KiB.
+Contiguous surfaces take 20 groups at 480p or 60 at 720p. Padded surfaces
+omit padding on every row. Capture uses the submitted surface directly.
+The menu record reports elapsed capture time and starvation counts on
+either side. The front audio summary adds peak read time and the first
+starved packet. A single blocking write can still delay service.
+
+Both Xbox builds linked. The manual package passed installer validation.
+The measurement marker and wait for a host warm reboot are confined to
+the benchmark. Finish a hardware test from the host with
+`python src/xbox/tools/finish_hardware_test.py HOST after-test` and require
+verified XShell and XBDM before another launch. No console run yet for
+this build. Check actual sound, timing, saved pixels and debug return.
 
 ### Build 224 hardware evidence for the menu path
 

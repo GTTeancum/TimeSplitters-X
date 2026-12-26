@@ -1,5 +1,6 @@
 #include "run_log.h"
 #include "display.h"
+#include "audio.h"
 #include "../pbkit/ts_scan.h"
 #include "../xbox_log.h"
 #include <cstdio>
@@ -848,17 +849,36 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     return true;
 }
 
-bool Display::captureLast(const char *path)
+bool Display::captureLast(const char *path, Audio *audio)
 {
     drain();
     if (!submittedPixels || previous!=lastSubmitted || pb_back_buffer_pitch()<2*outputMode.width) return false;
-    auto *file=std::fopen(path,"wb");
-    if (!file) return false;
-    const auto *row=static_cast<const unsigned char *>(submittedPixels);
+    // Read the submitted RGB565 surface directly. Give DirectSound time
+    // between disk writes even when the menu loop is waiting on a capture.
+    const unsigned pitch=pb_back_buffer_pitch(), bytes=2*outputMode.width;
+    const auto file=CreateFileA(path,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
+    if (file==INVALID_HANDLE_VALUE) return false;
+    const auto *pixels=static_cast<const unsigned char *>(submittedPixels);
     unsigned y=0;
-    for (;y<outputMode.height;++y,row+=pb_back_buffer_pitch())
-        if (std::fwrite(row,1,2*outputMode.width,file)!=2*outputMode.width) break;
-    return std::fclose(file)==0 && y==outputMode.height;
+    while (y<outputMode.height) {
+        if (audio) audio->service();
+        unsigned rows=outputMode.height-y;
+        if (rows>32768/bytes) rows=32768/bytes;
+        DWORD written=0;
+        if (pitch==bytes) {
+            if (!WriteFile(file,pixels+y*pitch,rows*bytes,&written,nullptr) ||
+                written!=rows*bytes) break;
+        } else {
+            // Strip any pitch padding without allocating another surface.
+            unsigned i=0;
+            for (;i<rows;++i)
+                if (!WriteFile(file,pixels+(y+i)*pitch,bytes,&written,nullptr) ||
+                    written!=bytes) break;
+            if (i!=rows) break;
+        }
+        y+=rows;
+    }
+    return CloseHandle(file) && y==outputMode.height;
 }
 
 bool Display::menu(Overlay paint, void *context, unsigned tick)
