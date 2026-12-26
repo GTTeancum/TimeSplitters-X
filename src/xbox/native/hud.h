@@ -56,7 +56,7 @@ struct Menu {
     unsigned players=0, modes=0, mapActions=0, difficulties=0;
     const char *brief=nullptr, *mapDescription=nullptr;
     const char *heading=nullptr;
-    uint32_t arrows[2]{};
+    uint32_t arrows[2]{}, botIcons[7]{};
     int selector=-1;
     bool previous=false, next=false, cheatsOn=false;
     unsigned seats=0, available=0;
@@ -67,10 +67,13 @@ struct Menu {
     unsigned zoomSeat=0,zoomTick=0;
     uint32_t edge=0;
     bool deleting=false;
+    // chrplayer_pageTick 0x237df4, then std_menumake applies the split shift.
+    int arcadeRow() const { return seats==1 ? 170 : seats==2 ? 300/2 : 150/2; }
     struct Panel {
         char lines[6][40];
         int highlight, key;
         bool lower=false,challengeResult=false;
+        unsigned team=0;
         const char *briefing=nullptr;
     } panels[4];
     static bool paint(Commands &out, const Camera &camera, unsigned, void *context);

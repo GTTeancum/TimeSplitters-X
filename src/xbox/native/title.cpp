@@ -1241,15 +1241,33 @@ struct CharacterSelection {
             p={};
             p.key=-1;
             p.highlight=s.stage==Character ? 1 : s.stage==Team ? 2 : s.stage==Handicap ? 4 : -1;
+            constexpr const char *labels[]={"Rookie (Health + 10)","Novice (Health + 5)",
+                    "Novice (Health + 1)","Normal","Veteran (Health - 1)",
+                    "Veteran (Health - 5)","Hero (Health - 10)"};
+            // chrplayer_pageTick chooses one two-item menu per stage.
+            // The first item is a null text anchor until the player is ready.
+            if (menu.arcadePreview) {
+                if (s.stage==Character) std::snprintf(p.lines[1],40,"%s",c.name);
+                if (s.stage==Team) {
+                    constexpr const char *teamNames[]={"RED","BLUE","YELLOW","GREEN"};
+                    p.team=s.team;
+                    std::snprintf(p.lines[1],40,"%s",teamNames[s.team-1]);
+                }
+                if (s.stage==Ready) {
+                    std::snprintf(p.lines[1],40,"%s",!i && confirmed ? "A Start Game" : "Awaiting other players");
+                    std::snprintf(p.lines[5],40,"Y Back");
+                    continue;
+                }
+                std::snprintf(p.lines[5],40,"%s",i && s.stage==Character ? "A Ok" : "A Ok   Y Back");
+                if (s.stage==Handicap) std::snprintf(p.lines[1],40,"%s",labels[s.handicap]);
+                continue;
+            }
             std::snprintf(p.lines[0],40,"P%u   %s",i+1,game.profiles.name(i));
             std::snprintf(p.lines[1],40,s.stage==Character && count>1 ? "< %s >" : "%s",c.name);
             constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
             if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< %s Team >" : "%s Team",colors[s.team-1]);
             else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Red Team");
             if (handicaps) {
-                constexpr const char *labels[]={"Rookie (Health + 10)","Novice (Health + 5)",
-                    "Novice (Health + 1)","Normal","Veteran (Health - 1)",
-                    "Veteran (Health - 5)","Hero (Health - 10)"};
                 std::snprintf(p.lines[4],40,s.stage==Handicap ? "< %s >" : "%s",labels[s.handicap]);
             }
             if (game.mode==7)
@@ -1718,12 +1736,22 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     menu.edge=art.find("textures/misc/mm_edge.qpm");
     if (menu.edge==Textures::None || !art.select(menu.edge)) return false;
     // Briefings and name entry are also reachable after a match.
-    if (!art.select(fonts.atlas[1]) || !art.select(fonts.atlas[4])) return false;
+    if (!art.select(fonts.atlas[1]) || !art.select(fonts.atlas[2]) || !art.select(fonts.atlas[4])) return false;
     // guiPreload numbers the cursor files from 1. Image IDs 20 and 21
     // are the two selectors used on level and challenge pages.
     for (unsigned i=0;i<2;++i) {
         auto &id=menu.arrows[i];
         id=art.find(i ? "textures/misc/mm_cursor22.qpm" : "textures/misc/mm_cursor21.qpm");
+        if (id==Textures::None || !art.select(id)) return false;
+    }
+    // guiPreload IDs for skill, state, warning, scrolling and moving a bot.
+    constexpr const char *icons[]={"textures/misc/mm_cursor18.qpm","textures/misc/mm_cursor19.qpm",
+                                   "textures/misc/mm_cursor20.qpm","textures/misc/mm_cursor37.qpm",
+                                   "textures/misc/mm_cursor6.qpm","textures/misc/mm_cursor7.qpm",
+                                   "textures/misc/mm_cursor4.qpm"};
+    for (unsigned i=0;i<7;++i) {
+        auto &id=menu.botIcons[i];
+        id=art.find(icons[i]);
         if (id==Textures::None || !art.select(id)) return false;
     }
     if (title) for (unsigned i=0;i<5;++i) {
@@ -3840,9 +3868,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-244-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-248-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-244-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-248-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

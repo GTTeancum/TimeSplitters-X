@@ -273,9 +273,16 @@ bool Previews::draw(Commands &out,const Menu &menu)
         const int top=menu.seats<=2 ? 32 : (i/2)*112+2;
         const int w=menu.seats==1 ? 270 : 132;
         const int h=menu.seats<=2 ? 188 : 108;
+        GameWindow stageView{left,top,left+w,top+h};
+        if (menu.arcadePreview) {
+            // The name and selectors share the seat center. Keep the preview
+            // above their baseline across both single and split views.
+            stageView=GameWindow::menu(i,menu.seats,false);
+            stageView.bottom=stageView.top+menu.arcadeRow();
+        }
         Camera camera{};
         const float z=menu.seats==2 ? 2.9f : 2.3f;
-        if (!Lens{}.project(camera,{left,top,left+w,top+h},{0,1,z},{0,1,0},{0,1,0}) ||
+        if (!Lens{}.project(camera,stageView,{0,1,z},{0,1,0},{0,1,0}) ||
             !out.reserve(30+Geometry::modelWords(true)) || !Geometry::setView(out,camera.view) ||
             !Geometry::setModel(out,floor,&colors,nullptr)) return false;
         auto draw=[&](const Mesh &mesh,unsigned layer) {

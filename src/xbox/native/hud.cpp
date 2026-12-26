@@ -368,11 +368,12 @@ struct Canvas {
                 {x+w,y+h,1,bottom,right,lower,1},{x,y+h,1,bottom,u,lower,1});
     }
     // textOutline on the 640 x 224 front-end canvas.
-    void menuOutline(const Hud::Label &line,int x,int y,unsigned rgba)
+    void menuOutline(const Hud::Label &line,int x,int y,unsigned rgba,unsigned outline=0x5080u)
     {
         constexpr int offsets[][2]={{-2,0},{0,-1},{2,0},{0,1},{0,0}};
         for (const auto &d:offsets) {
-            const uint32_t tint=menuColor(d[0] || d[1] ? 0x5080u : rgba);
+            if (!outline && (d[0] || d[1])) continue;
+            const uint32_t tint=menuColor(d[0] || d[1] ? outline : rgba);
             for (unsigned i=0;i<line.count;++i) {
                 const auto *v=line.vertices+4*i;
                 rect(x+d[0]+v[0].x,y+d[1]+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
@@ -838,12 +839,16 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         if (!enabled) return Canvas::Disabled;
         return selected ? ((pulse<<24)|0x00787880u) : Canvas::Normal;
     };
+    constexpr unsigned teamInk[]={0x7f101080,0x203f7f80,0x7f7f0080,0x107f1080};
+    auto selector=[&](unsigned i,int x,int y) {
+        b.rect(x,y,32,8,menuColor(0x00800080),menuColor(0x00800080),m.arrows[i],
+               0,0,31.f/32,15.f/16);
+    };
     auto selectors=[&](float y) {
         for (unsigned i=0;i<2;++i) {
             if (!(i ? m.next : m.previous)) continue;
             // Original 32 x 16 sprites use half height on the 224-line canvas.
-            b.rect(i ? 576 : 32,y+5,32,8,0x7f008000,0x7f008000,m.arrows[i],
-                   0,0,31.f/32,15.f/16);
+            selector(i,i ? 576 : 32,int(y)+5);
         }
     };
     if (m.heading && !m.calibrating && m.seats<=2) {
@@ -1074,13 +1079,36 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 b.rect(window.left,window.top,w,bar,0x7f000000,0x7f000000);
                 b.rect(window.left,window.bottom-bar,w,bar,0x7f000000,0x7f000000);
             }
+            if (m.arcadePreview) {
+                // 0x353d88..0x353ec7. The null first label fails the
+                // 0x2370c0 fill guard. drawCharName draws it separately.
+                const auto win=GameWindow::menu(i,m.seats,false);
+                const int center=(win.left+win.right)/2;
+                const int shift=m.seats>1;
+                const int row=win.top+m.arcadeRow();
+                const unsigned font=shift ? 2 : 1;
+                if (p.highlight<0) {
+                    b.panelText(font,p.lines[1],center,row,win.right-win.left,1,itemInk(true));
+                } else {
+                    Hud::Line<40> name;
+                    if (!name.layout(b.hud,b.art,p.team ? 2 : font,p.lines[1])) return false;
+                    const int radius=std::max(400>>shift,int(name.width))/2;
+                    selector(0,center-radius-18,row+3);
+                    selector(1,center+radius,row+3);
+                    if (p.team) {
+                        const auto color=menuColor(teamInk[p.team-1]);
+                        ramp(center-(180>>shift),row-1,360>>shift,14,color,color&0xffffff);
+                    }
+                    if (p.highlight==4) b.text(font,"Select Handicap",center,row-12,1);
+                    const bool cyan=bool(m.ticks&32)==(p.highlight==1);
+                    b.menuOutline(name,center-name.width/2,row,cyan ? 0x40787880 : 0x7f7f7f80);
+                }
+                b.panelText(font,p.lines[5],center,row+(12>>shift),win.right-win.left);
+                continue;
+            }
             const int x=m.seats==1 ? 460 : 226+int(i%2)*320;
             const int y=m.seats<=2 ? 70 : (i<2 ? 2 : 114);
             const int half=m.seats==1 ? 156 : 90;
-            // Only chrplayer_pageDraw fills a focused row. Story and
-            // Challenge call drawCharName directly after the preview.
-            if (m.arcadePreview && p.highlight>=0)
-                b.rect(x-half+2,y+3+17*p.highlight,2*half-4,15,keyFill,keyFill);
             for (int j=0;j<6;++j) if (p.lines[j][0])
                 b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8,1,itemInk(p.highlight==j));
         }
@@ -1188,52 +1216,85 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         }
         b.text(1,p.bots ? "Current Bot Set" : "Current Weapon Set",80,32,0);
         b.text(1,p.preset,558,32,2);
-        auto setBox=[&](int x,int width,int height,bool active) {
-            zoomBox(x,top,width,height,active ? 0x2040 : 0x80,
-                    active ? 0x6e6e6e80u : 0x40404080u);
+        // chrsets_pageDraw and weapons_pageDraw put the active cell
+        // underneath the translucent list frame. Only the editor has a grid.
+        constexpr int edges[]={288,509,531,553,575};
+        if (p.focus) {
+            const bool left=p.focus==1;
+            const int x=left ? 64 : right;
+            b.rect(x,top,left ? 200 : 288,122,menuColor(0x2040),menuColor(0x2040));
+            const int start=left ? 64 : edges[p.column];
+            const int end=left ? 264 : edges[!p.column && !p.teams ? 2 : p.column+1];
+            b.rect(start,top+12+11*(left ? p.candidate : p.slot),end-start,11,keyFill,keyFill);
+        }
+        const unsigned available=p.focus==1 ? 0x6e6e6e80u : p.custom ? 0x40404080u : 0x20202040u;
+        const unsigned chosen=!p.bots || p.focus==2 ? 0x6e6e6e80u : 0x40404080u;
+        zoomBox(64,top,200,122,p.focus==1 ? 0x2040 : 0x80,available);
+        zoomBox(right,top,576-right,p.bots ? 122 : 68,!p.bots || p.focus==2 ? 0x2040 : 0x80,chosen);
+        // textPrint draws one pass. textOutline takes the page-specific
+        // shadow color as its fifth argument, including the list fill.
+        auto setText=[&](const char *str,int x,int y,int align,unsigned ink,unsigned shadow) {
+            Hud::Line<40> line;
+            if (!line.layout(b.hud,b.art,1,str)) { b.ok=false; return; }
+            b.menuOutline(line,x-line.width*align/2,y,ink,shadow);
         };
-        setBox(64,200,122,p.focus==1);
-        setBox(right,576-right,p.bots ? 122 : 68,!p.bots || p.focus==2);
-        b.text(1,p.bots ? "Available Bots" : "Available Weapons",164,top,1);
+        setText(p.bots ? "Available Bots" : "Available Weapons",164,top,1,available,p.focus==1 ? 0x2040 : 0x80);
         const char *heading=p.bots ? (p.custom ? "Selected Bots" : "Preset Bots") :
                                      (p.custom ? "Selected Weapons" : "Preset Weapons");
-        b.text(1,heading,(right+576)/2,top,1);
-        auto name=[&](const char *s,int x,int y,int width) {
-            b.panelText(1,s,x,y,width,0);
+        setText(heading,(right+576)/2,top,1,chosen,!p.bots || p.focus==2 ? 0x2040 : 0x80);
+        auto icon=[&](unsigned id,int x,int y,unsigned rgba) {
+            const float w=id==1 || id==2 ? 32 : 16, h=id==0 ? 8 : w;
+            b.rect(x,y,w,h/2,menuColor(rgba),menuColor(rgba),m.botIcons[id],0,0,1-1/w,1-1/h);
         };
-        constexpr int edges[]={288,453,484,533,576};
         for (unsigned i=0;i<10;++i) {
             const int y=top+12+11*int(i);
-            if (p.focus==1 && p.candidate==i) highlight(164,y,100,11);
-            if (p.available[i]) name(p.available[i],68,y,192);
+            b.rect(64,y,200,.5f,menuColor(available),menuColor(available));
+            if (p.available[i]) setText(p.available[i],66,y,0,available,0);
             if (!p.bots && i>=5) continue;
-            if (p.focus==2 && p.slot==i) {
-                const int lo=edges[p.column], hi=edges[p.column+1];
-                highlight((lo+hi)/2,y,(hi-lo)/2,11);
+            b.rect(right,y,576-right,.5f,menuColor(chosen),menuColor(chosen));
+            if (!p.bots) {
+                // weapons_pageDraw uses five horizontal fades from 0x3a1b80.
+                constexpr unsigned colors[]={0x00640080,0x32640080,0x64640080,0x64320080,0x64000080};
+                ramp(right,y+1,576-right,10,menuColor(colors[i]),menuColor(colors[i])&0xffffff);
+                const char number[]={char('1'+i),0};
+                setText(number,302,y,2,chosen,0x2040);
+                if (p.chosen[i]) setText(p.chosen[i],right+2,y,0,chosen,0x50);
+                continue;
             }
-            if (p.bots && p.source==i) highlight(432,y,144,11);
-            char number[4];
-            std::snprintf(number,sizeof number,"%u",i+1);
-            b.text(1,number,right-6,y,2);
-            name(p.chosen[i] ? p.chosen[i] : "-",right+4,y,p.bots ? 158 : 256);
-            if (!p.bots) continue;
+            if (!p.chosen[i]) continue;
             const auto &a=p.attributes[i];
+            setText(p.chosen[i],290,y,0,a.enabled ? chosen : 0x20202040u,0);
             if (p.teams) {
-                constexpr uint32_t colors[]={0x7fc52020,0x7f2040dc,0x7fd0c020,0x7f28b028};
-                const auto c=colors[a.team-1];
-                b.rect(460,y+2,17,7,c,c);
-                if (!a.allowed) b.text(1,"!",468,y,1);
+                const unsigned c=menuColor(teamInk[a.team-1]);
+                b.push(plain,{510.f,float(y+1),1,c,0,0,1},{531.f,float(y+1),1,c-0x40000000,1,0,1},
+                             {531.f,float(y+11),1,c-0x80000000,1,1,1},{510.f,float(y+11),1,c-0x40000000,0,1,1});
+                if (!a.allowed) icon(3,517,y+2,(pulse<<24)|(pulse<<16)|128);
             }
-            for (unsigned j=0;j<5;++j) {
-                const unsigned c=j<=a.skill ? 0x7f60c060 : 0x7f303848;
-                b.rect(489+j*8,y+2,6,7,c,c);
-            }
-            b.text(1,a.enabled ? "On" : "Off",554,y,1);
+            constexpr unsigned ink[]={0x80502880,0x60504080,0x60606080,0x80804080,0x80802080};
+            constexpr int dots[][5][2]={
+                {{538,3}},{{534,3},{544,3}},{{533,1},{538,3},{545,6}},
+                {{533,1},{533,6},{544,1},{544,6}},
+                {{533,1},{533,6},{538,3},{544,1},{544,6}}};
+            for (unsigned j=0;j<=a.skill;++j)
+                icon(0,dots[a.skill][j][0],y+dots[a.skill][j][1],ink[a.skill]);
+            icon(a.enabled ? 1 : 2,555,y+2,a.enabled ? 0x00800080 : 0x80000080);
         }
-        if (p.above) b.text(1,"^",49,top+12,1);
-        if (p.below) b.text(1,"v",49,top+111,1);
-        if (*p.help) b.text(1,p.help,320,183,1);
-        if (!p.pending) b.text(1,"Y Back",320,196,1);
+        if (p.bots) for (int k=p.teams ? 1 : 2;k<=3;++k)
+            b.rect(edges[k],59,1,110,menuColor(chosen),menuColor(chosen));
+        if (p.bots && p.focus) {
+            const int left=p.focus==1 ? 64 : edges[p.column];
+            const int end=p.focus==1 ? 264 : edges[!p.column && !p.teams ? 2 : p.column+1];
+            const int y=60+11*(p.focus==1 ? p.candidate : p.slot);
+            zoomBox(left+1,y,end-left,9,0,0x6e6e6e80u);
+        }
+        if (p.pending) icon(6,264,61+11*p.slot,((64+pulse/2)<<16)|128);
+        else if (p.custom) {
+            const unsigned tint=((pulse/2)<<24)|(pulse<<16)|(pulse<<8)|128;
+            if (p.above) icon(5,p.bots ? 32 : 40,top+14,tint);
+            if (p.below) icon(4,p.bots ? 32 : 40,top+112,tint);
+        }
+        if (*p.help) b.text(1,p.help,320,194,1);
+        if (!p.pending) b.text(1,"Y Back",320,206,1);
     } else if (m.layout==Menu::Options) {
         // arcadeoptions_pageTick builds the mode fields above the two
         // set selectors and GO. Last Stand omits both selectors.
