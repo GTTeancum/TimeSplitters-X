@@ -99,8 +99,30 @@ constexpr bool move(unsigned &key,unsigned buttons)
     else return false;
     return true;
 }
+// stringeditTick moves before reading the action edge. Finish on an
+// empty field cancels the draft, including a field containing only spaces.
+constexpr unsigned trim(char *text,unsigned length)
+{
+    while (length && text[length-1]==' ') text[--length]=0;
+    return length;
+}
+constexpr unsigned feedback(unsigned key,unsigned buttons,unsigned length,bool rejected)
+{
+    if (!buttons) return 0; // A visible error can persist across idle ticks.
+    const unsigned movement=buttons&(Up|Down|Left|Right) ? 141 : 0;
+    if (rejected || (buttons&(Y|B|BackButton))) return 142;
+    const unsigned selected=command(key);
+    if ((buttons&X) || ((buttons&A) && selected==51)) return length ? 142 : movement;
+    if (!(buttons&A)) return movement;
+    return selected==53 ? 143 : selected==44 ? 141 : 140;
+}
 static_assert([] {
+    char spaces[]="   ", name[]=" A  ";
+    if (trim(spaces,3) || spaces[0] || trim(name,4)!=2 || name[2] || name[0]!=' ') return false;
     for (unsigned i=0;i<55;++i) {
+        if (feedback(i,0,1,true) || feedback(i,A,1,false)!=(i<44 ? 140u : i<47 ? 141u : i<51 ? 140u : i<53 ? 142u : 143u) ||
+            feedback(i,X,0,false) || feedback(i,X,1,false)!=142 || feedback(i,Right,0,false)!=141 ||
+            feedback(i,A,1,true)!=142 || feedback(i,StartButton,1,false)) return false;
         unsigned key=i;
         move(key,Left);
         if (command(key)==command(i) || key/11!=i/11) return false;

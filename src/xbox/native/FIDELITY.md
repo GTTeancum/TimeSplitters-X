@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 220
+## Current player path audit through build 221
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4252,3 +4252,21 @@ reload timing, held fire and weapon swaps still require verification.
 Checked the original code and tables, compiled the manual Xbox build
 with threshold, class and mode assertions and verified 110 staged files.
 No hardware run or new frame timing for this build.
+
+## Build 221 - sign-on and MapMaker text entry
+
+stringeditTick processes motion before action (0x22f858 through 0x22f9bc).
+Both keyboards now act on the new key when direction and A arrive together.
+Finish trims trailing spaces. A blank result cancels (0x22fd28 through
+0x22fd38), preserving any prior map field and returning an unsigned seat
+to its list without writing a profile. The log records blank sign-on exits.
+
+Use cue 141 for movement and case changes, 140 for inserted characters,
+142 for deletion, rejection or cancel and 143 for Finish. Empty backspace
+is silent. Retained errors do not retrigger audio on idle frames.
+The Xbox menu still selects one feedback cue per tick across seats.
+
+Checked the original key tables and cue branches, compiled all 55 key
+positions with feedback assertions and checked 110 staged files. The
+ordinary controller path, audible feedback and persistence across a real
+restart remain unverified. No hardware run or new performance measurement.

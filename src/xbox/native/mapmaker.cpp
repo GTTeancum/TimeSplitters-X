@@ -178,7 +178,7 @@ static_assert([] {
 void MapMaker::editText(unsigned buttons)
 {
     if (buttons&(Y|B|BackButton)) { mode=Settings; return; }
-    if (TextKeys::move(key,buttons)) return;
+    TextKeys::move(key,buttons);
     const unsigned selected=TextKeys::command(key);
     unsigned n=std::strlen(draft);
     if ((buttons&X) || ((buttons&A) && selected==51)) {
@@ -194,8 +194,8 @@ void MapMaker::editText(unsigned buttons)
             notice=name ? "Name too long" : "Description too long";
         return;
     }
-    while (n && draft[n-1]==' ') draft[--n]=0;
-    if (name && !n) { notice="Enter a map name"; return; }
+    n=TextKeys::trim(draft,n);
+    if (!n) { mode=Settings; return; }
     char *dest=name ? pending.name : pending.description;
     std::memset(dest,0,size);
     std::memcpy(dest,draft,n);

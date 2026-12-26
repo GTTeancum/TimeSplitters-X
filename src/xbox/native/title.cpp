@@ -1908,7 +1908,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                     (page==Setup && (game.mode==7 || (key&(A|X)))) ||
                     (page==Options && (key&(A|StartButton|Left|Right))))) feedback=0;
             }
-            sound.input(feedback);
+            if (page!=Maps || maker->mode!=MapMaker::Text) sound.input(feedback);
         }
         const auto savedRow=menu.row;
         const bool reconnectPanel=page!=Count && (!connected || reconnecting);
@@ -2160,7 +2160,13 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             menu.credits=credits.get();
             menu.creditTicks=menu.ticks-creditsOpened;
         } else if (page==Maps) {
-            if (maker->selecting && (key&A) && !back) {
+            if (maker->mode==MapMaker::Text) {
+                if (key) {
+                    const unsigned length=std::strlen(maker->draft);
+                    maker->update(key);
+                    sound.play(TextKeys::feedback(maker->key,key,length,maker->notice!=nullptr));
+                }
+            } else if (maker->selecting && (key&A) && !back) {
                 if (!maker->active.info.count) {
                     maker->notice="Place a tile first";
                 } else {
@@ -3808,9 +3814,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-220-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-221-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-220-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-221-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -460,8 +460,8 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
         return;
     }
     if (s.page==Edit) {
+        TextKeys::move(s.key,k);
         const unsigned selected=command(s.key);
-        if (TextKeys::move(s.key,k)) return;
         unsigned n=std::strlen(s.name);
         if ((k&X) || ((k&A) && selected==51)) {
             if (n) s.name[n-1]=0;
@@ -480,8 +480,11 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             }
             return;
         }
-        while (n && s.name[n-1]==' ') s.name[--n]=0;
-        if (!n) { s.error="Enter a name"; return; }
+        if (!TextKeys::trim(s.name,n)) {
+            s.page=List;
+            logStage("sign on blank draft canceled");
+            return;
+        }
         unsigned free=create;
         for (unsigned i=0;i<create;++i) {
             if (!std::strcmp(bank.names[i],s.name)) { s.error="Name already used"; return; }
@@ -602,6 +605,7 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
             logStage("sign on reload opened");
             return false;
         }
+        const unsigned length=before==Edit && k ? std::strlen(s.name) : 0;
         input(s,k,menu);
         if (s.page==Remove) {
             dialog=i+1;
@@ -611,7 +615,10 @@ bool SignOn::tick(const unsigned *keys,const unsigned *ports,unsigned count,bool
             logStage("sign on delete opened");
             return false;
         }
-        if (before==Settings) {
+        if (before==Edit) {
+            const unsigned feedback=TextKeys::feedback(s.key,k,length,s.error!=nullptr);
+            if (feedback) cue=feedback;
+        } else if (before==Settings) {
             if (k && s.editor.cue) cue=s.editor.cue;
         } else if (before==Options && s.page==Settings) cue=140;
         else if ((k&back) || (k && s.error)) cue=142;
