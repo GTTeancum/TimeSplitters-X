@@ -421,6 +421,7 @@ struct ActionStats {
     unsigned mechanismResets[2], leverReturns;
     unsigned candidates, samples, reused, parts, triangles, contacts, reactions;
     unsigned contactBlocks, contactPoints;
+    unsigned chainBursts, chainReleased, chainBlocked;
     unsigned bursts, rebounds, pulses, affected, obstructed, outerContacts;
     unsigned reflectedLines=0,reflectedPulses=0,glassStops=0;
     unsigned flightPlacements, flightCrossings;
@@ -734,6 +735,7 @@ class Roster {
     bool advanceAttachment(Flight &f,const SegmentHit *obstruction);
     bool advanceProximity(Flight &f);
     void followFlight(Flight &f,Point before);
+    void chainMines(Point center);
     void advanceBursts();
     void hitBase(unsigned base,float power);
     unsigned flying = 0;

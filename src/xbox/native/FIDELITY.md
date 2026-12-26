@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 236
+## Current player path audit through build 237
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,11 +22,26 @@ audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
+### Build 237 mine chain reactions
+
+The original explosionDamage at 0x2752b4 calls bulletExplodeMines when
+blast age crosses tick 18. The native projectile event history now checks
+mines strictly inside 4.5 units, using the full segment from the mine to
+the blast and the original zero collision mask. Kinds 14 and 15 burst
+with their own shooter, audio, smoke and delayed damage. Kind 16 advances
+to release stage two only if it has not already started releasing.
+Surviving flights retain their order. New blasts get their own delay.
+
+The burst log counts detonations, releases and blocked paths. Verify
+multiple overlapping blasts, moving attachments, cover, sound and frame
+times on hardware. This covers projectile events. Standalone visual
+effects such as base destruction still lack a corresponding damage event.
+
 ### Build 236 blast range
 
 The original explosionDamage subtracts eight from the projectile kind
 at 0x2751f8. Its table at 0x3a80e0 selects radii of three for kinds
-8–9, four for 10–12 and five for 13–18. The default also uses five.
+8â€“9, four for 10â€“12 and five for 13â€“18. The default also uses five.
 The previous four-unit cap shortened the damage falloff and excluded
 targets in the outer unit. The shared simulation now uses the full
 range for actor selection, obstruction checks and actor and base damage.

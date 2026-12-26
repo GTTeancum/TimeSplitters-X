@@ -30,6 +30,18 @@ static_assert(blastRadius(8)==3 && blastRadius(9)==3 &&
               blastRadius(10)==4 && blastRadius(12)==4 &&
               blastRadius(13)==5 && blastRadius(18)==5 && blastRadius(19)==5);
 
+enum class Chain { Skip, Burst, Release };
+constexpr Chain chainAction(unsigned kind,unsigned stage,float distanceSquared)
+{
+    if (!ActionRule::attached(kind) || distanceSquared>=4.5f*4.5f) return Chain::Skip;
+    if (kind==16) return stage<2 ? Chain::Release : Chain::Skip;
+    return Chain::Burst;
+}
+static_assert(chainAction(13,0,0)==Chain::Skip && chainAction(17,0,0)==Chain::Skip &&
+              chainAction(14,0,20.25f)==Chain::Skip && chainAction(14,0,20.249f)==Chain::Burst &&
+              chainAction(15,0,0)==Chain::Burst && chainAction(16,0,0)==Chain::Release &&
+              chainAction(16,1,0)==Chain::Release && chainAction(16,2,0)==Chain::Skip);
+
 Matrix propPose(Point origin,Point rotation)
 {
     constexpr float radians=.017453292519943295f;
@@ -667,13 +679,44 @@ bool Roster::placeFlights(unsigned &placements)
     return true;
 }
 
+// Called after flight movement. Each removed mine publishes one new
+// event in the current bucket, never in the 18-tick-old bucket being read.
+void Roster::chainMines(Point center)
+{
+    const auto &collision=session.game().environment().collision();
+    unsigned kept=0;
+    for (unsigned i=0;i<flying;++i) {
+        auto &f=flights[i];
+        if (ActionRule::attached(f.kind)) {
+            const auto delta=offset(center,f.origin,-1);
+            const auto action=chainAction(f.kind,f.attachment.stage,dot(delta,delta));
+            if (action!=Chain::Skip) {
+                if (collision.blocked(f.origin,center,0)) ++actions.chainBlocked;
+                else if (action==Chain::Release) {
+                    f.attachment.stage=2;
+                    ++actions.chainReleased;
+                } else {
+                    burstAt(f,f.origin,0);
+                    ++actions.chainBursts;
+                    continue;
+                }
+            }
+        }
+        if (kept!=i) flights[kept]=f;
+        ++kept;
+    }
+    flying=kept;
+}
+
 void Roster::advanceBursts()
 {
     auto &game=session.game();
     auto &rng=session.sequence();
     const auto &collision=game.environment().collision();
-    // Read only the three due cohorts, once per simulation tick across
-    // all views. Keep event ages independent of frame rate and sprite life.
+    // Chain reactions and damage are shared across all views and advance
+    // independently of sprite life.
+    const auto &chains=bursts[(burstCursor+burstHistory-18)%burstHistory];
+    for (unsigned i=0;i<chains.count && flying;++i) chainMines(chains.events[i].center);
     constexpr float weights[]={1,.15f,.05f};
     for (unsigned phase=0;phase<3;++phase) {
         const unsigned age=6+30*phase;
