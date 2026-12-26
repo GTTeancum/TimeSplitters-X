@@ -543,11 +543,19 @@ void Roster::report() const
         actions.stopped,actions.expired,actions.specialRequests,actions.reloads,
         actions.cycles,actions.breakActions,actions.completedReloads,actions.leftShots,actions.leftReloads);
     if (actionLength>0 && unsigned(actionLength)<sizeof line) xboxLogWrite(line,unsigned(actionLength));
+    if (rules.mode==7) {
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:storyDamage] difficulty=%u hits=%u rawMilli=%u preArmourMilli=%u\n",
+            unsigned(rules.difficulty),actions.storyHits,unsigned(actions.storyRaw*1000),
+            unsigned(actions.storyScaled*1000));
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
     const auto &st=actions.stances;
     const int poseLength=std::snprintf(line,sizeof line,
-        "[TS:stance] ticks=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u muzzle=%u posed=%u low=%u alignmentWait=%u\n",
+        "[TS:stance] ticks=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u muzzle=%u posed=%u low=%u alignmentWait=%u planted=%u chest=%u\n",
         st[0],st[1],st[2],st[3],st[4],st[5],st[6],st[7],st[8],st[9],
-        actions.muzzleShots,actions.posedTargets,actions.lowTargets,actions.alignmentWait);
+        actions.muzzleShots,actions.posedTargets,actions.lowTargets,actions.alignmentWait,
+        actions.plantedShots,actions.chestShots);
     if (poseLength>0 && unsigned(poseLength)<sizeof line) xboxLogWrite(line,unsigned(poseLength));
     const int hiddenLength=std::snprintf(line,sizeof line,
         "[TS:offscreen] skillTotal=%u volleys=%u contacts=%u accepted=%u storySkips=%u reactionSamples=%u objectWaits=%u\n",

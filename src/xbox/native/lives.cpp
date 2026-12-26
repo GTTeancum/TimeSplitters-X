@@ -8,6 +8,29 @@ static_assert(undeadAttackClass(40,7,1,1) && undeadAttackClass(64,3,0x123,1) &&
               undeadAttackClass(42,6,0,8) && !undeadAttackClass(42,6,0,9) &&
               !undeadAttackClass(45,3,0x20023,1) && !undeadAttackClass(69,7,1,1));
 
+// propDamage applies Story scaling before the contact multiplier and cap.
+// A missing attacker gets neither the NPC proximity bonus nor player power.
+static constexpr float storyDamage(float amount,unsigned difficulty,bool player,
+                                   bool playerSource,float health,float npcDistance2,float part)
+{
+    constexpr float incoming[]={.4f,.6f,.9f}, minimum[]={.04f,.06f,.08f};
+    constexpr float outgoing[]={5.f,3.f,1.75f}, cap[]={.1f,.2f,.4f};
+    if (difficulty>=3) return amount*part;
+    if (!player) return amount*(playerSource ? outgoing[difficulty] : 1.f)*part;
+    const float scale=incoming[difficulty];
+    const float proximity=npcDistance2<100 ? 1+2*(100-npcDistance2)/(scale*100) : 1;
+    amount*=scale*std::max(health/5,minimum[difficulty])*proximity;
+    return std::min(amount*part,cap[difficulty]);
+}
+static_assert(storyDamage(1,0,true,false,1,100,1)>.079f &&
+              storyDamage(1,0,true,false,1,100,1)<.081f &&
+              storyDamage(1,0,true,false,.1f,100,1)==.4f*.04f &&
+              storyDamage(1,0,true,false,1,0,1)==.1f &&
+              storyDamage(1,1,true,true,1,100,5)==.2f &&
+              storyDamage(1,2,true,false,1,0,5)==.4f &&
+              storyDamage(1,0,false,true,1,100,1)==5 &&
+              storyDamage(1,2,false,false,1,100,1)==1);
+
 bool Roster::damage(unsigned victim, const Hit &hit)
 {
     if (victim>=count || !(hit.amount>0) ||
@@ -90,6 +113,22 @@ bool Roster::damage(unsigned victim, const Hit &hit)
         if (victim<scenario->count) amount*=scenario->cast[victim].incoming;
         if (hit.source<scenario->count) amount*=scenario->cast[hit.source].outgoing;
     }
+    const float part=hit.part==2 ? 5.f : hit.part>=3 ? .4f : 1.f;
+    if (rules.mode==7) {
+        float distance2=100;
+        if (victim<local && hit.source>=local && hit.source<count) {
+            const auto &p=actors[hit.source].feet;
+            const float x=p.x-a.feet.x,y=p.y-a.feet.y,z=p.z-a.feet.z;
+            distance2=x*x+y*y+z*z;
+        }
+        const float raw=amount*part;
+        amount=storyDamage(amount,rules.difficulty,victim<local,hit.source<local,inv.health,distance2,part);
+        if (victim<local) {
+            ++actions.storyHits;
+            actions.storyRaw+=raw;
+            actions.storyScaled+=amount;
+        }
+    } else amount*=part;
     // propDamage uses the impact type before armour subtraction.
     if (victim<local) {
         const int kind=hit.animationClass;

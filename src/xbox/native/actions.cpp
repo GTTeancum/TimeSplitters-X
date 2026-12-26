@@ -423,6 +423,26 @@ constexpr bool aimLow(int weapon,Point feet,Point target)
             weapon==25) && target.y<feet.y-.1f && x*x+z*z>25;
 }
 
+// The planted and crate poses retain the gun's horizontal direction.
+// gunChrFire applies no second normalization to the first pellet.
+constexpr bool plantedFire(unsigned clip)
+{
+    return clip==449 || clip==477 || clip==478;
+}
+constexpr Point plantedRay(unsigned clip,Point barrel,Point aim)
+{
+    const float y=clip!=449 && aim.y<-.05f ? -.05f : aim.y;
+    return {barrel.x,y,barrel.z};
+}
+static_assert(plantedFire(449) && plantedFire(477) && plantedFire(478) &&
+              !plantedFire(448) && !plantedFire(479));
+static_assert([] {
+    constexpr Point axis{.6f,0,.8f},down{0,-.4f,1},up{0,.2f,1};
+    const auto shot=plantedRay(477,axis,down);
+    return shot.x==axis.x && shot.z==axis.z && shot.y==-.05f &&
+           plantedRay(478,axis,up).y==up.y && plantedRay(449,axis,down).y==down.y;
+}());
+
 constexpr bool barrelAligned(Point barrel,Point direction,float dx)
 {
     // gunChrFire 28fc9c uses the same X delta in all three terms.
@@ -1141,22 +1161,38 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
             state.age[hand]=unsigned(strength*8*unit(session.sequence()));
             return;
         }
-        if (length2(carriedBarrel[state.selected])>0) {
-            Point muzzle{},axis{};
-            if (!carriedMuzzle(slot,hand,muzzle,axis)) return;
-            const auto ray=minus(aim,muzzle);
-            const float distance2=length2(ray);
-            if (!(distance2>0) || game.environment().collision().blocked(p,muzzle,56)) return;
-            const auto shot=add({},ray,1.f/std::sqrt(distance2));
-            const float dx=a.feet.x-(target<count ? actors[target].feet.x : aim.x);
-            if (!barrelAligned(axis,shot,dx)) {
+        const auto destination=target<count ? actors[target].feet : aim;
+        const bool posed=a.palette.visibleViews && length2(carriedBarrel[state.selected])>0;
+        Point muzzle{},axis{};
+        if (posed) {
+            if (!carriedMuzzle(slot,hand,muzzle,axis) ||
+                game.environment().collision().blocked(p,muzzle,56)) return;
+        } else {
+            // enemySetRoom supplies a chest origin when no rendered weapon
+            // pose is available. The reference axis joins the two bases.
+            muzzle=a.feet;
+            muzzle.y+=1.6f;
+            if (!game.environment().roomAt(muzzle,1.8f,0xffff)) return;
+            axis=minus(destination,a.feet);
+        }
+        const auto ray=minus(aim,muzzle);
+        const float axis2=length2(axis),distance2=length2(ray);
+        if (!(axis2>0 && distance2>0)) return;
+        axis=add({},axis,1.f/std::sqrt(axis2));
+        const auto shot=add({},ray,1.f/std::sqrt(distance2));
+        if (plantedFire(a.activeClip)) {
+            dir=plantedRay(a.activeClip,axis,shot);
+            ++actions.plantedShots;
+        } else {
+            if (!barrelAligned(axis,shot,a.feet.x-destination.x)) {
                 ++actions.alignmentWait;
                 return;
             }
-            p=muzzle;
             dir=shot;
-            ++actions.muzzleShots;
         }
+        p=muzzle;
+        if (posed) ++actions.muzzleShots;
+        else ++actions.chestShots;
         state.muzzle.fire(time.level,hand,rule.kind);
         emit(slot,hand,p,dir,rule,false,false);
     };
@@ -1759,15 +1795,10 @@ bool Roster::advanceFlight(Flight &f)
         const float yaw = victim.yaw*radians;
         const bool rear = d.x*std::sin(yaw)+d.z*std::cos(yaw)>0;
         ++actions.contacts;
-        float power = f.power*(region==2 ? 5.f : region>=3 ? 0.4f : 1.f);
-        if (rules.mode==7 && target<local && rules.difficulty<3) {
-            constexpr float cap[]{0.1f,0.2f,0.4f};
-            power = std::min(power,cap[rules.difficulty]);
-        }
         session.actorImpact(contactPoint);
         // Only the conventional projectile branch sets stat 61's flag.
         if (smoke && f.rebounds && f.source<count) ++actors[f.source].stats.ricochetHits;
-        damage(target,{f.source,power,int(f.kind),region,false,rear,d,contactPoint,true});
+        damage(target,{f.source,f.power,int(f.kind),region,false,rear,d,contactPoint,true});
         return false;
     }
     if (target!=~0u) {

@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 216
+## Current player path audit through build 217
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4145,3 +4145,32 @@ tick zero. Route fidelity remains unresolved even at one tick per frame.
 Removed the diagnostic XBE, request and crop from the console. Installed
 and read back build 216 manual as the only XBE in the game directory.
 The manual XBE has not run.
+
+## Build 217 - Story damage and enemy firing
+
+Original chrRespawn (0x287ff8) sets health to 1. propDamage
+(0x271fe8 through 0x2721f4) scales Story hits by difficulty, current
+health, attacker type and squared distance before applying the region
+factor and player cap. Moved the region calculation out of conventional
+bullets into shared damage so melee and thrown contacts also use it.
+The shared contact change needs verification outside Story.
+
+gunChrFire (0x28fa28 and 0x28fcd4) and enemySetRoom (0x2c7f74,
+0x2c80a0) inform the normalized weapon axis, offscreen chest origin
+and planted firing rules. Clips 477 and 478 limit downward aim.
+The stock Xbox run observed 35 muzzle and 13 chest shots but no planted
+shots. Checked constants against the supplied image and verified 110
+staged files.
+
+The shortened idle wait diagnostic played the first recording on Easy
+at 640x480. 44 hits totaled 5.559 before Story scaling and 1.005 before
+armour after scaling (logged to thousandths). PlayersLost at tick 661
+of 3612, previously 404. Both firing and damage changed. 642 random
+corrections started at tick zero. The tick 600 crop shows DEMO over a
+mostly dark red-tinted view. Scene correctness remains unresolved.
+661 distinct frames, 660 intervals, 59.940 FPS, mean 16.683 ms, worst
+16.708 ms, no missed refreshes or floor violations. No starvation or
+audio errors recorded. Audible output, pad controls, reset, manual
+menu-to-match flow, 720p and multiplayer remain unverified on this build.
+Removed the diagnostic files and verified the installed manual XBE by
+readback without launching it.
