@@ -102,11 +102,11 @@ bool SignOn::load()
 
 bool SignOn::readBank()
 {
-    bool found=false,current=false;
+    SaveScan scan;
+    bool current=false;
     for (auto path:paths) {
-        auto f=std::fopen(path,"rb");
+        auto f=scan.open(path);
         if (!f) continue;
-        found=true;
         struct LegacyBank {
             uint32_t format,generation;
             LegacyProfile entries[16];
@@ -145,7 +145,8 @@ bool SignOn::readBank()
         Bank b{};
         const auto size=std::fread(&b,1,sizeof b,f);
         const bool exact=std::fgetc(f)==EOF && !std::ferror(f);
-        std::fclose(f);
+        if (std::ferror(f)) scan.failed=true;
+        if (std::fclose(f)) scan.failed=true;
         bool valid=exact && size==sizeof b && b.format==bank.format && b.checksum==b.digest();
         // TSND had no per-level counts. Do not infer them from best times.
         if (exact && size==offsetof(Bank,visits)+4 && b.format==0x444e5354) {
@@ -256,9 +257,11 @@ bool SignOn::readBank()
             bank=b;
         }
     }
-    writable=!found || bank.generation;
-    logStage(writable ? "sign on storage ready" : "invalid sign on storage preserved");
-    return current;
+    // A stale reload must not turn an older disk copy into a write target.
+    writable=scan.writable(current) && (current || !bank.generation);
+    logStage(scan.failed ? "sign on read error, protecting save slots" :
+             writable ? "sign on storage ready" : "invalid sign on storage preserved");
+    return current && writable;
 }
 
 void SignOn::Snapshot::exchange(Bank &b,unsigned id)

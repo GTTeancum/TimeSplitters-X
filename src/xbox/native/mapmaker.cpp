@@ -7,8 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <nxdk/mount.h>
-#define NOMINMAX
-#include <windows.h>
+#include "save_slot.h"
 
 namespace tsx {
 namespace {
@@ -423,8 +422,10 @@ void MapMaker::bounds()
     }
 }
 
-bool MapMaker::readSlot(unsigned index,Layout &dest,unsigned &generation)
+bool MapMaker::readSlot(unsigned index,Layout &dest,unsigned &generation,bool *canWrite)
 {
+    SaveScan scan;
+    if (canWrite) *canWrite=false;
     generation=0;
     if (!nxIsDriveMounted('E') || index>=10) return false;
     // Reuse the inactive layout while browsing. The live edit and its
@@ -433,10 +434,14 @@ bool MapMaker::readSlot(unsigned index,Layout &dest,unsigned &generation)
     for (unsigned copy=0;copy<2;++copy) {
         char name[64];
         savePath(name,index,copy);
-        File f(std::fopen(name,"rb"),std::fclose);
+        File f(scan.open(name),std::fclose);
+        if (!f) continue;
         uint32_t header[3];
-        if (!f || std::fread(header,sizeof header,1,f.get())!=1 ||
-            header[0]!=0x31534d58 || (header[1]&1)!=copy || header[1]<=generation) continue;
+        if (std::fread(header,sizeof header,1,f.get())!=1) {
+            if (std::ferror(f.get())) scan.failed=true;
+            continue;
+        }
+        if (header[0]!=0x31534d58 || (header[1]&1)!=copy || header[1]<=generation) continue;
         if (!candidate) candidate.reset(new(std::nothrow) Layout{});
         if (!candidate) return false;
         auto &m=*candidate;
@@ -445,12 +450,25 @@ bool MapMaker::readSlot(unsigned index,Layout &dest,unsigned &generation)
             std::fread(m.tiles,sizeof(Tile),m.info.count,f.get())!=m.info.count ||
             std::fread(m.items,sizeof(Item),m.info.items,f.get())!=m.info.items ||
             std::fgetc(f.get())!=EOF || std::ferror(f.get()) ||
-            header[2]!=digest(m,header[1]) || !validate(m)) continue;
+            header[2]!=digest(m,header[1]) || !validate(m)) {
+            if (std::ferror(f.get())) scan.failed=true;
+            continue;
+        }
         dest=m;
         generation=header[1];
     }
+    if (canWrite) *canWrite=scan.writable(generation!=0);
     return generation!=0;
 }
+
+// The confirmation prompt used the browser's view of the slot.
+static constexpr bool allowMapWrite(bool readable,bool occupied,bool existing)
+{
+    return readable && existing==occupied;
+}
+static_assert(allowMapWrite(true,false,false) && allowMapWrite(true,true,true) &&
+              !allowMapWrite(true,false,true) && !allowMapWrite(true,true,false) &&
+              !allowMapWrite(false,false,false) && !allowMapWrite(false,true,true));
 
 bool MapMaker::save()
 {
@@ -458,7 +476,12 @@ bool MapMaker::save()
     CreateDirectoryA("E:\\UDATA",nullptr);
     CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
     unsigned generation=0;
-    if (!readSlot(slot,scratch,generation) && occupied[slot]) return false;
+    bool canWrite=false;
+    const bool existing=readSlot(slot,scratch,generation,&canWrite);
+    if (!allowMapWrite(canWrite,occupied[slot],existing)) {
+        notice="Slot unavailable. Choose another";
+        return false;
+    }
     if (!++generation) return false;
     scratch=active;
     auto &m=scratch.info;
@@ -624,7 +647,7 @@ bool MapMaker::update(unsigned keys)
         } else if (option==Save) {
             if (!active.info.count) { notice="Place a tile before saving"; return true; }
             const bool ok=save();
-            notice=ok ? "Map saved" : "Save failed";
+            if (!notice) notice=ok ? "Map saved" : "Save failed";
             char line[96];
             const int n=std::snprintf(line,sizeof line,"[TS:mapmaker] saveSlot=%u verified=%u nameLength=%u descriptionLength=%u\n",
                 slot+1,unsigned(ok),unsigned(std::strlen(active.info.name)),unsigned(std::strlen(active.info.description)));

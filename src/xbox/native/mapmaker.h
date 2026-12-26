@@ -60,7 +60,7 @@ struct MapMaker {
     int hit(int x,int y,int z) const;
     bool update(unsigned keys);
     bool save();
-    bool readSlot(unsigned index,Layout &dest,unsigned &generation);
+    bool readSlot(unsigned index,Layout &dest,unsigned &generation,bool *canWrite=nullptr);
     bool validate(const Layout &layout) const;
     void bounds();
     void backup();

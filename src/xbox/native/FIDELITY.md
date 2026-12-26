@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 233
+## Current player path audit through build 234
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,27 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 234 save recovery and overwrite confirmation
+
+Previously, a failed open was indistinguishable from an empty slot.
+MapMaker could also offer a new save over unreadable data without
+confirmation. Campaign settings, Sign On and MapMaker now distinguish
+missing paths from other open errors. An I/O error protects both copies
+against writes. A valid copy can still be read. A checksum failure
+alone permits recovery from a valid sibling. If neither existing copy
+validates, both stay protected. Sign On also refuses to overwrite an
+older bank after an unsuccessful reload of a newer in-memory generation.
+
+MapMaker checks occupancy again before saving. If the slot appeared
+or disappeared since browsing, the player can choose another slot.
+The test covers occupancy changes, not replacement by another valid
+map in an already occupied slot. No file format or save path changed.
+
+Both Xbox builds compiled the write eligibility checks. Verified the
+diagnostic strings in both images and the manual package contents.
+Fresh storage, partial writes, recovery, permissions and persistence
+through physical reset still need isolated Xbox verification.
 
 ### Build 233 title inactivity and recording exit
 

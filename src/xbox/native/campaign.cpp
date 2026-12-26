@@ -4,6 +4,7 @@
 #include <cstring>
 #include <nxdk/mount.h>
 #include "save_slot.h"
+#include "run_log.h"
 
 namespace tsx {
 namespace {
@@ -72,11 +73,10 @@ bool Campaign::readProgress()
 {
     writable=nxIsDriveMounted('E') || nxMountDrive('E',"\\Device\\Harddisk0\\Partition1\\");
     if (!writable) return false;
-    bool found=false;
+    SaveScan scan;
     for (auto path : slots) {
-        auto f=std::fopen(path,"rb");
+        auto f=scan.open(path);
         if (!f) continue;
-        found=true;
         Record next{};
         const auto bytes=std::fread(&next,1,sizeof next,f);
         static_assert(sizeof(BotSettings)==64 && offsetof(Record,bots)==336);
@@ -111,10 +111,12 @@ bool Campaign::readProgress()
             next.weapons=WeaponSettings{};
             next.format=record.format;
         }
-        std::fclose(f);
+        if (std::ferror(f)) scan.failed=true;
+        if (std::fclose(f)) scan.failed=true;
         if (valid && next.generation>record.generation) record=next;
     }
-    if (found && !record.generation) writable=false;
+    writable=scan.writable(record.generation!=0);
+    if (scan.failed) logStage("settings read error, protecting save slots");
     return writable;
 }
 
