@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254 and 255 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256 and 257 exercised the menu path with process-local input.
 
-## Current player path audit through build 255
+## Current player path audit through build 257
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,62 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Builds 256 and 257 pause setup and end game
+
+mainsetup_pageTick reads the menu at 0x32aa60. The player-facing items
+are 0x45f and 0x460, Setup Controls and Preferences. The native menu
+reserves the first debug row and uses the two original labels. The
+in-game editor shares the front-end button textures, prompt parsing and
+row flags. Profile names and values stay literal. The underlying settings
+editor still uses a simplified grid and text for stick and trigger names.
+
+endgame_pageTick uses the string at offset 0x6f8 for a regular game.
+The confirmation table at 0x32a990 puts Cancel and Confirm at -140 and
++140 from center on the same row, with the horizontal split shift applied
+by std_menumake. The navigation links are 0,0,0,2 and 0,0,1,0. Only
+Right from Cancel and Left from Confirm change focus. Cancel starts
+selected. The original MapMaker test exit at offset 0x6fc is separate
+from a match on a saved map and remains unverified.
+
+The optional capture mask now supports 64 IDs. The new IDs 32 to 34
+record the End Game tab, focused Confirm and custom binding editor while
+globally paused. Focus changes are recorded in Timesplitters.log.
+
+Build 256 on stock Xbox at 480p used process-local input on port three.
+Inspected solo Tomb gameplay and the same view under Pause without the
+normal HUD. Checked Setup, Controls, Custom, Preferences, End Game,
+Cancel and Confirm. Cancel resumed play at tick 600. A second pause at
+899 showed a changed scene. The two isolated 37,728-byte banks passed
+the native checksum. Generation 3 had Inverse Look off and Auto Aim on.
+Generation 4 had both off. These captures also showed a thin line in
+spaces between full-size words. All five installed fonts store a one-row
+placeholder at (0,0) for spaces. Build 257 advances and kerns spaces
+without emitting vertices, including credits and legal lines. Additional
+diagnostics distinguish reconnect with held buttons from release.
+
+Build 257 at 720p loaded those same isolated saves after a warm reboot.
+Controls and Preferences showed Inverse Look and Auto Aim off before
+editing. The captions had clean spaces. Generations 5 and 6 passed the
+checksum after restoring each setting in turn. Following Cancel, input
+on the third port was disconnected inside the game. Inspected Reconnect
+Controller 3, Release Buttons and Player 1 Press Start at simulation
+tick 729. The session resumed on a new press and paused again at 928.
+This exercises the game-side state machine. Physical hotplug, vibration,
+audible sound and the hardware reset chord remain open.
+
+| Solo Tomb | Frames | Intervals | FPS | Average ms | Worst ms | Over 33.333 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 256 at 480p | 899 | 897 | 59.940 | 16.683 | 16.711 | 0 |
+| 257 at 720p | 928 | 925 | 59.875 | 16.701 | 33.367 | 1 |
+
+The first floorMiss record identified frame 610 at tick 72. It spent
+2.019 ms drawing with zero ring wait, 30.766 ms from submit to ready
+and 15.961 ms from ready to scan. These overlap queued work. The record
+does not isolate the reason for the delayed presentation. Both tests
+ended in the debug shell by warm reboot. The manual 257 XBE was read
+back unlaunched. Confirming a real end, the MapMaker branch, multiplayer
+editing and long lists still need separate checks.
 
 ### Builds 254 and 255 pause and waiting views
 

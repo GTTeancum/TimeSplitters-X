@@ -61,6 +61,8 @@ public:
         enum Result { Editing, Cancel, Accept };
         Result input(unsigned buttons);
         unsigned cue=0;
+        bool editingBindings() const { return bindingsOpen; }
+        unsigned promptRows() const { return bindingsOpen ? 1u|(1u<<5) : 1u; }
         void draw(char (&lines)[6][40],int &highlight) const;
     private:
         friend class SignOn;

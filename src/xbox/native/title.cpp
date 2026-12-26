@@ -1672,7 +1672,8 @@ static_assert(!leaveDisconnected(1,0,false,false,true,4) &&
 // Opt-in captures from ordinary menus, global pauses and results. Never
 // generate pad input or write images while the simulation is running.
 struct MenuEvidence {
-    unsigned taken=0, gameLayouts=0;
+    uint64_t taken=0;
+    unsigned gameLayouts=0;
     bool enabled=false;
     Audio *audio=nullptr;
     void open(Audio &mixer) {
@@ -1700,8 +1701,8 @@ struct MenuEvidence {
         if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     }
     void save(Display &video,unsigned id,const char *screen,unsigned tick) {
-        if (!enabled || id>=32 || (taken&(1u<<id))) return;
-        taken|=1u<<id;
+        if (!enabled || id>=64 || (taken&(uint64_t(1)<<id))) return;
+        taken|=uint64_t(1)<<id;
         char path[48],line[192];
         std::snprintf(path,sizeof path,"D:\\menu-%s.565",screen);
         const auto frame=video.lastFrame();
@@ -1762,13 +1763,9 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
     if (menu.edge==Textures::None || !art.select(menu.edge)) return false;
     // Briefings and name entry are also reachable after a match.
     if (!art.select(fonts.atlas[1]) || !art.select(fonts.atlas[2]) || !art.select(fonts.atlas[4])) return false;
-    // Same order as the replacement art in xboxglyphs.py (B, A, Y, X, White).
-    constexpr const char *buttons[]={"textures/misc/mm_button01.qpm","textures/misc/mm_button02.qpm",
-                                     "textures/misc/mm_button03.qpm","textures/misc/mm_button04.qpm",
-                                     "textures/misc/mm_cursor13.qpm"};
     for (unsigned i=0;i<5;++i) {
         auto &id=menu.buttons[i];
-        id=art.find(buttons[i]);
+        id=art.find(Hud::assets[Hud::buttonStart+i]);
         if (id==Textures::None || !art.select(id)) return false;
     }
     // guiPreload numbers the cursor files from 1. Image IDs 20 and 21
@@ -3198,22 +3195,17 @@ struct PauseMenu {
             break;
         case Setup:
             if (!s.editing) {
-                line(2,"Setup Controls...");
-                line(3,"Preferences...");
-                p.highlight=2+s.preferences;
+                p.pauseView=Menu::Panel::SetupTab;
+                p.highlight=s.preferences;
                 if (s.unsaved) line(4,"Changes unsaved");
                 break;
             }
             s.editor.draw(p.lines,p.highlight);
+            p.promptRows=s.editor.promptRows();
             break;
         case EndGame:
-            if (!s.confirming) line(2,"Press A to end game");
-            else {
-                line(2,"Cancel");
-                line(3,"Confirm");
-                p.highlight=2+s.row;
-                line(5,"A Select   Y Back");
-            }
+            p.pauseView=s.confirming ? Menu::Panel::ConfirmEnd : Menu::Panel::EndTab;
+            p.highlight=s.row;
             break;
         case Pause: case Count: break;
         }
@@ -3224,15 +3216,20 @@ struct PauseMenu {
     void capture(Display &video,unsigned tick) const
     {
         if (interrupted) {
-            evidence.save(video,21,"padlost",tick);
+            if (absent) evidence.save(video,21,"padlost",tick);
+            else if (released) evidence.save(video,36,"padready",tick);
+            else evidence.save(video,35,"padheld",tick);
             return;
         }
         if (!active || !(browsing&(1u<<owner))) return;
         const auto &s=seats[owner];
         if (s.editing) {
-            if (s.preferences) evidence.save(video,22,"preferences",tick);
+            if (s.editor.editingBindings()) evidence.save(video,34,"bindings",tick);
+            else if (s.preferences) evidence.save(video,22,"preferences",tick);
             else evidence.save(video,23,"controls",tick);
-        } else if (s.confirming) evidence.save(video,24,"endgame",tick);
+        } else if (s.confirming && s.row) evidence.save(video,33,"confirm",tick);
+        else if (s.confirming) evidence.save(video,24,"endgame",tick);
+        else if (s.tab==EndGame) evidence.save(video,32,"endtab",tick);
         else if (s.tab==Pause) evidence.save(video,25,"pause",tick);
         else if (s.tab==Setup) evidence.save(video,26,"setup",tick);
         else if (s.tab==Scores) evidence.save(video,27,"scores",tick);
@@ -3364,8 +3361,11 @@ struct PauseMenu {
                 const bool back=k&(BackButton|Y|B);
                 if (s.confirming) {
                     if (back || (k&StartButton)) { s.confirming=false; s.row=0; }
-                    else if (k&(Left|Right|Up|Down)) { s.row^=1; move=true; }
-                    else if (k&A) {
+                    else if ((!s.row && (k&Right)) || (s.row && (k&Left))) {
+                        s.row^=1;
+                        move=true;
+                        logStage(s.row ? "end game focus confirm" : "end game focus cancel");
+                    } else if (k&A) {
                         if (s.row) { logStage("end game confirmed"); return true; }
                         browsing&=~bit;
                     }
@@ -3910,9 +3910,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-255-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-257-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-255-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-257-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

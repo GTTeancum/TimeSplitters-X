@@ -16,7 +16,7 @@ uint32_t playerColor(const Participant &p)
     return p.hudColor ? p.hudColor&0xffffff : palette[p.team<=4 ? p.team : 0];
 }
 }
-const char *const Hud::assets[23] = {
+const char *const Hud::assets[Hud::buttonStart+5] = {
     "textures/misc/font09.qpm", "textures/misc/font07.qpm",
     "textures/misc/newsfont.qpm", "textures/misc/squarefont.qpm",
     "textures/misc/radarspot.qpm", nullptr,
@@ -27,7 +27,11 @@ const char *const Hud::assets[23] = {
     "textures/misc/ammo_remote.qpm", "textures/misc/ammo_timed.qpm",
     "textures/misc/ammo_prox.qpm", "textures/misc/ammo_tnt.qpm",
     "textures/misc/blood.qpm",
-    "textures/misc/mm_cursor21.qpm", "textures/misc/mm_cursor22.qpm"
+    "textures/misc/mm_cursor21.qpm", "textures/misc/mm_cursor22.qpm",
+    // Same order as xboxglyphs.py (B, A, Y, X, White).
+    "textures/misc/mm_button01.qpm", "textures/misc/mm_button02.qpm",
+    "textures/misc/mm_button03.qpm", "textures/misc/mm_button04.qpm",
+    "textures/misc/mm_cursor13.qpm"
 };
 
 bool Hud::open(const Textures &textures)
@@ -73,6 +77,10 @@ bool Hud::openGameplay(const Textures &textures,const char *bag)
     gameplay.reset(new (std::nothrow) Gameplay);
     if (!gameplay) return false;
     auto &g=*gameplay;
+    for (unsigned i=0;i<5;++i) {
+        g.buttons[i]=textures.find(assets[buttonStart+i]);
+        if (g.buttons[i]==Textures::None) return false;
+    }
     for (unsigned i=0;i<2;++i) {
         g.arrows[i]=textures.find(assets[21+i]);
         if (g.arrows[i]==Textures::None) return false;
@@ -106,7 +114,9 @@ bool Hud::Label::layout(const Hud &hud,const Textures &art,unsigned index,const 
         if (s[n]<32 || s[n]>126) return false;
         const auto &g=f.glyphs[s[n]-32];
         const int k=s[n+1]>=32 && s[n+1]<=126 ? f.pairs[g.right*11+f.glyphs[s[n+1]-32].left] : 0;
-        if ((g.w>>half) && (g.h>>half)) {
+        // Space has metrics but no ink. Filtering its one-row placeholder
+        // samples adjacent atlas pixels along the baseline at full size.
+        if (s[n]!=' ' && (g.w>>half) && (g.h>>half)) {
             if (count==capacity) return false;
             const float x=float(width),y=float(g.top>>half);
             const float right=x+(g.w>>half),bottom=y+(g.h>>half);
@@ -448,19 +458,24 @@ struct Canvas {
     void prompt(const Menu &m,unsigned font,const char *s,int center,int y,
                 int limit=608,unsigned ink=Normal)
     {
+        prompt(m.buttons,font,s,center,y,limit,ink,font==2);
+    }
+    void prompt(const uint32_t (&buttons)[5],unsigned font,const char *s,int center,int y,
+                int limit,unsigned ink,bool half=false)
+    {
         struct Icon { unsigned id; int x; } icons[8];
         unsigned used=0;
         Hud::Line<64> line{};
         line.vertices=line.storage;
         line.font=font;
-        const int size=font==2 ? 12 : 24;
+        const int size=half ? 12 : 24;
         auto append=[&](const char *start,unsigned length) {
             if (!length) return true;
             char text[65]{};
             if (length>64) return false;
             std::memcpy(text,start,length);
             Hud::Label run{};
-            if (!run.layout(hud,art,font,text,line.storage+4*line.count,64-line.count,font==2)) return false;
+            if (!run.layout(hud,art,font,text,line.storage+4*line.count,64-line.count,half)) return false;
             for (unsigned i=0;i<4*run.count;++i) run.vertices[i].x+=line.width;
             line.count+=run.count;
             line.width+=run.width;
@@ -489,8 +504,8 @@ struct Canvas {
             const auto &icon=icons[i];
             const bool small=icon.id==4;
             const float h=small ? size*.3f : size*.5f;
-            const float top=y+(font==0 ? 8.f : font==1 ? 5.5f : 3.f)-h*.5f;
-            rect(left+scale*icon.x,top,size*scale,h,white,white,m.buttons[icon.id],
+            const float top=y+(half ? 3.f : font==1 ? 5.5f : 8.f)-h*.5f;
+            rect(left+scale*icon.x,top,size*scale,h,white,white,buttons[icon.id],
                  0,0,small ? 31.f/32 : 24.f/32,small ? 17.f/32 : 24.f/32);
         }
         for (unsigned i=0;i<4*line.count;++i) line.vertices[i].x*=scale;
@@ -554,7 +569,7 @@ bool Menu::boot(Commands &out,const Camera &camera,unsigned,void *context)
         int x=320-width/2;
         for (const char *p=line;*p;++p) {
             const auto &g=font.glyphs[*p-32];
-            b.rect(x,y+(g.top>>1),g.w>>1,g.h>>1,white,white,atlas,
+            if (*p!=' ') b.rect(x,y+(g.top>>1),g.w>>1,g.h>>1,white,white,atlas,
                    g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
             x+=advance(p);
         }
@@ -657,6 +672,7 @@ static bool paintCredits(Canvas &b,const Menu &m)
             left+=int(std::round(creditWave(time/60.f-y/112.f,p.ticks/60.f-8)));
             for (unsigned k=0;l.text[k];++k) {
                 const auto &g=font.glyphs[l.text[k]-32];
+                if (l.text[k]==' ') continue;
                 b.rect(left+offset[k],l.y+g.top,g.w,g.h,color,color,atlas,
                        g.x*du,g.y*dv,(g.x+g.w)*du,(g.y+g.h)*dv);
             }
@@ -1732,25 +1748,52 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
             // bottom independently. Do not use the six-row editor grid.
             const auto win=GameWindow::player(slot,gameplay->players);
             const bool split=gameplay->players>1;
-            auto caption=[&](unsigned font,const char *text,int top,unsigned ink,unsigned shadow) {
+            auto caption=[&](unsigned font,const char *text,int top,unsigned ink,unsigned shadow,int dx=0) {
                 Line<32> line;
                 if (!line.Label::layout(*this,b.art,font,text,line.storage,32,false)) {
                     b.ok=false;
                     return;
                 }
-                b.menuOutline(line,x-line.width/2,top,ink,shadow);
+                b.menuOutline(line,x+dx-line.width/2,top,ink,shadow);
             };
-            caption(split ? 0 : 2,"Game Paused",gameplay->pauseY[slot]-10,0x40787880,0x5080);
-            if (panel.pauseView==Menu::Panel::Waiting) {
+            const auto view=panel.pauseView;
+            if (view==Menu::Panel::Paused || view==Menu::Panel::Waiting)
+                caption(split ? 0 : 2,"Game Paused",gameplay->pauseY[slot]-10,0x40787880,0x5080);
+            if (view==Menu::Panel::Waiting) {
                 caption(1,"Awaiting other players",win.bottom-30,0x64646480,0x40);
             } else {
                 const int top=win.top+(split ? 8 : 26);
-                caption(split ? 1 : 0,"PAUSE",top,0x007f0080,0x00180080);
+                const char *heading=view==Menu::Panel::Paused ? "PAUSE" :
+                                    view==Menu::Panel::SetupTab ? "SETUP" : "END GAME";
+                caption(split ? 1 : 0,heading,top,0x007f0080,0x00180080);
                 const auto tint=menuColor(gameplay->interfaceTicks&32 ? 0x007f0080 : 0x007f0040);
                 const int span=int((win.right-win.left)*outputMode.x/outputMode.y)/3;
-                for (unsigned i=0;i<2;++i)
+                if (view!=Menu::Panel::ConfirmEnd) for (unsigned i=0;i<2;++i)
                     b.rect(i ? x+span+12 : x-span-28,top+(split ? 1 : 4),32,8,
                            tint,tint,gameplay->arrows[i],0,0,31.f/32,15.f/16);
+                // std_menumake scales each axis separately. Two seats
+                // halve the vertical positions but keep the full width.
+                const unsigned font=split ? 1 : 2;
+                const int row=win.top+(108>>split);
+                auto item=[&](unsigned id,const char *text,int cx,int cy) {
+                    const bool focus=panel.highlight==int(id);
+                    caption(font,text,cy,focus ? Canvas::Heading : 0x64646480,
+                            focus ? 0x5080 : 0x40,cx-x);
+                };
+                if (view==Menu::Panel::SetupTab) {
+                    // 0x32aa60 starts at 68. Skip the debug-only first row.
+                    const int first=win.top+(68>>split)+(split ? 11 : 14);
+                    item(0,"Setup Controls...",x,first);
+                    item(1,"Preferences...",x,first+(split ? 11 : 14));
+                    if (panel.lines[4][0]) caption(1,panel.lines[4],row+18,0x64646480,0x40);
+                } else if (view==Menu::Panel::EndTab) {
+                    b.prompt(gameplay->buttons,font,"Press A to end game",x,row,
+                             win.right-win.left-24,Canvas::Heading);
+                } else if (view==Menu::Panel::ConfirmEnd) {
+                    const int offset=140>>(gameplay->players>2);
+                    item(0,"Cancel",x-offset,row);
+                    item(1,"Confirm",x+offset,row);
+                }
             }
         } else if (panel.challengeResult) {
             // Challenge is single-player. Give the full title and score the
@@ -1771,9 +1814,12 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
             }
             b.panelText(1,panel.lines[5],x,y+82,width-16);
         } else {
-            for (int i=0;i<6;++i) if (panel.lines[i][0])
-                b.panelText(1,panel.lines[i],x,y+i*16,280,1,
-                            panel.highlight==i ? Canvas::Heading : Canvas::Normal);
+            for (int i=0;i<6;++i) if (panel.lines[i][0]) {
+                const auto ink=panel.highlight==i ? Canvas::Heading : Canvas::Normal;
+                if (panel.promptRows&(1u<<i))
+                    b.prompt(gameplay->buttons,1,panel.lines[i],x,y+i*16,280,ink);
+                else b.panelText(1,panel.lines[i],x,y+i*16,280,1,ink);
+            }
         }
     }
     b.flush();

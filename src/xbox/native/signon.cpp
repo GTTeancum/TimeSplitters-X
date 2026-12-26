@@ -937,7 +937,7 @@ void SignOn::draw(Menu &menu,unsigned count)
             line(5,"A Select    Y Back");
         } else if (s.page==Settings) {
             s.editor.draw(p.lines,p.highlight);
-            p.promptRows=s.editor.bindingsOpen ? 1u|(1u<<5) : 1u;
+            p.promptRows=s.editor.promptRows();
         } else if (s.page==Edit) {
             p.key=command(s.key);
             if (s.name[0]) line(0,s.name);
