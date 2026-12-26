@@ -304,6 +304,11 @@ void Hud::prepare(Roster &r)
 }
 
 namespace {
+// Authored menu literals are RRGGBBAA. Sprite diffuse colors are AARRGGBB.
+constexpr uint32_t menuColor(uint32_t rgba) { return (rgba>>8)|(rgba<<24); }
+static_assert(menuColor(0x12345678u)==0x78123456u);
+static_assert(menuColor(0x1515256fu)==0x6f151525u);
+static_assert(menuColor(0x1f1f2f5fu)==0x5f1f1f2fu);
 constexpr uint32_t plain = Textures::None, white = 0x80808080;
 using Vertex = Geometry::SpriteVertex;
 struct Canvas {
@@ -560,7 +565,7 @@ static bool paintCredits(Canvas &b,const Menu &m)
             Surface a{};
             if (!b.art.surface(atlas,a)) return false;
             const float du=1.f/a.pitchWidth,dv=1.f/a.pitchHeight;
-            const uint32_t color=l.tint ? 0x40648080 : white;
+            const uint32_t color=l.tint ? menuColor(0x40648080u) : white;
             int width=0,offset[32];
             for (unsigned k=0;l.text[k];++k) {
                 const auto &g=font.glyphs[l.text[k]-32];
@@ -593,10 +598,10 @@ static bool paintLoading(Canvas &b)
     for (unsigned i=0;i<line.count;++i)
         height=std::max(height,int(line.vertices[4*i+2].y));
     const int x=(640-(line.width-1))/2,y=(224-height)/2;
-    b.rect(0,0,640,224,0x50000028,0x50000028);
+    b.rect(0,0,640,224,menuColor(0x2850u),menuColor(0x2850u));
     constexpr int offsets[][2]={{-2,0},{0,-1},{2,0},{0,1},{0,0}};
     for (const auto &d:offsets) {
-        const uint32_t tint=d[0] || d[1] ? 0x80000050 : 0x80407878;
+        const uint32_t tint=menuColor(d[0] || d[1] ? 0x5080u : 0x40787880u);
         for (unsigned i=0;i<line.count;++i) {
             const auto *v=line.vertices+4*i;
             b.rect(x+d[0]+v[0].x,y+d[1]+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
@@ -641,7 +646,7 @@ static bool paintReward(Canvas &b,const Menu &m)
     for (int sample=0;sample<8;++sample) {
         const int left=320-line.width/2+rewardOffset(int(m.rewardAge)-sample);
         if (left>=640 || left+line.width<=0) continue;
-        constexpr uint32_t tint=0x10402010;
+        constexpr uint32_t tint=menuColor(0x10102040u);
         for (unsigned i=0;i<line.count;++i) {
             const auto *v=line.vertices+4*i;
             b.rect(left+v[0].x,160+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
@@ -682,7 +687,7 @@ void paintFront(Canvas &b,const Menu &m)
     for (unsigned layer=0;layer<2;++layer) {
         const float dx=layer ? 4.f : 7.f, dy=layer ? 2.f : 5.f;
         const float scroll=m.ticks*(layer ? .00035f : .0008f);
-        const uint32_t color=layer ? 0x1f5f2f1f : 0x156f2515;
+        const uint32_t color=menuColor(layer ? 0x1f1f2f5fu : 0x1515256fu);
         float x[16],y[8],xx[16],xy[16],yx[8],yy[8];
         for (int i=0;i<16;++i) {
             x[i]=(640+4*dx)*i/15-2*dx;

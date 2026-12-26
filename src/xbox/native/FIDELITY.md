@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 207
+## Current player path audit through build 208
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3867,3 +3867,20 @@ average, 120.737 ms worst at frame 525 and two over 33.333 ms. Both are
 emulator segment reports, not clean matchDisplay records. Check the
 early spike on hardware. Physical input, reset, sound and sustained
 hardware performance remain open. The production XBE excludes test input.
+
+## Build 208 - Menu color packing
+
+Build 206 corrected texture projection but misidentified the tint byte order.
+frontfxBgGfx supplies 0x1515256f and 0x1f1f2f5f at 0x22bd1c and 0x22bdbc.
+frontfxWaveyTexture extracts red from the high byte and alpha from the low
+byte (0x22bbec through 0x22bc50). Convert those RGBA literals to Xbox ARGB
+at the menu draw calls. The same conversion covers the reward trail
+(0x240c60) and credit tint (table at 0x36d850). Loading colors retain their
+previous values. Gameplay colors and texture data are unchanged.
+
+Checked original literals, compiled the packing assertions and verified the
+110-file manual package. Inspected seven 640x480 XEMU captures from an
+isolated input fixture. Title, sign-on, game type, level and options now
+show blue backgrounds. Character selection and ready retain natural skin
+tones and blue clothing. Reward and credit screens still need visual checks.
+No physical Xbox run or new performance or audio results for this change.
