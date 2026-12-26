@@ -367,14 +367,28 @@ struct Canvas {
         push(id,{x,y,1,top,u,v,1},{x+w,y,1,top,right,v,1},
                 {x+w,y+h,1,bottom,right,lower,1},{x,y+h,1,bottom,u,lower,1});
     }
-    void text(unsigned index,const char *s,int x,int y,int align)
+    // textOutline on the 640 x 224 front-end canvas.
+    void menuOutline(const Hud::Label &line,int x,int y,unsigned red)
+    {
+        constexpr int offsets[][2]={{-2,0},{0,-1},{2,0},{0,1},{0,0}};
+        for (const auto &d:offsets) {
+            const uint32_t tint=menuColor(d[0] || d[1] ? 0x5080u : ((red<<24)|0x00787880u));
+            for (unsigned i=0;i<line.count;++i) {
+                const auto *v=line.vertices+4*i;
+                rect(x+d[0]+v[0].x,y+d[1]+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
+                       tint,tint,hud.atlas[line.font],v[0].z,v[0].w,v[2].z,v[2].w);
+            }
+        }
+    }
+    enum Ink : unsigned { Normal=0, Disabled=1, Heading=64 };
+    void text(unsigned index,const char *s,int x,int y,int align,unsigned ink=Normal)
     {
         Hud::Line<64> line;
         if (!line.layout(hud,art,index,s)) { ok=false; return; }
-        label(line,x,y,align,false);
+        label(line,x,y,align,false,ink);
     }
     template<unsigned Capacity=40>
-    void panelText(unsigned font,const char *s,int x,int y,int limit,int align=1)
+    void panelText(unsigned font,const char *s,int x,int y,int limit,int align=1,unsigned ink=Normal)
     {
         // Kerning and the last glyph's advance can leave ink beyond the
         // logical width. Only resize this draw's private vertices.
@@ -397,11 +411,15 @@ struct Canvas {
             line.width=limit;
             ++hud.scaledLabels;
         }
-        label(line,x,y,align,false);
+        label(line,x,y,align,false,ink);
     }
-    void label(Hud::Label &line,int x,int y,int align=1,bool shared=true)
+    void label(Hud::Label &line,int x,int y,int align=1,bool shared=true,unsigned ink=Normal)
     {
         x-=(line.width-1)*align/2;
+        if (!materials && ink>=Heading) {
+            menuOutline(line,x,y,ink);
+            return;
+        }
         flush();
         if (!ok || !line.count) return;
         if (shared) ++hud.sharedLabels;
@@ -409,7 +427,9 @@ struct Canvas {
         if (!bind(Geometry::textWords(line.count))) { ok=false; return; }
         const auto *start=out.cursor;
         if (out.canReplay(line.packet,5+16*line.count)) ++hud.labelReplays;
-        ok=Geometry::outlined(out,line.vertices,line.count,x,y,line.packet,!textLayout);
+        ok=Geometry::outlined(out,line.vertices,line.count,x,y,line.packet,!textLayout,
+                              materials ? Geometry::HudInk :
+                              ink==Disabled ? Geometry::DisabledInk : Geometry::MenuInk);
         if (!ok) return;
         textLayout=true;
         hud.quads+=5*line.count;
@@ -599,15 +619,7 @@ static bool paintLoading(Canvas &b)
         height=std::max(height,int(line.vertices[4*i+2].y));
     const int x=(640-(line.width-1))/2,y=(224-height)/2;
     b.rect(0,0,640,224,menuColor(0x2850u),menuColor(0x2850u));
-    constexpr int offsets[][2]={{-2,0},{0,-1},{2,0},{0,1},{0,0}};
-    for (const auto &d:offsets) {
-        const uint32_t tint=menuColor(d[0] || d[1] ? 0x5080u : 0x40787880u);
-        for (unsigned i=0;i<line.count;++i) {
-            const auto *v=line.vertices+4*i;
-            b.rect(x+d[0]+v[0].x,y+d[1]+v[0].y,v[2].x-v[0].x,v[2].y-v[0].y,
-                   tint,tint,b.hud.atlas[4],v[0].z,v[0].w,v[2].z,v[2].w);
-        }
-    }
+    b.menuOutline(line,x,y,64);
     b.flush();
     return b.ok;
 }
@@ -819,6 +831,13 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         b.flush();
         b.blend=Blend::Alpha;
     };
+    // guiFlashAlpha folds a 128-tick period into a 64..128 red channel.
+    const unsigned phase=m.ticks&127;
+    const unsigned pulse=64+std::min(phase,128u-phase);
+    auto itemInk=[&](bool selected,bool enabled=true) -> unsigned {
+        if (!enabled) return Canvas::Disabled;
+        return selected ? pulse : Canvas::Normal;
+    };
     auto selectors=[&](float y) {
         for (unsigned i=0;i<2;++i) {
             if (!(i ? m.next : m.previous)) continue;
@@ -829,7 +848,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     };
     if (m.heading && !m.calibrating && m.seats<=2) {
         ramp(0,8,192,21,0x7f000a14,0x00000a14);
-        b.text(4,m.heading,32,10,0);
+        b.text(4,m.heading,32,10,0,Canvas::Heading);
     }
     if (m.calibrating) {
         // Keep the guide in the same logical space as the picture being adjusted.
@@ -1064,8 +1083,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 for (unsigned j=0;j<list.rows;++j) {
                     const int row=top+11*j;
                     if (list.focus==j) highlight(x,row,144,11);
-                    b.panelText(1,list.names[j],x,row,260);
-                    if (list.disabled&(1u<<j)) b.rect(x-130,row,260,11,0x50000000,0x50000000);
+                    b.panelText(1,list.names[j],x,row,260,1,
+                                itemInk(list.focus==j,!(list.disabled&(1u<<j))));
                 }
                 const int bottom=top+11*list.rows;
                 if (list.rows<list.total) {
@@ -1129,8 +1148,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         auto item=[&](unsigned id,const char *name,int y,bool enabled=true) {
             const int x=id<3 ? 256 : 320;
             if (m.row==id) highlight(x,y,256,id<3 ? 18 : 11);
-            b.text(id<3 ? 0 : 1,name,x,y,1);
-            if (!enabled) b.rect(x-112,y,224,18,0x48000000,0x48000000);
+            b.text(id<3 ? 0 : 1,name,x,y,1,itemInk(m.row==id,enabled));
         };
         item(0,"STORY",m.challengeOpen ? 40 : 50,m.players<=2);
         item(1,"ARCADE",m.challengeOpen ? 60 : 70);
@@ -1149,9 +1167,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (unsigned d=0;d<3;++d) {
             const int y=115+11*d;
             if (m.row==2+d) highlight(320,y,320,11);
-            b.text(1,names[d],320,y,1);
-            b.text(1,m.labels[2+d],540,y,2);
-            if (!(m.difficulties&(1u<<d))) b.rect(224,y,320,11,0x48000000,0x48000000);
+            const auto ink=itemInk(m.row==2+d,m.difficulties&(1u<<d));
+            b.text(1,names[d],320,y,1,ink);
+            b.text(1,m.labels[2+d],540,y,2,ink);
         }
         b.text(1,"Y Back",112,174,1);
         if (m.difficulties&(1u<<(m.row-2))) b.text(1,"A Select",256,174,1);
@@ -1218,13 +1236,13 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const auto &option=m.options[i];
             const int y=first+int(i)*10;
             if (m.row==i) highlight(320,y,288,10);
-            b.text(1,option.name,80,y,0);
-            b.text(1,option.value,540,y,2);
-            if (!option.enabled) b.rect(72,y,496,10,0x48000000,0x48000000);
+            const auto ink=itemInk(m.row==i,option.enabled);
+            b.text(1,option.name,80,y,0,ink);
+            b.text(1,option.value,540,y,2,ink);
             if (m.row==i) selectors(y-3);
         }
         if (m.row==m.rows) highlight(320,173,256,17);
-        b.text(0,"GO!",320,174,1);
+        b.text(0,"GO!",320,174,1,itemInk(m.row==m.rows));
         b.text(1,"Y Back",100,196,1);
         b.text(1,m.labels[1],450,196,1);
         if (m.labels[2][0]) b.text(1,m.labels[2],320,208,1);
@@ -1244,7 +1262,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             if (i==m.row) highlight(320,y,320,11);
             const auto text=i<m.modes ? m.labels[1+i] :
                             i==m.modes ? "Load Map..." : "Edit/Create New Map...";
-            b.text(1,text,320,y,1);
+            b.text(1,text,320,y,1,itemInk(i==m.row));
         }
         b.text(1,"Y Back",112,184,1);
         if (m.rows>count+1) b.text(1,m.labels[count+1],400,184,1);
@@ -1271,7 +1289,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         const int top=126-int(m.rows)*9;
         if (m.row<m.rows) highlight(320,top+18*m.row,320,17);
         if (m.selector>=0) selectors(top+18*m.selector);
-        for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*18+1,1);
+        for (unsigned i=0;i<m.rows;++i) b.text(0,m.labels[i],320,top+i*18+1,1,itemInk(i==m.row));
     }
     b.flush();
     return b.ok && (!m.loadingLevel || paintLoading(b));

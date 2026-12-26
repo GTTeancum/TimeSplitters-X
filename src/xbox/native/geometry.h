@@ -127,8 +127,9 @@ struct Geometry {
         // Layout, one skipped subroutine with RETURN, five constant updates and calls.
         return 8+2+(5+16*count)+5*8;
     }
+    enum TextInk { HudInk, MenuInk, DisabledInk };
     static bool outlined(Commands &out,const Float4 *vertices,unsigned count,int x,int y,
-                         ConstantPacket &packet,bool switchLayout);
+                         ConstantPacket &packet,bool switchLayout,TextInk ink);
     static void spriteLayout(Commands &out,Shader shader=Shader::Room);
     static constexpr unsigned layoutWords=19;
     static constexpr unsigned columnWords=layoutWords+5+7*48;

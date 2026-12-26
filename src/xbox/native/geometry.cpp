@@ -562,7 +562,7 @@ bool Geometry::sprites(Commands &out, const SpriteVertex *vertices, unsigned cou
 }
 
 bool Geometry::outlined(Commands &out,const Float4 *vertices,unsigned count,int x,int y,
-                        ConstantPacket &packet,bool switchLayout)
+                        ConstantPacket &packet,bool switchLayout,TextInk ink)
 {
     if (!out.owner || !count || count>64 || !out.fits(textWords(count))) return false;
     if (switchLayout) {
@@ -573,10 +573,14 @@ bool Geometry::outlined(Commands &out,const Float4 *vertices,unsigned count,int 
         set(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT+12,f);
         set(out,NV097_SET_VERTEX_DATA_ARRAY_FORMAT+36,f);
     }
-    constexpr float white=128.f/255.f;
-    const float left=float(x),top=float(y);
-    const Float4 passes[]={{left-1,top,0,white},{left+1,top,0,white},
-                           {left,top-1,0,white},{left,top+1,0,white},{left,top,white,white}};
+    // frontmpgReset and std_drawmenuitemtext supply grayscale menu pairs.
+    constexpr float alpha=128.f/255.f;
+    const float face=(ink==HudInk ? 128.f : ink==MenuInk ? 100.f : 30.f)/255.f;
+    const float edge=ink==MenuInk ? 20.f/255.f : 0.f;
+    const float opacity=ink==DisabledInk ? 64.f/255.f : alpha;
+    const float left=float(x),top=float(y),dx=ink==HudInk ? 1.f : 2.f;
+    const Float4 passes[]={{left-dx,top,edge,opacity},{left+dx,top,edge,opacity},
+                           {left,top-1,edge,opacity},{left,top+1,edge,opacity},{left,top,face,alpha}};
     packet.shared=true;
     for (const auto &pass:passes) {
         constants(out,30,&pass,1);

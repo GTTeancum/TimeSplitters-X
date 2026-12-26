@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 208
+## Current player path audit through build 209
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3884,3 +3884,27 @@ isolated input fixture. Title, sign-on, game type, level and options now
 show blue backgrounds. Character selection and ready retain natural skin
 tones and blue clothing. Reward and credit screens still need visual checks.
 No physical Xbox run or new performance or audio results for this change.
+
+## Build 209 - Front-end lettering and profile persistence
+
+frontmpgReset (0x2411b4) sets normal lettering to gray 100 over gray 20.
+std_drawmenuitemtext (0x22cffc through 0x22d054) dims unavailable labels
+and modulates red on selected labels. guiFlashAlpha (0x22e208) folds the
+clock over 128 ticks. pagebackgroundGfx (0x230930) uses a fixed cyan
+heading. textOutline (0x2023fc through 0x2024ac) offsets the edge by two
+horizontal pixels and one vertical pixel. Menu glyphs use those offsets.
+Colored labels share the loading text sprite path. Gameplay glyphs retain
+their original constants. Disabled rows no longer darken the background
+on sign-on, game type, Story difficulty and Arcade options screens.
+
+Checked source constants, compiled and verified the 110-file manual
+package. A private controller fixture booted a copy of the virtual disk
+from the build 207 results session. Inspected nine 1280 x 720 captures
+from player count through four sign-ons, game type, statistics, Tomb and
+Deathmatch options. Selection moved from Arcade to View Statistics.
+The unavailable Story and team options were dim. Statistics frames 437
+and 479 showed one game and six seconds for seats 1 and 3 and zero games
+and zero seconds for seats 2 and 4. This confirms the prior save and
+decline choices survived a new boot on that disk. No match was launched.
+Physical saves, input, audio, display timing and exact pulse phase remain
+unverified. The manual package contains no fixture input.
