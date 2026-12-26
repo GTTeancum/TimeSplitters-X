@@ -208,9 +208,21 @@ Point slide(const World &world, Point p, XZ delta, float ticks, unsigned &contac
 void Movement::start(const World &world, const PlayerView &view)
 {
     *this = {};
+    lastFeet=view.feet;
     floor = world.groundAt({view.feet.x,view.feet.y+step,view.feet.z},0xffff);
     falling = !floor.room;
 }
+
+static_assert([] {
+    Movement::Sway s{};
+    for (int i=0;i<600;++i) s.advance(0,1);
+    if (s.amplitude>.5f || s.amplitude<.498f || s.rate!=1) return false;
+    for (int i=0;i<600;++i) s.advance(.01f,1);
+    if (s.amplitude<.999f || s.rate<2.999f) return false;
+    s={359.5f,359.35f};
+    s.advance(0,1);
+    return s.horizontal==0 && s.vertical==360;
+}());
 
 Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
                      unsigned choice,const EquipmentRule &weapon)
@@ -254,6 +266,14 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
     if (view.yaw<0) view.yaw += 360;
     if (view.yaw>=360) view.yaw -= 360;
     view.pitch=advancePitch(lookahead,view.pitch,pitch,target,zoom,ticks,controls.centre);
+    // playerTick samples the preceding resolved displacement, including falls.
+    // Keep the base angles independent so neither motion nor aim accumulates drift.
+    const float dx=view.feet.x-lastFeet.x,dy=view.feet.y-lastFeet.y,dz=view.feet.z-lastFeet.z;
+    lastFeet=view.feet;
+    sway.advance(dx*dx+dy*dy+dz*dz,ticks);
+    constexpr float radians=3.14159265f/180;
+    view.yawOffset=.5f*sway.amplitude*std::sin(sway.horizontal*radians);
+    view.pitchOffset=sway.amplitude*std::sin(sway.vertical*radians);
     eyeHeight=approachEye(eyeHeight,stanceHeight(crouching,idleCrouch),ticks);
 
     forward = approach(forward,target,ticks*(5.f/60));

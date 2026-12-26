@@ -15,6 +15,24 @@ struct Movement {
     float forward = 0, strafe = 0, eyeHeight = 1.7f, eyeOffset = 0;
     float vertical = 0, reticleX = 0, reticleY = 0;
     float desiredX=0, desiredY=0;
+    struct Sway {
+        float horizontal=0, vertical=0, rate=1, pitchRate=1.3f, amplitude=1;
+        constexpr void advance(float distanceSquared,float ticks) {
+            horizontal+=rate*.5f*ticks;
+            vertical+=pitchRate*.5f*ticks;
+            if (horizontal>=360) horizontal=0;
+            if (vertical>360) vertical=0;
+            const float threshold=4*ticks/60;
+            if (distanceSquared>threshold*threshold) {
+                if (amplitude<1) amplitude+=.005f*ticks;
+                if (rate<3) rate+=.005f*ticks;
+            }
+            if (amplitude>.5f) amplitude-=.001f*ticks;
+            if (rate>1) rate-=.001f*ticks;
+            pitchRate=rate*1.3f;
+        }
+    } sway{};
+    Point lastFeet{};
     XZ momentum{};
     Ground floor{};
     bool crouching = false, aiming = false, falling = false;

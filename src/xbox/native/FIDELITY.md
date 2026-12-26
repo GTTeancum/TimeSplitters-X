@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 212
+## Current player path audit through build 213
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4020,3 +4020,31 @@ debugger ring missed the final correction count. Check movement, collision,
 enemy sight and damage before claiming the recording matches. The capture
 reader suspended XEMU during images, so the run is unsuitable for timing.
 Hardware remains on the matched build 211 manual package.
+
+## Build 213 - Camera movement and open implementation gaps
+
+playerRestart initializes both phases to zero, rates to 1 and 1.3 and
+amplitude to 1. playerTick (0x281468 through 0x281528 and 0x282498
+through 0x282724) uses three-dimensional travel since the previous tick.
+Native views already consumed both offsets, but live movement never set
+them. Advance once per active player and keep the base heading separate
+from sight and camera sway. Log rate and amplitude in thousandths.
+The Xbox build checked idle decay, running recovery and phase wrap at
+compile time. Offline checks matched the original rate constants and log
+fields. No launch. Verify sight alignment, respawn and recorded movement.
+
+Known gaps, not an exhaustive comparison of all modes:
+
+- The first idle recording still ends early in the last observed run.
+  The reason for the divergence is unresolved. No change forces survival.
+- Enemy firing in actions.cpp defaults to the right hand for special
+  movement and unmatched poses. The paired release path lacks the
+  original class-specific stop after the right shot.
+- TimeSplitter navigation and target selection use native decisions.
+  Matching the original choices across a recording is still open.
+- Profile loading uses Xbox hard disk banks. There is no removable
+  memory card selector.
+
+Hardware still has build 211. Physical pad recognition, reset chord,
+audible mix, player-driven progression and frame pacing outside the
+measured Tomb scenario remain verification tasks.

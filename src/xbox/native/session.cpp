@@ -604,8 +604,9 @@ void Session::reportSession()
         look[i]={};
         const int bytes = std::snprintf(line,sizeof line,
             "[TS:player] slot=%u port=%u disconnectedPolls=%u contacts=%u landings=%u "
-            "room=%u falling=%u\n",i,profiles[i].port,disconnected[i],m.contacts,
-            m.landings,match.local().views[i].room,unsigned(m.falling));
+            "room=%u falling=%u swayRateMilli=%d swayAmplitudeMilli=%d\n",i,profiles[i].port,disconnected[i],m.contacts,
+            m.landings,match.local().views[i].room,unsigned(m.falling),
+            int(m.sway.rate*1000),int(m.sway.amplitude*1000));
         if (bytes>0 && unsigned(bytes)<sizeof line) xboxLogWrite(line,unsigned(bytes));
     }
     display.resetMeasurements();
