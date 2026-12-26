@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 230
+## Current player path audit through build 231
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -21,6 +21,24 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 231 interrupted enemy sight
+
+aiTickBefore clears visibility on a failed trace. The writes at
+0x2babbc, 0x2bafe4 and 0x2bb040 clear the reaction clock only when
+it already exceeds one second. This is the age of the clock used
+for shot requests, not a new timer starting when cover is reached.
+enemyTick subsequently adds elapsed time. attack skips the reaction
+roll when visibility is absent at 0x2c19a8.
+
+For ordinary attacks on a retained target, preserve the request
+through blocked sight, apply that clock check and suppress fire and
+reaction draws until sight returns. The offscreen report counts
+obscured updates and clock resets. The native visibility test includes
+the facing check. Exact equivalence to the original trace, target
+switches and intervals without a destination remain open. A change
+of target still clears both clock and request. Scripted wall and
+guard routines retain their own visibility handling.
 
 ### Build 230 reaction timing after enemy shots
 

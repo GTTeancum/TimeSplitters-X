@@ -409,6 +409,7 @@ struct ActionStats {
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
     unsigned storyHits, rawImpactChanges, easyUndeadFinishes, pairedMotorTicks;
     float storyRaw, storyScaled;
+    unsigned obscuredUpdates, obscuredResets;
     unsigned reactionSamples, reactionResets, objectWaits, plantedShots, chestShots;
     unsigned blendWait, bearingWait;
     unsigned poseWait, specialPoseWait, undeadStops, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;

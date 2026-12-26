@@ -1014,6 +1014,15 @@ static_assert(movementFireMask(3)==0 && movementFireMask(25)==1 &&
 static_assert(readyHands(3,2,10,10,10)==3 && readyHands(3,2,10,9,10)==2 &&
               readyHands(1,2,10,9,10)==0 && readyHands(3,1,10,10,10)==1);
 
+// aiTickBefore checks the existing clock on failed visibility. enemyTick
+// then adds the current update duration even if the target is obscured.
+static constexpr unsigned advanceReaction(unsigned ticks,unsigned elapsed,bool visible)
+{
+    return (!visible && ticks>60 ? 0u : ticks)+elapsed;
+}
+static_assert(advanceReaction(60,1,false)==61 && advanceReaction(61,1,false)==1 &&
+              advanceReaction(59,5,false)==64 && advanceReaction(64,1,true)==65);
+
 // attack samples enemyReactTime again even with a pending request.
 // enemyAttackObject uses a fixed threshold and consumes no random draw.
 static constexpr bool objectRequest(unsigned ticks,bool undead)
@@ -1097,16 +1106,28 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     dir = add({},delta,1.f/std::sqrt(square));
     const float yaw = a.yaw*radians;
     const float facingX=std::sin(yaw),facingZ=std::cos(yaw);
-    if (dir.x*facingX+dir.z*facingZ<=0 ||
-        game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
+    const bool wall=rules.mode==7 && (a.entrance==Character::Entrance::Moving ||
+                    a.entrance==Character::Entrance::Exposed) &&
+                    (a.settings.post.role==StoryPost::WallRight || a.settings.post.role==StoryPost::WallLeft);
+    const bool ordinary=!splitter && !wall && !a.guarding();
+    const unsigned elapsed=ordinary ? session.updateSpan() : time.elapsed;
+    if (!elapsed) return;
+    const bool visible=dir.x*facingX+dir.z*facingZ>0 &&
+                       !game.environment().collision().blocked(p,aim,56);
+    if (!visible && !ordinary) { state.target=~0u; return; }
     if (state.target!=target) {
         state.reactionTicks=0;
         state.fireRequested=false;
         state.target=target;
     }
-    const bool wall=rules.mode==7 && (a.entrance==Character::Entrance::Moving ||
-                    a.entrance==Character::Entrance::Exposed) &&
-                    (a.settings.post.role==StoryPost::WallRight || a.settings.post.role==StoryPost::WallLeft);
+    if (ordinary) {
+        if (!visible) {
+            ++actions.obscuredUpdates;
+            if (state.reactionTicks>60) ++actions.obscuredResets;
+        }
+        state.reactionTicks=advanceReaction(state.reactionTicks,elapsed,visible);
+        if (!visible) return;
+    }
     const auto character=rules.mode==7 ? a.settings.post.character : a.settings.character;
     const bool undead=undeadAttackClass(character,rules.mode,rules.flags,game.map().number());
     if (a.guarding()) {
@@ -1115,12 +1136,6 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
     } else if (wall) {
         if (!a.coverShots) return;
     } else if (!splitter) {
-        // enemyTick advances the clock by the recorded elapsed time.
-        // attack samples a delay once for that update, even while waiting
-        // on a previous request. Live play advances one tick per step.
-        const unsigned elapsed=session.updateSpan();
-        if (!elapsed) return;
-        state.reactionTicks+=elapsed;
         if (goal.kind==Destination::Base) {
             if (objectRequest(state.reactionTicks,undead)) state.fireRequested=true;
             else ++actions.objectWaits;
