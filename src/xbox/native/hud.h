@@ -52,7 +52,7 @@ struct Menu {
         unsigned focus, column, candidate, slot, source;
         bool bots, custom, teams, above, below, pending;
     } sets{};
-    bool challengeOpen=false, creditsOpen=false;
+    bool challengeOpen=false, creditsOpen=false, arcadePreview=false;
     unsigned players=0, modes=0, mapActions=0, difficulties=0;
     const char *brief=nullptr, *mapDescription=nullptr;
     const char *heading=nullptr;

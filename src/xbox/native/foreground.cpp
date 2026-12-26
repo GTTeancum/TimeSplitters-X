@@ -447,7 +447,7 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
                     const int y=outputMode.row(int(v.bias.y+v.scale.y*m[1].y*tip.y/-tip.z));
                     if (x>=clip.left && x<clip.right && y>=clip.top && y<clip.bottom)
                         sample={index,visible,x,y,std::clamp(x-96,clip.left,clip.right-192),
-                                std::clamp(y-72,clip.top,clip.bottom-144),pose.kick,pose.pitch,pose.slide};
+                                std::clamp(y-outputMode.row(72),clip.top,clip.bottom-144),pose.kick,pose.pitch,pose.slide};
                 }
             }
             if (pulse) {

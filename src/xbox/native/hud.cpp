@@ -416,7 +416,7 @@ struct Canvas {
     void label(Hud::Label &line,int x,int y,int align=1,bool shared=true,unsigned ink=Normal)
     {
         x-=(line.width-1)*align/2;
-        if (!materials && ink>Disabled) {
+        if (ink>Disabled) {
             menuOutline(line,x,y,ink);
             return;
         }
@@ -858,10 +858,24 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         for (int y:{4,202}) b.rect(318,y,4,18,gold,gold);
         for (int x:{6,598}) b.rect(x,111,36,2,gold,gold);
     }
+    // zoomboxDraw (0x22ed18) fills just the interior and uses eight
+    // mm_edge tiles outside it. Only explicit dialog and editor calls
+    // get a frame. Ordinary text rows have no backplate.
+    auto zoomBox=[&](int left,int top,int w,int h,unsigned fill,unsigned rim=0x7f7f7f80u) {
+        if (fill) b.rect(left,top,w,h,menuColor(fill),menuColor(fill));
+        const int xs[]={left-8,left,left+w,left+w+8},ys[]={top-4,top,top+h,top+h+4};
+        for (int j=0;j<3;++j) for (int i=0;i<3;++i) {
+            if (i==1 && j==1) continue;
+            b.rect(xs[i],ys[j],xs[i+1]-xs[i],ys[j+1]-ys[j],menuColor(rim),menuColor(rim),
+                   m.edge,i*.25f,j*.25f,(i+1)*.25f,(j+1)*.25f);
+        }
+    };
+    const unsigned keyFill=menuColor(0x8000u|pulse);
     auto keyboard=[&](int x,int y,int selected,bool lower) {
+        zoomBox(x-148,y+19,296,85,0x2880);
         for (int n=0;n<44;++n) {
             const int cx=x-135+27*(n%11),top=y+19+17*(n/11);
-            if (selected==n) b.rect(cx-13,top,26,17,0x683080c0,0x680c3050);
+            if (selected==n) b.rect(cx-13,top,26,16,keyFill,keyFill);
             char c[]={TextKeys::keys[lower][n],0};
             b.text(1,c,cx,top+2,1);
         }
@@ -869,7 +883,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         const char *actions[]={lower ? "ABC" : "abc","Space","Del","OK"};
         for (int k=0;k<4;++k) {
             int left=x-148+27*boundaries[k],w=27*(boundaries[k+1]-boundaries[k]);
-            if (selected==44+boundaries[k]) b.rect(left,y+87,w-1,17,0x683080c0,0x680c3050);
+            if (selected==44+boundaries[k]) b.rect(left,y+87,w-1,16,keyFill,keyFill);
             b.panelText(1,actions[k],left+w/2,y+89,w-4);
         }
     };
@@ -894,9 +908,8 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     if (m.maker && m.maker->mode==MapMaker::Text) {
         const auto &map=*m.maker;
         b.text(0,map.field==2 ? "Enter Map Name" : "Enter Map Description:",320,30,1);
-        b.rect(44,48,552,46,0x70102038,0x70000814);
+        zoomBox(44,48,552,46,0x2880);
         description(map.draft,49);
-        b.rect(164,97,312,87,0x70102038,0x70000814);
         keyboard(320,79,TextKeys::command(map.key),map.lower);
         b.text(1,map.notice ? map.notice : "A Select    X Delete    Y Cancel",320,191,1);
     } else if (m.maker) {
@@ -917,7 +930,6 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         else std::snprintf(line,sizeof line,"Floor %d    %u tiles    %u items    %u / 5000%s",
             map.floor,info.count,info.items,map.cost(map.active),map.dirty ? " *" : "");
         b.text(1,line,320,52,1);
-        b.rect(48,68,544,120,0x68000818,0x68000818);
         const float size=editing ? 11.f :
             std::min(32.f,std::min(528.f/(map.right-map.left),224.f/(map.bottom-map.top)));
         const float ox=editing ? 320 : 320-(map.left+map.right)*size*.5f;
@@ -961,7 +973,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const auto &shape=map.shapes[tile.type][tile.rotation];
             const float scale=std::min(294.f/shape.width,204.f/shape.depth);
             const float baseX=198-shape.width*scale*.5f,baseY=128-shape.depth*scale*.25f;
-            b.rect(48,68,544,120,0x80041020,0x80041020);
+            zoomBox(48,68,544,120,0x2850);
             const int layer=map.floor-tile.y;
             if (layer>=0 && layer<shape.height)
                 for (unsigned z=0;z<shape.depth;++z) for (unsigned x=0;x<shape.width;++x)
@@ -995,7 +1007,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             b.text(1,"Left/Right Point   Up/Down Item   Y Back",320,194,1);
         } else if (map.mode==MapMaker::Light || map.mode==MapMaker::Settings) {
             const bool light=map.mode==MapMaker::Light;
-            b.rect(106,72,428,110,0x80041020,0x80041020);
+            zoomBox(106,72,428,110,0x2850);
             highlight(320,80+map.field*21,light ? 256 : 185,18);
             if (light) {
                 constexpr const char *channels[]={"Red","Green","Blue"};
@@ -1021,7 +1033,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             b.text(1,!light && map.field>=2 ? "A Edit    Start Apply    Y Cancel" :
                        "Left/Right Change    A Apply    Y Cancel",320,194,1);
         } else if (map.mode==MapMaker::Options || map.mode==MapMaker::Confirm) {
-            b.rect(130,74,380,134,0x80040c18,0x80040c18);
+            zoomBox(130,74,380,134,0x2850);
             if (map.mode==MapMaker::Confirm) {
                 b.text(1,map.option==MapMaker::Save ? "Overwrite saved map?" :
                     map.option==MapMaker::Clear ? "Clear the map?" : "Discard unsaved changes?",320,108,1);
@@ -1065,10 +1077,12 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const int x=m.seats==1 ? 460 : 226+int(i%2)*320;
             const int y=m.seats<=2 ? 70 : (i<2 ? 2 : 114);
             const int half=m.seats==1 ? 156 : 90;
-            b.rect(x-half,y,2*half,108,0x70102038,0x70000814);
-            if (p.highlight>=0) b.rect(x-half+2,y+2+17*p.highlight,2*half-4,17,0x683080c0,0x680c3050);
+            // Only chrplayer_pageDraw fills a focused row. Story and
+            // Challenge call drawCharName directly after the preview.
+            if (m.arcadePreview && p.highlight>=0)
+                b.rect(x-half+2,y+3+17*p.highlight,2*half-4,15,keyFill,keyFill);
             for (int j=0;j<6;++j) if (p.lines[j][0])
-                b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8);
+                b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8,1,itemInk(p.highlight==j));
         }
     } else if (m.seats) {
         for (unsigned i=0;i<m.seats;++i) {
@@ -1078,11 +1092,9 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const auto &list=m.signOns[i];
             if (list.rows) {
                 const int top=y+(108-int(list.rows)*11)/2;
-                b.rect(x-156,y-1,312,110,0x70102038,0x70000814);
                 b.panelText(1,p.lines[0],x,top-11,300);
                 for (unsigned j=0;j<list.rows;++j) {
                     const int row=top+11*j;
-                    if (list.focus==j) highlight(x,row,144,11);
                     b.panelText(1,list.names[j],x,row,260,1,
                                 itemInk(list.focus==j,!(list.disabled&(1u<<j))));
                 }
@@ -1096,13 +1108,11 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 b.panelText(1,p.lines[5],x,bottom,300);
                 continue;
             }
-            b.rect(x-156,y,312,108,0x70102038,0x70000814);
-            if (p.highlight>=0) highlight(x,y+2+17*p.highlight,152,16);
             if (p.key>=0) {
                 if (*p.lines[0]) b.panelText(1,p.lines[0],x,y+4,300);
                 keyboard(x,y,p.key,p.lower);
             } else for (int j=0;j<6;++j)
-                if (p.lines[j][0]) b.panelText(0,p.lines[j],x,y+4+17*j,300);
+                if (p.lines[j][0]) b.panelText(0,p.lines[j],x,y+4+17*j,300,1,itemInk(p.highlight==j));
         }
         if (m.zoomSeat) {
             // soZoomStart and soZoomGfx use ten integer steps from the
@@ -1117,13 +1127,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             const int right=edge(m.seats==1 ? 383 : win.left+280,559);
             const int top=edge(m.seats==1 ? 88 : y+14,56);
             const int bottom=edge(m.seats==1 ? 135 : y+98,167);
-            b.rect(left,top,right-left,bottom-top,0x7f280000,0x7f280000);
-            const int xs[]={left-8,left,right,right+8},ys[]={top-4,top,bottom,bottom+4};
-            for (int j=0;j<3;++j) for (int i=0;i<3;++i) {
-                if (i==1 && j==1) continue;
-                b.rect(xs[i],ys[j],xs[i+1]-xs[i],ys[j+1]-ys[j],0x7f7f7f7f,0x7f7f7f7f,
-                       m.edge,i*.25f,j*.25f,(i+1)*.25f,(j+1)*.25f);
-            }
+            zoomBox(left,top,right-left+1,bottom-top+1,0x2880);
             if (m.zoomTick==10 && !m.deleting) b.text(0,"Load Sign Ons...",320,104,1);
             if (m.zoomTick==10 && m.deleting) {
                 b.text(0,"Are you sure you want to delete",320,75,1);
@@ -1134,12 +1138,10 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
     } else if (m.title) {
         constexpr int x[]={75,225,365,515};
         if (!m.opening || m.ticks>=138) {
-            for (unsigned i=0;i<4;++i) {
-                if (m.row==i && i<m.available)
-                    b.rect(x[i]-46,181,92,22,0x683080c0,0x680c3050);
-                b.text(0,m.labels[i],x[i],186,1);
-                if (i>=m.available) b.rect(x[i]-40,181,80,22,0x58000000,0x58000000);
-            }
+            // Page 0x3564e0 skips the highlight gradient at 0x2307b0.
+            // Its four 0x100 entries use left anchors and disabled flag 0x40.
+            for (unsigned i=0;i<4;++i)
+                b.text(0,m.labels[i],x[i],186,0,itemInk(m.row==i,i<m.available));
             if (!m.available) b.text(0,"Connect Controller",320,156,1);
         }
     } else if (m.layout==Menu::GameType) {
@@ -1186,8 +1188,12 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
         }
         b.text(1,p.bots ? "Current Bot Set" : "Current Weapon Set",80,32,0);
         b.text(1,p.preset,558,32,2);
-        b.rect(64,top,200,122,0x70102038,0x70000814);
-        b.rect(right,top,576-right,p.bots ? 122 : 67,0x70102038,0x70000814);
+        auto setBox=[&](int x,int width,int height,bool active) {
+            zoomBox(x,top,width,height,active ? 0x2040 : 0x80,
+                    active ? 0x6e6e6e80u : 0x40404080u);
+        };
+        setBox(64,200,122,p.focus==1);
+        setBox(right,576-right,p.bots ? 122 : 68,!p.bots || p.focus==2);
         b.text(1,p.bots ? "Available Bots" : "Available Weapons",164,top,1);
         const char *heading=p.bots ? (p.custom ? "Selected Bots" : "Preset Bots") :
                                      (p.custom ? "Selected Weapons" : "Preset Weapons");
@@ -1205,7 +1211,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 const int lo=edges[p.column], hi=edges[p.column+1];
                 highlight((lo+hi)/2,y,(hi-lo)/2,11);
             }
-            if (p.bots && p.source==i) b.rect(288,y,288,11,0x50305030,0x50103014);
+            if (p.bots && p.source==i) highlight(432,y,144,11);
             char number[4];
             std::snprintf(number,sizeof number,"%u",i+1);
             b.text(1,number,right-6,y,2);
@@ -1224,7 +1230,6 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
             }
             b.text(1,a.enabled ? "On" : "Off",554,y,1);
         }
-        if (!p.custom) b.rect(64,top,200,122,0x48000000,0x48000000);
         if (p.above) b.text(1,"^",49,top+12,1);
         if (p.below) b.text(1,"v",49,top+111,1);
         if (*p.help) b.text(1,p.help,320,183,1);
@@ -1496,7 +1501,7 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         revision=m.revision;
     }
     if (gameplay->visiblePanels&(1u<<slot)) {
-        b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,0x48000000,0x48000000);
+        b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,menuColor(0x40),menuColor(0x40));
         gameplay->pauseX[slot]=(win.left+win.right)/2;
         gameplay->pauseY[slot]=(win.top+win.bottom)/2;
     }
@@ -1552,13 +1557,11 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
         if (panel.challengeResult) {
             // Challenge is single-player. Give the full title and score the
             // same width as the briefing instead of a split-screen panel.
-            b.rect(x-272,y-4,544,103,0x70102038,0x70000814);
             for (unsigned i=0;i<6;++i) if (panel.lines[i][0])
                 b.panelText(i==1 ? 0 : 1,panel.lines[i],x,y+16*i,528);
         } else if (panel.briefing) {
             const auto win=GameWindow::player(slot,gameplay->players);
             const int width=std::min(544,win.right-win.left-24);
-            b.rect(x-width/2,y-4,width,103,0x70102038,0x70000814);
             b.panelText(1,panel.lines[0],x,y,width-16);
             const char *cursor=panel.briefing;
             for (unsigned row=0;row<5 && *cursor;++row) {
@@ -1570,11 +1573,9 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
             }
             b.panelText(1,panel.lines[5],x,y+82,width-16);
         } else {
-            b.rect(x-148,y-4,296,103,0x70102038,0x70000814);
-            if (panel.highlight>=0)
-                b.rect(x-144,y+panel.highlight*16-1,288,16,0x683080c0,0x680c3050);
             for (int i=0;i<6;++i) if (panel.lines[i][0])
-                b.panelText(1,panel.lines[i],x,y+i*16,280);
+                b.panelText(1,panel.lines[i],x,y+i*16,280,1,
+                            panel.highlight==i ? Canvas::Heading : Canvas::Normal);
         }
     }
     b.flush();

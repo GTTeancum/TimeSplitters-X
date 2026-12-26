@@ -2128,6 +2128,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
         } else if (page==Characters) {
             menu.previews=previews.get();
+            menu.arcadePreview=game.mode<=6;
             const auto result=selection.tick(game,keys,menu,sound,navigation);
             if (result==CharacterSelection::Cancel) {
                 page=game.mode<=6 ? Options : Setup;
@@ -3839,9 +3840,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-243-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-244-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-243-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-244-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};
