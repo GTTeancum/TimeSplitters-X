@@ -280,7 +280,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!level.selectItems(setup.selection,pickups.get(),maxItems,pickupCount,sequence)) return false;
     states.reset(new(std::nothrow) ItemState[pickupCount]);
     if (pickupCount && !states) return false;
+    acquired=tracking=aligned=returns=0;
     propCount = pickupCount;
+    for (unsigned i=0;i<level.gunSites();++i)
+        if (level.gunSite(i).placement.model!=425) ++propCount;
     for (unsigned i=0; i<level.propCount(); ++i) if (level.prop(i)) ++propCount;
     World::Limits limits = setup.dynamic;
     if (propCount>65535/Placement::roomLimit || limits.instances>65535-propCount ||
@@ -338,7 +341,15 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         items[slot++].model = id;
     };
     for (unsigned i=0; i<level.propCount(); ++i)
-        if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
+        if (const auto *p = level.prop(i)) {
+            if (p->kind==512 && (p->model==420 || p->model==423)) {
+                if (unsigned(p->extra)>=level.gunSites() || p!=&level.gunSite(p->extra).placement)
+                    return false;
+                append(p->asset,p,nullptr);
+                list[items[slot-1].model].separateParts=true;
+            }
+            append(p->asset,p,nullptr);
+        }
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
     if (mode==6 && targets>10) return false;
     if (targets || guns) {
@@ -457,6 +468,24 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         // Gun meshes can change during play. Keep them out of the immutable
         // scenery command list and reuse the placement's resident room links.
         if (p && p->kind==512 && (p->model==420 || p->model==423)) {
+            if (i && props[i-1].source==p) {
+                obj.part=1;
+                poseTurret(i-1,turrets[p->extra]);
+                continue;
+            }
+            obj.part=Instance::rootOnly;
+            auto &gun=turrets[p->extra];
+            const auto &site=level.gunSite(p->extra);
+            const auto &m=props[i].pose.root.world.rows;
+            const auto q=site.pivot;
+            gun={};
+            gun.pivot={p->position.x+m[0].x*q.x+m[2].x*q.z,p->position.y+q.y,
+                       p->position.z+m[0].z*q.x+m[2].z*q.z};
+            const float x=gun.pivot.x-site.target.x,z=gun.pivot.z-site.target.z;
+            gun.homePitch=gun.pitch=std::atan2(gun.pivot.y-site.target.y,std::sqrt(x*x+z*z))*57.2957795f;
+            gun.homeYaw=gun.yaw=site.parameters[3];
+            gun.rate=site.parameters[4];
+            gun.target=~0u;
             const unsigned wreck=wrecks[p->model==423];
             if (targetCount>=targets+guns || wreck==~0u) return false;
             const auto *mesh=world.model(wreck);
@@ -482,6 +511,107 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!world.bindProps(items.get(),propCount,animate,this)) return false;
     rng = sequence;
     return true;
+}
+
+namespace {
+constexpr float stepAngle(float value,float goal,float rate)
+{
+    return goal>value ? std::min(value+rate,goal) : std::max(value-rate,goal);
+}
+static_assert(stepAngle(88,90,4)==90 && stepAngle(86,100,4)==90 && stepAngle(95,90,2)==93);
+constexpr float gunRadians=.017453292519943295f;
+}
+
+void Match::poseTurret(unsigned prop,const Turret &gun)
+{
+    const auto &site=level.gunSite(props[prop].source->extra);
+    const auto pivot=site.pivot;
+    const float yaw=(site.placement.yaw+gun.yaw)*gunRadians,pitch=gun.pitch*gunRadians;
+    const float c=std::cos(yaw),s=std::sin(yaw),u=std::cos(pitch),v=std::sin(pitch);
+    Matrix head{{{c,0,-s,0},{s*v,u,c*v,0},{s*u,-v,c*u,0},{gun.pivot.x,gun.pivot.y,gun.pivot.z,1}}};
+    const float q[]={pivot.x,pivot.y,pivot.z};
+    for (unsigned i=0;i<3;++i) {
+        head.rows[3].x-=q[i]*head.rows[i].x;
+        head.rows[3].y-=q[i]*head.rows[i].y;
+        head.rows[3].z-=q[i]*head.rows[i].z;
+    }
+    props[prop+1].pose.root.world=head;
+    auto &obj=items[prop+1].object;
+    obj.bounds=rotatedBounds(obj.mesh->bounds(),head);
+}
+
+void Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence)
+{
+    for (unsigned i=baseCount;i<targetCount;++i) {
+        if (targetBroken(i)) continue;
+        const auto prop=bases[i].prop;
+        const auto index=props[prop].source->extra;
+        const auto &site=level.gunSite(index);
+        const auto *limits=site.parameters;
+        auto &g=turrets[index];
+        const auto p=g.pivot;
+        auto visible=[&](unsigned j) {
+            auto at=seats[j].feet;
+            at.y+=1;
+            return seats[j].active && !world.collision().blocked(p,at,0xfffd);
+        };
+        if (g.returning) {
+            if (g.yaw==g.homeYaw) g.pitch=stepAngle(g.pitch,g.homePitch,2);
+            g.yaw=stepAngle(g.yaw,g.homeYaw,2);
+            g.returning=g.yaw!=g.homeYaw || g.pitch!=g.homePitch;
+        } else if (g.target==~0u) {
+            g.yaw+=g.rate;
+            if (g.yaw<limits[1] || g.yaw>limits[2]) {
+                g.yaw=std::clamp(g.yaw,limits[1],limits[2]);
+                g.rate=-g.rate;
+            }
+            g.homeYaw=g.yaw;
+            // The search sphere follows the intersection of the barrel
+            // direction with the authored target plane. Last clear seat wins.
+            const float yaw=(site.placement.yaw+g.yaw)*gunRadians;
+            const float slope=std::tan(g.pitch*gunRadians);
+            if (slope!=0) {
+                const float reach=(p.y-site.target.y)/slope;
+                const Point center{p.x+std::sin(yaw)*reach,site.target.y,p.z+std::cos(yaw)*reach};
+                for (unsigned j=0;j<count;++j) {
+                    const auto feet=seats[j].feet;
+                    const float x=center.x-feet.x,y=center.y-feet.y,z=center.z-feet.z;
+                    if (x*x+y*y+z*z<limits[0]*limits[0] && visible(j)) g.target=j;
+                }
+                if (g.target!=~0u) { ++acquired; g.age=0; }
+            }
+        } else {
+            ++tracking;
+            const auto feet=seats[g.target].feet;
+            const float x=feet.x-p.x,y=feet.y+1-p.y,z=feet.z-p.z;
+            const auto &r=props[prop].pose.root.world.rows;
+            float yaw=std::atan2(x*r[0].x+z*r[0].z,x*r[2].x+z*r[2].z)/gunRadians;
+            if (yaw< -90) yaw+=360;
+            const float goal=std::clamp(yaw,limits[1],limits[2]);
+            float pitch=-std::atan2(y,std::sqrt(x*x+z*z))/gunRadians;
+            if (pitch<0) pitch+=360;
+            if (std::abs(goal-g.yaw)<5.f) g.pitch=stepAngle(g.pitch,pitch,4);
+            g.yaw=stepAngle(g.yaw,goal,4);
+            if (yaw==goal && g.age%100>=31 && g.yaw==goal && g.pitch==pitch) ++aligned;
+            if (++g.age>=300) {
+                g.age=0;
+                if (!visible(g.target)) { g.target=~0u; g.returning=true; ++returns; }
+            }
+        }
+        poseTurret(prop,g);
+        // The original rolls the flash socket each tick even when hidden.
+        sequence.next();
+    }
+}
+
+void Match::reportTurrets() const
+{
+    if (targetCount==baseCount) return;
+    char line[144];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:turrets] activeSites=%u acquired=%u trackingTicks=%u alignedTicks=%u returns=%u\n",
+        targetCount-baseCount,acquired,tracking,aligned,returns);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
 }
 
 float Match::defenseContact(unsigned i, Point origin, Point delta) const
@@ -519,6 +649,8 @@ void Match::damageDefense(unsigned i, float damage)
         base.damage+=damage;
         if (targetBroken(i)) {
             auto &item=items[base.prop];
+            items[base.prop+1].object.playerMask=0;
+            item.object.part=0;
             item.model=base.wreck;
             item.object.mesh=world.model(item.model);
             item.object.bounds=rotatedBounds(item.object.mesh->bounds(),props[base.prop].pose.root.world);

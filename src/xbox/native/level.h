@@ -88,6 +88,7 @@ struct GunSite {
     unsigned controls, weapon;
     Point target;
     float parameters[5];
+    Point pivot, muzzle[2];
 };
 struct PickupLocation {
     uint32_t modes;

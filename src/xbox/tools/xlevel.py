@@ -96,7 +96,7 @@ def weapon_pivots(archive):
         f.seek(offset)
         for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size)):
             name = raw.partition(b"\0")[0]
-            if not name.startswith((b"ob/gun", b"ob/chrgun")):
+            if not name.startswith((b"ob/gun", b"ob/chrgun", b"ob/autogun/", b"ob/fixedgun/")):
                 continue
             if flags:
                 raise ValueError("Compressed weapon model")
@@ -972,11 +972,18 @@ def gun_sites(image, target):
                         not modes or modes & ~(448 if story else 63) or
                         not 0 < weapon <= 32 or not all(math.isfinite(x) for x in pose)):
                     raise ValueError("Invalid gun site")
-                records.append(struct.pack("<HH4I12f48s", number, story, modes, model,
-                                           flags, weapon, *pose, name))
+                points = image.pivots[name]
+                if len(points) != (3 if model == 425 else 2):
+                    raise ValueError("Missing gun pivot or muzzle")
+                pivot, *muzzles = points if model == 425 else reversed(points)
+                sockets = (*pivot, *muzzles[0], *muzzles[-1])
+                if not all(math.isfinite(v) for v in sockets):
+                    raise ValueError("Invalid gun socket")
+                records.append(struct.pack("<HH4I21f48s", number, story, modes, model,
+                                           flags, weapon, *pose, *sockets, name))
     if len(records) != 29:
         raise ValueError("Incomplete gun site catalog")
-    (target / "guns.xgs").write_bytes(b"XGS1"+b"".join(records))
+    (target / "guns.xgs").write_bytes(b"XGS2"+b"".join(records))
 
 
 def smoke_vents(image, target):

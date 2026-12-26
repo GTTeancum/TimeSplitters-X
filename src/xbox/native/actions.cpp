@@ -1876,6 +1876,7 @@ bool Roster::updateActions()
     foreground.rising=risingHalf(Effects::wave(float((time.level+359)%360)*radians),foreground.wave);
     const float clock=time.level/20.f;
     foreground.shake={Effects::wave(clock*1.1f),Effects::wave(clock),Effects::wave(clock*1.2f)};
+    session.game().tickTurrets(collectors.get(),local,session.sequence());
     tickCases();
     tickHeads();
     // Install every player's swing before any visibility or shot query

@@ -106,6 +106,15 @@ class Match {
     struct Base { unsigned prop, waypoint; float damage; unsigned wreck=~0u; };
     std::unique_ptr<Base[]> bases;
     unsigned baseCount = 0, targetCount=0, intactBarrels=0;
+    struct Turret {
+        Point pivot;
+        float pitch,yaw,homePitch,homeYaw,rate;
+        unsigned target,age;
+        bool returning;
+    };
+    Turret turrets[9]{};
+    unsigned acquired=0,tracking=0,aligned=0,returns=0;
+    void poseTurret(unsigned prop,const Turret &gun);
     struct Door {
         unsigned prop, held;
         bool opening, locked;
@@ -128,6 +137,8 @@ class Match {
 public:
     bool load(Display &display, const MatchSetup &setup, Random &rng);
     bool advanceDoors(unsigned ticks);
+    void tickTurrets(const Collector *players,unsigned count,Random &sequence);
+    void reportTurrets() const;
     void advanceVehicles() { level.advanceVehicles(); }
     bool mansionEncounter(unsigned active);
     bool interact(unsigned player);

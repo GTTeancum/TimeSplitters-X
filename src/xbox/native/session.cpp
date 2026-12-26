@@ -617,6 +617,7 @@ void Session::end()
         pads.silence();
         logStage("session reports");
         match.reportDoors();
+        match.reportTurrets();
         reportSession();
         display.endMatch(match.map().number(),match.map().mode(),match.local().count,
                          recording ? "demo" : measurementRead ? "benchmark" : "player");

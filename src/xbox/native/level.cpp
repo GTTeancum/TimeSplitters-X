@@ -120,13 +120,14 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
             float yaw;
             Point target;
             float parameters[5];
+            Point sockets[3];
             char asset[48];
         } r;
-        static_assert(sizeof(Record)==116);
+        static_assert(sizeof(Record)==152);
         std::unique_ptr<std::FILE,decltype(&std::fclose)> file(
             std::fopen("D:\\levels\\guns.xgs","rb"),std::fclose);
         char magic[4];
-        if (!file || std::fread(magic,4,1,file.get())!=1 || std::memcmp(magic,"XGS1",4)) return false;
+        if (!file || std::fread(magic,4,1,file.get())!=1 || std::memcmp(magic,"XGS2",4)) return false;
         for (unsigned i=0;i<29;++i) {
             if (std::fread(&r,sizeof r,1,file.get())!=1) return false;
             if (r.level!=number || r.story!=story || !(r.modes&settings.creationMask())) continue;
@@ -148,6 +149,13 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
             gun.controls=r.controls;
             gun.weapon=r.weapon;
             gun.target=r.target;
+            if (r.model!=425 && (!(r.parameters[0]>0) || !(r.parameters[4]>0) ||
+                r.parameters[1]>r.parameters[3] || r.parameters[3]>r.parameters[2])) return false;
+            for (auto p:r.sockets)
+                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return false;
+            gun.pivot=r.sockets[0];
+            gun.muzzle[0]=r.sockets[1];
+            gun.muzzle[1]=r.sockets[2];
             for (unsigned j=0;j<5;++j) {
                 if (!std::isfinite(r.parameters[j])) return false;
                 gun.parameters[j]=r.parameters[j];
