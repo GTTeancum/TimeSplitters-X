@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 223
+## Current player path audit through build 224
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4313,3 +4313,36 @@ Checked original instructions and constants, compiled threshold and
 step assertions and verified 110 staged files. No Xbox run. Verify stairs,
 falls, crouched clearance, death transitions and physical vibration.
 This does not establish a cause for the early Story recording death.
+
+## Build 224 - Story spawning and gun dispersion
+
+chrRespawn sets state 0x20 at 0x288054 and 0x2880ac. enemyTick
+dispatches this state to spawn at 0x2bb954. The first live update
+therefore rolls movement limits again at 0x2c4428 before checking
+difficulty at 0x2c449c. Preserve both phases, including the filtered
+posts. Fixed guards begin normal decisions on the following tick.
+Wave entrants receive the creation and spawn rolls together.
+
+The active Story branches at 0x2c4950, 0x2c49b8 and 0x2c4a20 assign
+(2 - difficulty + roll) * 0.2. At 0x2c4a78 the code rejoins the common
+dispersion calculation at 0x2c4b78. Apply 0.02 times this value plus
+0.005 before the sentry or window quarter multiplier. This supersedes
+the earlier fixed Story error. The resulting error is smaller than
+before, so the change alone cannot be assumed to improve survival.
+
+The storySpawn log separates first-update draws from setup. For the
+five Easy Story recordings the fixed spawn pass predicts the following
+portion of all draws between the first two recorded checkpoints.
+
+| Level | Fixed spawn draws | Recorded total |
+|---|---:|---:|
+| 14 | 105 | 108 |
+| 23 | 144 | 149 |
+| 2 | 123 | 134 |
+| 5 | 100 | 102 |
+| 27 | 47 | 53 |
+
+Checked dispatch and multipliers in the supplied code, compiled all
+difficulty bounds and verified 110 staged files. The two earlier
+missing startup draws on level 14 remain separate. No hardware run.
+Guard behavior, wave timing, cover, route and survival remain unverified.

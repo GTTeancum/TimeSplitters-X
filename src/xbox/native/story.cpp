@@ -138,7 +138,11 @@ bool Roster::advanceWaves()
         settings.post.trigger=d.watch;
         settings.post.options=d.options;
         settings.post.awake=d.flags&1;
+        // enemyCreateNPC calls chrNew. The wave spawn then assigns the
+        // live movement limits and difficulty roll, just like a fixed post.
         setSpawnSpeeds(slot);
+        setSpawnSpeeds(slot);
+        rollBotSkill(slot);
         a.startPost();
         equipStart(slot);
         a.feet=start.view.feet;

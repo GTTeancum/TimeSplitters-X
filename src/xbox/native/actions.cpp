@@ -273,8 +273,8 @@ constexpr unsigned volleyCount(bool player,bool splitter,unsigned kind)
 }
 constexpr float aimError(bool story,StoryPost::Role role,float recovery)
 {
-    if (!story) return .02f*(recovery+.25f);
-    return role==StoryPost::Sentry || role==StoryPost::Window ? .005f : .02f;
+    const float error=.02f*(recovery+.25f);
+    return story && (role==StoryPost::Sentry || role==StoryPost::Window) ? error*.25f : error;
 }
 // gunChrFire reuses the preceding pellet velocity. The lateral adjustment
 // to Z reads the already scaled X component, even on the first pellet.
@@ -287,8 +287,10 @@ constexpr Point botPellet(Point v,float inverse,float speed,float lateral,float 
 static_assert(volleyCount(true,false,4)==6 && volleyCount(false,false,4)==3 &&
               volleyCount(true,false,9)==3 && volleyCount(false,false,9)==1 &&
               volleyCount(false,true,4)==1);
-static_assert(aimError(true,StoryPost::Window,0)==.005f &&
-              aimError(true,StoryPost::Patrol,0)==.02f &&
+static_assert(aimError(true,StoryPost::Window,0)==.00125f &&
+              aimError(true,StoryPost::Patrol,0)==.005f &&
+              aimError(true,StoryPost::Sentry,.4f)*4==aimError(true,StoryPost::Pursue,.4f) &&
+              aimError(true,StoryPost::Patrol,.6f)>aimError(true,StoryPost::Patrol,.2f) &&
               aimError(false,StoryPost::Pursue,0)==.005f);
 static_assert([] {
     const auto v=botPellet({0,0,1},1,2,.25f,-.125f);

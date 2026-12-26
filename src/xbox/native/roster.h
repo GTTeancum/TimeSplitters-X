@@ -641,6 +641,10 @@ class Roster {
     BodyPool::Candidates contactCandidates(Point from,Point to,float radius);
     std::unique_ptr<StoryWave[]> waves;
     unsigned waveCount=0, fixedCount=0, wavePeak=0, missedSpawns=0;
+    uint32_t inactiveSpeeds[4]{};
+    bool storySpawnPending=false;
+    unsigned storySpawnDraws=0;
+    void spawnStoryPosts();
     LastStand stand{};
     bool advanceStand();
     bool spawnStand(unsigned group,unsigned target,bool extra);

@@ -57,6 +57,20 @@ void Roster::end()
     count = 0;
 }
 
+// Both enemySetup and the first enemyTick visit every placed character.
+// Only the second pass checks the difficulty mask after assigning speeds.
+static unsigned inactiveBefore(Random &rng,const uint32_t (&mask)[4],unsigned &cursor,unsigned end)
+{
+    unsigned pairs=0;
+    for (;cursor<end;++cursor) {
+        if (!(mask[cursor/32]&(1u<<(cursor%32)))) continue;
+        rng.next();
+        rng.next();
+        ++pairs;
+    }
+    return pairs;
+}
+
 bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t seed,
                    ItemNotify listener, void *context, const ControlProfile *profiles,
                    const Participant *members, unsigned size, unsigned motionBudget)
@@ -88,6 +102,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     heardShot=sensedClose=sawPlayer=0;
     carrierPicks=nearestPicks=retargets=attackCalls=0;
     fixedCount=size;
+    storySpawnPending=setup.rules.mode==7;
+    storySpawnDraws=0;
+    std::memcpy(inactiveSpeeds,setup.inactiveSpeeds,sizeof inactiveSpeeds);
     stand={};
     if (setup.rules.mode==6 && (size!=setup.players ||
         !stand.read(setup.number,scenario && setup.rules.challenge==26))) return false;
@@ -343,19 +360,10 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     if (!session.reserveRoster(capacity)) { session.end(); return false; }
     rules = setup.rules;
     int occupied[BodyPool::capacity];
-    // enemySetup constructs every authored post in order. Inactive
-    // characters still receive run and walk rolls before the next post.
     unsigned ordinal=0,filtered=0;
-    auto inactiveBefore=[&](unsigned end) {
-        for (;ordinal<end;++ordinal) {
-            if (!(setup.inactiveSpeeds[ordinal/32]&(1u<<(ordinal%32)))) continue;
-            session.sequence().next();
-            session.sequence().next();
-            ++filtered;
-        }
-    };
     for (unsigned i=0; i<size; ++i) {
-        if (rules.mode==7 && i>=local) inactiveBefore(members[i].post.ordinal);
+        if (rules.mode==7 && i>=local)
+            filtered+=inactiveBefore(session.sequence(),inactiveSpeeds,ordinal,members[i].post.ordinal);
         setSpawnSpeeds(i);
         auto &a = actors[i];
         const Mesh *mesh = world.model(a.model);
@@ -391,7 +399,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         collectors[i] = {a.feet,&equipment(i),true,false,members[i].team};
     }
     if (rules.mode==7) {
-        inactiveBefore(128);
+        filtered+=inactiveBefore(session.sequence(),inactiveSpeeds,ordinal,128);
         char line[112];
         const int n=std::snprintf(line,sizeof line,
             "[TS:storySetup] activePosts=%u inactiveRollPairs=%u draws=%u\n",
@@ -404,7 +412,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     botSkillTotal=0;
     for (unsigned i=local;i<count;++i) {
         botSkillTotal+=std::min(actors[i].settings.skill,4u);
-        rollBotSkill(i);
+        if (!storySpawnPending) rollBotSkill(i);
     }
     time = {};
     roundEndTick=0;
@@ -446,12 +454,40 @@ void Roster::setSpawnSpeeds(unsigned slot)
     p.turnSpeed=limits.turn;
 }
 
+static constexpr float storySkill(unsigned difficulty,float roll)
+{
+    return (2.f-float(difficulty)+roll)*.2f;
+}
+static_assert(storySkill(0,0)==.4f && storySkill(0,1)==.6f &&
+              storySkill(1,.5f)==.3f && storySkill(2,0)==0 && storySkill(2,1)==.2f);
+
+void Roster::spawnStoryPosts()
+{
+    // Keep this after the opening recording checkpoint. State 0x20
+    // dispatches spawn instead of the post's normal movement decision.
+    auto &rng=session.sequence();
+    const unsigned before=rng.draws();
+    unsigned ordinal=0;
+    for (unsigned i=local;i<fixedCount;++i) {
+        inactiveBefore(rng,inactiveSpeeds,ordinal,actors[i].settings.post.ordinal);
+        setSpawnSpeeds(i);
+        rollBotSkill(i);
+    }
+    inactiveBefore(rng,inactiveSpeeds,ordinal,128);
+    storySpawnDraws=rng.draws()-before;
+    storySpawnPending=false;
+}
+
 void Roster::rollBotSkill(unsigned slot)
 {
     auto &a=actors[slot];
-    if (rules.mode==7 || !a.settings.autonomous) return;
+    if (!a.settings.autonomous) return;
     // spawn uses the same per-life roll for recovery and aim dispersion.
     const float roll=float(session.sequence().next())*0x1p-32f;
+    if (rules.mode==7) {
+        a.recoveryThreshold=storySkill(rules.difficulty,roll);
+        return;
+    }
     a.recoveryThreshold=(4-std::min(a.settings.skill,4u)+roll+.01f)*.2f;
 }
 
@@ -519,6 +555,10 @@ void Roster::report() const
         if (damage>0 && unsigned(damage)<sizeof line) xboxLogWrite(line,unsigned(damage));
     }
     if (rules.mode==7 && count) {
+        const int init=std::snprintf(line,sizeof line,
+            "[TS:storySpawn] posts=%u draws=%u pending=%u difficulty=%u\n",
+            fixedCount-local,storySpawnDraws,unsigned(storySpawnPending),rules.difficulty);
+        if (init>0 && unsigned(init)<sizeof line) xboxLogWrite(line,unsigned(init));
         // Bit positions are the original placement numbers, stable across difficulties.
         uint32_t present[4]{}, routes[4]{}, triggers[4]{}, alerted[4]{};
         for (unsigned i=local;i<fixedCount;++i) {
@@ -1314,6 +1354,8 @@ bool Roster::simulateTick()
         }
     }
     const bool playing=time.elapsed && objective.outcome==ObjectiveState::Playing;
+    const bool spawning=playing && storySpawnPending;
+    if (spawning) spawnStoryPosts();
     if (playing) {
         if (!advanceLives()) return false;
         if (waveCount && !advanceWaves()) return false;
@@ -1321,12 +1363,13 @@ bool Roster::simulateTick()
         if (rules.mode==6 && objective.outcome==ObjectiveState::Playing && !advanceStand()) return false;
     }
     if (playing && objective.outcome==ObjectiveState::Playing) {
-        if (rules.mode==7) selectStoryObservers();
-        for (unsigned i=local; i<count; ++i) {
+        if (rules.mode==7 && !spawning) selectStoryObservers();
+        const unsigned first=spawning ? fixedCount : local;
+        for (unsigned i=first; i<count; ++i) {
             if (actors[i].spawnWait) { ++waitTicks; continue; }
             decide(i);
         }
-        for (unsigned i=local; i<count; ++i)
+        for (unsigned i=first; i<count; ++i)
             if (!actors[i].spawnWait && !pursue(i)) return false;
     }
     auto &world=session.game().environment();
