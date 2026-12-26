@@ -83,6 +83,7 @@ void Roster::hitBase(unsigned base,float power,unsigned source,unsigned kind)
         entry.cue=10;
     } else session.effectAt(98+session.sequence().next()%6,center);
     effects.explode(center,blue ? 2 : 5,session.sequence());
+    if (rules.mode==6) effects.debris(center,game.defensePosition(base).y,blue,session.sequence());
 }
 
 void Roster::burstAt(const Flight &f,Point center,unsigned style)

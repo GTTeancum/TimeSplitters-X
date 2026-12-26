@@ -67,7 +67,7 @@ float sampleAge(unsigned styleAge,unsigned index,unsigned count,bool star,bool c
 }
 }
 
-bool Effects::open(const World &world,unsigned players,unsigned splitters)
+bool Effects::open(const World &world,unsigned players,unsigned splitters,bool defense)
 {
     if (!players || players>4) return false;
     viewCount=players;
@@ -91,6 +91,8 @@ bool Effects::open(const World &world,unsigned players,unsigned splitters)
             !resolve(chargeStarAsset,chargeStarBinding)) return false;
         stats.storage+=chargeLimit*sizeof(Charge);
     }
+    if (defense && (!resolve(barrelAsset,barrelBinding) ||
+                    (!chargeLimit && !resolve(chargeStarAsset,chargeStarBinding)))) return false;
     if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding) ||
         !resolve(starAsset,starBinding) || !resolve(gunAsset,gunBinding)) return false;
     for (unsigned i=0;i<4;++i)
@@ -165,6 +167,26 @@ Effects::Trail &Effects::newTrail(unsigned style)
     t.count=t.age=0;
     t.style=style;
     return t;
+}
+
+// Original particle groups 18 and 19 share launch and rebound parameters.
+void Effects::debris(Point center,float floor,bool blue,Random &random)
+{
+    auto &t=newTrail(blue ? baseBurst : barrelBurst);
+    t.origin={center.x,floor,center.z};
+    t.count=(blue ? 40u : 25u)/period;
+    auto unit=[&]() { return float(random.next())*0x1p-32f; };
+    for (unsigned i=0;i<t.count;++i) {
+        auto &p=t.samples[i];
+        p.center=center;
+        p.driftX=.1f*unit()-.05f;
+        p.speedY=.3f+(.3f*unit()-.15f);
+        p.driftZ=.1f*unit()-.05f;
+        p.angularSpeed=(unit()-.5f)*70;
+    }
+    puffCount+=t.count;
+    ++stats.debrisGroups;
+    stats.debrisSprites+=t.count;
 }
 
 void Effects::arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random)
@@ -345,7 +367,8 @@ void Effects::advanceSmoke(unsigned ticks)
         const auto slot=order[i];
         auto &t=trails[slot];
         t.age+=ticks;
-        const unsigned lifetime=t.style==ventSmoke ? (t.count ? t.samples[t.count-1].born+240 : 120) :
+        const unsigned lifetime=t.style==baseBurst ? 84 : t.style==barrelBurst ? 120 :
+                                t.style==ventSmoke ? (t.count ? t.samples[t.count-1].born+240 : 120) :
                                 t.style>=handGlow ? t.samples[t.count-1].born+60 :
                                 t.style>=planet ? arrivals[t.style-planet].life :
                                 t.style==ember ? 42u : t.style==impact ? 120u : 330u;
@@ -364,7 +387,24 @@ void Effects::advanceSmoke(unsigned ticks)
             }
             if (t.style==ember)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
-            if (t.style>=handGlow) {
+            if (t.style>=barrelBurst) {
+                for (unsigned j=0;j<t.count;++j) {
+                    auto &p=t.samples[j];
+                    for (unsigned k=0;k<ticks;++k) {
+                        p.center.x+=p.driftX;
+                        p.center.y+=p.speedY;
+                        p.center.z+=p.driftZ;
+                        p.speedY-=.02f;
+                        if (p.center.y<t.origin.y) {
+                            p.center.y=t.origin.y;
+                            p.speedY*=-.5f;
+                            p.driftX*=.7f;
+                            p.driftZ*=.7f;
+                            ++stats.debrisBounces;
+                        }
+                    }
+                }
+            } else if (t.style>=handGlow) {
                 for (unsigned j=0;j<t.count;++j) {
                     auto &p=t.samples[j];
                     if (t.age-p.born>=60) continue;
@@ -571,6 +611,12 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         auto &t=trails[slot];
+        if (t.style==barrelBurst) {
+            for (unsigned first=0;first<t.count;first+=spanLength)
+                select(slot,first,std::min(spanLength,t.count-first),all,
+                       [&](unsigned j) { return t.samples[j].center; });
+            continue;
+        }
         if (t.style>=planet) continue;
         // The age offset depends on the current trail length. Keep only
         // simulation state between frames, including across a pause.
@@ -623,9 +669,9 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
     for (unsigned i=0;i<trailCount;++i) {
         const unsigned slot=order[i];
         const auto &t=trails[slot];
-        if (t.style<planet || (!t.age && t.style<handGlow)) continue;
+        if (t.style<planet || t.style==barrelBurst || (!t.age && t.style<handGlow)) continue;
         unsigned first=0;
-        if (t.style>=handGlow)
+        if (t.style>=handGlow && t.style<barrelBurst)
             while (first<t.count && t.age-t.samples[first].born>=60) ++first;
         for (;first<t.count;first+=spanLength)
             select(slot,first,std::min(spanLength,t.count-first),all,
@@ -995,6 +1041,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const unsigned style=span.trail<trailLimit ? trails[span.trail].style : 0;
         const bool hands=span.trail==trailLimit+1;
         const auto binding=hands ? handBinding :
+                           style==barrelBurst ? barrelBinding : style==baseBurst ? chargeStarBinding :
                            style==handStar ? chargeStarBinding : style==handGlow ? streakBindings[3] :
                            manual ? (style>=stars ? starBinding : streakBindings[3]) :
                            smoke ? (style==ember ? starBinding : smokeBinding) : sparkBinding;
@@ -1018,6 +1065,18 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto p=hand.position;
                 batch.put(j,p.x,p.y,p.z,1,0,0x003f3f7f);
                 shapes[j]={hand.width,1,hand.opacity,1};
+            }
+        } else if (!replay && style>=barrelBurst) {
+            const auto &t=trails[span.trail];
+            const bool blue=style==baseBurst;
+            const float life=blue ? 84.f : 120.f;
+            const float fade=std::min(1.f,(life-t.age)/(blue ? 60.f : 96.f));
+            for (unsigned j=0;j<count;++j) {
+                const auto &p=t.samples[span.first+j];
+                const auto k=unsigned(int(p.angularSpeed*(t.age/60.f)*(2048.f/360.f)+.5f))&2047;
+                batch.put(j,p.center.x,p.center.y,p.center.z,rotation[(k+512)&2047],rotation[k],
+                          blue ? 0x00151525 : 0x002f7f2f);
+                shapes[j]={10,1+t.age/life,40*fade,1};
             }
         } else if (!replay && style>=handGlow) {
             const auto &t=trails[span.trail];
@@ -1090,7 +1149,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         stats.billboardWords+=unsigned(out.cursor-start);
         stats.submitted+=count;
         if (!smoke && !manual) stats.explosionViews+=count;
-        if (manual && !hands) {
+        if (style>=barrelBurst) stats.debrisViews+=count;
+        else if (manual && !hands) {
             if (style>=handGlow) stats.chargeViews+=count;
             else if (style==planet) stats.planetViews+=count;
             else if (style==sphere) stats.sphereViews+=count;
@@ -1098,7 +1158,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
             else stats.ringViews+=count;
         }
         if (smoke && style==ventSmoke) stats.ventViews+=count;
-        if (smoke) stats.smokeSubmitted+=count;
+        if (smoke && style!=barrelBurst) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;
     }
     return true;

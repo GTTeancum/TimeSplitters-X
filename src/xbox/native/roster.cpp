@@ -154,7 +154,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     file.reset();
     heads={};
     MatchSetup plan = setup;
-    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+7+
+    constexpr unsigned extraArt=sizeof(Hud::assets)/sizeof(*Hud::assets)+9+
                                 sizeof(Effects::streakAssets)/sizeof(*Effects::streakAssets);
     if (setup.effectCount>65535-extraArt || (setup.effectCount && !setup.effects)) return false;
     std::unique_ptr<const char *[]> art(new(std::nothrow) const char *[setup.effectCount+extraArt]);
@@ -248,6 +248,11 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     uint16_t ids[456];
     unsigned n = 0;
     ids[n++] = 471;
+    const bool defenseEffects=setup.rules.mode==6;
+    if (defenseEffects) {
+        art[plan.effectCount++]=Effects::barrelAsset;
+        if (!plan.splitterAttacks) art[plan.effectCount++]=Effects::chargeStarAsset;
+    }
     if (plan.splitterAttacks) {
         art[plan.effectCount++]=Effects::handAsset;
         art[plan.effectCount++]=Effects::electricAsset;
@@ -334,7 +339,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !effects.open(world,setup.players,chargeSlots)) {
+    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !effects.open(world,setup.players,chargeSlots,defenseEffects)) {
         session.end();
         return false;
     }
@@ -558,9 +563,12 @@ void Roster::report() const
     }
     if (session.game().defenseCount()) {
         const auto &game=session.game();
+        const auto &debris=effects.stats;
         const int damage=std::snprintf(line,sizeof line,
-            "[TS:scenery] targets=%u barrelsLeft=%u levelTicks=%u destroyed=%u sceneryPulses=%u\n",
-            game.defenseCount(),game.barrelsLeft(),time.level,destroyed,actions.sceneryPulses);
+            "[TS:scenery] targets=%u barrelsLeft=%u levelTicks=%u destroyed=%u sceneryPulses=%u "
+            "debrisGroups=%u sprites=%u views=%u bounces=%u\n",
+            game.defenseCount(),game.barrelsLeft(),time.level,destroyed,actions.sceneryPulses,
+            debris.debrisGroups,debris.debrisSprites,debris.debrisViews,debris.debrisBounces);
         if (damage>0 && unsigned(damage)<sizeof line) xboxLogWrite(line,unsigned(damage));
     }
     if (rules.mode==7 && count) {

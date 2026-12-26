@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 238
+## Current player path audit through build 239
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,22 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 239 Last Stand destruction particles
+
+The mode 6 calls at 0x274d9c and 0x274e20 request burst records 19
+and 18 respectively. Blue bases use star2 with additive blending for
+84 ticks. Barrels use explo_02b with alpha blending for 120 ticks.
+Both assets are present in the converted texture bank. The match requests
+them only for this mode unless another effect already needs star2.
+
+The shared trail pool stores the initial velocities, spin and position.
+Each particle uses four random draws. Movement, gravity and bounce at the
+prop elevation advance on the game clock. Each viewport selects shared
+billboards. The scenery log includes groups, sprites, per-view submissions
+and bounces. Offline checks cover the original records, texture names and
+pool capacity at each split. Verify appearance, ordering under overlap,
+actual lifetimes, timing and hardware memory use in play.
 
 ### Build 238 base and barrel damage chains
 
@@ -56,7 +72,7 @@ effects such as base destruction still lack a corresponding damage event.
 
 The original explosionDamage subtracts eight from the projectile kind
 at 0x2751f8. Its table at 0x3a80e0 selects radii of three for kinds
-8Ã¢â‚¬â€œ9, four for 10Ã¢â‚¬â€œ12 and five for 13Ã¢â‚¬â€œ18. The default also uses five.
+8ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“9, four for 10ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“12 and five for 13ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“18. The default also uses five.
 The previous four-unit cap shortened the damage falloff and excluded
 targets in the outer unit. The shared simulation now uses the full
 range for actor selection, obstruction checks and actor and base damage.

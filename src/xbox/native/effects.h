@@ -25,7 +25,7 @@ private:
     struct Puff {
         Point center;
         union { float spin; float speedY; };
-        union { float previousAngle=0; unsigned born; uint32_t tint; };
+        union { float previousAngle=0; float angularSpeed; unsigned born; uint32_t tint; };
         union { float driftX; float baseHeight; };
         float driftZ;
         void drift(unsigned ticks)
@@ -77,6 +77,8 @@ private:
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
     static constexpr unsigned ember=5, impact=6, ventSmoke=8, planet=9, sphere=10, ring=11, stars=12, pickupStars=13, handGlow=14, handStar=15;
+    static constexpr unsigned barrelBurst=16, baseBurst=17;
+    MaterialKey barrelBinding;
     struct Vent {
         Point origin;
         float target;
@@ -138,6 +140,7 @@ public:
         unsigned linePackets, lineCopies, lineCulled, streakWords, personalShots, carriedShots;
         unsigned embers, impacts, impactSprites, impactViews;
         unsigned planetGroups,planetSprites,planetViews;
+        unsigned debrisGroups,debrisSprites,debrisViews,debrisBounces;
         unsigned chargeEmitted,chargeViews;
         unsigned returnGroups,returnViews;
         unsigned ringGroups,sphereGroups,ringViews,sphereViews;
@@ -146,7 +149,7 @@ public:
     } stats{};
     static constexpr const char *handAsset="textures/misc/tsblast.qpm";
     static constexpr const char *electricAsset="textures/misc/tselec.qpm";
-    bool open(const World &world,unsigned players,unsigned splitters);
+    bool open(const World &world,unsigned players,unsigned splitters,bool defense);
     void startVents(const Level &map);
     void tickVents(Session &session);
     void beginHands() { handCount=chargeCount=0; }
@@ -172,6 +175,8 @@ public:
     void sphereCloud(Point origin,unsigned color,Random &random) {
         arrivalCloud(origin,sphere,color,true,random);
     }
+    static constexpr const char *barrelAsset="textures/misc/explo_02b.qpm";
+    void debris(Point center,float floor,bool blue,Random &random);
     void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
                unsigned &handle);
