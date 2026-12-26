@@ -83,6 +83,12 @@ struct PropLocation {
     Point extent;
     float slide, lift;
 };
+struct GunSite {
+    PropLocation placement;
+    unsigned controls, weapon;
+    Point target;
+    float parameters[5];
+};
 struct PickupLocation {
     uint32_t modes;
     int32_t model;
@@ -210,6 +216,8 @@ class Level {
     bool located = false;
     unsigned bytes = 0;
     unsigned startChoice = 0;
+    GunSite guns[9]{};
+    unsigned gunCount=0;
     unsigned ventCount=0;
     Point vents[2]{};
     float ventPhase[2]{};
@@ -221,6 +229,8 @@ public:
               const MapMaker *map=nullptr,const MapRoutes *routes=nullptr);
     bool locate(const World &world);
     unsigned residentBytes() const { return bytes; }
+    unsigned gunSites() const { return gunCount; }
+    const GunSite &gunSite(unsigned i) const { return guns[i]; }
     unsigned smokeVents() const { return ventCount; }
     Point smokeVent(unsigned i) const { return vents[i]; }
     float smokePhase(unsigned i) const { return ventPhase[i]; }
@@ -247,7 +257,7 @@ public:
     bool playerStart(const World &world, int index, float height, float eyeInset, PlayerStart &out) const;
     bool startLocal(const World &world, const SpawnRequest *requests, unsigned number,
                     Random &rng, LocalPlayers &players);
-    unsigned propCount() const { return header ? header->props : 0; }
+    unsigned propCount() const { return header ? header->props+gunCount : 0; }
     const PropLocation *prop(unsigned i) const;
     unsigned pickupCount() const { return header ? header->pickups : 0; }
     const PickupLocation *pickup(unsigned i) const;

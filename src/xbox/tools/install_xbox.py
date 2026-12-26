@@ -657,6 +657,26 @@ def check_install(stage):
                 raise ValueError("Unknown preset bot")
         if max(bots[96:]) >= 27:
             raise ValueError("Unknown bonus bot challenge")
+        guns = (levels / "guns.xgs").read_bytes()
+        if len(guns) != 4+29*116 or guns[:4] != b"XGS1":
+            raise ValueError("Invalid gun site catalog")
+        expected_sites = {(9, 0): 1, (12, 0): 1, (13, 0): 1, (24, 0): 3,
+                          (5, 1): 3, (8, 1): 5, (14, 1): 3, (21, 1): 1, (24, 1): 2, (27, 1): 9}
+        gun_meshes = {420: (b"ob/autogun/autogun.raw", 3), 423: (b"ob/autogun/autodeer.raw", 3),
+                      425: (b"ob/fixedgun/fixedgun.raw", 10)}
+        for level, story, modes, model, flags, weapon, *pose, asset in struct.iter_unpack("<HH4I12f48s", guns[4:]):
+            key = (level, story)
+            if (not expected_sites.get(key) or model not in gun_meshes or not modes or
+                    modes & ~(448 if story else 63) or flags != (32 if model == 425 else 2) or
+                    not 0 < weapon <= 32 or not all(math.isfinite(v) for v in pose)):
+                raise ValueError("Invalid gun placement")
+            expected_sites[key] -= 1
+            name, parts = gun_meshes[model]
+            if asset.rstrip(b"\0") != name or (name, 0) not in entries:
+                raise ValueError("Missing gun mesh")
+            src.seek(entries[name, 0])
+            if struct.unpack("<3I", src.read(12)) != (parts, parts, 0):
+                raise ValueError("Invalid gun mesh")
         vents = (levels / "vents.xfx").read_bytes()
         if len(vents) != 68 or vents[:4] != b"XFX1":
             raise ValueError("Invalid smoke vent catalog")
@@ -886,7 +906,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"TSX-NATIVE-239-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-240-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

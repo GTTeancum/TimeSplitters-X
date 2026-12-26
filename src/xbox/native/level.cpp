@@ -111,6 +111,50 @@ bool Level::open(unsigned number, Rules settings, unsigned budget,
     if (!number || !settings.creationMask() || bool(map)!=bool(routes) ||
         (map ? number!=100 : number>28)) return false;
     const bool story = settings.mode==7 && number!=1;
+    gunCount=0;
+    if (!map) {
+        struct Record {
+            uint16_t level,story;
+            uint32_t modes,model,controls,weapon;
+            Point position;
+            float yaw;
+            Point target;
+            float parameters[5];
+            char asset[48];
+        } r;
+        static_assert(sizeof(Record)==116);
+        std::unique_ptr<std::FILE,decltype(&std::fclose)> file(
+            std::fopen("D:\\levels\\guns.xgs","rb"),std::fclose);
+        char magic[4];
+        if (!file || std::fread(magic,4,1,file.get())!=1 || std::memcmp(magic,"XGS1",4)) return false;
+        for (unsigned i=0;i<29;++i) {
+            if (std::fread(&r,sizeof r,1,file.get())!=1) return false;
+            if (r.level!=number || r.story!=story || !(r.modes&settings.creationMask())) continue;
+            if (gunCount>=9 || (r.model!=420 && r.model!=423 && r.model!=425) ||
+                r.controls!=(r.model==425 ? 32u : 2u) || !r.weapon || r.weapon>32 ||
+                !r.asset[0] || r.asset[47]) return false;
+            for (float v:{r.position.x,r.position.y,r.position.z,r.yaw,r.target.x,r.target.y,r.target.z})
+                if (!std::isfinite(v)) return false;
+            auto &gun=guns[gunCount];
+            auto &p=gun.placement;
+            p={};
+            p.modes=r.modes;
+            p.model=r.model;
+            p.kind=512;
+            p.position=r.position;
+            p.yaw=r.yaw;
+            p.extra=int(gunCount++);
+            std::memcpy(p.asset,r.asset,sizeof p.asset);
+            gun.controls=r.controls;
+            gun.weapon=r.weapon;
+            gun.target=r.target;
+            for (unsigned j=0;j<5;++j) {
+                if (!std::isfinite(r.parameters[j])) return false;
+                gun.parameters[j]=r.parameters[j];
+            }
+        }
+        if (std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+    }
     ventCount=0;
     if (!map) {
         struct Site { uint16_t level,story; Point position; };
@@ -420,6 +464,7 @@ bool Level::startLocal(const World &world, const SpawnRequest *requests, unsigne
 const PropLocation *Level::prop(unsigned i) const
 {
     if (i>=propCount()) return nullptr;
+    if (i>=header->props) return &guns[i-header->props].placement;
     if (props[i].modes==PropLocation::barrelPlacement)
         return rules.barrelBlast() ? props+i : nullptr;
     return (props[i].modes&rules.creationMask()) ? props+i : nullptr;

@@ -954,6 +954,31 @@ def damage_voices(image, target):
                 out.write(struct.pack(f"<{capacity}H", *(ids[:n]+(0,)*(capacity-n))))
 
 
+def gun_sites(image, target):
+    # lvLevelSetup selects 64-byte gun records independently of normal props.
+    records = []
+    for number in range(1, 29):
+        for story in (False, True):
+            setup = image.setup(number, story)
+            if not setup:
+                continue
+            if setup[21] > 9:
+                raise ValueError("Unexpected gun site count")
+            for index in range(setup[21]):
+                modes, model, flags, weapon, *pose = image.read("4I12f", setup[20]+64*index)
+                kind, _, name = image.model(model)
+                if (kind != 512 or model not in (420, 423, 425) or
+                        flags != (32 if model == 425 else 2) or
+                        not modes or modes & ~(448 if story else 63) or
+                        not 0 < weapon <= 32 or not all(math.isfinite(x) for x in pose)):
+                    raise ValueError("Invalid gun site")
+                records.append(struct.pack("<HH4I12f48s", number, story, modes, model,
+                                           flags, weapon, *pose, name))
+    if len(records) != 29:
+        raise ValueError("Incomplete gun site catalog")
+    (target / "guns.xgs").write_bytes(b"XGS1"+b"".join(records))
+
+
 def smoke_vents(image, target):
     # lvLevelSetup walks 20-byte effect records after the remote props.
     rows = []
@@ -979,6 +1004,7 @@ def build(source, target):
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
     smoke_vents(image, target)
+    gun_sites(image, target)
     carried_origins(image, target)
     hud_fonts(image, target / "hud.xhf")
     damage_voices(image, target)

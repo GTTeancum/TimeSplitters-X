@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 239
+## Current player path audit through build 240
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,25 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 240 mounted and automatic gun placement
+
+lvLevelSetup at 0x2296f4 reads a separate table of 64-byte records.
+The previous installer omitted all 29 placements. The new levels/guns.xgs
+catalog retains their creation masks, models, weapon IDs, position, yaw,
+target and additional parameters. The level reader selects by mode and
+difficulty before handing the placements to the native scenery renderer.
+The gunSites log reports selected placements before scene construction.
+
+The installer checks meshes and placement counts for Arcade levels 9,
+12, 13 and 24 and Story levels 5, 8, 14, 21, 24 and 27. The source
+contains placements even where a mode is unavailable. Do not force
+those placements into other modes. Both the catalog and XBE are required.
+
+This is the initial rigid placement only. Articulated aiming, activation,
+player operation, automatic fire, collision, damage and destroyed forms
+remain outstanding. Check orientation, visibility, memory and frame time
+in play after those behaviors are implemented.
 
 ### Build 239 Last Stand destruction particles
 
@@ -72,7 +91,7 @@ effects such as base destruction still lack a corresponding damage event.
 
 The original explosionDamage subtracts eight from the projectile kind
 at 0x2751f8. Its table at 0x3a80e0 selects radii of three for kinds
-8ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“9, four for 10ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“12 and five for 13ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“18. The default also uses five.
+8ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ9, four for 10ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ12 and five for 13ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ18. The default also uses five.
 The previous four-unit cap shortened the damage falloff and excluded
 targets in the outer unit. The shared simulation now uses the full
 range for actor selection, obstruction checks and actor and base damage.

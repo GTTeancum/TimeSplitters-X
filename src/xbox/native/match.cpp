@@ -3,6 +3,7 @@
 #include "../xbox_log.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <new>
 
@@ -406,6 +407,12 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     list.reset();
     constexpr char loadObjects[]="[TS:load] stage=placements\n";
     xboxLogWrite(loadObjects,sizeof loadObjects-1);
+    if (level.gunSites()) {
+        char line[96];
+        const int n=std::snprintf(line,sizeof line,"[TS:gunSites] level=%u mode=%u selected=%u\n",
+                                  level.number(),mode,level.gunSites());
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
     if (shellModel!=~0u) {
         const auto *mesh=shellMesh();
         if (!mesh || mesh->jointCount!=1 || mesh->partCount!=1 || *mesh->shapeCount()) return false;
