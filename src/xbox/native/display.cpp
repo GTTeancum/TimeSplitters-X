@@ -171,13 +171,10 @@ void Display::collect()
             const uint64_t dt = now-lastCycles;
             interval(scans,previous,frame,blanks,dt);
             if (playing && previousPlaying) {
-                if (dt>gameplay.worstCycles) {
-                    worstCost=gameTags[frame&7];
-                    worstTick=tick;
-                    worstGap=blanks;
-                    worstTail=tail;
-                    worstReady=ready;
-                }
+                if (dt>gameplay.worstCycles)
+                    worst={gameTags[frame&7],dt,tick,blanks,tail,ready};
+                if (dt>cpuHz/30 && sampled<sampleLimit)
+                    misses[sampled++]={gameTags[frame&7],dt,tick,blanks,tail,ready};
                 interval(gameplay,previous,frame,blanks,dt);
             }
         }
@@ -381,7 +378,8 @@ void Display::beginMatch()
     gameplaySubmitted=gameplayRuns=0;
     previousPlaying=false;
     for (auto &tag:gameTags) tag={};
-    worstCost={};
+    worst={};
+    sampled=0;
     inMatch=true;
 }
 
@@ -408,18 +406,21 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
     // Attach costs to the frame actually displayed after the longest gap.
     // Ring waits are inside draw. Submit-to-ready overlaps CPU work and
     // can also include older queued work. These times are not additive.
-    if (!worstCost.id) return;
-    const auto &c=worstCost;
-    constexpr double ms=1000.0/cpuHz;
-    const int length=std::snprintf(line,sizeof line,
-        "[TS:worstDisplay] frame=%u tick=%u ticks=%u blanks=%u gapMs=%s "
-        "simulationMs=%s prepareMs=%s drawMs=%s ringMs=%s targetMs=%s presentMs=%s "
-        "submitToReadyMs=%s readyToScanMs=%s smokeQuads=%u explosionQuads=%u\n",
-        c.id,worstTick,c.ticks,worstGap,Decimal(s.worstMs()).text,
-        Decimal(c.simulation*ms).text,Decimal(c.prepare*ms).text,Decimal(c.draw*ms).text,
-        Decimal(c.ring*ms).text,Decimal(c.target*ms).text,Decimal(c.present*ms).text,
-        Decimal(worstTail*ms).text,Decimal(worstReady*ms).text,c.smoke,c.explosions);
-    if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+    auto reportGap=[&](const char *name,const DisplayGap &gap) {
+        const auto &c=gap.cost;
+        constexpr double ms=1000.0/cpuHz;
+        const int length=std::snprintf(line,sizeof line,
+            "[TS:%s] frame=%u tick=%u ticks=%u blanks=%u gapMs=%s "
+            "simulationMs=%s prepareMs=%s drawMs=%s ringMs=%s targetMs=%s presentMs=%s "
+            "submitToReadyMs=%s readyToScanMs=%s smokeQuads=%u explosionQuads=%u\n",
+            name,c.id,gap.tick,c.ticks,gap.blanks,Decimal(gap.cycles*ms).text,
+            Decimal(c.simulation*ms).text,Decimal(c.prepare*ms).text,Decimal(c.draw*ms).text,
+            Decimal(c.ring*ms).text,Decimal(c.target*ms).text,Decimal(c.present*ms).text,
+            Decimal(gap.tail*ms).text,Decimal(gap.ready*ms).text,c.smoke,c.explosions);
+        if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+    };
+    if (worst.cost.id) reportGap("worstDisplay",worst);
+    for (unsigned i=0;i<sampled;++i) reportGap("floorMiss",misses[i]);
 }
 
 void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles,bool playing)

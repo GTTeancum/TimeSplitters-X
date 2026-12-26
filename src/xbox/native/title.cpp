@@ -3101,11 +3101,12 @@ struct PauseMenu {
 
     void report(const Arcade &game) const
     {
-        char line[96];
+        char line[128];
         const int n=std::snprintf(line,sizeof line,
-            "[TS:pause] global=%u initiator=%u port=%u browsingSeats=%x mode=%u standBytes=%u\n",
+            "[TS:pause] global=%u initiator=%u port=%u browsingSeats=%x mode=%u standBytes=%u waiting=%x\n",
             unsigned(active),active ? owner+1 : 0,active ? game.ports[owner]+1 : 0,
-            browsing,game.mode,unsigned(std::strlen(standBrief)));
+            browsing,game.mode,unsigned(std::strlen(standBrief)),
+            active ? ((1u<<game.players)-1)&~(browsing|finished) : 0u);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
 
@@ -3144,20 +3145,19 @@ struct PauseMenu {
             return;
         }
         if (!(browsing&(1u<<i))) {
-            line(0,"Game Paused");
-            line(2,"Awaiting other players");
-            line(5,"Start   Menu");
+            p.pauseView=Menu::Panel::Waiting;
+            return;
+        }
+        if (s.tab==Pause) {
+            // pause_pageGfx delegates to drawPause. The title and arrows
+            // belong to topmenuGfx and are positioned from the viewport.
+            p.pauseView=Menu::Panel::Paused;
             return;
         }
         constexpr const char *titles[]={"STATISTICS","KILLED BY","KILLS AGAINST","SCORES","STORY","CHALLENGE","PAUSE","SETUP","END GAME"};
         std::snprintf(p.lines[0],40,"<  %s  >",titles[s.tab]);
         line(5,!active ? "Back   Close" : game.players==1 ? "Start Resume" : "Start   Ready");
         switch (s.tab) {
-        case Pause:
-            std::snprintf(p.lines[2],40,"Player %u   %u:%02u",i+1,roster.levelTicks()/3600,
-                          roster.levelTicks()/60%60);
-            line(3,"Game Paused");
-            break;
         case Statistics:
             s.stats.draw(p,game,roster,i,s.scroll);
             s.scroll=0;
@@ -3215,7 +3215,7 @@ struct PauseMenu {
                 line(5,"A Select   Y Back");
             }
             break;
-        case Count: break;
+        case Pause: case Count: break;
         }
     }
 
@@ -3910,9 +3910,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-253-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-255-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-253-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-255-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

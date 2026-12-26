@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252 and 253 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254 and 255 exercised the menu path with process-local input.
 
-## Current player path audit through build 253
+## Current player path audit through build 255
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,62 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Builds 254 and 255 pause and waiting views
+
+The 480p build 252 capture showed the waiting title touching the rank
+panel. The native port applied the six-row settings layout to all pause
+states, with an extra player timer, resume prompt and Start Menu text.
+The original pause_pageGfx at 0x2110c0 jumps directly to drawPause.
+That function uses string 0x1184 in the English table, centered at
+viewport midpoint minus ten, with font 0 in multiplayer and 2 alone.
+main_pageGfx uses the same draw for waiting seats, then string 0x698 at
+the bottom minus thirty. ingamemenuRestart supplies 0x64646480 and 0x40
+for the waiting text and outline. The native HUD now handles these two
+states separately from the editor and results. The active heading uses
+the two cursor textures, heading colors and width thirds in topmenuGfx.
+Pause input, ownership and resume rules are unchanged. The pause log
+records a waiting mask in addition to the browsing mask.
+
+Build 254 showed centered captions in four views at both resolutions and
+the name entry clear of the logo at 480p. The heading arrow crossed Rank
+at 720p. ingamemenuPause opens a page for each seat, including waiting
+players. frontTick updates the page count at offset 0x14 used by frontGfx
+at 0x22cd54. hudGfx checks this count at 0x2b2f98 after drawing damage and
+branches to the exit at 0x2b3554 when nonzero. Build 255 keeps damage
+under the tint and skips ordinary HUD elements and radar projection in
+covered seats. Other views remain live.
+
+Four-player Tomb Deathmatch with six bots, process-local input, 1,800
+distinct frames and 1,799 displayed intervals per sample.
+
+| Build | Mode | FPS | Average ms | Worst ms | Over 33.333 ms |
+|---|---|---:|---:|---:|---:|
+| 254 | 480p | 59.940 | 16.683 | 16.704 | 0 |
+| 254 | 720p | 59.741 | 16.739 | 33.369 | 6 |
+| 255 | 720p | 59.940 | 16.683 | 16.718 | 0 |
+
+The 255 gameplay capture shows rank panels, a partially visible score
+at seat four's left edge during the slide and a damage ring. Check slide
+timing separately. Pause retained the damage ring on the darkened scene,
+hid rank and score, and showed the active arrows and three waiting labels.
+The log reported browsing mask 1 and waiting mask e. No floor misses
+recurred, so the new miss records still need a live example. All three
+runs returned to the debug shell after a warm reboot. Manual 255 was
+installed and read back unlaunched. The final pause fix still needs
+480p, solo, personal menus, resume and physical controller verification.
+
+On build 254, frame 1661 took 13.727 ms to draw including 4.257 ms of
+command ring waits. Submit to ready took 18.336 ms and overlaps other
+work. This cannot explain all six misses. Build 255 retains the first
+eight violations in memory until match end alongside the worst interval
+and total count. A pause fix cannot explain gameplay timing changes.
+
+fxSelectCharTick multiplies elapsed ticks by the two floats at 0x3ac9dc
+and 0x3ac9e0 (4.8 and 1/60). fxSelectCharGfx doubles the phase, folds
+it at the midpoint and multiplies by half the window height. That agrees
+with the native shutter timing curve. Exact bar color, blend and edge
+rounding still need comparison with a synchronized reference.
 
 ### Build 252 character selection and shared UI checks
 

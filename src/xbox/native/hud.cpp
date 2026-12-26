@@ -16,7 +16,7 @@ uint32_t playerColor(const Participant &p)
     return p.hudColor ? p.hudColor&0xffffff : palette[p.team<=4 ? p.team : 0];
 }
 }
-const char *const Hud::assets[21] = {
+const char *const Hud::assets[23] = {
     "textures/misc/font09.qpm", "textures/misc/font07.qpm",
     "textures/misc/newsfont.qpm", "textures/misc/squarefont.qpm",
     "textures/misc/radarspot.qpm", nullptr,
@@ -26,7 +26,8 @@ const char *const Hud::assets[21] = {
     nullptr, nullptr, nullptr, "textures/misc/ammo_brick.qpm",
     "textures/misc/ammo_remote.qpm", "textures/misc/ammo_timed.qpm",
     "textures/misc/ammo_prox.qpm", "textures/misc/ammo_tnt.qpm",
-    "textures/misc/blood.qpm"
+    "textures/misc/blood.qpm",
+    "textures/misc/mm_cursor21.qpm", "textures/misc/mm_cursor22.qpm"
 };
 
 bool Hud::open(const Textures &textures)
@@ -72,6 +73,10 @@ bool Hud::openGameplay(const Textures &textures,const char *bag)
     gameplay.reset(new (std::nothrow) Gameplay);
     if (!gameplay) return false;
     auto &g=*gameplay;
+    for (unsigned i=0;i<2;++i) {
+        g.arrows[i]=textures.find(assets[21+i]);
+        if (g.arrows[i]==Textures::None) return false;
+    }
     for (unsigned i=0;i<18;++i) {
         const float angle=((i*2048+9)/18)*(6.28318530718f/2048);
         g.painRing[i]={std::cos(angle),std::sin(angle),0,0};
@@ -190,6 +195,7 @@ void Hud::prepare(Roster &r)
     const auto &art=game.environment().art();
     gameplay->used=0;
     gameplay->players=r.local;
+    gameplay->interfaceTicks+=r.time.interfaceTicks;
     // A lost Story player can read their own statistics while the
     // survivor continues. A global pause or the final results cover all views.
     gameplay->visiblePanels=panelSeats(r.session.isPaused(),
@@ -242,7 +248,7 @@ void Hud::prepare(Roster &r)
     unsigned live=0;
     for (unsigned v=0;v<r.local;++v) {
         radar[v].count=0;
-        if (!r.actors[v].active) continue;
+        if (!r.actors[v].active || (gameplay->visiblePanels&(1u<<v))) continue;
         live|=1u<<v;
         radar[v].add(0,0,0x7f7f7f);
         const auto &view=r.session.game().local().views[v];
@@ -1526,6 +1532,15 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         st.painPeak=a.painTicks;
         st.damageTicks=127;
     } else st.damageTicks-=std::min(st.damageTicks,unsigned(r.time.elapsed));
+    // hudGfx (0x2b2f98) skips the ordinary HUD for any seat with
+    // an open page. Damage is drawn before that check, under the tint.
+    if (gameplay->visiblePanels&(1u<<slot)) {
+        b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,menuColor(0x40),menuColor(0x40));
+        gameplay->pauseX[slot]=(win.left+win.right)/2;
+        gameplay->pauseY[slot]=(win.top+win.bottom)/2;
+        plannedElements+=b.count;
+        return b.ok;
+    }
     if (a.active) {
         int top=win.top+h;
         b.rect(left,top,w,h,0x64282828,0x64282828);
@@ -1663,11 +1678,6 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         }
         revision=m.revision;
     }
-    if (gameplay->visiblePanels&(1u<<slot)) {
-        b.rect(win.left,win.top,win.right-win.left,win.bottom-win.top,menuColor(0x40),menuColor(0x40));
-        gameplay->pauseX[slot]=(win.left+win.right)/2;
-        gameplay->pauseY[slot]=(win.top+win.bottom)/2;
-    }
     plannedElements+=b.count;
     return b.ok;
 }
@@ -1717,7 +1727,32 @@ bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &wor
     if (gameplay->visiblePanels&(1u<<slot)) {
         const auto &panel=gameplay->pause[slot];
         const int x=gameplay->pauseX[slot], y=gameplay->pauseY[slot]-48;
-        if (panel.challengeResult) {
+        if (panel.pauseView!=Menu::Panel::Other) {
+            // main_pageGfx and drawPause use the vertical center and
+            // bottom independently. Do not use the six-row editor grid.
+            const auto win=GameWindow::player(slot,gameplay->players);
+            const bool split=gameplay->players>1;
+            auto caption=[&](unsigned font,const char *text,int top,unsigned ink,unsigned shadow) {
+                Line<32> line;
+                if (!line.Label::layout(*this,b.art,font,text,line.storage,32,false)) {
+                    b.ok=false;
+                    return;
+                }
+                b.menuOutline(line,x-line.width/2,top,ink,shadow);
+            };
+            caption(split ? 0 : 2,"Game Paused",gameplay->pauseY[slot]-10,0x40787880,0x5080);
+            if (panel.pauseView==Menu::Panel::Waiting) {
+                caption(1,"Awaiting other players",win.bottom-30,0x64646480,0x40);
+            } else {
+                const int top=win.top+(split ? 8 : 26);
+                caption(split ? 1 : 0,"PAUSE",top,0x007f0080,0x00180080);
+                const auto tint=menuColor(gameplay->interfaceTicks&32 ? 0x007f0080 : 0x007f0040);
+                const int span=int((win.right-win.left)*outputMode.x/outputMode.y)/3;
+                for (unsigned i=0;i<2;++i)
+                    b.rect(i ? x+span+12 : x-span-28,top+(split ? 1 : 4),32,8,
+                           tint,tint,gameplay->arrows[i],0,0,31.f/32,15.f/16);
+            }
+        } else if (panel.challengeResult) {
             // Challenge is single-player. Give the full title and score the
             // same width as the briefing instead of a split-screen panel.
             for (unsigned i=0;i<6;++i) if (panel.lines[i][0])

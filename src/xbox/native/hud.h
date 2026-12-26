@@ -87,6 +87,7 @@ struct Menu {
     struct Panel {
         char lines[6][40];
         int highlight, key;
+        enum PauseView : uint8_t { Other, Paused, Waiting } pauseView=Other;
         bool lower=false,challengeResult=false;
         unsigned team=0, promptRows=0;
         const char *briefing=nullptr;
@@ -163,6 +164,8 @@ struct Hud {
         Line<16> challenge,challengeTitle,timeTitle;
         Menu::Panel pause[4]{};
         int pauseX[4],pauseY[4];
+        uint32_t arrows[2]{};
+        unsigned interfaceTicks=0;
         unsigned livePanels=0, visiblePanels=0;
         bool demo=false;
         Plan plans[4];
@@ -186,7 +189,7 @@ struct Hud {
     Status status[4]{};
     uint32_t atlas[5]{}, icons[15]{}, spot = Textures::None;
     unsigned views = 0, quads = 0, batches = 0, glyphs = 0, textWords = 0, materialCalls = 0;
-    static const char *const assets[21];
+    static const char *const assets[23];
     bool open(const Textures &textures);
     bool openGameplay(const Textures &textures,const char *bag);
     void prepare(Roster &roster);

@@ -55,8 +55,16 @@ class Display {
         uint64_t simulation,prepare,draw,target,ring,present;
         unsigned smoke=0,explosions=0;
     };
-    FrameCost gameTags[8]{},worstCost{};
-    unsigned worstTick=0,worstGap=0,worstTail=0,worstReady=0;
+    FrameCost gameTags[8]{};
+    struct DisplayGap {
+        FrameCost cost;
+        uint64_t cycles;
+        unsigned tick,blanks,tail,ready;
+    };
+    // Defer logging until the match ends. Bound storage on the 64 MiB console.
+    static constexpr unsigned sampleLimit=8;
+    DisplayGap worst{},misses[sampleLimit]{};
+    unsigned sampled=0;
     unsigned gameplayRuns=0,gameplaySubmitted=0;
     bool inMatch=false,previousPlaying=false;
 
