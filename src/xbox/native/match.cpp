@@ -256,7 +256,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     pickupIndex={};
     items.reset();
     bases.reset();
-    intactBarrels = baseCount = propCount = pickupCount = capacity = 0;
+    intactBarrels = targetCount = baseCount = propCount = pickupCount = capacity = 0;
     bagCount = bagDelay = padCount = 0;
     std::unique_ptr<MapRoutes> layout;
     if (setup.map) {
@@ -294,7 +294,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     static_assert(sizeof(flightModels)/sizeof(*flightModels)==flightCount);
     constexpr unsigned spawnCount=sizeof(spawnAssets)/sizeof(*spawnAssets);
     static_assert(sizeof(spawnModels)/sizeof(*spawnModels)==spawnCount);
-    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+69+flightCount+spawnCount]);
+    std::unique_ptr<ModelRequest[]> list(new(std::nothrow) ModelRequest[setup.modelCount+propCount+71+flightCount+spawnCount]);
     if ((propCount && (!props || !items)) || !list) return false;
     // Preserve roster model indices. Reuse the same GPU allocation for every
     // repeated placement, including models already selected by the roster.
@@ -316,7 +316,15 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         return p && ((mode==6 && (p->model==201 || p->model==202)) ||
                      p->modes==PropLocation::barrelPlacement);
     };
-    unsigned targets=0;
+    unsigned targets=0, guns=0;
+    unsigned wrecks[2]={~0u,~0u};
+    for (unsigned i=0;i<level.gunSites();++i) {
+        const auto model=level.gunSite(i).placement.model;
+        if (model==425) continue;
+        ++guns;
+        wrecks[model==423]=modelIndex(model==423 ? "ob/autogun/autodeerdam.raw" :
+                                                  "ob/autogun/autogundam.raw");
+    }
     auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
         const unsigned id=modelIndex(asset);
         // Include objective meshes in World::reserveActors hand capacity.
@@ -333,8 +341,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (const auto *p = level.prop(i)) append(p->asset,p,nullptr);
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
     if (mode==6 && targets>10) return false;
-    if (targets) {
-        bases.reset(new(std::nothrow) Base[targets]);
+    if (targets || guns) {
+        bases.reset(new(std::nothrow) Base[targets+guns]);
         if (!bases) return false;
     }
     // Resolve all selectable foreground models before the first frame. No
@@ -425,6 +433,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!collision.allocateScenery(solids)) return false;
     if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))
         return false;
+    targetCount=targets;
     for (unsigned i=0; i<propCount; ++i) {
         if (!place(i)) return false;
         if ((mode==1 || mode==5) && props[i].pickup && props[i].pickup->category==1) {
@@ -445,7 +454,15 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         // A damage state can select another draw range without changing
         // the transform. Doors and collectible items can actually move.
         auto &obj = items[i].object;
-        if (p && !p->doorRoom && !world.linkScenery(obj)) return false;
+        // Gun meshes can change during play. Keep them out of the immutable
+        // scenery command list and reuse the placement's resident room links.
+        if (p && p->kind==512 && (p->model==420 || p->model==423)) {
+            const unsigned wreck=wrecks[p->model==423];
+            if (targetCount>=targets+guns || wreck==~0u) return false;
+            const auto *mesh=world.model(wreck);
+            if (!mesh || mesh->partCount!=2 || *mesh->shapeCount()) return false;
+            bases[targetCount++]={i,0,0,wreck};
+        } else if (p && !p->doorRoom && !world.linkScenery(obj)) return false;
         if (solid(p)) {
             const unsigned room=world.roomAt(p->position,.1f,0xffff);
             if (!collision.addSolid(i,room ? room : props[i].rooms[0],
@@ -454,6 +471,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     }
     // Door setup can append an authored room. Freeze membership only
     // after that addition so all owner slots belong to the same object.
+    if (targetCount!=targets+guns || baseCount!=targets) return false;
     collision.finishScenery();
     if (!initDoors() || !world.linkPlacements(items.get(),propCount-pickupCount)) return false;
     // Prepend in reverse so destination queries preserve authored ties.
@@ -483,12 +501,32 @@ float Match::defenseContact(unsigned i, Point origin, Point delta) const
     return start;
 }
 
+Point Match::destructionOrigin(unsigned i) const
+{
+    if (!gunTarget(i)) return defenseCenter(i);
+    const auto &m=props[bases[i].prop].pose.root.world.rows;
+    const auto p=defensePosition(i);
+    const bool deer=defenseModel(i)==423;
+    const float x=deer ? .7f : 1.f;
+    return {p.x+x*m[0].x,p.y-(deer ? 0.f : .5f),p.z+x*m[0].z};
+}
+
 void Match::damageDefense(unsigned i, float damage)
 {
-    if (i>=baseCount || !(damage>0)) return;
+    if (i>=targetCount || !(damage>0) || targetBroken(i)) return;
     auto &base = bases[i];
-    if (base.damage>=1) return;
-    base.damage = std::min(1.f,base.damage+damage);
+    if (gunTarget(i)) {
+        base.damage+=damage;
+        if (targetBroken(i)) {
+            auto &item=items[base.prop];
+            item.model=base.wreck;
+            item.object.mesh=world.model(item.model);
+            item.object.bounds=rotatedBounds(item.object.mesh->bounds(),props[base.prop].pose.root.world);
+        }
+        return;
+    }
+    // propDamage applies this scale only to models 201 and 202.
+    base.damage = std::min(1.f,base.damage+.055f*damage);
     // Children 1..5 are mutually exclusive damage meshes. The destroyed
     // child remains visible after its solid footprint leaves the world.
     items[base.prop].object.part=base.damage>=1 ? 5 : base.damage>.7f ? 4 :

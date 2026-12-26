@@ -68,15 +68,24 @@ Point socket(const Matrix &m,Point p)
 void Roster::hitBase(unsigned base,float power,unsigned source,unsigned kind)
 {
     auto &game=session.game();
-    if (game.defenseDamage(base)>=1) return;
+    if (game.targetBroken(base)) return;
     game.damageDefense(base,power);
-    if (game.defenseDamage(base)<1) return;
+    if (!game.targetBroken(base)) return;
     auto &batch=bursts[burstCursor];
     if (!batch.targets) batch.firstTarget=destroyed;
     ++batch.targets;
     auto &entry=destructions[destroyed++];
-    const auto center=game.defenseCenter(base);
+    const auto center=game.destructionOrigin(base);
     entry.event={center,source,kind};
+    if (game.gunTarget(base)) {
+        const bool deer=game.defenseModel(base)==423;
+        auto &rng=session.sequence();
+        effects.explode(center,deer ? 0 : 1,rng);
+        effects.gunSmoke(center,rng);
+        session.effectAt(98+rng.next()%(deer ? 6 : 5),center);
+        ++actions.gunsDestroyed;
+        return;
+    }
     const bool blue=game.defenseModel(base)==201;
     if (blue) {
         session.effect(24);
@@ -126,8 +135,8 @@ bool Roster::advanceBurstFlight(Flight &f,const SegmentHit *obstruction)
                 impact=true;
             }
         }
-        for (unsigned i=0;i<game.defenseCount();++i) {
-            if (game.defenseDamage(i)>=1) continue;
+        for (unsigned i=0;i<game.damageTargets();++i) {
+            if (game.targetBroken(i)) continue;
             const float t=game.defenseContact(i,f.origin,d);
             if (t<=hit.fraction) {
                 hit.fraction=t;
@@ -756,10 +765,12 @@ void Roster::advanceBursts()
                 if (amount>0 && damage(j,{b.source,amount,int(b.kind),0,true,false}))
                     ++actions.affected;
             }
-            for (unsigned j=0;j<game.defenseCount();++j) {
-                if (game.defenseDamage(j)>=1) continue;
-                const float amount=strength(game.defenseCenter(j));
-                if (amount>0) hitBase(j,.5f*amount,b.source,b.kind);
+            for (unsigned j=0;j<game.damageTargets();++j) {
+                if (game.targetBroken(j)) continue;
+                auto point=game.defensePosition(j);
+                point.y=game.defenseCenter(j).y;
+                const float amount=strength(point);
+                if (amount>0) hitBase(j,(game.gunTarget(j) ? 2.3f : .5f)*amount,b.source,b.kind);
             }
         }
     }

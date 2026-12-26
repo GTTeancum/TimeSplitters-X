@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
 Build 224 exercised the menu path with process-local input.
 
-## Current player path audit through build 240
+## Current player path audit through build 241
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,28 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 241 automatic gun destruction and objective damage
+
+initDamagedProps pairs 420 with 421 and 423 with 424. The native match
+loads the corresponding wrecks before play and keeps the guns out of
+static scenery commands. Direct rounds, melee and projectile impact
+checks use the intact placement bounds. Automatic guns take full damage
+and switch mesh once cumulative damage exceeds one. Model 425 remains
+outside that set. Last Stand completion still counts only its objectives.
+
+propDamage at 0x27283c applies 0.055 to models 201 and 202, including
+melee input of 0.4. Previously the native code used unscaled damage.
+explosionDamage tests the placement X/Z and center height, multiplying
+falloff by 2.3 for automatic guns and 0.5 for ordinary damageable props.
+The two gun callbacks produce separate offsets, blast styles and sound
+ranges with smoke burst 15. The scenery log counts destroyed guns.
+
+Both Xbox builds compiled. The installer checks both damaged meshes.
+The original data confirmed the factors, cues and smoke parameters.
+Verify collision accuracy, lighting, room edges, sound, explosion chains,
+objective pacing, frame time and memory on hardware. Bounds are an
+approximation. Gun operation, targeting, articulation and fire remain open.
 
 ### Build 240 mounted and automatic gun placement
 
@@ -91,7 +113,7 @@ effects such as base destruction still lack a corresponding damage event.
 
 The original explosionDamage subtracts eight from the projectile kind
 at 0x2751f8. Its table at 0x3a80e0 selects radii of three for kinds
-8ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ9, four for 10ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ12 and five for 13ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ18. The default also uses five.
+8ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“9, four for 10ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“12 and five for 13ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“18. The default also uses five.
 The previous four-unit cap shortened the damage falloff and excluded
 targets in the outer unit. The shared simulation now uses the full
 range for actor selection, obstruction checks and actor and base damage.

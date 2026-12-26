@@ -348,8 +348,8 @@ Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d)
         const float t = traceActor(i,origin,d,part);
         if (t<nearest) { nearest=t; target=i; region=part; }
     }
-    for (unsigned i=0; i<game.defenseCount(); ++i) {
-        if (game.defenseDamage(i)>=1) continue;
+    for (unsigned i=0; i<game.damageTargets(); ++i) {
+        if (game.targetBroken(i)) continue;
         const float t = game.defenseContact(i,origin,d);
         if (t<nearest) { nearest=t; target=count+i; }
     }

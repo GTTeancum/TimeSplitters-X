@@ -344,7 +344,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         return false;
     }
     destroyed=0;
-    const auto targets=session.game().defenseCount();
+    const auto targets=session.game().damageTargets();
     destructions.reset(targets ? new(std::nothrow) Destruction[targets]{} : nullptr);
     if (targets && !destructions) { session.end(); return false; }
     objective = {};
@@ -561,14 +561,14 @@ void Roster::report() const
             scenery.glassQueries(),scenery.glassCandidates());
         if (glass>0 && unsigned(glass)<sizeof line) xboxLogWrite(line,unsigned(glass));
     }
-    if (session.game().defenseCount()) {
+    if (session.game().damageTargets()) {
         const auto &game=session.game();
         const auto &debris=effects.stats;
         const int damage=std::snprintf(line,sizeof line,
             "[TS:scenery] targets=%u barrelsLeft=%u levelTicks=%u destroyed=%u sceneryPulses=%u "
-            "debrisGroups=%u sprites=%u views=%u bounces=%u\n",
-            game.defenseCount(),game.barrelsLeft(),time.level,destroyed,actions.sceneryPulses,
-            debris.debrisGroups,debris.debrisSprites,debris.debrisViews,debris.debrisBounces);
+            "debrisGroups=%u sprites=%u views=%u bounces=%u gunsDestroyed=%u\n",
+            game.damageTargets(),game.barrelsLeft(),time.level,destroyed,actions.sceneryPulses,
+            debris.debrisGroups,debris.debrisSprites,debris.debrisViews,debris.debrisBounces,actions.gunsDestroyed);
         if (damage>0 && unsigned(damage)<sizeof line) xboxLogWrite(line,unsigned(damage));
     }
     if (rules.mode==7 && count) {

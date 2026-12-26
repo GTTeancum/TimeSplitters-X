@@ -242,8 +242,8 @@ void Roster::swipePlayer(unsigned slot)
             const float t=traceActor(i,origin,delta,part,&swing.previous,nullptr,nullptr,&point);
             if (t<nearest) { nearest=t; victim=i; region=part; impact=point; }
         }
-        for (unsigned i=0;i<game.defenseCount();++i) {
-            if (game.defenseDamage(i)>=1) continue;
+        for (unsigned i=0;i<game.damageTargets();++i) {
+            if (game.targetBroken(i)) continue;
             const float t=game.defenseContact(i,origin,delta);
             if (t>=nearest) continue;
             nearest=t;

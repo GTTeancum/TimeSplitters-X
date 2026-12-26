@@ -660,6 +660,12 @@ def check_install(stage):
         guns = (levels / "guns.xgs").read_bytes()
         if len(guns) != 4+29*116 or guns[:4] != b"XGS1":
             raise ValueError("Invalid gun site catalog")
+        for damaged in (b"ob/autogun/autogundam.raw", b"ob/autogun/autodeerdam.raw"):
+            if (damaged, 0) not in entries:
+                raise ValueError("Missing damaged gun mesh")
+            src.seek(entries[damaged, 0])
+            if struct.unpack("<3I", src.read(12)) != (2, 2, 0):
+                raise ValueError("Invalid damaged gun mesh")
         expected_sites = {(9, 0): 1, (12, 0): 1, (13, 0): 1, (24, 0): 3,
                           (5, 1): 3, (8, 1): 5, (14, 1): 3, (21, 1): 1, (24, 1): 2, (27, 1): 9}
         gun_meshes = {420: (b"ob/autogun/autogun.raw", 3), 423: (b"ob/autogun/autodeer.raw", 3),
@@ -906,7 +912,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-240-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-241-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

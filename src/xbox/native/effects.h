@@ -77,7 +77,7 @@ private:
     uint8_t order[trailLimit]{}, vacant[trailLimit]{};
     unsigned trailCount=0, serial=0, puffCount=0;
     static constexpr unsigned ember=5, impact=6, ventSmoke=8, planet=9, sphere=10, ring=11, stars=12, pickupStars=13, handGlow=14, handStar=15;
-    static constexpr unsigned barrelBurst=16, baseBurst=17;
+    static constexpr unsigned barrelBurst=16, baseBurst=17, gunCloud=18;
     MaterialKey barrelBinding;
     struct Vent {
         Point origin;
@@ -176,6 +176,7 @@ public:
         arrivalCloud(origin,sphere,color,true,random);
     }
     static constexpr const char *barrelAsset="textures/misc/explo_02b.qpm";
+    void gunSmoke(Point center,Random &random);
     void debris(Point center,float floor,bool blue,Random &random);
     void impactSmoke(Point center,Random &random);
     void trail(Point center,unsigned kind,unsigned age,Random &random,
