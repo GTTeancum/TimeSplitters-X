@@ -327,10 +327,12 @@ def check_install(stage):
     for index in range(1, 8):
         clip = (levels / f"demo{index}.xdm").read_bytes()
         magic, ticks, level, mode, bots, actor, cast = struct.unpack_from("<4sI4B5s", clip)
-        if (magic != b"XDM1" or not 3600 <= ticks <= 3800 or len(clip) != 17+6*ticks or
+        if (magic != b"XDM2" or not 3600 <= ticks <= 3800 or len(clip) != 17+12*ticks or
                 (mode, bots) not in ((7, 0), (3, 5)) or max(actor, *cast) >= 80 or
                 not (levels / f"{'s' if mode == 7 else 'a'}{level}.xlv").is_file() or
-                any(buttons & ~0x80e1 for buttons, in struct.iter_unpack("<H4x", clip[17:]))):
+                any(buttons & ~0x80e1 or carry > 2 or (not carry and (not i or low))
+                    for i, (buttons, carry, low) in enumerate(struct.iter_unpack("<H4xHI", clip[17:]))) or
+                sum(carry != 0 for carry, in struct.iter_unpack("<6xH4x", clip[17:])) != 3600):
             raise ValueError("Invalid title recording")
     cheats = (levels / "cheats.xct").read_bytes()
     if len(cheats) != 604 or cheats[:4] != b"XCT1":
@@ -875,7 +877,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-211-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"TSX-NATIVE-212-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

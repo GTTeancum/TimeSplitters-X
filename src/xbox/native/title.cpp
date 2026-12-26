@@ -3362,14 +3362,20 @@ struct TitleDemo {
         if (!f) return false;
         char magic[4];
         uint8_t setup[4];
-        const bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XDM1",4) &&
+        const bool ok=std::fread(magic,4,1,f)==1 && !std::memcmp(magic,"XDM2",4) &&
             std::fread(&ticks,4,1,f)==1 && ticks>=3600 && ticks<=3800 &&
             std::fread(setup,4,1,f)==1 && std::fread(cast,5,1,f)==1 &&
             std::fread(samples,sizeof(DemoSample),ticks,f)==ticks && std::fgetc(f)==EOF && !std::ferror(f);
         std::fclose(f);
         if (!ok || setup[3]>=80) return false;
         for (auto id:cast) if (id>=80) return false;
-        for (unsigned i=0;i<ticks;++i) if (samples[i].buttons&~0x80e1u) return false;
+        unsigned checkpoints=0;
+        for (unsigned i=0;i<ticks;++i) {
+            const auto &s=samples[i];
+            if ((s.buttons&~0x80e1u) || s.carry>2 || (!s.carry && (!i || s.low))) return false;
+            checkpoints+=s.carry!=0;
+        }
+        if (checkpoints!=3600) return false;
         game.mode=setup[1];
         bots=setup[2];
         if (game.mode==7 && !bots) {
@@ -3684,8 +3690,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         }
     }
     if (demo) {
-        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u\n",
-                        roster.levelTicks(),demo->ticks,unsigned(roster.objectives().outcome));
+        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u randomCorrections=%u firstDriftTick=%u\n",
+                        roster.levelTicks(),demo->ticks,unsigned(roster.objectives().outcome),
+                        session.driftCount(),session.driftStart());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         return true;
     }
@@ -3763,9 +3770,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-211-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-212-HARNESS\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-211-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-212-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

@@ -726,21 +726,33 @@ def attract_clips(archive, files, target):
             raise ValueError("Unsupported title recording setup")
         samples = bytearray()
         previous = 0
-        for span, advance, tick, old, held, press, release, lx, rx, ly, ry, _, _ in struct.iter_unpack(
+        # replayReset seeds the generator with 1. The recording stores
+        # its low word and cumulative draw count before each input span.
+        state, draws = 2, 0
+        for span, advance, tick, old, held, press, release, lx, rx, ly, ry, low, count in struct.iter_unpack(
                 "<BBI4H4BII", archive.read(size-112)):
-            if (not 1 <= span <= 5 or span != advance or tick*6 != len(samples) or
+            if (not 1 <= span <= 5 or span != advance or tick*12 != len(samples) or
                     previous != old or press != held & ~old or release != old & ~held or held & ~0x204b):
                 raise ValueError("Inconsistent title recording input")
             # Original default bindings to native LT, RT, Black, A and D-pad Right.
             buttons = ((held & 3) << 6) | ((held & 8) << 2) | ((held & 64) >> 6) | ((held & 8192) << 2)
-            # replayTick stores horizontal axes first. Preserve the installed
-            # XDM1 byte order so existing recordings play identically to new ones.
-            samples.extend(struct.pack("<H4B", buttons, ly, ry, lx, rx)*span)
+            if not draws <= count <= draws+1024:
+                raise ValueError("Invalid title recording draw count")
+            while draws < count:
+                rotated = ((state >> 1) | ((state & 1) << 32)) ^ ((state << 12) & 0xffffffff)
+                state = rotated ^ ((rotated >> 20) & 4095)
+                draws += 1
+            if (state & 0xffffffff) != low:
+                raise ValueError("Invalid title recording random state")
+            # Zero marks continuation ticks. Store the carry bit as 1 or 2
+            # so even a checkpoint with a zero low word is unambiguous.
+            samples.extend(struct.pack("<H4BHI", buttons, ly, ry, lx, rx, 1+(state >> 32), low))
+            samples.extend(struct.pack("<H4BHI", buttons, ly, ry, lx, rx, 0, 0)*(span-1))
             previous = held
-        if not 3600 <= len(samples)//6 <= 3800:
+        if not 3600 <= len(samples)//12 <= 3800:
             raise ValueError("Unexpected title recording duration")
         with (target / f"demo{index}.xdm").open("xb") as out:
-            out.write(struct.pack("<4sI4B5s", b"XDM1", len(samples)//6, level, mode,
+            out.write(struct.pack("<4sI4B5s", b"XDM2", len(samples)//12, level, mode,
                                   bots, header[18], cast))
             out.write(samples)
 

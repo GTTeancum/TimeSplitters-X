@@ -746,6 +746,12 @@ FrameTime Session::step()
     time.elapsed = paused ? 0 : 1;
     if (recording && time.elapsed) {
         const auto &sample=recording[time.level];
+        // Native systems can consume different numbers of random draws.
+        // Restore only at original record boundaries, never mid-span.
+        if (sample.carry && random.syncRecording(sample.checkpoint())) {
+            if (!demoDrift) firstDrift=time.level;
+            ++demoDrift;
+        }
         const unsigned old=time.level ? recording[time.level-1].buttons : 0;
         sampled[0]=sample.input(old);
     }

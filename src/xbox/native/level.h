@@ -10,6 +10,11 @@ public:
     void seed(uint32_t value) { state = uint64_t(value)+1; calls = 0; }
     uint32_t next();
     unsigned draws() const { return calls; }
+    bool syncRecording(uint64_t checkpoint) {
+        const bool drift=state!=checkpoint;
+        state=checkpoint;
+        return drift;
+    }
 };
 
 struct Rules {

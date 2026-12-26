@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 211
+## Current player path audit through build 212
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -3986,3 +3986,37 @@ or sustained performance outside the measured sequence. The 640 x 480
 log alone does not establish progressive output. The installed manual
 build was read back byte for byte after removing the test executables
 and markers. It remains to be exercised with a standard controller.
+
+## Build 211 - Video mode selection audit
+
+The hardware benchmark journal reports encoder 0x004a0104. In the linked
+benchmark binary, XVideoListModes at 0xdc360 checks the adapter (4),
+standard (0x100) and enabled 480p bit (0x80000). For 480 rows it rejects
+entries without the high mode bit when that setting is enabled. The only
+matching 640 by 480, 60 Hz entry in the table at 0x2131d4 is 0x88070701.
+XVideoSetMode at 0xdcb20 passes the selected entry to XVideoInit. This
+establishes software selection of 480p for the earlier measured run.
+No independent signal measurement was made on the capture device.
+
+## Build 212 - Recording checkpoints and remaining route drift
+
+The first idle Story recording on hardware ended with PlayersLost at tick
+401. Its input contains 3,612 ticks. replayReset seeds the generator with
+1 and replayTick reads the low state word and draw count at 0x202ed8 and
+0x202ee4. The old converter dropped both. The installer now validates each
+low word by advancing the 33-bit generator to the recorded count and
+stores the carry and low word at each original span boundary. XDM2 needs
+all seven updated demo files alongside the new XBE. Regenerate them with
+the installer. Random state correction during playback is a native
+adaptation. The original checks for divergence. Live games never use it.
+
+All 25,200 checkpoints matched. Compared 25,288 expanded ticks against
+the old inputs, including held and edge transitions. Verified the 110-file
+package. The ordinary XBE entered playback after the idle timeout in XEMU.
+Inspected twelve screenshots. The player collected a SciFi Handgun and
+Proximity Mine, took damage in the corridor and returned to the title
+after 406 displayed game frames. The recording still ends early. The
+debugger ring missed the final correction count. Check movement, collision,
+enemy sight and damage before claiming the recording matches. The capture
+reader suspended XEMU during images, so the run is unsuitable for timing.
+Hardware remains on the matched build 211 manual package.

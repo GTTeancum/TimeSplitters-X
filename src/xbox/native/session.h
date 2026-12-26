@@ -9,15 +9,18 @@ struct FrameTime {
 };
 struct DemoSample {
     uint16_t buttons;
-    // XDM1 stores the two vertical samples before the horizontal pair.
+    // XDM2 stores the two vertical samples before the horizontal pair.
     uint8_t ly,ry,lx,rx;
+    uint16_t carry;
+    uint32_t low;
+    constexpr uint64_t checkpoint() const { return (uint64_t(carry-1u)<<32)|low; }
     constexpr Pad input(unsigned old) const {
         auto axis=[](int x) { return float(x-128)/(x<128 ? 128.f : 127.f); };
         return {axis(lx),-axis(ly),axis(rx),-axis(ry),
                 buttons,buttons&~old,old&~buttons,true};
     }
 };
-static_assert(sizeof(DemoSample)==6);
+static_assert(sizeof(DemoSample)==12);
 static_assert([] {
     const Pad p=DemoSample{RightTrigger,0,255,128,64}.input(LeftTrigger);
     return p.attached && p.lx==0 && p.ly==1 && p.rx==-.5f && p.ry==-1 &&
@@ -59,7 +62,7 @@ class Session {
     unsigned personalMenus=0, startOwner=4;
     unsigned measurementRead=0;
     const DemoSample *recording=nullptr;
-    unsigned duration=0;
+    unsigned duration=0, demoDrift=0, firstDrift=0;
     unsigned demoExitPorts=0;
     ControlProfile profiles[4]{};
     Movement movement[4]{};
@@ -127,7 +130,10 @@ public:
     void playback(const DemoSample *track,unsigned ticks) {
         recording=track;
         duration=ticks;
+        demoDrift=firstDrift=0;
     }
+    unsigned driftCount() const { return demoDrift; }
+    unsigned driftStart() const { return firstDrift; }
     bool demo() const { return recording!=nullptr; }
     unsigned demoInputPorts() const { return demoExitPorts; }
     bool demoDone() const { return recording && (demoExitPorts || time.level>=duration); }
