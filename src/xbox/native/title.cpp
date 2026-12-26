@@ -3814,7 +3814,7 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-224-HARNESS\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-224-HARNESS-WARM\n";
 #else
     constexpr char banner[]="[TS:boot] TSX-NATIVE-224-MANUAL\n";
 #endif
@@ -3840,17 +3840,15 @@ int title()
         logStage(ok ? "match released" : "match failed");
         constexpr char done[]="[TS:measure] finished\n",failed[]="[TS:measure] failed\n";
         xboxLogWrite(ok ? done : failed,ok ? sizeof done-1 : sizeof failed-1);
-        // Keep the measured output available for inspection after logging.
-        if (ok) {
-            logStage("holding final frame for 1200 refreshes");
-            const unsigned start=pb_vbl_count();
-            while (pb_vbl_count()-start<1200) {
-                pb_ts_wait_after(pb_vbl_count());
-                setRunPhase("final frame hold",video.nextFrame()-1);
-            }
+        // The host finishes measurements with an XBDM warm reboot. A timed
+        // dashboard exit can load the retail dashboard before it arrives.
+        logStage("waiting for XBDM warm reboot");
+        for (;;) {
+            pb_ts_wait_after(pb_vbl_count());
+            pads.poll();
+            if (pads.dashboardRequested()) return 0;
+            setRunPhase("waiting for XBDM warm reboot",video.nextFrame()-1);
         }
-        logStage("leaving title");
-        return ok ? 0 : 1;
     }
 #endif
     bool first=true;
