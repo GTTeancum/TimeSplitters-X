@@ -980,8 +980,14 @@ static_assert(movementFireMask(3)==0 && movementFireMask(25)==1 &&
 static_assert(readyHands(3,2,10,10,10)==3 && readyHands(3,2,10,9,10)==2 &&
               readyHands(1,2,10,9,10)==0 && readyHands(3,1,10,10,10)==1);
 
-// attack compares elapsed sight time against a fresh enemyReactTime
-// sample until the attack is requested. Story uses mission difficulty.
+// attack samples enemyReactTime again even with a pending request.
+// enemyAttackObject uses a fixed threshold and consumes no random draw.
+static constexpr bool objectRequest(unsigned ticks,bool undead)
+{
+    return ticks>(undead ? 120u : 60u);
+}
+static_assert(!objectRequest(60,false) && objectRequest(61,false) &&
+              !objectRequest(120,true) && objectRequest(121,true));
 static constexpr float reactionSeconds(bool story,unsigned difficulty,unsigned skill,float roll)
 {
     if (story) {
@@ -1041,7 +1047,9 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
             ++actions.posedTargets;
         }
     } else if (goal.kind==Destination::Base && goal.index<game.defenseCount()) {
-        target = count+goal.index;
+        // Last Stand adds actors while an attack is in progress. Keep
+        // object identities independent of the live roster high water mark.
+        target = ~1u-goal.index;
         aim = game.defensePosition(goal.index);
     } else { state.target=~0u; return; }
     p = a.feet;
@@ -1058,22 +1066,30 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         game.environment().collision().blocked(p,aim,56)) { state.target=~0u; return; }
     if (state.target!=target) {
         state.sightTicks=0;
-        state.reacted=false;
+        state.fireRequested=false;
         state.target=target;
     }
     const bool wall=rules.mode==7 && (a.entrance==Character::Entrance::Moving ||
                     a.entrance==Character::Entrance::Exposed) &&
                     (a.settings.post.role==StoryPost::WallRight || a.settings.post.role==StoryPost::WallLeft);
+    const auto character=rules.mode==7 ? a.settings.post.character : a.settings.character;
+    const bool undead=undeadAttackClass(character,rules.mode,rules.flags,game.map().number());
     if (a.guarding()) {
         if (!a.coverShots || (a.cover!=Character::Cover::Firing &&
                               a.cover!=Character::Cover::Crate)) return;
     } else if (wall) {
         if (!a.coverShots) return;
-    } else if (!splitter && !state.reacted) {
+    } else if (!splitter) {
         state.sightTicks+=time.elapsed;
-        const float delay=reactionSeconds(rules.mode==7,rules.difficulty,a.settings.skill,unit(session.sequence()));
-        if (state.sightTicks/60.f<=delay) return;
-        state.reacted=true;
+        if (goal.kind==Destination::Base) {
+            if (objectRequest(state.sightTicks,undead)) state.fireRequested=true;
+            else ++actions.objectWaits;
+        } else {
+            ++actions.reactionSamples;
+            const float delay=reactionSeconds(rules.mode==7,rules.difficulty,a.settings.skill,unit(session.sequence()));
+            if (state.sightTicks/60.f>delay) state.fireRequested=true;
+        }
+        if (!state.fireRequested) return;
     }
     // Class 2 exits enemyGunUpdate before the ordinary hand timers.
     if (splitter) {
@@ -1148,8 +1164,10 @@ void Roster::enemyFire(unsigned slot,const EquipmentRule &gear,unsigned hands)
         if (wall) { --a.coverShots; ++wallAttempts; }
         if (a.guarding()) { --a.coverShots; ++coverAttempts; }
         release(0,p,dir);
-        const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
-        if (!bothHidden && undeadAttackClass(id,rules.mode,rules.flags,game.map().number())) {
+        // The offscreen shortcut exits before the right-hand request
+        // decrement. Cover and wall scripts maintain their own counts.
+        if (!bothHidden && !wall && !a.guarding()) state.fireRequested=false;
+        if (!bothHidden && undead) {
             ++actions.undeadStops;
             return;
         }

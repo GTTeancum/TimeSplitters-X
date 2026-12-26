@@ -352,7 +352,7 @@ struct ActionState {
     bool armed() const { return selected || leftChoice; }
     bool needsCycle=false;
     unsigned selected = 0, target = ~0u, sightTicks = 0;
-    bool reacted=false;
+    bool fireRequested=false;
     SplitterMotion splitter{};
     unsigned age[2]{}, hand = 0;
     HandRecoil recoil[2]{};
@@ -400,6 +400,7 @@ struct ActionStats {
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
+    unsigned reactionSamples, objectWaits;
     unsigned poseWait, specialPoseWait, undeadStops, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
     unsigned lowRuns, bounds, rises, screams, idleVocals, turns, handFrames, radiusFrames;
     unsigned npcVolleys, npcPellets, splitterShots, npcProjectiles;

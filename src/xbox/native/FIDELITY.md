@@ -5,7 +5,7 @@ A normal build starts from the controller-driven title path. Only a separate
 sign-in and setup. The previous 59.94 FPS results cover that match on build
 26 only. They provide no evidence about the normal startup path.
 
-## Current player path audit through build 214
+## Current player path audit through build 215
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after 5,400 ticks without input.
@@ -4077,3 +4077,41 @@ set used 4,750,560 bytes with shared data, within the 6 MiB clip budget.
 The XEMU session stopped after the original title and Connect Controller
 prompt were inspected with no controller attached. No gameplay, audio,
 recording outcome or hardware performance was verified in this session.
+
+## Build 214 - Stock Xbox idle recording check
+
+The diagnostic copy used normal startup and the 90-second idle path,
+captured three frames to disk during playback and returned to the
+dashboard. No simulated input. At 640x480 progressive, level 14 ended
+in PlayersLost at tick 410 of 3612. There were 398 random corrections
+starting at tick zero. The player picked up the SciFi Handgun and
+Proximity Mine. Frames near ticks 250 and 390 show enemies through
+overhead geometry and pipes. Investigate depth and visibility. The
+player took damage, fired nine rounds and died. The recording is open.
+
+298 distinct frames over 297 intervals averaged 24.267 ms (41.209 FPS).
+All three missed refresh intervals exceeded 33.333 ms, worst 884.218 ms
+at tick 95. Three synchronous capture writes interfered with simulation
+and audio. There were 27 five-tick updates and a dry packet at 40.
+Do not use this run to judge ordinary timing or sound. Defer saving
+images until gameplay ends for future time-sensitive checks.
+
+## Build 215 - Enemy requests and Last Stand defense targets
+
+attack at 0x2c19bc and 0x2c19e8 samples enemyReactTime for visible
+character targets even after a request. Keep a pending request through
+cooldown and pose waits. Consume an ordinary request on a visible
+right-hand attempt. Scripted cover and wall counts remain separate.
+The full movement-dependent burst scheduling still needs work.
+
+enemyAttackObject at 0x2c3404 through 0x2c344c compares sight time
+against one second or two for class 1. Use those fixed delays for
+defense objects, with a stable identity as additional attackers spawn.
+The offscreen record counts reaction draws and object waiting ticks.
+Native sight acquisition and resets can still differ from the original.
+
+The Xbox build checked both timing boundaries. Offline checks matched
+the two calls and thresholds in the original executable and verified
+110 installed files. Read back the manual XBE and seven recordings on
+the Xbox after clearing the temporary diagnostic copy and its captures.
+Build 215 has not run. Physical controller and sound checks remain open.
