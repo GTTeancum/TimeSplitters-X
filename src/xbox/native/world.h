@@ -46,6 +46,7 @@ class World {
     struct RoomList {
         unsigned head, dynamic;
         unsigned first, firstBlock, blocks;
+        uint8_t layerViews[2];
         unsigned firstGroup=0, groups=0;
     };
     // Spatial order is independent of the authored alpha and prop order.

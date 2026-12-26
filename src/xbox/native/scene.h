@@ -94,6 +94,7 @@ struct SceneStats {
     unsigned propNodeTests, skippedLinks;
     unsigned roomSections, sectionViews, skippedSections, skippedTriangles, roomSpans;
     unsigned roomBranches, resolvedSections;
+    unsigned opaqueRooms, translucentRooms, depthGroups;
     unsigned posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
 };
 

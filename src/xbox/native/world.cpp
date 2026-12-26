@@ -705,6 +705,8 @@ bool World::prepareLists(unsigned memberships)
         auto &list=lists[i];
         list.first=cursor;
         list.firstBlock=used;
+        list.layerViews[0]=0;
+        list.layerViews[1]=decalHeads[roomId] ? views : 0;
         prepared[i]={};
         prepared[i].source.layers=layers.get()+2*i;
         if (!scene.include(i,views)) return false;
@@ -757,6 +759,8 @@ bool World::prepareLists(unsigned memberships)
             const bool opaque=item.passes[0] && opaqueViews;
             const bool alpha=item.passes[1]!=0;
             if (!opaque && !alpha) continue;
+            if (opaque) list.layerViews[0]|=opaqueViews;
+            if (alpha) list.layerViews[1]|=mask;
             ++scene.stats.scheduledObjects;
             scene.stats.passEntries+=unsigned(opaque)+unsigned(alpha);
             unsigned entry=id;
@@ -964,45 +968,63 @@ bool World::draw(Commands &out, unsigned camera)
     scene.invalidateState();
     if (sky && !drawSky(out,camera)) return false;
     unsigned intensity=255;
-    for (unsigned i = 0; i < n; ++i) {
-        const unsigned id = rooms.at(camera, i);
+    auto submitRoom=[&](unsigned id,unsigned layer) {
+        const auto &list=lists[id-1];
+        if (!(list.layerViews[layer]&(1u<<camera))) return true;
+        if (layer) ++scene.stats.translucentRooms;
+        else ++scene.stats.opaqueRooms;
         const unsigned value=rooms.intensity(id);
         if (value!=intensity && !Geometry::roomIntensity(out,value)) return false;
         intensity=value;
-        const auto &list=lists[id-1];
         // Rooms::walk starts at the viewport and only intersects or unions
         // clips within it. Actor windows inherit that same invariant.
         const Clip portal=rooms.visibility(camera,id).clip;
-        for (unsigned layer=0;layer<2;++layer) {
-            if (layer && decalHeads[id] && !drawDecals(out,camera,id,portal)) return false;
-            for (unsigned j=0;j<list.blocks;++j) {
-                uint32_t selected=blocks[list.firstBlock+j].selected[layer][camera];
-                const auto *span=draws.get()+list.first+32*j;
-                for (;selected;selected&=selected-1) {
-                    const unsigned index=span[__builtin_ctz(selected)];
-                    if (index&ScenerySpan::marker) {
-                        if (!scene.replayScenery(out,scenery.get(),rooms.size(),index,portal,camera,layer))
-                            return false;
-                        continue;
-                    }
-                    const auto &item=prepared[index];
-                    const auto &object=objects[index];
-                    const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
-                    ++scene.stats.roomVisits;
-                    const unsigned mask=item.passes[layer];
-                    if (item.source.actor) {
-                        if ((mask>>3) && !scene.replayActor(out,{&item.source,clip,camera},object.carried,0,mask>>3))
-                            return false;
-                        if ((mask&7) && !scene.replayActor(out,{&item.source,clip,camera},object.carried,layer,mask&7))
-                            return false;
-                        continue;
-                    }
-                    if ((mask&8) && !scene.replay(out,{&item.source,clip,camera},0,true)) return false;
-                    if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},layer)) return false;
+        if (layer && decalHeads[id] && !drawDecals(out,camera,id,portal)) return false;
+        for (unsigned j=0;j<list.blocks;++j) {
+            uint32_t selected=blocks[list.firstBlock+j].selected[layer][camera];
+            const auto *span=draws.get()+list.first+32*j;
+            for (;selected;selected&=selected-1) {
+                const unsigned index=span[__builtin_ctz(selected)];
+                if (index&ScenerySpan::marker) {
+                    if (!scene.replayScenery(out,scenery.get(),rooms.size(),index,portal,camera,layer))
+                        return false;
+                    continue;
                 }
+                const auto &item=prepared[index];
+                const auto &object=objects[index];
+                const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
+                ++scene.stats.roomVisits;
+                const unsigned mask=item.passes[layer];
+                if (item.source.actor) {
+                    if ((mask>>3) && !scene.replayActor(out,{&item.source,clip,camera},object.carried,0,mask>>3))
+                        return false;
+                    if ((mask&7) && !scene.replayActor(out,{&item.source,clip,camera},object.carried,layer,mask&7))
+                        return false;
+                    continue;
+                }
+                if ((mask&8) && !scene.replay(out,{&item.source,clip,camera},0,true)) return false;
+                if ((mask&1) && !scene.replay(out,{&item.source,clip,camera},layer)) return false;
             }
         }
+        return true;
+    };
+
+    // Visibility stores deeper portals first. Populate reversed Z from
+    // the camera outward, keeping the original order at equal depth and
+    // within each room. The existing per-view masks select both passes.
+    for (unsigned end=n;end;) {
+        unsigned first=end-1;
+        const auto depth=rooms.visibility(camera,rooms.at(camera,first)).depth;
+        while (first && rooms.visibility(camera,rooms.at(camera,first-1)).depth==depth) --first;
+        ++scene.stats.depthGroups;
+        for (unsigned i=first;i<end;++i)
+            if (!submitRoom(rooms.at(camera,i),0)) return false;
+        end=first;
     }
+    // Glass, decals, fading actors and props blend against the completed
+    // opaque scene in the original far-to-near portal sequence.
+    for (unsigned i=0;i<n;++i)
+        if (!submitRoom(rooms.at(camera,i),1)) return false;
     return intensity==255 || Geometry::roomIntensity(out,255);
 }
 }

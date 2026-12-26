@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256 and 257 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257 and 258 exercised the menu path with process-local input.
 
-## Current player path audit through build 257
+## Current player path audit through build 258
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -21,6 +21,55 @@ setup page and intentional start, then recoil, muzzle flash clearing,
 audio, pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
+
+### Build 258 room submission and display queue timing
+
+The 720p misses in builds 254 and 257 had different CPU costs. Both
+reported completion after more than a refresh from submission. The
+previous renderer sent the deepest rooms first, including their blended
+surfaces, before submitting camera-room walls. This gives the depth
+buffer little opportunity to reject occluded fragments. Savings depend
+on coverage and GPU scheduling and cannot be inferred from these gaps.
+
+World::draw now walks the existing visibility depth groups from the camera
+outward for opaque surfaces. It preserves room order at equal depth and
+the authored order inside each room. A second traversal draws decals,
+glass, fading actors and other blended surfaces in the existing back to
+front order against the completed depth buffer. Shared room preparation
+records both passes' view masks, including rooms with only decals. The
+sky still precedes both passes. Check coplanar seams across rooms,
+transparent surfaces and camera motion in other levels separately.
+
+The portalPass record counts submitted room passes and portal depth
+groups. For each reported display gap, queue derives spacing of successive
+submissions and successive PB_FINISHED callbacks from the previous and
+current scan times and queue ages. The latter includes interrupt latency.
+The worst frame may also occur in the first eight floor misses. Count
+each frame ID once within a match. Offline checks covered 8,007 sorted
+depth distributions and 10,000 synthetic timing pairs. Neither proves
+hardware behavior.
+
+Stock Xbox Tomb team Deathmatch, four process-local pads and six bots,
+produced 1,800 distinct gameplay frames and 1,799 intervals per mode.
+
+| Mode | FPS | Mean ms | Worst ms | Above 33.333 ms |
+|---|---:|---:|---:|---:|
+| 480p | 59.940 | 16.683 | 16.713 | 0 |
+| 720p | 59.873 | 16.702 | 33.370 | 2 |
+
+At 720p frame 1300 became ready about 0.09 ms after the next expected
+refresh. Frame 1305 was ready before the preceding scan and still waited
+two more refreshes. One deferred swap was recorded for the entire run.
+The aggregate cannot identify its frame. No skipped, lost or untagged
+gameplay frames were recorded. The strict floor remains open.
+
+At 480p the second shutter narrowed to a gray strip during the change to
+team selection. The subsequent teams image showed all four characters
+with player two on Blue. At both sizes the pause setup and second player's
+rankings appeared alongside two waiting panels. Rankings still use text
+arrows and a page fraction. Manual controls and audio remain unverified.
+Both warm reboots returned to the debug shell. The ordinary executable
+was installed and read back without launching it.
 
 ### Builds 256 and 257 pause setup and end game
 

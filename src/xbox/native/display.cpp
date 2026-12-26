@@ -172,9 +172,9 @@ void Display::collect()
             interval(scans,previous,frame,blanks,dt);
             if (playing && previousPlaying) {
                 if (dt>gameplay.worstCycles)
-                    worst={gameTags[frame&7],dt,tick,blanks,tail,ready};
+                    worst={gameTags[frame&7],dt,tick,blanks,tail,ready,previousTail,previousReady};
                 if (dt>cpuHz/30 && sampled<sampleLimit)
-                    misses[sampled++]={gameTags[frame&7],dt,tick,blanks,tail,ready};
+                    misses[sampled++]={gameTags[frame&7],dt,tick,blanks,tail,ready,previousTail,previousReady};
                 interval(gameplay,previous,frame,blanks,dt);
             }
         }
@@ -182,6 +182,8 @@ void Display::collect()
         previous = frame;
         lastCycles = now;
         lastBlank = blank;
+        previousTail=tail;
+        previousReady=ready;
     }
 }
 
@@ -418,6 +420,16 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
             Decimal(c.ring*ms).text,Decimal(c.target*ms).text,Decimal(c.present*ms).text,
             Decimal(gap.tail*ms).text,Decimal(gap.ready*ms).text,c.smoke,c.explosions);
         if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+        // Both ready timestamps precede their scans. Subtract the two
+        // queue ages to recover spacing between PB_FINISHED callbacks.
+        const uint64_t readyDelta=gap.cycles+gap.priorReady-gap.ready;
+        const uint64_t submitDelta=readyDelta+gap.priorTail-gap.tail;
+        const int window=std::snprintf(line,sizeof line,
+            "[TS:queue] frame=%u submitIntervalMs=%s readyIntervalMs=%s "
+            "priorSubmitToReadyMs=%s priorReadyToScanMs=%s\n",
+            c.id,Decimal(submitDelta*ms).text,Decimal(readyDelta*ms).text,
+            Decimal(gap.priorTail*ms).text,Decimal(gap.priorReady*ms).text);
+        if (window>0 && unsigned(window)<sizeof line) xboxLogWrite(line,unsigned(window));
     };
     if (worst.cost.id) reportGap("worstDisplay",worst);
     for (unsigned i=0;i<sampled;++i) reportGap("floorMiss",misses[i]);
@@ -503,6 +515,10 @@ void Display::report()
         "[TS:rooms] visiblePerFrame=%s runsPerFrame=%s precompiledDrawsPerFrame=%s\n",
         Decimal(submits.visibleRooms*perFrame).text,
         Decimal(submits.roomRuns*perFrame).text,Decimal(submits.compiledDraws*perFrame).text));
+    write(std::snprintf(line,sizeof line,
+        "[TS:portalPass] opaquePerFrame=%s translucentPerFrame=%s depthGroupsPerFrame=%s\n",
+        Decimal(submits.opaqueRooms*perFrame).text,Decimal(submits.translucentRooms*perFrame).text,
+        Decimal(submits.depthGroups*perFrame).text));
     write(std::snprintf(line,sizeof line,
         "[TS:roomSections] testedPerFrame=%s submittedViewsPerFrame=%s "
         "skippedViewsPerFrame=%s skippedTrianglesPerFrame=%s spansPerFrame=%s\n",
@@ -965,6 +981,9 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.residentWords += stats.residentWords;
     submits.visibleRooms += stats.visibleRooms;
     submits.roomRuns += stats.roomRuns;
+    submits.opaqueRooms+=stats.opaqueRooms;
+    submits.translucentRooms+=stats.translucentRooms;
+    submits.depthGroups+=stats.depthGroups;
     submits.roomSections += stats.roomSections;
     submits.roomBranches += stats.roomBranches;
     submits.resolvedSections += stats.resolvedSections;

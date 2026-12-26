@@ -31,6 +31,7 @@ struct SubmitStats {
     uint64_t propNodeTests, skippedLinks;
     uint64_t roomSections, sectionViews, skippedSections, skippedTriangles, roomSpans;
     uint64_t roomBranches, resolvedSections;
+    uint64_t opaqueRooms, translucentRooms, depthGroups;
     uint64_t posedBounds, adjacentViews, poseChecks, posesSkipped, viewGroups;
     uint64_t ownershipCycles, prepareCycles, drawCycles, rewindCycles, presentCycles;
 };
@@ -60,11 +61,12 @@ class Display {
         FrameCost cost;
         uint64_t cycles;
         unsigned tick,blanks,tail,ready;
+        unsigned priorTail,priorReady;
     };
     // Defer logging until the match ends. Bound storage on the 64 MiB console.
     static constexpr unsigned sampleLimit=8;
     DisplayGap worst{},misses[sampleLimit]{};
-    unsigned sampled=0;
+    unsigned sampled=0,previousTail=0,previousReady=0;
     unsigned gameplayRuns=0,gameplaySubmitted=0;
     bool inMatch=false,previousPlaying=false;
 
