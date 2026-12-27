@@ -421,6 +421,11 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
             Decimal(c.ring*ms).text,Decimal(c.target*ms).text,Decimal(c.present*ms).text,
             Decimal(gap.tail*ms).text,Decimal(gap.ready*ms).text,c.smoke,c.explosions);
         if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
+        const int stages=std::snprintf(line,sizeof line,
+            "[TS:drawStages] frame=%u worldMs=%s effectsMs=%s overlayMs=%s\n",
+            c.id,Decimal(c.worldCycles*ms).text,Decimal(c.effectsCycles*ms).text,
+            Decimal((c.draw-c.worldCycles-c.effectsCycles)*ms).text);
+        if (stages>0 && unsigned(stages)<sizeof line) xboxLogWrite(line,unsigned(stages));
         // Both ready timestamps precede their scans. Subtract the two
         // queue ages to recover spacing between PB_FINISHED callbacks.
         const uint64_t readyDelta=gap.cycles+gap.priorReady-gap.ready;
@@ -512,6 +517,10 @@ void Display::report()
         Decimal(submits.joints*perFrame).text,Decimal(submits.dynamicLit*perFrame).text,
         Decimal(submits.actorDraws*perFrame).text,Decimal(submits.paletteLoads*perFrame).text,
         Decimal(submits.residentWords*perFrame).text));
+    write(std::snprintf(line,sizeof line,
+        "[TS:transfer] methodsPerFrame=%s spansPerFrame=%s transferMs=%s\n",
+        Decimal(submits.methods*perFrame).text,Decimal(submits.spans*perFrame).text,
+        Decimal(submits.transferCycles*ms).text));
     write(std::snprintf(line,sizeof line,
         "[TS:rooms] visiblePerFrame=%s runsPerFrame=%s precompiledDrawsPerFrame=%s\n",
         Decimal(submits.visibleRooms*perFrame).text,
@@ -676,6 +685,7 @@ bool Display::open()
 // NV097 methods. The hardware ring can wrap independently of shared data.
 bool Display::submitMethods()
 {
+    const auto transferStart=cycles();
     const uint32_t *pc=start, *resume=nullptr;
     const auto *end=commands.cursor;
     // Submit partial batches as we copy so the GPU can start the first
@@ -693,6 +703,17 @@ bool Display::submitMethods()
     };
     auto *dst=openBatch();
     auto *batch=dst;
+    // dst reserves space for the pending span. Material and geometry
+    // links are CPU addresses. Only contiguous NV2A methods reach the
+    // ring, and each is validated before extending the reservation.
+    unsigned pending=0, spans=0, methods=0, copied=0;
+    auto copySpan=[&]() {
+        if (!pending) return;
+        std::memcpy(dst-pending,pc-pending,pending*sizeof(uint32_t));
+        copied+=pending;
+        ++spans;
+        pending=0;
+    };
     unsigned remaining=4*1024*1024; // bound corrupt or cyclic packet links
     bool ok=true;
     while (resume || pc!=end) {
@@ -700,12 +721,14 @@ bool Display::submitMethods()
             (resume && uintptr_t(pc)>=0x83ffb000u)) { ok=false; break; }
         const uint32_t op=*pc;
         if (op==0x00020000u) {
+            copySpan();
             if (!resume) { ok=false; break; }
             pc=resume;
             resume=nullptr;
             continue;
         }
         if (op&3) {
+            copySpan();
             if (op<4096 || op>=0x03ffb000u || (op&3)==3) { ok=false; break; }
             if (op&2) {
                 if (resume) { ok=false; break; }
@@ -718,15 +741,21 @@ bool Display::submitMethods()
         if ((op&0xa0030000u) || (!resume && unsigned(end-pc)<words) ||
             (resume && uintptr_t(pc)+4*words>0x83ffb000u)) { ok=false; break; }
         if (ringEnd-dst<int(words+tailWords) || dst-batch>=8192) {
+            copySpan();
             pb_end(dst);
             dst=batch=openBatch();
         }
-        std::memcpy(dst,pc,words*sizeof(uint32_t));
+        pending+=words;
+        ++methods;
         dst+=words;
         pc+=words;
-        submits.words+=words;
     }
+    copySpan();
     pb_end(dst);
+    submits.words+=copied;
+    submits.methods+=methods;
+    submits.spans+=spans;
+    submits.transferCycles+=cycles()-transferStart;
     if (!ok) {
         char line[96];
         const int n=std::snprintf(line,sizeof line,"[TS:submit] invalid packet pc=%08x resume=%08x\n",
@@ -951,13 +980,15 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     bool complete=true;
     for (unsigned view=0; complete && view<players; ++view) {
         complete=world.draw(commands,view);
-        if (view+1<players && complete) {
-            flush();
-            complete=acquire(1024);
-        }
+        if (complete && (view+1<players || overlay.effects || overlay.draw))
+            complete=acquire(1024); // Publish each view before building the next pass.
     }
-    if (complete && overlay.effects)
+    const auto worldEnd=cycles();
+    if (complete && overlay.effects) {
         complete=overlay.effects(commands,cameras,players,overlay.context);
+        if (complete && overlay.draw && commands.cursor!=start) complete=acquire(1024);
+    }
+    const auto effectsEnd=cycles();
     if (overlay.draw) for (unsigned view=0; complete && view<players; ++view)
         complete=overlay.draw(commands,cameras[view],view,overlay.context);
     if (!complete) {
@@ -969,6 +1000,11 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     }
     flush(); // Include final packet submission in the draw measurement.
     submits.drawCycles += cycles()-before-(submits.ownershipCycles-beforeWait);
+    auto &tag=gameTags[gameFrame&7];
+    if (inMatch && tag.id==gameFrame) {
+        tag.worldCycles=worldEnd-before-(submits.ownershipCycles-beforeWait);
+        tag.effectsCycles=effectsEnd-worldEnd;
+    }
     const auto &stats = world.stats();
     submits.draws += stats.draws;
     submits.triangles += stats.triangles;

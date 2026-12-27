@@ -15,6 +15,7 @@ struct ScanStats {
 
 struct SubmitStats {
     unsigned frames, blocks, words, rewinds, readerWaits, errors;
+    uint64_t methods, spans, transferCycles;
     uint64_t draws, triangles, sharedPoses, joints, dynamicLit, actorDraws, paletteLoads, residentWords;
     uint64_t visibleRooms, roomRuns, compiledDraws, paletteReplays, palettePackets;
     uint64_t glassPackets, glassReplays, glassSkipped;
@@ -55,6 +56,7 @@ class Display {
         unsigned id,ticks;
         uint64_t simulation,prepare,draw,target,ring,present;
         unsigned smoke=0,explosions=0;
+        uint64_t worldCycles=0,effectsCycles=0;
     };
     FrameCost gameTags[8]{};
     struct DisplayGap {

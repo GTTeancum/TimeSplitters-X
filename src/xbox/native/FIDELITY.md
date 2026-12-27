@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263 and 264 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264 and 265 exercised the menu path with process-local input.
 
-## Current player path audit through build 264
+## Current player path audit through build 265
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 264
+### Verification coverage through build 265
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,57 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 265 native command submission
+
+Build 264's four-view match averaged 93,243 NV2A words per rendered
+frame including pauses. Each method was copied separately after shared
+room and actor preparation. The final view could stay in CPU memory
+while the renderer encoded effects, weapons and HUD. At the floor miss,
+successive GPU callbacks were 17.052 ms apart with only 0.067 ms of
+previous scan margin. The delay includes interrupt scheduling. No one
+stage can be assigned the entire miss.
+
+Display now publishes each world view before preparing the following
+pass and publishes effects before foreground work. It validates each
+method, reserves complete methods within the current safe ring window
+and copies adjacent methods together. Links, returns, ring boundaries
+and publication close the current span. The CPU still resolves links.
+Draw order, depth ownership, viewport clipping and assets are unchanged.
+The transfer log includes ring waits within CPU copy and traversal
+time. The drawStages log divides CPU draw time for the worst displayed
+gap and sampled misses. Neither counter measures GPU execution.
+
+A separate synthetic model checked word order across 10,000 layouts
+with discontinuities, small ring windows and 2,048-word methods.
+
+At 720p, the 2,231 rendered match and pause frames averaged 6,555
+methods in 672 copies, with 4.536 ms in command transfer within 5.432 ms
+of draw time. This run averaged 653 draws against build 264's 888.
+The difference in workload prevents assigning a specific saving to the
+submission change. Command traversal remains a major CPU cost.
+
+Inspected 720p character readiness, four gameplay windows, level selection
+after results and the third seat's pistol at frames 1027 and 1028.
+The flash disappeared on the second frame and the socket moved from
+(416,651) to (434,656) as recoil and slide motion started.
+
+On the stock Xbox, each four-seat Tomb team Deathmatch with six bots
+used process-local input, displayed 1,800 distinct gameplay frames and
+had zero missed refreshes across 1,799 intervals.
+
+| Mode | FPS | Mean ms | Worst ms | Above 33.333 ms |
+|---|---:|---:|---:|---:|
+| 480p | 59.940 | 16.683 | 16.710 | 0 |
+| 720p | 59.940 | 16.683 | 16.706 | 0 |
+
+At 480p, transfer averaged 4.952 ms within 5.878 ms of draw time,
+with 7,194 methods in 741 spans. Inspected gameplay, the flash clearing
+between frames 1027 and 1028, pause, the save prompt and Select Level.
+Both runs saved all four isolated profiles and returned to the debug
+shell by warm reboot. Installed and verified the ordinary XBE without
+launching. These short runs leave sustained load, other arenas and
+modes, and the physical controller path open.
 
 ### Build 264 character shutter and animation
 
