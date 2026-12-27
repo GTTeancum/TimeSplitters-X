@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "../pbkit/ts_scan.h"
 #include "../xbox_log.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <xmmintrin.h>
@@ -33,7 +34,12 @@ FlashSample flash[2];
 unsigned flashCount,flashSeat,flashHands,flashRejected;
 unsigned flashCopyUs[2];
 int flashX,flashY;
-bool flashEnabled,routePending;
+bool flashEnabled,routePending,spawnCapture;
+struct SpawnTarget {
+    unsigned seat,style,age;
+    int left,top;
+};
+SpawnTarget spawnTarget;
 
 void retireFlash(bool drained=false)
 {
@@ -200,6 +206,25 @@ void Display::beginTrace()
     tracing=true;
 }
 
+bool Display::particleDiagnostics()
+{
+    return flashEnabled || spawnCapture;
+}
+
+bool Display::needsSpawnSample()
+{
+    return spawnCapture && !flashCount && !spawnTarget.style;
+}
+
+void Display::targetSpawn(unsigned seat,unsigned style,unsigned age,int x,int y,Clip bounds)
+{
+    if (!needsSpawnSample() || bounds.left<0 || bounds.top<0 ||
+        bounds.right>int(outputMode.width) || bounds.bottom>int(outputMode.height) ||
+        bounds.right-bounds.left<192 || bounds.bottom-bounds.top<144) return;
+    spawnTarget={seat,style,age,std::clamp(x-96,bounds.left,bounds.right-192),
+                 std::clamp(y-72,bounds.top,bounds.bottom-144)};
+}
+
 bool Display::needsGunSample(unsigned hand,bool pulse)
 {
     return flashEnabled && (!flashCount ? pulse : flashCount==1 && hand==flash[0].gun.hand);
@@ -209,7 +234,16 @@ void Display::beginFlashCapture(bool harness)
 {
     flashCount=flashRejected=0;
     flashCopyUs[0]=flashCopyUs[1]=0;
+    spawnCapture=false;
+    spawnTarget={};
     flashEnabled=harness;
+    if (!harness) {
+        if (auto *request=std::fopen("D:\\capture.spawn","rb")) {
+            std::fclose(request);
+            spawnCapture=true;
+            return;
+        }
+    }
     if (!harness) {
         if (auto *request=std::fopen("D:\\capture.flash","rb")) {
             std::fclose(request);
@@ -242,6 +276,20 @@ static_assert([] {
 
 void Display::observeFlash(unsigned hands,unsigned tick,const GunSample &gun)
 {
+    // Capture the actual submitted target, then the same viewport region
+    // 24 simulation ticks later. Do not read scanout or write files here.
+    if (spawnCapture) {
+        if (!spawnTarget.style || flashCount>=2 || !submittedPixels ||
+            pb_back_buffer_pitch()<2*outputMode.width ||
+            (flashCount && tick-flash[0].tick<24)) return;
+        flashX=spawnTarget.left;
+        flashY=spawnTarget.top;
+        auto &s=flash[flashCount++];
+        s.buffer=submittedPixels;
+        s.frame=lastSubmitted;
+        s.tick=tick;
+        return;
+    }
     if (!flashEnabled || flashCount>=2 || !submittedPixels) return;
     if (!flashCount) {
         if (!gun.choice || !(hands&(1u<<gun.hand)) || gun.left<0 || gun.top<0 ||
@@ -273,7 +321,7 @@ void Display::observeFlash(unsigned hands,unsigned tick,const GunSample &gun)
 // rectangles for one vertical slice without draining the GPU mid-match.
 void Display::observeRoute(unsigned tick)
 {
-    if (flashEnabled || routePending || !submittedPixels ||
+    if (flashEnabled || spawnCapture || routePending || !submittedPixels ||
         outputMode.width<192 || outputMode.height<288 ||
         pb_back_buffer_pitch()<2*outputMode.width) return;
     flashX=(outputMode.width-192)/2;
@@ -309,23 +357,35 @@ void Display::saveRoute()
 
 void Display::saveFlashCapture()
 {
-    if (!flashEnabled) return;
+    if (!flashEnabled && !spawnCapture) return;
     // A final shot can reach results before either target cycles back.
     // No further draws can overwrite the two targets after this fence.
-    if (flashCount==2 && (flash[0].buffer || flash[1].buffer)) {
+    if (flashCount && (flash[0].buffer || (flashCount==2 && flash[1].buffer))) {
         drain();
         retireFlash(true);
     }
     flashEnabled=false;
     bool written=false;
     if (flashCount==2 && !flash[0].buffer && !flash[1].buffer) {
-        if (auto *file=std::fopen("D:\\flash.565","wb")) {
+        if (auto *file=std::fopen(spawnCapture ? "D:\\spawn.565" : "D:\\flash.565","wb")) {
             written=std::fwrite(flash[0].pixels,sizeof flash[0].pixels,1,file)==1 &&
                     std::fwrite(flash[1].pixels,sizeof flash[1].pixels,1,file)==1;
             if (std::fclose(file)) written=false;
         }
     }
     char line[224];
+    if (spawnCapture) {
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:spawnCapture] samples=%u saved=%u seat=%u group=%u age=%u origin=%d,%d "
+            "frames=%u,%u ticks=%u,%u copyUs=%u,%u\n",
+            flashCount,unsigned(written),spawnTarget.seat+1,spawnTarget.style,spawnTarget.age,
+            spawnTarget.left,spawnTarget.top,flashCount ? flash[0].frame : 0,flashCount==2 ? flash[1].frame : 0,
+            flashCount ? flash[0].tick : 0,flashCount==2 ? flash[1].tick : 0,flashCopyUs[0],flashCopyUs[1]);
+        if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+        spawnCapture=false;
+        flashCount=0;
+        return;
+    }
     for (unsigned i=0;i<flashCount;++i) {
         const auto &s=flash[i];
         const auto &g=s.gun;
@@ -881,7 +941,7 @@ bool Display::begin(uint32_t color,bool variableLight)
 
 bool Display::clearTarget(uint32_t color,bool variableLight)
 {
-    if ((flashEnabled || routePending) && flashCount) retireFlash();
+    if ((flashEnabled || spawnCapture || routePending) && flashCount) retireFlash();
     if (!acquire(1024)) return false;
     if (!installed || roomLighting!=variableLight) {
         if (!Geometry::install(commands,variableLight)) return false;

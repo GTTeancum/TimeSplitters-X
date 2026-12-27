@@ -106,6 +106,9 @@ public:
         int x=0,y=0,left=0,top=0;
         float kick=0,pitch=0,slide=0;
     };
+    static bool particleDiagnostics();
+    static bool needsSpawnSample();
+    static void targetSpawn(unsigned seat,unsigned style,unsigned age,int x,int y,Clip bounds);
     static bool needsGunSample(unsigned hand,bool pulse);
     void beginFlashCapture(bool harness);
     void observeFlash(unsigned hands,unsigned tick,const GunSample &sample);

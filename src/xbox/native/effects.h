@@ -4,6 +4,7 @@
 namespace tsx {
 struct Flight;
 class Session;
+class Collision;
 class Effects {
 public:
     static constexpr unsigned flightLimit=50;
@@ -184,7 +185,7 @@ public:
                unsigned &handle);
     void timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,bool moving);
     void advance(unsigned ticks);
-    void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms);
+    void prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms,const Collision &collision);
     void prepareStreaks(const Camera *cameras,const Flight *flights,
                         unsigned count,unsigned tick);
     void light(World &world);

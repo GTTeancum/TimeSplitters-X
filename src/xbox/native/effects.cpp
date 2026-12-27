@@ -586,9 +586,12 @@ static_assert([] {
 }());
 }
 
-void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms)
+void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms,const Collision &collision)
 {
     spherePixels=impactBounds=sphereClips=0;
+    // Ordinary play uses the GPU projection only. Per-sprite CPU coverage
+    // estimates are reserved for explicitly requested diagnostic runs.
+    const bool diagnostics=Display::particleDiagnostics();
     if (players!=viewCount) { viewCount=0; return; }
     for (unsigned v=0;v<players;++v) {
         auto &list=frame->lists[v];
@@ -629,9 +632,11 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             if (!(candidates&(1u<<v))) continue;
             if (clip[v].intersects(low,high)) {
                 mask|=1u<<v;
-                if (trail>=trailLimit) continue;
+                if (!diagnostics || trail>=trailLimit) continue;
                 const auto &t=trails[trail];
-                if (t.style!=sphere && t.style!=impact) continue;
+                const bool target=advance && t.style>=planet && t.style<=stars &&
+                    t.age>=18 && Display::needsSpawnSample();
+                if (!target && t.style!=sphere && t.style!=impact) continue;
                 // Project only these two effects for diagnostics. Count
                 // overlapping projected areas before texture/depth tests.
                 // Impact rotates inside the enclosing square.
@@ -645,6 +650,20 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                     Float4 h;
                     _mm_storeu_ps(&h.x,q);
                     if (h.w<=0 || std::fabs(h.x)>h.w || std::fabs(h.y)>h.w || std::fabs(h.z)>h.w) continue;
+                    if (target && Display::needsSpawnSample()) {
+                        const auto &d=arrivals[t.style-planet];
+                        const float size=d.size*frame->lists[v].zoom*(1+d.growth*(t.age/60.f));
+                        // An in-frustum particle can be in another room behind
+                        // a wall. Require a nearby, unobstructed center before
+                        // consuming either of the two diagnostic captures.
+                        if (h.w<=3.f && size>=8*std::fabs(h.z) && size<2147483648.f*std::fabs(h.z) &&
+                            !collision.blocked(views[v].eye,p,120)) {
+                            const float x=(view.bias.x+view.scale.x*h.x/h.w)*outputMode.x+outputMode.shift();
+                            const float y=(view.bias.y+view.scale.y*h.y/h.w)*outputMode.y;
+                            Display::targetSpawn(v,t.style,t.age,int(x),int(y),bounds);
+                        }
+                    }
+                    if (t.style!=sphere && t.style!=impact) continue;
                     const bool ball=t.style==sphere;
                     const float age=ball ? float(t.age) : sampleAge(t.age,j,t.count,false,true);
                     const float radius=(ball ? 40.f : 150.f)*frame->lists[v].zoom /

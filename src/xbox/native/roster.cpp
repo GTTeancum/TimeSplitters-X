@@ -1655,7 +1655,7 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
     auto prepare=[](const Camera *cameras,unsigned players,void *context) {
         auto &r=*static_cast<Roster *>(context);
         r.effects.prepare(cameras,r.session.game().local().views,players,r.time.elapsed!=0,
-                          r.session.game().environment().graph());
+                          r.session.game().environment().graph(),r.session.game().environment().collision());
         r.effects.prepareStreaks(cameras,r.flights.get(),r.flying,r.time.level);
         r.hudState.prepare(r);
     };
