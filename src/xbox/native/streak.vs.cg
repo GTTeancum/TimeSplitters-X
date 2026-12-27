@@ -30,7 +30,8 @@ Output main(Input v, uniform float4 k[93] : C0)
     float z=dot(float2(a.z,b.z),pick);
     float inv=dot(q,pick);
     float2 pixel=head*pick.x+tail*pick.y+offset/(k[22].z+z);
-    pixel=sign(pixel)*floor(min(abs(pixel),k[18].z))*step(k[22].w,len2);
+    // Use the uploaded zero. Cg sign() reserves an unbound literal in c[93].
+    pixel=(step(k[34].xx,pixel)-step(pixel,k[34].xx))*floor(min(abs(pixel),k[18].z))*step(k[22].w,len2);
     float depth=floor(z*inv*k[16].z+k[17].z);
     o.position=float4(pixel*k[20].xy+k[20].zw,depth*k[17].w,k[34].y);
     o.color=k[21];

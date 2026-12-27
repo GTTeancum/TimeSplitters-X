@@ -88,11 +88,11 @@ bool Effects::open(const World &world,unsigned players,unsigned splitters,bool d
     if (chargeLimit) {
         charges.reset(new(std::nothrow) Charge[chargeLimit]);
         if (!charges || !resolve(handAsset,handBinding) || !resolve(electricAsset,electricBinding) ||
-            !resolve(chargeStarAsset,chargeStarBinding)) return false;
+            !resolve(radiusAsset,radiusBinding)) return false;
         stats.storage+=chargeLimit*sizeof(Charge);
     }
-    if (defense && (!resolve(barrelAsset,barrelBinding) ||
-                    (!chargeLimit && !resolve(chargeStarAsset,chargeStarBinding)))) return false;
+    if ((defense || chargeLimit) && !resolve(barrelAsset,barrelBinding)) return false;
+    if (defense && !resolve(baseStarAsset,baseStarBinding)) return false;
     if (!resolve(asset,sparkBinding) || !resolve(smokeAsset,smokeBinding) ||
         !resolve(starAsset,starBinding) || !resolve(gunAsset,gunBinding)) return false;
     for (unsigned i=0;i<4;++i)
@@ -1124,6 +1124,12 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
     ResidentState state{};
     Geometry::BillboardBatch batch;
     Float4 shapes[spanLength];
+    // particleRender assigns UV 00, 01, 10, 11 to +X, +Y, -Y, -X.
+    // Fold the rotation into the two shared coefficients once per sprite.
+    auto axial=[&](unsigned j,Point p,unsigned k,uint32_t color) {
+        const float c=rotation[(k+512)&2047],sn=rotation[k];
+        batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),color);
+    };
     for (unsigned i=0;i<list.count;++i) {
         const bool smoke=i<list.transparent;
         auto &span=frame->spans[list.indices[i]];
@@ -1131,8 +1137,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const unsigned style=span.trail<trailLimit ? trails[span.trail].style : 0;
         const bool hands=span.trail==trailLimit+1;
         const auto binding=hands ? handBinding :
-                           style==barrelBurst ? barrelBinding : style==baseBurst ? chargeStarBinding :
-                           style==handStar ? chargeStarBinding : style==handGlow ? streakBindings[3] :
+                           (style==barrelBurst || style==handGlow) ? barrelBinding :
+                           style==baseBurst ? baseStarBinding : style==handStar ? radiusBinding :
                            manual ? (style>=stars ? starBinding : streakBindings[3]) :
                            smoke ? (style==ember ? starBinding : smokeBinding) : sparkBinding;
         const bool layout=!i || i==list.transparent || i==list.explosions;
@@ -1166,9 +1172,9 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
             for (unsigned j=0;j<count;++j) {
                 const auto &p=t.samples[span.first+j];
                 const auto k=unsigned(int(p.angularSpeed*(t.age/60.f)*(2048.f/360.f)+.5f))&2047;
-                batch.put(j,p.center.x,p.center.y,p.center.z,rotation[(k+512)&2047],rotation[k],
+                axial(j,p.center,k,
                           cloud ? 0x004f4f4f : blue ? 0x00151525 : 0x002f7f2f);
-                shapes[j]={cloud ? 120.f : 10.f,1+t.age/life,40*fade,1};
+                shapes[j]={cloud ? 120.f : 10.f,1+t.age/life,40*fade,0};
             }
         } else if (!replay && style>=handGlow) {
             const auto &t=trails[span.trail];
@@ -1177,8 +1183,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto &sample=t.samples[span.first+j];
                 const auto p=sample.center;
                 const float age=float(t.age-sample.born)/60;
-                batch.put(j,p.x,p.y,p.z,1,0,star ? 0x007f4f2f : 0x006f6f7f);
-                shapes[j]={star ? 20.f : 10.f,1+age,40*std::min(1.f,2*(1-age)),1};
+                axial(j,p,0,star ? 0x007f4f2f : 0x006f6f7f);
+                shapes[j]={star ? 20.f : 10.f,1+age,40*std::min(1.f,2*(1-age)),0};
             }
         } else if (!replay && manual) {
             const auto &t=trails[span.trail];
@@ -1189,11 +1195,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto p=sample.center;
                 const unsigned k=style==pickupStars ?
                     unsigned(sample.spin*(t.age/60.f)*(2048.f/360.f)+.5f)&2047 : 0;
-                // particleManualGfx 0x2a0ad0..0x2a0b6c places UV 00
-                // on the positive X axis and UV 01 below it at zero spin.
-                // Express those axial points in the shared corner basis.
-                const float c=rotation[(k+512)&2047],sn=rotation[k];
-                batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),sample.tint);
+                axial(j,p,k,sample.tint);
                 shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,2};
             }
         } else if (!replay && style==ventSmoke) {
@@ -1202,9 +1204,9 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto &p=t.samples[span.first+j];
                 const float seconds=(t.age-p.born)/60.f;
                 const unsigned k=unsigned(int(p.spin*seconds*(2048.f/360.f)+.5f))&2047;
-                batch.put(j,p.center.x,p.center.y,p.center.z,rotation[(k+512)&2047],rotation[k],0x006f6f6f);
+                axial(j,p.center,k,0x006f6f6f);
                 const float fade=seconds<.5f ? seconds*2 : (4-seconds)/3.5f;
-                shapes[j]={200,1+seconds*.5f,50*fade,1};
+                shapes[j]={200,1+seconds*.5f,40*fade,0};
             }
         } else if (!replay && smoke) {
             const auto &trail=trails[span.trail];
@@ -1212,20 +1214,17 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto &s=trail.samples[span.first+j];
                 const unsigned k=unsigned(int(s.previousAngle*(2048.f/360.f)+.5f))&2047u;
                 const auto p=s.center;
-                const float c=rotation[(k+512)&2047],sn=rotation[k];
-                // Free smoke uses four axial points around the center.
+                axial(j,p,k,smokeColors[trail.style]);
                 const bool star=trail.style==ember,cloud=trail.style==impact;
                 const float age=sampleAge(trail.age,span.first+j,trail.count,star,cloud);
                 if (cloud) {
-                    batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),smokeColors[impact]);
                     const float fade=age<30 ? age/30 : age>60 ? (90-age)/30 : 1;
-                    shapes[j]={150,1+age/60,40*fade,1};
+                    shapes[j]={150,1+age/60,40*fade,2};
                 } else {
-                    batch.put(j,p.x,p.y,p.z,c,sn,smokeColors[trail.style]);
                     const float opacity=star ? 1-age/42 :
                         std::min(1.f,std::min(age/30.f,(300-age)/180.f));
                     shapes[j]={star ? 4.f : 100.f,star ? 1+age/42 : 1+1.2f*(age/300.f),
-                               opacity*300,0};
+                               opacity*300,-1};
                 }
             }
         } else if (!replay) {
@@ -1253,6 +1252,10 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
             else if (style==pickupStars) stats.returnViews+=count;
             else stats.ringViews+=count;
         }
+        if (style==handGlow) stats.handViews+=count;
+        if (style==handStar) stats.radiusViews+=count;
+        if (style==gunCloud) stats.gunCloudViews+=count;
+        if (smoke && style<planet && style!=ventSmoke && style!=impact) stats.trailViews+=count;
         if (smoke && style==ventSmoke) stats.ventViews+=count;
         if (smoke && style!=barrelBurst) stats.smokeSubmitted+=count;
         if (smoke && trails[span.trail].style==impact) stats.impactViews+=count;

@@ -25,7 +25,8 @@ Output main(Input v, uniform float4 k[93] : C0)
     float2 offset=float2(-d.y,d.x)*(side*velocity.w);
     float2 pixel=p+v.tex.x*d+offset;
     float visible=step(max(abs(head.z),k[18].y),head.w)*step(max(abs(tail.z),k[18].y),tail.w);
-    pixel=sign(pixel)*floor(min(abs(pixel),k[18].z))*visible;
+    // Use the uploaded zero. Cg sign() reserves an unbound literal in c[93].
+    pixel=(step(k[34].xx,pixel)-step(pixel,k[34].xx))*floor(min(abs(pixel),k[18].z))*visible;
     float z=dot(float2(head.z,tail.z)*inv,float2(k[34].y-v.tex.x,v.tex.x));
     o.position=float4(pixel*k[20].xy+k[20].zw,floor(z*k[16].z+k[17].z)*k[17].w,k[34].y);
     o.color=float4(k[34].yyy,origin.w);

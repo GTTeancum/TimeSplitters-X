@@ -301,6 +301,10 @@ def check_install(stage):
                 for i, (key,) in enumerate(struct.iter_unpack("<48s", names))}
     if textures.get(b"textures/misc/ellipse2_col_128x64c.qpm") != (128, 64, 128, 64):
         raise ValueError("Missing gun spark texture")
+    for name, width, height in (("glow_004b", 128, 64), ("explo_02b", 128, 64),
+                                ("star", 64, 64), ("star2", 32, 32), ("glow_128", 128, 128)):
+        if textures.get(f"textures/misc/{name}.qpm".encode()) != (width, height, width, height):
+            raise ValueError(f"Missing or malformed particle texture {name}")
     if textures.get(b"textures/misc/blood.qpm") != (64, 64, 64, 64):
         raise ValueError("Missing or malformed damage overlay")
     for icon in ("icon", "artifact", "cashbag", "bones", "eyeofra", "lobster",
@@ -924,7 +928,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-280-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-282-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

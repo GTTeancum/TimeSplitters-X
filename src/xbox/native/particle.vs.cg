@@ -23,20 +23,20 @@ Output main(Input v, uniform float4 k[93] : C0)
     float3 ndc=p.xyz*(visible/max(p.w,units.x));
     float depth=max(-k[34].y,ndc.z-mode.z);
 
-    // Explosion, impact and manual sprites use signed clip Z for radius.
-    // Free trails use W and depth attenuation. Explosion height uses
-    // the integer half-width.
-    // shape.w 0 uses W, 1 uses Z, 2 uses Z with the original
-    // manual sprite's transposed texture coordinates.
-    float useZ=min(shape.w,mode.w);
-    float divisor=lerp(p.w,p.z,useZ);
+    // Trails (-1), streams and bursts (0) divide size by Z/W.
+    // Explosions and hand panels (1), impacts and arrivals (2) use
+    // signed clip Z. Only trails attenuate alpha with depth.
+    float divisor=lerp(ndc.z,p.z,step(mode.w,shape.w));
+    float axial=step(mode.w,abs(shape.w-mode.w));
     float extent=shape.x*mode.x/max(abs(divisor),units.x)*shape.y;
     visible*=step(size.z,extent)*(k[34].y-step(size.w,extent));
     float width=floor(extent*visible);
     float height=floor(width*size.y)*size.x;
     float attenuation=k[34].y-depth*units.z;
-    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,mode.w-useZ)));
-    float orientation=sign(divisor)*step(k[34].y,alpha);
+    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,step(shape.w,-mode.w))));
+    // c[93] belongs to room lighting. Use only uploaded constants for
+    // zero and half, including the sign test and the clipping margin.
+    float orientation=(step(k[34].x,divisor)-step(divisor,k[34].x))*step(k[34].y,alpha);
     float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
     float3 base=float3(ndc.xy,depth)*k[28].xyz+k[29].xyz;
     // Bound extreme clip-Z projections without cutting into the view.
@@ -45,11 +45,11 @@ Output main(Input v, uniform float4 k[93] : C0)
     // the texel at every covered pixel, even for a negative divisor.
     float2 delta=axis*float2(width*k[34].w,height)*orientation;
     float2 reach=abs(k[28].xy)+abs(base.xy-k[29].xy)+k[34].yy+k[34].yy;
-    float extentLimit=2*max(reach.x,reach.y);
+    float extentLimit=max(reach.x,reach.y)/k[34].z;
     float fraction=min(k[34].y,extentLimit/max(k[34].y,width*k[34].w));
     o.position=float4(base.xy+delta*fraction,base.z,k[34].y);
     o.color=float4(tint.rgb,alpha*units.y);
-    float2 uv=lerp(v.tex.xy,v.tex.yx,shape.w-useZ);
+    float2 uv=lerp(v.tex.xy,v.tex.yx,axial);
     o.tex=float4(k[34].zz+(uv-k[34].zz)*fraction,v.tex.zw);
     return o;
 }

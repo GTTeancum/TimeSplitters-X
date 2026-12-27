@@ -47,19 +47,27 @@ VP20   := $(NXDK_DIR)/tools/vp20compiler/vp20compiler.exe
 SHADERS := $(OUT)/gen/shaders
 MODEL_lit := -DMODEL_LIT
 MODEL_env := -DMODEL_REFLECTION
+# vp20compiler emits Cg literal initializers as comments. The Xbox
+# uploads only the explicit uniform rows, so reject implicit constants.
+define compile_vertex
+	@$(CGC) -profile vp20 $(1) -o $@.vp $< > /dev/null && \
+	if grep -q '^#const ' $@.vp; then \
+		echo "Unbound Cg constant in $<"; grep '^#const ' $@.vp; exit 1; \
+	else $(VP20) $@.vp > $@ && rm -f $@.vp; fi
+endef
 NATIVE_VERTEX := $(foreach v,actor room billboard glyph pulse particle streak gunspark,$(SHADERS)/$(v).inl)
 $(NATIVE_VERTEX): $(SHADERS)/%.inl: $(XBOX)/native/%.vs.cg
 	@mkdir -p $(dir $@)
-	@$(CGC) -profile vp20 -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
+	$(call compile_vertex,)
 
 $(SHADERS)/model_%.inl: $(XBOX)/native/model.vs.cg
 	@mkdir -p $(dir $@)
 	@echo "[ CG      ] $(notdir $@)"
-	@$(CGC) -profile vp20 $(MODEL_$*) -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
+	$(call compile_vertex,$(MODEL_$*))
 
 $(SHADERS)/tile.inl: $(XBOX)/native/room.vs.cg
 	@mkdir -p $(dir $@)
-	@$(CGC) -profile vp20 -DMAP_LIGHTS -o $@.vp $< > /dev/null && $(VP20) $@.vp > $@ && rm -f $@.vp
+	$(call compile_vertex,-DMAP_LIGHTS)
 
 VERTEX := $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX) $(SHADERS)/tile.inl
 $(VERTEX): $(XBOX)/native/Makefile | $(OUT)/tmp

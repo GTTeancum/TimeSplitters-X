@@ -250,14 +250,13 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     unsigned n = 0;
     ids[n++] = 471;
     const bool defenseEffects=setup.rules.mode==6;
-    if (defenseEffects) {
-        art[plan.effectCount++]=Effects::barrelAsset;
-        if (!plan.splitterAttacks) art[plan.effectCount++]=Effects::chargeStarAsset;
-    }
+    // Particle groups 18 and 20 both reference texture 3.
+    if (defenseEffects || plan.splitterAttacks) art[plan.effectCount++]=Effects::barrelAsset;
+    if (defenseEffects) art[plan.effectCount++]=Effects::baseStarAsset;
     if (plan.splitterAttacks) {
         art[plan.effectCount++]=Effects::handAsset;
         art[plan.effectCount++]=Effects::electricAsset;
-        art[plan.effectCount++]=Effects::chargeStarAsset;
+        art[plan.effectCount++]=Effects::radiusAsset;
         using S=SplitterMotion;
         for (auto id:{S::Run,S::LowRun,S::Bound,S::Walk,S::Rise,S::Scream,S::ShortScream,
                       S::Shoot,S::Stand,S::Lower,S::TurnLeft,S::TurnRight})
@@ -838,6 +837,10 @@ void Roster::report() const
     const int returnsLog=std::snprintf(line,sizeof line,
         "[TS:pickupFX] groups=%u quads=%u\n",fx.returnGroups,fx.returnViews);
     if (returnsLog>0 && unsigned(returnsLog)<sizeof line) xboxLogWrite(line,unsigned(returnsLog));
+    const int projectionLog=std::snprintf(line,sizeof line,
+        "[TS:particleProjection] trails=%u gunSmoke=%u vents=%u debris=%u hands=%u radius=%u\n",
+        fx.trailViews,fx.gunCloudViews,fx.ventViews,fx.debrisViews,fx.handViews,fx.radiusViews);
+    if (projectionLog>0 && unsigned(projectionLog)<sizeof line) xboxLogWrite(line,unsigned(projectionLog));
     const int arrivalLog=std::snprintf(line,sizeof line,
         "[TS:arrival] ringGroups=%u ringQuads=%u sphereGroups=%u sphereQuads=%u\n",
         fx.ringGroups,fx.ringViews,fx.sphereGroups,fx.sphereViews);

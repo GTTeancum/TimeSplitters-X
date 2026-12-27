@@ -1006,8 +1006,29 @@ def smoke_vents(image, target):
     (target / "vents.xfx").write_bytes(b"XFX1"+b"".join(rows))
 
 
+def check_particle_assets(image):
+    # particleStreamGfx 0x2a0338 adds the texture index to 0x369810.
+    # The preceding record is a label, not the first texture.
+    groups = (
+        ((0, 1, 2, 4, 5, 6, 7, 8, 15), "smoke01b", 128, 64),
+        ((9, 10, 11), "glow_004b", 128, 64),
+        ((3, 12, 16), "star", 64, 64),
+        ((18, 20), "explo_02b", 128, 64),
+        ((19,), "star2", 32, 32),
+        ((21,), "glow_128", 128, 128),
+    )
+    for styles, name, width, height in groups:
+        for style in styles:
+            index, = image.read("I", 0x3698c0 + 104 * style)
+            pointer, w, h = image.read("3I", 0x369810 + 16 * index)
+            path = image.read("48s", pointer)[0].split(b"\0", 1)[0]
+            if (path, w, h) != (f"host0:textures/misc/{name}.qpm".encode(), width, height):
+                raise ValueError(f"Unexpected particle texture for group {style}")
+
+
 def build(source, target):
     image = Image(source / "SLUS_200.90")
+    check_particle_assets(image)
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
     smoke_vents(image, target)

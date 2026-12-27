@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279 and 280 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281 and 282 exercised the menu path with process-local input.
 
-## Current player path audit through build 280
+## Current player path audit through build 282
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 280
+### Verification coverage through build 282
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,51 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Builds 281 and 282 particle projection and shader constants
+
+The original particleTrailGfx (0x29f904..0x29f920), particleBurstGfx
+(0x2a00d8..0x2a00fc) and particleStreamGfx (0x2a0548..0x2a0568)
+divide radius by normalized Z. Keep the signs and axial UV corners
+of particleRender. Arrivals and impact clouds use signed clip Z.
+The vent stream uses the original maximum opacity of 40.
+
+Build 203 looked up the first texture record 16 bytes too early.
+The stream texture table starts at 0x369810 (0x2a0338). Group 20
+uses explo_02b and group 21 uses glow_128. They are already in the
+installed pack. The converter checks the original indices and names
+and installation checks texture dimensions. Offline verification
+rejected each shifted index and accepted the original records.
+
+Build 281 submitted trails at both resolutions but the captures did
+not establish visible particles. Its compiled shader required zero
+and two in c[93]. That register holds room lighting and the compiler
+emits the initializer as a comment. A wrong sign comparison or clipping
+scale can collapse the sprite. Build 282 uses the explicitly uploaded
+zero and half in c[34] across particles, gun sparks, streaks and pulses.
+The build rejects implicit Cg constants. All 12 shaders passed in both
+build variants. The same check detected the older particle program.
+
+Build 282 used process-local input through the Arcade menus to select
+rocket launchers for four players with six bots on level 26. Each run
+displayed 1,757 gameplay frames across two segments with 1,755 intervals.
+The 480p capture shows the blue spawn ring and star sprites on seat two
+at ticks 19 and 43. The 720p crops do not resolve the stars. Both full
+gameplay frames show explosions in every view. No claim of exact trail
+appearance or fade timing. Neither run exercised vent smoke, destroyed
+gun smoke, debris or the two charge streams.
+
+| Output | FPS | Average ms | Worst ms | Intervals over 33.333 ms |
+|---|---:|---:|---:|---:|
+| 480p | 59.940 | 16.683 | 16.715 | 0 |
+| 720p | 58.966 | 16.959 | 33.368 | 29 |
+
+The 720p run failed the floor. Frame 1554 submitted 36 smoke and 53
+explosion quads. Preparation took 1.162 ms, drawing 4.880 ms and
+submission to ready 28.000 ms. The preceding ready interval was
+19.345 ms. These overlapping readings do not isolate GPU work per effect.
+Earlier performance with collapsed sprites cannot establish fidelity or
+performance of the corrected renderer.
 
 ### Build 280 four-player spawn and shutter checks
 
@@ -5240,16 +5285,16 @@ random consumption and delayed audio during pause remain unverified.
 ## Build 203 - TimeSplitter hand particles
 
 The two long scream variants use different streams. The original calls
-at 0x2ad5d0 and 0x2ad838 request 20 star2 or 40 glow_004b particles
+at 0x2ad5d0 and 0x2ad838 request 20 group 21 or 40 group 20 particles
 per second per hand. Read the style records at 0x36a148 and 0x36a0e0
 for size, expansion, tint, velocity, gravity and fade. Emit on simulation
 ticks at the posed hands plus 0.25 vertical units. Share the existing
 bounded trail pool and additive sprite packets across all cameras.
 The splitterMotion log counts particles emitted and per-view submissions.
 
-The ordinary Xbox build compiled. Offline checks matched both original
-records and texture names in the XBE and installer archive. The schedule
-produces 40/20/10 glow or 20/10/5 star samples per hand for one, two
+The ordinary Xbox build compiled. The original texture check was off
+by one record, corrected in build 281. The schedule produces 40/20/10
+hand or 20/10/5 radius samples per hand for one, two
 or three to four views over 60 ticks. No launch. Verify the hand offsets,
 first and last emission ticks, brightness, random sequence and pool
 pressure during simultaneous attacks in play.

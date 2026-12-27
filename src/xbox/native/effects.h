@@ -91,7 +91,7 @@ private:
     void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
-    MaterialKey streakBindings[4], gunBinding, handBinding, electricBinding, chargeStarBinding;
+    MaterialKey streakBindings[4], gunBinding, handBinding, electricBinding, baseStarBinding, radiusBinding;
     unsigned handCount=0;
     // updateFuse emits twice per three ticks. Twelve groups span its
     // 18-tick lifetime, with one spare for a gun spark during a change.
@@ -142,7 +142,7 @@ public:
         unsigned embers, impacts, impactSprites, impactViews;
         unsigned planetGroups,planetSprites,planetViews;
         unsigned debrisGroups,debrisSprites,debrisViews,debrisBounces;
-        unsigned chargeEmitted,chargeViews;
+        unsigned chargeEmitted,chargeViews,handViews,radiusViews,trailViews,gunCloudViews;
         unsigned returnGroups,returnViews;
         unsigned ringGroups,sphereGroups,ringViews,sphereViews;
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
@@ -155,7 +155,8 @@ public:
     void startVents(const Level &map);
     void tickVents(Session &session);
     void beginHands() { handCount=chargeCount=0; }
-    static constexpr const char *chargeStarAsset="textures/misc/star2.qpm";
+    static constexpr const char *baseStarAsset="textures/misc/star2.qpm";
+    static constexpr const char *radiusAsset="textures/misc/glow_128.qpm";
     bool emitHands(unsigned tick,bool radius) const {
         const unsigned rate=(radius ? 20u : 40u)/period;
         return tick<=60 && tick && tick*rate/60!=(tick-1)*rate/60;
