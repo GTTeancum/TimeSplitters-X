@@ -148,7 +148,7 @@ public:
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
-    unsigned spherePixels=0,impactBounds=0,sphereClips=0;
+    unsigned spherePixels=0,impactBounds=0,sphereClips=0,ringPixels=0,starPixels=0;
     static constexpr const char *handAsset="textures/misc/tsblast.qpm";
     static constexpr const char *electricAsset="textures/misc/tselec.qpm";
     bool open(const World &world,unsigned players,unsigned splitters,bool defense);

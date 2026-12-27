@@ -588,7 +588,7 @@ static_assert([] {
 
 void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms,const Collision &collision)
 {
-    spherePixels=impactBounds=sphereClips=0;
+    spherePixels=impactBounds=sphereClips=ringPixels=starPixels=0;
     // Ordinary play uses the GPU projection only. Per-sprite CPU coverage
     // estimates are reserved for explicitly requested diagnostic runs.
     const bool diagnostics=Display::particleDiagnostics();
@@ -634,11 +634,13 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                 mask|=1u<<v;
                 if (!diagnostics || trail>=trailLimit) continue;
                 const auto &t=trails[trail];
-                const bool target=advance && t.style>=planet && t.style<=stars &&
-                    t.age>=18 && Display::needsSpawnSample();
-                if (!target && t.style!=sphere && t.style!=impact) continue;
-                // Project only these two effects for diagnostics. Count
-                // overlapping projected areas before texture/depth tests.
+                const bool arrival=t.style>=planet && t.style<=stars;
+                if (!arrival && t.style!=impact) continue;
+                // Group 11 precedes the stars in every paired spawn. Its
+                // center cannot establish visibility of the group 12 art.
+                const bool target=advance && t.style!=ring && t.age>=18 &&
+                    arrival && Display::needsSpawnSample();
+                // Estimate overlapping areas before texture/depth tests.
                 // Impact rotates inside the enclosing square.
                 const auto &view=cameras[v].view;
                 const auto &r=clip[v].rows;
@@ -650,32 +652,32 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                     Float4 h;
                     _mm_storeu_ps(&h.x,q);
                     if (h.w<=0 || std::fabs(h.x)>h.w || std::fabs(h.y)>h.w || std::fabs(h.z)>h.w) continue;
-                    if (target && Display::needsSpawnSample()) {
-                        const auto &d=arrivals[t.style-planet];
-                        const float size=d.size*frame->lists[v].zoom*(1+d.growth*(t.age/60.f));
-                        // An in-frustum particle can be in another room behind
-                        // a wall. Require a nearby, unobstructed center before
-                        // consuming either of the two diagnostic captures.
-                        if (h.w<=3.f && size>=8*std::fabs(h.z) && size<2147483648.f*std::fabs(h.z) &&
-                            !collision.blocked(views[v].eye,p,120)) {
-                            const float x=(view.bias.x+view.scale.x*h.x/h.w)*outputMode.x+outputMode.shift();
-                            const float y=(view.bias.y+view.scale.y*h.y/h.w)*outputMode.y;
-                            Display::targetSpawn(v,t.style,t.age,int(x),int(y),bounds);
-                        }
-                    }
-                    if (t.style!=sphere && t.style!=impact) continue;
-                    const bool ball=t.style==sphere;
-                    const float age=ball ? float(t.age) : sampleAge(t.age,j,t.count,false,true);
-                    const float radius=(ball ? 40.f : 150.f)*frame->lists[v].zoom /
-                        std::max(1.e-20f,std::fabs(h.z))*(1+(ball ? 1.2f : 1.f)*age/60);
+                    const float age=arrival ? float(t.age) : sampleAge(t.age,j,t.count,false,true);
+                    const float size=arrival ? arrivals[t.style-planet].size : 150.f;
+                    const float growth=arrival ? arrivals[t.style-planet].growth : 1.f;
+                    const float radius=size*frame->lists[v].zoom /
+                        std::max(1.e-20f,std::fabs(h.z))*(1+growth*age/60);
                     if (!(radius>=1 && radius<2147483648.f)) continue;
                     const float x=(view.bias.x+view.scale.x*h.x/h.w)*outputMode.x+outputMode.shift();
                     const float y=(view.bias.y+view.scale.y*h.y/h.w)*outputMode.y;
                     const float w=int(radius)*outputMode.y, height=int(radius)*(outputMode.height/448.f);
+                    if (target && Display::needsSpawnSample()) {
+                        // An in-frustum particle can be in another room behind
+                        // a wall. Require a nearby, unobstructed center before
+                        // consuming either of the two diagnostic captures.
+                        // Keep the luminous core in the crop. A partial
+                        // outer arm or halo can extend beyond the viewport.
+                        const float margin=std::min(12.f,w*.5f);
+                        if (w>=8 && w<=144 && x-margin>=bounds.left &&
+                            x+margin<bounds.right && y-margin>=bounds.top && y+margin<bounds.bottom &&
+                            !collision.blocked(views[v].eye,p,120))
+                            Display::targetSpawn(v,t.style,t.age,int(x),int(y),bounds);
+                    }
+                    if (t.style==planet) continue;
                     const float dx=std::min(x+w,float(bounds.right))-std::max(x-w,float(bounds.left));
                     const float dy=std::min(y+height,float(bounds.bottom))-std::max(y-height,float(bounds.top));
                     if (dx<=0 || dy<=0) continue;
-                    if (ball) {
+                    if (arrival) {
                         // Integrate the unrotated diamond in four quadrants.
                         // The missing triangle starts at |u|+|v|=1.
                         auto area=[](float u,float v) {
@@ -686,9 +688,10 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                         };
                         const float l=(x-bounds.left)/w,rgt=(bounds.right-x)/w;
                         const float top=(y-bounds.top)/height,bot=(bounds.bottom-y)/height;
-                        spherePixels+=unsigned((area(l,top)+area(l,bot)+area(rgt,top)+area(rgt,bot))*w*height);
+                        auto &pixels=t.style==ring ? ringPixels : t.style==stars ? starPixels : spherePixels;
+                        pixels+=unsigned((area(l,top)+area(l,bot)+area(rgt,top)+area(rgt,bot))*w*height);
                     } else impactBounds+=unsigned(dx*dy);
-                    if (ball && (dx+5<2*w || dy+5<2*height)) ++sphereClips;
+                    if (t.style==sphere && (dx+5<2*w || dy+5<2*height)) ++sphereClips;
                 }
             }
             else if (trail==trailLimit) stats.sparkCulled+=count;

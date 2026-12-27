@@ -36,7 +36,6 @@ Output main(Input v, uniform float4 k[93] : C0)
     float axial=step(mode.w,abs(shape.w-mode.w));
     float attenuation=k[34].y-depth*units.z;
     float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,step(shape.w,-mode.w))));
-    float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
     float2 uv=lerp(v.tex.xy,v.tex.yx,axial);
 #endif
     float extent=shape.x*mode.x/max(abs(divisor),units.x)*shape.y;
@@ -47,8 +46,9 @@ Output main(Input v, uniform float4 k[93] : C0)
     // zero and half, including the sign test and the clipping margin.
     float orientation=(step(k[34].x,divisor)-step(divisor,k[34].x))*step(k[34].y,alpha);
     float3 base=float3(ndc.xy,depth)*k[28].xyz+k[29].xyz;
-    float2 delta=axis*float2(width*k[34].w,height)*orientation;
+    float2 scale=float2(width*k[34].w,height)*orientation;
 #ifdef EXPLOSION
+    float2 delta=axis*scale;
     // Clip rectangular explosions before rasterization.
     // A camera can round its half-height down by half a game row.
     // Pad by four output-scaled pixels for the missing row and rounding.
@@ -58,18 +58,26 @@ Output main(Input v, uniform float4 k[93] : C0)
     float2 center=base.xy-k[29].xy;
     float2 cut=clamp(center+delta,-bounds,bounds)-center;
     float2 fraction=min(k[34].yy,abs(cut)/max(abs(delta),k[34].yy));
-#else
-    // Bound extreme clip-Z projections without cutting into the view.
-    // In radius units each rotated quad contains a disc of radius
-    // at least 1/sqrt(2). Shrink geometry and UVs together, preserving
-    // the texel at every covered pixel, even for a negative divisor.
-    float2 reach=abs(k[28].xy)+abs(base.xy-k[29].xy)+k[34].yy+k[34].yy;
-    float extentLimit=max(reach.x,reach.y)/k[34].z;
-    float fraction=min(k[34].y,extentLimit/max(k[34].y,width*k[34].w));
-
-#endif
     o.position=float4(base.xy+delta*fraction,base.z,k[34].y);
+    float2 uvFraction=fraction;
+#else
+    // Invert the sprite basis on the padded viewport. Its projection
+    // onto each local axis bounds every sample the viewport can see.
+    // Clip each edge independently in local space, before rotation.
+    float2 inv=orientation*float2(k[34].y,-k[34].y)/max(abs(scale),k[34].yy);
+    float2 offset=(k[29].xy-base.xy)*inv;
+    float2 pad=k[34].ww+k[34].ww;
+    float2 span=(abs(k[28].xy)+pad+pad)*abs(inv);
+    float2 cs=float2(world.w,tint.w);
+    float2 local=offset*cs.x+float2(offset.y,-offset.x)*cs.y;
+    float2 reach=span*abs(cs.x)+span.yx*abs(cs.y);
+    float2 fraction=min(k[34].yy,(reach+local*v.corner.xy)/dot(cs,cs));
+    float2 corner=v.corner.xy*fraction;
+    float2 axis=corner*cs.x+float2(-corner.y,corner.x)*cs.y;
+    o.position=float4(base.xy+axis*scale,base.z,k[34].y);
+    float2 uvFraction=lerp(fraction,fraction.yx,axial);
+#endif
     o.color=float4(tint.rgb,alpha*units.y);
-    o.tex=float4(k[34].zz+(uv-k[34].zz)*fraction,v.tex.zw);
+    o.tex=float4(k[34].zz+(uv-k[34].zz)*uvFraction,v.tex.zw);
     return o;
 }

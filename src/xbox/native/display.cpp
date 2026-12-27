@@ -37,7 +37,7 @@ int flashX,flashY;
 bool flashEnabled,routePending,spawnCapture;
 struct SpawnTarget {
     unsigned seat,style,age;
-    int left,top;
+    int left,top,x,y;
 };
 SpawnTarget spawnTarget;
 
@@ -68,8 +68,13 @@ void retireFlash(bool drained=false)
         s.buffer=nullptr;
     }
 }
-constexpr unsigned pushBytes = 512*1024;
+// The display can own two queued targets plus the one being built.
+// Build 284 averaged 61,370 expanded words per four-seat frame and
+// stalled 13.55 ms when the 512 KiB ring caught the GPU. Budget a
+// full 256 KiB of linear methods per target plus wrap/headroom.
+constexpr unsigned pushBytes = 1024*1024;
 constexpr unsigned planBytes = 256*1024;
+static_assert(pushBytes>=3*planBytes && !(pushBytes&(pushBytes-1)));
 constexpr unsigned tailWords = 512; // jump and pbkit's flip/target commands
 constexpr uint64_t cpuHz = 733333333; // stock Xbox
 uint64_t cycles() { return __builtin_ia32_rdtsc(); }
@@ -172,7 +177,8 @@ void Display::collect()
             ++gameplay.distinct;
             const auto &cost=gameTags[frame&7];
             if (cost.closeFans>mostCloseFans.closeFans) mostCloseFans=cost;
-            if (cost.spherePixels+cost.impactBounds>mostParticles.spherePixels+mostParticles.impactBounds)
+            if (cost.spherePixels+cost.impactBounds+cost.ringPixels+cost.starPixels>
+                mostParticles.spherePixels+mostParticles.impactBounds+mostParticles.ringPixels+mostParticles.starPixels)
                 mostParticles=cost;
             if (!previousPlaying) ++gameplayRuns;
         }
@@ -222,7 +228,7 @@ void Display::targetSpawn(unsigned seat,unsigned style,unsigned age,int x,int y,
         bounds.right>int(outputMode.width) || bounds.bottom>int(outputMode.height) ||
         bounds.right-bounds.left<192 || bounds.bottom-bounds.top<144) return;
     spawnTarget={seat,style,age,std::clamp(x-96,bounds.left,bounds.right-192),
-                 std::clamp(y-72,bounds.top,bounds.bottom-144)};
+                 std::clamp(y-72,bounds.top,bounds.bottom-144),x,y};
 }
 
 bool Display::needsGunSample(unsigned hand,bool pulse)
@@ -376,9 +382,9 @@ void Display::saveFlashCapture()
     char line[224];
     if (spawnCapture) {
         const int n=std::snprintf(line,sizeof line,
-            "[TS:spawnCapture] samples=%u saved=%u seat=%u group=%u age=%u origin=%d,%d "
+            "[TS:spawnCapture] samples=%u saved=%u seat=%u group=%u age=%u center=%d,%d origin=%d,%d "
             "frames=%u,%u ticks=%u,%u copyUs=%u,%u\n",
-            flashCount,unsigned(written),spawnTarget.seat+1,spawnTarget.style,spawnTarget.age,
+            flashCount,unsigned(written),spawnTarget.seat+1,spawnTarget.style,spawnTarget.age,spawnTarget.x,spawnTarget.y,
             spawnTarget.left,spawnTarget.top,flashCount ? flash[0].frame : 0,flashCount==2 ? flash[1].frame : 0,
             flashCount ? flash[0].tick : 0,flashCount==2 ? flash[1].tick : 0,flashCopyUs[0],flashCopyUs[1]);
         if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
@@ -486,8 +492,10 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
     }
     auto reportParticles=[&](const FrameCost &c) {
         const int n=std::snprintf(line,sizeof line,
-            "[TS:particleArea] frame=%u spherePixels=%u impactBounds=%u sphereClips=%u\n",
-            c.id,c.spherePixels,c.impactBounds,c.sphereClips);
+            "[TS:particleArea] frame=%u spherePixels=%u impactBounds=%u sphereClips=%u ringPixels=%u starPixels=%u "
+            "linearWords=%u readerWaits=%u ringKiB=%u\n",
+            c.id,c.spherePixels,c.impactBounds,c.sphereClips,c.ringPixels,c.starPixels,
+            c.linearWords,c.readerWaits,pushBytes/1024);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     };
     if (mostParticles.id) reportParticles(mostParticles);
@@ -534,8 +542,12 @@ void Display::recordSimulation(unsigned ticks,uint64_t elapsedCycles,bool playin
         // Snapshot cumulative submission counters before view preparation.
         auto &cost=gameTags[frame&7];
         cost.id=playing && ticks ? frame : 0;
-        if (cost.id) cost={frame,ticks,elapsedCycles,submits.prepareCycles,submits.drawCycles,
-                          submits.ownershipCycles,submits.rewindCycles,submits.presentCycles};
+        if (cost.id) {
+            cost={frame,ticks,elapsedCycles,submits.prepareCycles,submits.drawCycles,
+                  submits.ownershipCycles,submits.rewindCycles,submits.presentCycles};
+            cost.linearWords=submits.words;
+            cost.readerWaits=submits.readerWaits;
+        }
     }
     if (!ticks || ticks>5) return;
     auto &bucket=simulation[ticks-1];
@@ -874,7 +886,7 @@ bool Display::acquire(unsigned words)
     start=next;
     const unsigned available=unsigned(limit-start);
     const unsigned requested = words>Commands::blockWords ? words : Commands::blockWords;
-    commands = {start,start+(available<requested ? available : requested),this,generation,corners};
+    commands = {start,start+(available<requested ? available : requested),this,generation,corners,roomLighting};
     return commands.fits(words);
 }
 
@@ -945,7 +957,7 @@ bool Display::clearTarget(uint32_t color,bool variableLight)
     if (!acquire(1024)) return false;
     if (!installed || roomLighting!=variableLight) {
         if (!Geometry::install(commands,variableLight)) return false;
-        roomLighting=variableLight;
+        commands.roomLighting=roomLighting=variableLight;
         installed = true;
     }
     if (!MaterialState::beginFrame(commands)) return false;
@@ -1001,6 +1013,8 @@ bool Display::finish(uint32_t gameFrame, uint32_t tick)
     ++queued;
     auto &cost=gameTags[gameFrame&7];
     if (inMatch && cost.id==gameFrame) {
+        cost.linearWords=submits.words-cost.linearWords;
+        cost.readerWaits=submits.readerWaits-cost.readerWaits;
         cost.prepare=submits.prepareCycles-cost.prepare;
         cost.draw=submits.drawCycles-cost.draw;
         cost.target=submits.ownershipCycles-cost.target;

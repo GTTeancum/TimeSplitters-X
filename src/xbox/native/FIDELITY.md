@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282 and 283 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284 and 285 exercised the menu path with process-local input.
 
-## Current player path audit through build 283
+## Current player path audit through build 285
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 283
+### Verification coverage through build 285
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,43 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Builds 284 and 285 rotated particles and command capacity
+
+The native particle shader projects the padded viewport onto each rotated
+sprite axis. Clipping position and UV at the same local coordinate keeps
+the visible texels in place. Checked both signed projections across 2,048
+angles offline. The 116 instructions overlap the room slot. Restore the
+active room program after effects. The fixed and variable light packets
+use 539 and 597 words respectively, including the fixed-light slot skip.
+
+The original specialfxCreate assigns paired groups 11 and 12 at 0x2aa2b0
+and 0x2aa750. specialfxRingSpawnTick rotates them in opposite directions.
+The group records at 0x3698c0 + 104 times the group select glow_004b and
+star respectively. The old capture always selected the glow first.
+Build 284 required every star tip inside the viewport and found no sample.
+Build 285 requires the core inside the view. Both sets of Xbox crops at
+ticks 19 and 43 show a four-point star at the logged center followed by
+a change in position or coverage. This verifies visible stars at both
+resolutions. Full fade timing and original appearance remain open.
+
+Four-seat Tomb with six bots and rockets, process-local inputs, 1,755
+displayed gameplay intervals per run across two segments.
+
+| Build | Output | FPS | Average ms | Worst ms | Over 33.333 ms | Ring waits |
+|---|---|---:|---:|---:|---:|---:|
+| 284 | 720p | 57.202 | 17.482 | 33.376 | 84 | 514 |
+| 285 | 720p | 59.298 | 16.864 | 33.377 | 19 | 0 |
+| 285 | 480p | 59.940 | 16.683 | 16.720 | 0 | 0 |
+
+The 512 KiB command ring stalled 13.550 ms on frame 2074 of build 284.
+Build 285 reserves 1 MiB for expanded methods across three targets with
+37,596 KiB free at 720p match entry. Workloads varied across runs.
+The 720p floor still failed. Worst frame 1952 used 61,931 linear words,
+47 smoke and 82 explosion quads, with a 20.451 ms ready interval.
+Only 430 estimated ring and star pixels fell inside the views that frame.
+Those estimates include overlapping areas before texture and depth tests.
+The ordinary build 285 was installed and read back without launching it.
 
 ### Build 283 viewport clipping for explosions
 
@@ -120,9 +157,10 @@ camera in ordinary play. Only explicit diagnostics now request it. The
 native shader and shared sprite commands are unchanged.
 
 For an arrival check, place capture.spawn alongside the ordinary XBE.
-It takes precedence over capture.flash for that match. The first nearby
-arrival particle with a projected center inside its viewport, an
-unobstructed collision ray and age of at least 18 ticks selects a
+It takes precedence over capture.flash for that match. The first eligible star,
+planet or sphere with a projected core inside its viewport, horizontal
+radius of 8 to 144 pixels, an unobstructed collision ray and age of at
+least 18 ticks selects a
 192 by 144 crop. The next capture uses the same rectangle at least 24
 simulation ticks later. Both reuse the muzzle buffers and are saved
 after gameplay as two consecutive RGB565 images in spawn.565. Check

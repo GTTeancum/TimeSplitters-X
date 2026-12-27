@@ -82,6 +82,7 @@ struct Commands {
     class Display *owner = nullptr;
     uint32_t generation = 0;
     const void *corners = nullptr;
+    bool roomLighting = false;
     bool fits(unsigned words) const { return end - cursor >= words; }
     bool canReplay(const ConstantPacket &p,unsigned words) const {
         return owner && p.shared && p.call && p.generation==generation && p.words==words;

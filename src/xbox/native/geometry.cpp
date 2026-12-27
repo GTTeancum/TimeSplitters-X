@@ -98,10 +98,9 @@ constexpr unsigned overlayBytes=sizeof streak>effectBytes ? sizeof streak : effe
 constexpr unsigned restoreSlots=overlayBytes<=roomStart*16 ? roomStart :
     overlayBytes<=billboardStart*16 ? billboardStart :
     overlayBytes<=glyphStart*16 ? glyphStart : words/4;
-// Temporary effects only overwrite the model prefix. A restore must
-// leave the selected room variant intact for the rest of the match.
+// Restore every overwritten shader including the selected room variant.
 static_assert(sizeof explosion<=roomStart*16);
-static_assert(overlayBytes<=roomStart*16 && sizeof gunspark<=roomStart*16);
+static_assert(overlayBytes<=136*16 && sizeof gunspark<=roomStart*16);
 template<unsigned slots> void uploadWorld(Commands &out,bool variableLight=false)
 {
     set(out, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
@@ -300,10 +299,14 @@ void Geometry::releaseCorners(void *data)
 
 bool Geometry::restoreWorld(Commands &out,ConstantPacket &packet)
 {
-    constexpr unsigned size=2+5*restoreSlots;
+    // The fixed-light program skips the unused tail of the tile slot
+    // with one PROGRAM_LOAD. The jump over a shared packet must be exact.
+    const bool tileLights=out.roomLighting;
+    const unsigned size=2+5*restoreSlots-
+        (restoreSlots>roomStart && !tileLights ? 5*((sizeof tile-sizeof room)/16)-2 : 0);
     if (!out.reserve(size+3)) return false;
     packet.shared=true;
-    return sharedCommands(out,&packet,size,[&] { uploadWorld<restoreSlots>(out); });
+    return sharedCommands(out,&packet,size,[&] { uploadWorld<restoreSlots>(out,tileLights); });
 }
 
 bool Geometry::Streak::submit(Commands &out,bool line,unsigned &wordsWritten,bool owner)
