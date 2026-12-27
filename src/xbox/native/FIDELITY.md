@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275 and 276 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276 and 277 exercised the menu path with process-local input.
 
-## Current player path audit through build 276
+## Current player path audit through build 277
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 276
+### Verification coverage through build 277
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,36 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 277 Challenge rewards and menu verification
+
+weaponsetAvail at 0x232dd4 and the five chrAvail branches starting at
+0x224c78 call unlockedEx. Challenge rewards use the combined nonzero
+score at 0x57c. The Brick preset, custom weapon list, reward notice and
+bonus bots now follow that rule. Win counts remain separate. Compile
+checks cover all 27 slots and zero, negative and positive scores.
+
+Two stock Xbox runs used isolated synthetic profiles and process-local
+controller samples. Both profiles contained a solo clear of level 27
+and six wins. With zero scores for 2-A and 4-C at 720p, the log showed
+bonusBots=1e, brick=0 and challengesOpen=4820c9. With positive scores
+at 480p it showed 1f, 1 and 4820d9. These deliberately constructed
+records exercise eligibility on load. They do not establish that those
+zero scores can be earned or verify a full campaign or reward save.
+
+Inspected the fixed Harry Tipper preview and 1-A Mansion gameplay at
+both sizes. At 480p the 1-A and 2-A briefings, 100 Kills best score,
+Ready, cancellation, timer, heads counter and pause were visible. Both
+runs required a fresh launch press and exited from pause through the
+simulated reset chord. Physical input and challenge completion remain open.
+
+Each run produced 599 distinct frames and 598 intervals. At 480p the
+average was 16.683 ms (59.940 FPS), worst 16.699 ms with no misses.
+At 720p the average was 17.046 ms (58.665 FPS), worst 33.368 ms.
+Thirteen intervals exceeded 33.333 ms. The eight recorded miss details
+span frames 736 to 761 with five smoke quads each. Submission to ready
+reached 37.802 ms on frame 747. The counters do not isolate the GPU
+cost of individual passes. The 720p floor remains unmet.
 
 ### Build 276 Story and Challenge character screens
 

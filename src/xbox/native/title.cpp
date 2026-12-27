@@ -99,11 +99,14 @@ struct Arcade {
     uint8_t bonus[5]{};
     char weaponNames[32][24]{};
     uint8_t weaponSets[9][5]{}, brickChallenge=0;
+    // weaponsetAvail (0x232dd4) and chrAvail (0x224c78..0x224cd8)
+    // both use unlockedEx, which tests the combined score at 0x57c.
+    bool brickAvailable() const { return story.challengeQualified(brickChallenge); }
     WeaponSettings weaponSettings() const {
         auto settings=story.weapons();
         // checkUnavailableThings falls back to the third preset and
         // compacts the custom list if the Brick reward is unavailable.
-        if (!story.challengePassed(brickChallenge)) {
+        if (!brickAvailable()) {
             if (settings.selected==9) settings.selected=3;
             unsigned n=0;
             for (auto id:settings.custom) if (id && id!=32) settings.custom[n++]=id;
@@ -120,7 +123,7 @@ struct Arcade {
         return story.playable({0,set.kind,set.key,0,0,{}});
     }
     bool botAvailable(const Playable &c) const {
-        if (c.id>=20 && c.id<=24) return story.challengePassed(bonus[c.id-20]);
+        if (c.id>=20 && c.id<=24) return story.challengeQualified(bonus[c.id-20]);
         if (story.playable(c)) return true;
         for (unsigned i=0;i<8;++i) if (setAvailable(i))
             for (auto id:presets[i].ids) if (id==c.id) return true;
@@ -284,7 +287,7 @@ struct Arcade {
                 story.playable({0,c.kind,c.key,c.difficulty,c.ticks,{}});
         }
         r.open[0]=story.challengeUnlocked(0);
-        r.open[1]=story.challengePassed(brickChallenge);
+        r.open[1]=brickAvailable();
         for (unsigned i=0;i<count;++i) r.open[MapStart+i]=available(i);
         for (unsigned i=0;i<8;++i) r.open[SetStart+i]=setAvailable(i);
         for (unsigned i=0;i<64;++i) {
@@ -299,9 +302,14 @@ struct Arcade {
         for (unsigned i=0;i<count;++i) levels+=now.open[MapStart+i];
         if (before) for (unsigned i=0;i<RewardCount;++i)
             if (!before->open[i] && now.open[i]) { pending.open[i]=true; ++added; }
-        char line[96];
-        int n=std::snprintf(line,sizeof line,"[TS:availability] arcade=%u challenge=%u brick=%u new=%u\n",
-                            levels,unsigned(now.open[0]),unsigned(now.open[1]),added);
+        unsigned bonusMask=0, challengeMask=0;
+        for (unsigned i=0;i<5;++i) if (story.challengeQualified(bonus[i])) bonusMask|=1u<<i;
+        if (now.open[0]) for (unsigned i=0;i<27;++i)
+            if (story.challengeUnlocked(i)) challengeMask|=1u<<i;
+        char line[144];
+        int n=std::snprintf(line,sizeof line,
+            "[TS:availability] arcade=%u challenge=%u brick=%u new=%u bonusBots=%x challengesOpen=%x\n",
+            levels,unsigned(now.open[0]),unsigned(now.open[1]),added,bonusMask,challengeMask);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
     // The arena determines which rows exist on the Arcade page.
@@ -539,7 +547,7 @@ struct RuleEditor {
         } else if (row>=count && row<last && (key&(Left|Right))) {
             error=nullptr;
             if (row==count) {
-                const unsigned n=game.story.challengePassed(game.brickChallenge) ? 10 : 9;
+                const unsigned n=game.brickAvailable() ? 10 : 9;
                 weapon=(weapon+((key&Left) ? n-1 : 1))%n;
             } else {
                 do { bots=(bots+((key&Left) ? 10 : 1))%11; }
@@ -664,7 +672,7 @@ struct WeaponEditor {
         draft=game.weaponSettings();
     }
     bool tick(Arcade &game,unsigned keys,Menu &menu,const char *&error,FrontSound &sound) {
-        const bool bricks=game.story.challengePassed(game.brickChallenge);
+        const bool bricks=game.brickAvailable();
         const unsigned choices=bricks ? 32 : 31;
         if (keys&(Y|B|BackButton)) {
             sound.play(editing ? 140 : 142);
@@ -3958,9 +3966,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-276-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-277-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-276-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-277-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

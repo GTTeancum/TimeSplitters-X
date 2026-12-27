@@ -55,8 +55,8 @@ struct Campaign {
     bool unlocked(unsigned players,unsigned mission,unsigned setting) const;
     bool playable(const Playable &entry) const;
     bool challengeUnlocked(unsigned index) const;
-    bool challengeQualified(unsigned index) const { return index<27 && combined.scores[index]!=0; }
-    bool challengePassed(unsigned index) const { return index<27 && (combined.passed&(1u<<index)); }
+    constexpr bool challengeQualified(unsigned index) const { return index<27 && combined.scores[index]!=0; }
+    constexpr bool challengePassed(unsigned index) const { return index<27 && (combined.passed&(1u<<index)); }
     unsigned best(unsigned players,unsigned setting) const { return combined.times[players-1][index][setting]; }
     unsigned best(unsigned players) const { return best(players,difficulty); }
 private:

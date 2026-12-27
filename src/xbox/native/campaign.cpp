@@ -168,6 +168,19 @@ bool Campaign::playable(const Playable &entry) const
 
 bool Campaign::challengeUnlocked(unsigned index) const
 {
+    static_assert([] {
+        Campaign c{};
+        for (unsigned i=0;i<27;++i) {
+            c.combined.passed=1u<<i;
+            if (!c.challengePassed(i) || c.challengeQualified(i)) return false;
+            for (int score=-1;score<=1;score+=2) {
+                c.combined.scores[i]=score;
+                if (!c.challengeQualified(i) || c.challengeQualified((i+1)%27)) return false;
+            }
+            c.combined.scores[i]=0;
+        }
+        return !c.challengePassed(27) && !c.challengeQualified(27);
+    }());
     if (index>=27) return false;
     // Challenge mode opens after a solo clear of the final story mission.
     bool cleared=false;
