@@ -156,6 +156,15 @@ struct Hud {
         Line<12> line;
     };
     struct Gameplay {
+        struct Lamp {
+            uint16_t room;
+            uint8_t kind,directional;
+            Point center,corners[4],normal;
+            uint8_t red,green,blue,pad;
+        };
+        struct Glow { Lamp lamp; uint8_t previous[4]{},brightness=0; };
+        std::unique_ptr<Glow[]> glows;
+        unsigned glowCount=0,glowArt=0;
         Line<5> rank,score;
         Line<16> deadline;
         Line<48> messages[4][3];
@@ -192,6 +201,9 @@ struct Hud {
     static const char *const assets[buttonStart+5];
     bool open(const Textures &textures);
     bool openGameplay(const Textures &textures,const char *bag);
+    unsigned glowViews=0,glowRolls=0,glowDips=0;
+    bool openGlows(unsigned level,const World &world);
+    bool drawGlows(Roster &r,Commands &out,const Camera &camera,unsigned slot);
     void prepare(Roster &roster);
     bool draw(Commands &out,const Camera &camera,unsigned slot,const World &world);
 private:

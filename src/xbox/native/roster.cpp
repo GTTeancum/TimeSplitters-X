@@ -253,11 +253,11 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     const bool defenseEffects=setup.rules.mode==6;
     // Particle groups 18 and 20 both reference texture 3.
     if (defenseEffects || plan.splitterAttacks) art[plan.effectCount++]=Effects::barrelAsset;
+    art[plan.effectCount++]=Effects::radiusAsset;
     if (defenseEffects) art[plan.effectCount++]=Effects::baseStarAsset;
     if (plan.splitterAttacks) {
         art[plan.effectCount++]=Effects::handAsset;
         art[plan.effectCount++]=Effects::electricAsset;
-        art[plan.effectCount++]=Effects::radiusAsset;
         using S=SplitterMotion;
         for (auto id:{S::Run,S::LowRun,S::Bound,S::Walk,S::Rise,S::Scream,S::ShortScream,
                       S::Shoot,S::Stand,S::Lower,S::TurnLeft,S::TurnRight})
@@ -340,7 +340,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !effects.open(world,setup.players,chargeSlots,defenseEffects)) {
+    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !hudState.openGlows(map.number(),world) ||
+        !effects.open(world,setup.players,chargeSlots,defenseEffects)) {
         session.end();
         return false;
     }
@@ -823,6 +824,10 @@ void Roster::report() const
         hudState.views,hudState.quads,hudState.batches,hudState.glyphs,hudState.textWords,
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays,hudState.scaledLabels);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
+    const int lamps=std::snprintf(line,sizeof line,
+        "[TS:glows] views=%u flickerRolls=%u dips=%u\n",
+        hudState.glowViews,hudState.glowRolls,hudState.glowDips);
+    if (lamps>0 && unsigned(lamps)<sizeof line) xboxLogWrite(line,unsigned(lamps));
     const int plans=std::snprintf(line,sizeof line,
         "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u bagViews=%u painViews=%u gameplayBytes=%u\n",
         hudState.plannedElements,hudState.readoutLayouts,hudState.sharedReadouts,
@@ -1417,7 +1422,7 @@ void Roster::orient(unsigned slot)
 bool Roster::drawOverlay(Commands &out, const Camera &camera, unsigned slot, void *context)
 {
     auto &r = *static_cast<Roster *>(context);
-    return r.drawForeground(out,camera,slot) &&
+    return r.hudState.drawGlows(r,out,camera,slot) && r.drawForeground(out,camera,slot) &&
            r.hudState.draw(out,camera,slot,r.session.game().environment()) &&
            (!r.extraOverlay || r.extraOverlay(out,camera,slot,r.overlayContext));
 }

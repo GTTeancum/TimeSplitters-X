@@ -703,6 +703,15 @@ def check_install(stage):
             src.seek(entries[name, 0])
             if struct.unpack("<3I", src.read(12)) != (parts, parts, 0):
                 raise ValueError("Invalid gun mesh")
+        glows = (levels / "glows.xlg").read_bytes()
+        magic, *counts = struct.unpack_from("<4s28H", glows)
+        if (magic != b"XLG1" or max(counts) > 128 or sum(counts) != 681 or
+                len(glows) != 60+80*sum(counts)):
+            raise ValueError("Invalid room glow table")
+        for room, kind, directional, *data in struct.iter_unpack("<HBB18f4B", glows[60:]):
+            if (not room or kind not in (0, 2) or directional > 1 or max(data[-4:]) > 127 or
+                    not all(map(math.isfinite, data[:18]))):
+                raise ValueError("Invalid room glow source")
         vents = (levels / "vents.xfx").read_bytes()
         if len(vents) != 68 or vents[:4] != b"XFX1":
             raise ValueError("Invalid smoke vent catalog")
@@ -932,7 +941,7 @@ def main():
                                                 b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
                                                 b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
                                                 b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-320-MANUAL")):
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\glows.xlg", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-322-MANUAL")):
         raise ValueError("The executable lacks support for the native Xbox asset set")
     if not args.image.is_file():
         raise FileNotFoundError(args.image)

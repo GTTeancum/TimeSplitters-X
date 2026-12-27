@@ -293,7 +293,35 @@ def pickup_catalog(image, number):
     return catalog
 
 
-def volumes(archive):
+def lamp_records(data):
+    """partGfx uses the center, four corners and their midpoints for visibility."""
+    _, root, portals = struct.unpack_from("<3I", data)
+    rows = bytearray()
+    for room, pos in enumerate(range(root+44, portals-3, 44), 1):
+        obj, = struct.unpack_from("<I", data, pos)
+        if not obj:
+            break
+        parts, = struct.unpack_from("<I", data, obj)
+        if parts > obj//80:
+            raise ValueError("Invalid room part count")
+        for part in range(obj-80*parts, obj, 80):
+            count, offset = struct.unpack_from("<b9xI", data, part+6)
+            for i in range(count):
+                at = offset+i*152
+                kind, texture, directional = struct.unpack_from("<Ihh", data, at)
+                if kind not in (0, 2):
+                    continue
+                points = struct.unpack_from("<18f", data, at+68)
+                blue, green, red = struct.unpack_from("<3B", data, at+141)
+                if texture or not all(map(math.isfinite, points)) or max(red, green, blue)>127:
+                    raise ValueError("Unsupported room glow")
+                rows.extend(struct.pack("<HBB18f4B", room, kind, bool(directional),
+                                        *points, red, green, blue, 0))
+    return rows
+
+
+def volumes(archive, target):
+    lamps = [bytes() for _ in range(28)]
     result = {}
     with archive.open("rb") as f:
         magic, table, size = struct.unpack("<4sII", f.read(12))
@@ -306,6 +334,11 @@ def volumes(archive):
                 continue
             if flags or length < 16:
                 raise ValueError("Invalid level volume header")
+            number = int(name.split("/")[1][5:])
+            if not 1 <= number <= len(lamps):
+                raise ValueError("Invalid background number")
+            f.seek(start)
+            lamps[number-1] = lamp_records(f.read(length))
             f.seek(start+12)
             offset, = struct.unpack("<I", f.read(4))
             if not offset:
@@ -318,6 +351,9 @@ def volumes(archive):
                 raise ValueError("Invalid volume count")
             result[name] = {row[0]: row[1:] for row in
                             struct.iter_unpack("<II9f", f.read(44*count))}
+    with (target / "glows.xlg").open("xb") as out:
+        out.write(struct.pack("<4s28H", b"XLG1", *(len(row)//80 for row in lamps)))
+        out.writelines(lamps)
     return result
 
 
@@ -1120,7 +1156,7 @@ def build(source, target):
     credits(image, target)
     arenas = {}
     missions = set()
-    boxes = volumes(source / "PAK/BG.PAK")
+    boxes = volumes(source / "PAK/BG.PAK", target)
     with (source / "PAK/MISC.PAK").open("rb") as f:
         magic, table, size = struct.unpack("<4sII", f.read(12))
         if magic != b"P4CK" or size%60:

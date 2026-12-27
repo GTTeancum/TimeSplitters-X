@@ -38,6 +38,37 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox builds 321 and 322, steady and flickering room lights
+
+Reconvert levels for levels/glows.xlg before installing the new XBE.
+The original room graph retained light colors for shading actors but
+omitted the glow geometry. The installer now preserves the source room,
+center, four corners, normal, direction flag and RGB for 601 type-zero
+and 80 type-two lamps. Compared all records against BG.PAK. All other
+converted level files matched the earlier installation byte for byte.
+
+partGfx at 0x26242c flickers type two on a 1 in 32 roll, sets 160 and
+adds eight up to 255. Each player's glow combines the previous and
+current angular visibility with the shared lamp brightness. The native
+pass uses the nine point weights from 0x26261c, the glow_128 texture
+and the smaller white core for colored lights from zbtestGfx.
+Collision rays approximate the original depth probes. Dynamic occluders,
+split screens, MapMaker tiles and separate sun flares still need review.
+
+QA 321 exposed zero steady brightness. QA 322 restored the full 255.
+Inspected four 480p captures each from Cyberden and Tomb. Cyberden
+reported 1704 glow submissions with no flicker. The ceiling fixture
+reached the right screen edge at tick 76. Tomb reported 692 submissions
+and 72 dips in 2151 rolls. The wall torch was centered at (373,235)
+with brightness 168 at tick 1145 and (273,92) at 255 at tick 1200.
+Both runs returned to XShell with XBDM. Removed temporary test files
+and verified the installed 54540-byte light table by readback.
+
+The first Story random mismatch remains at tick five in both levels.
+Cyberden ended at 1657 of 3612 ticks. Tomb completed all 3619 ticks
+with 3241 random corrections. The glow change does not resolve replay
+accuracy.
+
 ### Xbox build 320, player wall slides
 
 In moveTestDoSlide the branch at 0x27dbe4 separates local players

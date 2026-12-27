@@ -1709,6 +1709,118 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     return b.ok;
 }
 
+bool Hud::openGlows(unsigned level,const World &world)
+{
+    auto &g=*gameplay;
+    g.glowCount=0;
+    glowViews=glowRolls=glowDips=0;
+    if (level==100) return true;
+    if (!level || level>28) return false;
+    g.glowArt=world.art().find(Effects::radiusAsset);
+    if (g.glowArt==Textures::None) return false;
+    auto *file=std::fopen("D:\\levels\\glows.xlg","rb");
+    if (!file) return false;
+    char magic[4];
+    uint16_t counts[28]{};
+    static_assert(sizeof(Gameplay::Lamp)==80);
+    bool ok=std::fread(magic,4,1,file)==1 && !std::memcmp(magic,"XLG1",4) &&
+            std::fread(counts,sizeof counts,1,file)==1;
+    unsigned skip=0;
+    for (unsigned i=0;i<level-1;++i) skip+=counts[i];
+    const unsigned count=counts[level-1];
+    ok=ok && count<=128 && !std::fseek(file,long(skip*80),SEEK_CUR);
+    if (ok && count) {
+        g.glows.reset(new(std::nothrow) Gameplay::Glow[count]{});
+        ok=bool(g.glows);
+        for (unsigned i=0;i<count && ok;++i) {
+            auto &lamp=g.glows[i].lamp;
+            ok=std::fread(&lamp,sizeof lamp,1,file)==1 && lamp.room &&
+                lamp.room<=world.graph().size() && (lamp.kind==0 || lamp.kind==2);
+        }
+    }
+    std::fclose(file);
+    if (ok) g.glowCount=count;
+    return ok;
+}
+
+// partGfx samples the center, perimeter and half-radius points. Use
+// Xbox world visibility rays for the original weighted depth probes.
+bool Hud::drawGlows(Roster &r,Commands &out,const Camera &camera,unsigned slot)
+{
+    auto &g=*gameplay;
+    if (!g.glowCount) return true;
+    auto &game=r.session.game();
+    const auto &world=game.environment();
+    const auto &rooms=world.graph();
+    const auto &view=game.local().views[slot];
+    const auto &m=camera.view.projectionView.rows;
+    const auto &scale=camera.view.scale;
+    const auto &bias=camera.view.bias;
+    Canvas b{out,world.art(),*this,camera.viewport};
+    b.blend=Blend::Add;
+    unsigned drawn=0;
+    for (unsigned i=0;i<g.glowCount && drawn<60;++i) {
+        auto &glow=g.glows[i];
+        const auto &l=glow.lamp;
+        if (!(rooms.viewMask(l.room)&(1u<<slot))) {
+            glow.previous[slot]=0;
+            continue;
+        }
+        if (!l.kind) glow.brightness=255;
+        else if (r.session.updateSpan()) {
+            ++glowRolls;
+            if (!(r.session.sequence().next()&31)) {
+                glow.brightness=160;
+                ++glowDips;
+            }
+            glow.brightness=uint8_t(std::min(255,glow.brightness+8));
+        }
+        const auto &p=l.center;
+        const float w=p.x*m[0].w+p.y*m[1].w+p.z*m[2].w+m[3].w;
+        if (w<=.15f) { glow.previous[slot]=0; continue; }
+        const float x=bias.x+scale.x*(p.x*m[0].x+p.y*m[1].x+p.z*m[2].x+m[3].x)/w;
+        const float y=bias.y+scale.y*(p.x*m[0].y+p.y*m[1].y+p.z*m[2].y+m[3].y)/w;
+        const auto clip=rooms.visibility(slot,l.room).clip;
+        if (x<clip.left || x>=clip.right || y<clip.top || y>=clip.bottom) {
+            glow.previous[slot]=0;
+            continue;
+        }
+        const float z=bias.z+scale.z*(p.x*m[0].z+p.y*m[1].z+p.z*m[2].z+m[3].z)/w;
+        const unsigned size=unsigned(std::max(0.f,z/256*.028f*60/view.fov/(g.players>1 ? 2 : 1))+.5f);
+        if (!size || (!l.kind && size<8)) { glow.previous[slot]=0; continue; }
+        const Point d{view.eye.x-p.x,view.eye.y-p.y,view.eye.z-p.z};
+        const float distance=std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
+        if (distance<=0) continue;
+        const float dot=(d.x*l.normal.x+d.y*l.normal.y+d.z*l.normal.z)/distance;
+        const float angle=l.directional ? std::max(0.f,(dot+.5f)/1.5f) : (dot+3)*.25f;
+        auto clear=[&](Point at) { return !world.collision().blocked(view.eye,at,56); };
+        unsigned weight=clear(p) ? 100 : 0;
+        for (const auto &v:l.corners) {
+            if (clear(v)) weight+=10;
+            if (clear({(p.x+v.x)*.5f,(p.y+v.y)*.5f,(p.z+v.z)*.5f})) weight+=25;
+        }
+        const unsigned value=unsigned(std::min(1.f,angle*weight/240)*127);
+        const unsigned power=((value+glow.previous[slot])/2)*glow.brightness/256;
+        glow.previous[slot]=uint8_t(value);
+        const unsigned radius=size*power/127;
+        if (!radius || !weight) continue;
+        if (!drawn && !Geometry::overlay(out,true)) return false;
+        const auto sprite=[&](float width,unsigned rgb) {
+            const float height=width*(224.f/480);
+            const unsigned color=(power<<24)|rgb;
+            b.rect(x*outputMode.x/outputMode.y-width,y*(224.f/480)-height,
+                   width*2,height*2,color,color,g.glowArt);
+        };
+        const unsigned rgb=(l.red<<16)|(l.green<<8)|l.blue;
+        sprite(float(radius),rgb);
+        if (rgb!=0x7f7f7f) sprite(radius*.75f,0x7f7f7f);
+        ++drawn;
+    }
+    b.flush();
+    glowViews+=drawn;
+    return b.ok;
+}
+
 bool Hud::draw(Commands &out,const Camera &camera,unsigned slot,const World &world)
 {
     if (!ready || slot>=gameplay->players || !Geometry::overlay(out,true)) return false;
