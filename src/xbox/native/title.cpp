@@ -3106,19 +3106,30 @@ struct PauseMenu {
         StatPages stats{};
         unsigned scroll=0;
         unsigned row=0;
-        bool editing=false, preferences=false, confirming=false, unsaved=false;
+        bool editing=false, preferences=false, confirming=false, rejected=false;
         SignOn::Editor editor{};
     } seats[4];
     unsigned owner=0, browsing=0, finished=0;
     bool active=false; // Global pause. Individual Back menus leave time running.
     SignOn *pending=nullptr;
+    unsigned pendingSeats=0, failedSeats=0;
     unsigned editorSounds[3]{};
 
     void flushControls()
     {
         if (!pending) return;
-        if (pending->flushControls()) {
+        // One bank write covers all accepted edits. Keep failures outside
+        // Seat so closing a page cannot discard its warning or retry.
+        const bool saved=pending->flushControls();
+        char line[96];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:controlsSave] seats=%x retry=%x saved=%u\n",
+            pendingSeats,failedSeats,unsigned(saved));
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
+        failedSeats=saved ? 0 : pendingSeats;
+        if (saved) {
             pending=nullptr;
+            pendingSeats=0;
             logStage("personal menu controls saved");
         } else logStage("personal menu controls unsaved");
     }
@@ -3237,7 +3248,7 @@ struct PauseMenu {
             if (!s.editing) {
                 p.pauseView=Menu::Panel::SetupTab;
                 p.highlight=s.preferences;
-                if (s.unsaved) line(4,"Changes unsaved");
+                if (s.rejected || (failedSeats&(1u<<i))) line(4,"Changes unsaved");
                 break;
             }
             s.editor.draw(p.lines,p.highlight);
@@ -3416,11 +3427,15 @@ struct PauseMenu {
                     const auto result=s.editor.input(k);
                     if (result==SignOn::Editor::Accept) {
                         // Keep synchronous profile writes off live gameplay frames.
-                        s.unsaved=!game.profiles.apply(i,s.editor,!active);
-                        if (!active && !s.unsaved) pending=&game.profiles;
-                        session.changeControls(i,game.profiles.controls(i));
-                        logStage(s.unsaved ? "pause controls unsaved" :
-                                 active ? "pause controls saved" : "personal menu controls pending");
+                        s.rejected=!game.profiles.stageControls(i,s.editor);
+                        if (s.rejected) logStage("pause controls rejected");
+                        else {
+                            pending=&game.profiles;
+                            pendingSeats|=bit;
+                            session.changeControls(i,game.profiles.controls(i));
+                            if (active) flushControls();
+                            else logStage("personal menu controls pending");
+                        }
                     }
                     s.editing=result==SignOn::Editor::Editing;
                     if (s.editor.cue) editorCue=s.editor.cue;
@@ -3452,6 +3467,7 @@ struct PauseMenu {
                 roster.livePanels(finished|(active ? 0 : browsing));
             }
             if (active && !browsing) {
+                flushControls();
                 active=false;
                 session.pause(false);
                 logStage("pause resumed");
@@ -3953,9 +3969,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-274-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-275-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-274-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-275-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

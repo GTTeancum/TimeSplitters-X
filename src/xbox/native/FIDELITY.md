@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273 and 274 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274 and 275 exercised the menu path with process-local input.
 
-## Current player path audit through build 274
+## Current player path audit through build 275
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 274
+### Verification coverage through build 275
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,31 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 275 pause control save recovery
+
+An accepted pause edit previously lost its retry tracking when a write
+failed. Closing the page also discarded its warning. Accepted edits now
+share one pending profile bank across seats. The warning survives page
+closure until a successful write. Pause entry, paused edits, resume and
+match exit provide retry opportunities outside live gameplay. The
+controlsSave log records affected seats, prior failures and success.
+
+At both resolutions the stock Xbox test used process-local controller
+samples and isolated profiles. An exclusive lock blocked the first write
+after Player 1 changed inversion. The captured Setup page showed Changes
+unsaved. After release the match exit retry succeeded before result
+approval. All four approvals succeeded in order. Both archived copies
+passed checksums at each resolution. Against build 274 only Player 1
+inversion differed in the 16 control records. Inspected the return to
+Select Level and consecutive flash and cleared frames in both runs.
+Resume and reset during a failed write, repeated failures and physical
+controller input remain unverified.
+
+Four-player Tomb Deathmatch displayed 1,800 distinct frames per run
+over 1,799 intervals at 59.940 FPS, averaging 16.683 ms. Worst intervals
+were 16.706 ms at 480p and 16.708 ms at 720p. Neither run missed a
+refresh or exceeded 33.333 ms.
 
 ### Build 274 stick center and reset routing
 

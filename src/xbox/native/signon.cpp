@@ -716,7 +716,7 @@ SignOn::Editor SignOn::edit(unsigned player,bool preferences) const
     return editor;
 }
 
-bool SignOn::apply(unsigned player,const Editor &editor,bool defer)
+bool SignOn::stageControls(unsigned player,const Editor &editor)
 {
     const auto &s=seat[player];
     if (s.page!=Ready || s.index!=editor.profile || !editor.draft.valid()) return false;
@@ -724,7 +724,7 @@ bool SignOn::apply(unsigned player,const Editor &editor,bool defer)
     if (std::strcmp(p.base.name,editor.draft.base.name)) return false;
     p=editor.draft;
     dirty=true;
-    return defer || save();
+    return true;
 }
 
 bool SignOn::Profile::valid() const
