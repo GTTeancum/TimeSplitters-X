@@ -31,7 +31,7 @@ controller samples inside the game and kept save data isolated.
 | Area | Observed on Xbox | Still open |
 |---|---|---|
 | Startup and menus | Boot to four-seat Arcade setup, Story Tomb Easy start, character and team selection | Other modes, original colors, transitions and full menu comparison |
-| Accidental launch | Separate Ready and host confirmation led to loading | Repeated Start, simultaneous back and reconnect during acceptance |
+| Accidental launch | Four-seat Arcade rejected repeated Start at game type, simultaneous host Start and guest Back, and held Start after reconnect | Physical hotplug and other modes |
 | Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
@@ -52,6 +52,28 @@ ownership and the raw reset chord check are unchanged.
 The selectInterrupted log records the previous Ready prompt and the
 mask of pending confirmations cleared. Compile-time checks cover
 interrupting the incoming animation and retaining the new actor.
+
+A stock 480p Xbox run with four in-process pads pressed Start four times
+at game type before A. During the third player's incoming animation the
+fourth pad disappeared. The game logged clearedSeats=4. On reconnect
+player three was still choosing Lt. Christine Malone. Simultaneous host
+Start and player three Back returned that seat to Yellow selection. The
+host could not launch while the third seat reconfirmed. Another fourth
+pad loss cleared the all-ready prompt. Holding Start from the first
+restored selection update left Start Game visible. The only launch was
+the fresh press at character selection update 345.
+
+Inspected both reconnect notices, recovered selection, team cancellation,
+ready, held and released screens. At menu tick 1127 Malone was partly
+outside the left edge of her seat, back on stage at 1155. Preview clips
+retain root travel. Check the original framing and exit animation before
+changing that behavior. Physical pad replacement remains unverified.
+
+The four-player Tomb match with six bots displayed 1,800 gameplay frames
+at 59.940 FPS, mean 16.683 ms and worst 16.713 ms. All 1,799 intervals
+took one refresh. Results returned to setup and a warm reboot restored
+the debug shell. The ordinary build was installed and read back without
+launching. This specific reconnect test ran only at 480p.
 
 ### Builds 261 and 262 save recovery
 
