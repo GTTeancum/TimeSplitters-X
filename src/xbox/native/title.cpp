@@ -966,7 +966,16 @@ static constexpr unsigned storyRow(unsigned row,bool up)
 }
 static_assert(storyRow(2,true)==4 && storyRow(4,false)==2 &&
               storyRow(2,false)==3 && storyRow(4,true)==3);
-static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice,FrontSound &sound)
+// A result belongs to one mission and difficulty. Keep storage warnings
+// independent of selection, including when switching game types.
+static void dismissResult(const char *&notice)
+{
+    for (const char *result:{"Mission Complete","Mission Failed","Cheats on - no Story progress",
+                             "Challenge Complete","Challenge Failed","Match failed - retry"})
+        if (!std::strcmp(notice,result)) { notice="Start Game"; break; }
+}
+
+static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *&notice,FrontSound &sound)
 {
     auto &story=game.story;
     auto open=[&](unsigned d) { return story.unlocked(game.players,story.index,d); };
@@ -978,10 +987,13 @@ static bool storySetup(Arcade &game,Menu &menu,unsigned key,const char *notice,F
         const int step=(key&Left) ? -1 : 1;
         if (canMove(step)) {
             story.index=(story.index+9+step)%9;
+            dismissResult(notice);
             sound.play(140);
         } else sound.play(142);
     } else if (key&(Up|Down)) {
+        const auto previous=menu.row;
         menu.row=storyRow(menu.row,key&Up);
+        if (menu.row!=previous) dismissResult(notice);
         sound.play(140);
     } else if (setupConfirm(key)) {
         if (open(menu.row-2)) {
@@ -2353,6 +2365,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                         game.mode=3;
                         if (!game.cycleMap(1,(game.map+game.count-1)%game.count)) return false;
                     }
+                    dismissResult(notice);
                     page=Setup;
                     sound.play(143);
                     logStage("game type confirmed");
@@ -2413,8 +2426,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             if (key&(Left|Right)) {
                 const auto previous=game.challenge;
                 game.cycleChallenge(key&Left ? -1 : 1);
-                if (previous!=game.challenge && (!std::strcmp(notice,"Challenge Complete") ||
-                    !std::strcmp(notice,"Challenge Failed"))) notice="Start Game";
+                if (previous!=game.challenge) dismissResult(notice);
             } else if (setupConfirm(key) && game.story.challengeUnlocked(game.challenge)) {
                 logSetupChoice(key,game.mode,game.scenario.level,owner);
                 if (!openCharacters()) return false;
@@ -3969,9 +3981,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-294-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-298-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-294-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-298-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

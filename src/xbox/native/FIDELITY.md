@@ -38,6 +38,27 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Build 298, Story results and mission selection
+
+QA 297 showed Mission Complete on an unplayed Chinese after Tomb.
+Changing missions, difficulty, challenge or game type now dismisses a
+previous result without discarding storage warnings. A blocked horizontal
+move keeps the result. Only mission changes were checked visually here.
+
+On Xbox, a temporary profile retained both Challenge wins from QA 296.
+QA 297 delivered the Tomb objective and saved generation 5. On fresh
+launch QA 298 displayed the saved Tomb time, then completed Chinese
+and Cyberden on Easy with one delivery each. Both updates succeeded
+(generations 7 and 9). Captures showed Mission Complete on each finished
+mission and no stale notice on the next one. Village became selectable
+on Easy with Normal and Hard dimmed.
+
+Test builds temporarily supplied player positions during pickup collision
+checks. The ordinary item, scoring, reward and sign-on code handled each
+delivery. The test did not traverse the missions or verify enemy placement,
+co-op, higher difficulties or physical input. QA files were removed after
+warm reboots to debug XShell.
+
 ### Xbox QA 295–296, Challenge progression on build 294
 
 Two launches used disposable sign-on files and process-local input. The
