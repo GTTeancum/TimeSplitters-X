@@ -34,9 +34,29 @@ controller samples inside the game and kept save data isolated.
 | Accidental launch | Four-seat Arcade rejected repeated Start at game type, simultaneous host Start and guest Back, and held Start after reconnect | Physical hotplug and other modes |
 | Dashboard reset | Simulated split chord rejected and port 4 chord exited setup | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
-| Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
+| Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | See QA 291 for all weapons. Physical feel, complete effects and sound synchronization remain open |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### QA 291, all weapons on build 290
+
+A four-seat Xbox fixture made all 32 choices available, supplied reserves
+and extra health, and selected a new group of four every 360 controller
+polls. Normal draw, trigger, reload and discharge code handled the inputs.
+All 643 recorded kick impulses matched the original action records at
+0x366218, scaled to ten-thousandths. Both hands fired in both modes of
+all eight pairs. All 356 consecutive within-burst intervals matched the
+original per-hand repeat and half-primary delay, including the extra tick
+when the right hand checks the left before its update. All 70 reloads
+and cycles finished in 42 ticks, 40 for the rocket launcher or 69 for
+break actions. The remote mine secondary triggered three detonations.
+
+Reviewed 16 four-view frames. They show paired models, spent cases,
+a revolver flash that clears, lowered weapons, a brick in flight and
+an explosion by the mines. The captures do not resolve every effect,
+continuous recoil motion, dry-fire edge cases or physical vibration.
+The test paused and returned to the debug shell via warm reboot.
+It made no change to the installed player executable.
 
 ### Build 290 saved Duplex and default MapMaker music
 
