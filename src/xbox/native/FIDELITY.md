@@ -38,6 +38,33 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox QA 307–308, two-player Story on build 302
+
+QA 306 selected one seat before the title finished opening and was
+stopped. The replacement scripts confirmed two seats before sign-on.
+They used disposable profiles, process-local controller samples and
+assisted objective touches. No player build changes were needed.
+
+* Hard, all nine missions. Player 2 delivered every objective. Both
+  players received the best-time flag in each results log. Both approved
+  the first eight saves. On the last mission A approved and AA declined.
+  The next launch loaded all nine Hard records for A and eight for AA.
+  All 18 reloaded solo and co-op entries matched the saved profile bank.
+* Normal, all nine missions. Controlled hits eliminated one player at
+  tick 40, alternating the survivor across the batch. The other player
+  delivered the objective. Both accepted the update. Each time only the
+  survivor earned a new record. The latest bank after each batch matched
+  the expected co-op table across all profiles and all difficulties.
+  The complete solo table stayed unchanged. Both copies passed checksum
+  validation after each run. Normal was checked on disk only.
+
+Reviewed both players' opening views on every Hard mission. The Tomb
+and Cyberden Normal captures show each half in turn displaying Game Over,
+then Statistics while the survivor kept playing. Results show Level
+Completed for both and New Best Time only for the survivor. This does
+not establish unassisted traversal, physical input or exact timing.
+The console returned to debug XShell and temporary files were removed.
+
 ### Build 302, damage to wooden crates and casks
 
 The model dispatch at 0x268d38–0x268e44 assigns crateDamage to 195,
