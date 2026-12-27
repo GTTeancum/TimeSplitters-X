@@ -505,6 +505,8 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
         } else {
             ++actions.manualSightShots;
             ++actions.sightHands[slot];
+            if (hand) ++actions.sightLeftShots;
+            else ++actions.sightRightShots;
             const auto &s=sights[slot];
             direction=s.ray;
             if (s.hit) {

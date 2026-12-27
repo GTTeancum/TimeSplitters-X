@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265 and 266 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266 and 267 exercised the menu path with process-local input.
 
-## Current player path audit through build 266
+## Current player path audit through build 267
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 266
+### Verification coverage through build 267
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -34,9 +34,53 @@ controller samples inside the game and kept save data isolated.
 | Accidental launch | Four-seat Arcade rejected repeated Start at game type, simultaneous host Start and guest Back, and held Start after reconnect | Physical hotplug and other modes |
 | Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
-| Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
+| Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 267 sight lifetime and respawning
+
+The original playerOnGroundDie sets state 4 at 0x2805c8 and leaves
+the manual sight flag intact. menuGfx at 0x20d028 reads the sampled
+sight directly. The next playerTick clears crouch and aim for state 4
+at 0x2815dc and 0x281620, then clears the HUD flag at 0x2817fc.
+propDamage reads the aim bit at 0x272634 when scoring a lethal hit.
+
+The native HUD previously suppressed the sight immediately on death.
+The input loop skipped removed bodies, leaving aim set for delayed
+damage until respawn. Retain the sight through the lethal tick and
+clear both stances on the next simulation tick without moving the
+death camera. The sightLife record counts deaths during aim, corresponding
+HUD views, the last tick of each, manual releases by hand and local
+respawns. Extra simulation ticks can still run between HUD submissions.
+
+Both stock Xbox runs used process-local controllers to select Chinese
+team Deathmatch, choose Pistol (x2) in the custom editor and request
+respawns with Activate. Inspected the 720p weapon editor, both gameplay
+captures, both pairs of third-seat right-hand flash and recoil crops
+and the 480p return to Select Level. The flash cleared at tick 25 in
+both runs. The log recorded releases on both hands. The captures do
+not establish the left flash timing or accuracy of every shot.
+
+| Mode | Manual releases R/L | Sight deaths / HUD views on death | Local respawns | FPS | Mean ms | Worst ms | Above 33.333 ms |
+|---|---|---|---|---|---|---|---|
+| 480p | 142 / 137 | 4 / 4 | 4 | 59.940 | 16.683 | 16.711 | 0 |
+| 720p | 143 / 139 | 3 / 3 | 3 | 59.873 | 16.702 | 33.369 | 2 |
+
+The last death and sight view on death matched at tick 1663 at 480p
+and 1689 at 720p. At 480p all 6,367 manual rays matched sight views.
+At 720p five of 6,404 rays intersected actors. There were 6,400 sight
+views and one extra simulation tick, consistent with four seats aiming
+during catch-up. Posthumous award attribution still needs a delayed kill.
+
+Each run displayed 1,800 distinct frames with 1,799 gameplay intervals.
+At 720p frames 2613 and 2630 took two refreshes. CPU draw took 3.633
+and 3.806 ms. The respective GPU callback intervals were 17.888 and
+17.020 ms, exceeding prior scan margins of 0.453 and 0.182 ms after
+allowing for a normal refresh. No deferred swaps were reported.
+This does not isolate the GPU cost to a particular effect. All four
+isolated profile updates succeeded in each run. Both warm reboots
+restored the debug shell. Installed and read back the ordinary XBE.
 
 ### Build 266 manual sight
 

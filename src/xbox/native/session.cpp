@@ -776,7 +776,15 @@ FrameTime Session::step()
             movement[i].path.count=0;
             movement[i].landingStrength=0;
             const auto &pad = input(i);
-            if (!bodies[i].solid || (frozen & (1u<<i))) continue;
+            if (!bodies[i].solid) {
+                // playerTick clears stance and sight in death state 4
+                // (0x2815dc, 0x281620). Do this on the next simulation
+                // tick so the lethal tick retains its sampled aim flag.
+                auto &m=movement[i];
+                m.aiming=m.crouching=m.idleCrouch=false;
+                continue;
+            }
+            if (frozen & (1u<<i)) continue;
             if ((pad.pressed&profiles[i].interact) && match.interact(i)) effect(9);
             const unsigned choice=match.equipment(i).drawn;
             if (choice>32) return {};

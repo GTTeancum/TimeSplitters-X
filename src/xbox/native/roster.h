@@ -405,6 +405,8 @@ struct ActionStats {
     unsigned aimChecks, aimBlocks, aimCandidates, aimRejected, aimTicks, assistedShots, manualSightShots;
     unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
     unsigned sightHands[4],sightTicks[4],sightBeyondCamera;
+    unsigned sightDeaths,deathSightViews,lastSightDeath,lastDeathSightView;
+    unsigned sightLeftShots,sightRightShots,localRespawns;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;

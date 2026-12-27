@@ -747,6 +747,11 @@ void Roster::report() const
         actions.sightHands[0],actions.sightHands[1],actions.sightHands[2],actions.sightHands[3],
         unsigned(sightReach),actions.sightBeyondCamera);
     if (sightSeats>0 && unsigned(sightSeats)<sizeof line) xboxLogWrite(line,unsigned(sightSeats));
+    const int sightLife=std::snprintf(line,sizeof line,
+        "[TS:sightLife] deaths=%u views=%u lastDeath=%u lastView=%u right=%u left=%u respawns=%u\n",
+        actions.sightDeaths,actions.deathSightViews,actions.lastSightDeath,actions.lastDeathSightView,
+        actions.sightRightShots,actions.sightLeftShots,actions.localRespawns);
+    if (sightLife>0 && unsigned(sightLife)<sizeof line) xboxLogWrite(line,unsigned(sightLife));
     const int zoomLength=std::snprintf(line,sizeof line,
         "[TS:zoom] hiddenViews=%u,%u,%u,%u hiddenShotViews=%u\n",
         foreground.zoomHidden[0],foreground.zoomHidden[1],foreground.zoomHidden[2],

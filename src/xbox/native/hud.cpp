@@ -1652,7 +1652,13 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         }
     }
     const auto &motion=r.session.motion(slot);
-    if (a.active && motion.aiming && r.time.elapsed) {
+    // menuGfx 0x20d028 reads the playerTick sight flag. A later
+    // lethal hit in this tick must not erase an already sampled sight.
+    if (motion.aiming && r.time.elapsed) {
+        if (!a.active) {
+            ++r.actions.deathSightViews;
+            r.actions.lastDeathSightView=r.time.level;
+        }
         // menuGfx uses integer half-extents, rounds the travel before
         // applying the smoothed stick and includes both ends of each bar.
         const auto screen=GameWindow::player(slot,r.local);

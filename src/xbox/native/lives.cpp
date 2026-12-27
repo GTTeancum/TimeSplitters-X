@@ -217,6 +217,10 @@ void Roster::beginDeathView(unsigned slot,unsigned source)
     auto &view=session.game().local().views[slot];
     d.direction=view.direction();
     const auto &motion=session.motion(slot);
+    if (motion.aiming) {
+        ++actions.sightDeaths;
+        actions.lastSightDeath=time.level;
+    }
     d.eyeHeight=motion.eyeHeight;
     d.offset=motion.eyeOffset;
     d.stepOffset=motion.stepOffset;
@@ -617,6 +621,7 @@ bool Roster::respawn(unsigned slot)
     a.active = true;
     ++a.respawns;
     if (player) {
+        ++actions.localRespawns;
         deathViews[slot]={};
         notify(slot,"",false);
         foreground.phase[slot]=0;
