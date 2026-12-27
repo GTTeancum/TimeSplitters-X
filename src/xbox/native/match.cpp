@@ -39,6 +39,16 @@ Matrix objectLights(const Matrix &directions, const Matrix &root)
     return local;
 }
 
+// The four-part crate models have an empty root and three alternative
+// shells. crateDamage changes the visible child mask from 2 to 4 to 8
+// (0x274a60 and 0x274b50). Model 194 is a single intact mesh.
+constexpr bool crateShell(unsigned model)
+{
+    return model==195 || model==288 || (model>=291 && model<=293);
+}
+static_assert(!crateShell(194) && crateShell(195) && !crateShell(201) &&
+              crateShell(288) && !crateShell(290) && crateShell(293) && !crateShell(294));
+
 bool spins(const Pickup &p, bool story)
 {
     return p.model!=325 && (!story || p.category==1);
@@ -331,7 +341,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     auto append = [&](const char *asset, const PropLocation *p, const Pickup *pickup) {
         const unsigned id=modelIndex(asset);
         // Include objective meshes in World::reserveActors hand capacity.
-        if (pickup && pickup->category==1) list[id].separateParts=true;
+        if ((pickup && pickup->category==1) || (p && crateShell(p->model)))
+            list[id].separateParts=true;
         if (destructible(p)) {
             list[id].separateParts=true;
             ++targets;
@@ -482,6 +493,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             if (mode==5) items[i].object.playerMask = 0;
         }
         const auto *p = props[i].source;
+        if (p && crateShell(p->model)) {
+            if (items[i].object.mesh->partCount!=4) return false;
+            items[i].object.part=1;
+        }
         const bool defense=destructible(p);
         if (defense) {
             const int spot=p->modes==PropLocation::barrelPlacement ? p->extra : level.nearest(p->position);

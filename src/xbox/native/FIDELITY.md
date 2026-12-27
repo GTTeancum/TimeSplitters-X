@@ -38,6 +38,35 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox QA 299–301, Story groups, awards and intact crates
+
+QA 299 started with no player bank. A newly created profile cleared
+all nine solo Easy missions in sequence. Test code supplied positions
+only for pickup and delivery checks. Every level recorded one delivery
+and one accepted update. The number of available Arcade levels grew from 3 to 6
+to 9, and the final mission opened Challenge (mask
+0x49). QA 300 reloaded generation 19 and reported all nine matching
+Easy times and no Normal or Hard times. This verifies progression
+under assisted conditions. It leaves routes, co-op and difficulty
+variants open. Opening gameplay captures were inspected on all nine.
+
+QA 300 used four profiles for a 4,006-tick Deathmatch ended from
+pause. The Xbox Awards page showed None for A and AA, Most Outgunned
+for AAA, and Most Cowardly, Sloth and Underequipped for AAAA. All
+four accepted updates succeeded. QA 301 loaded generation 27 and
+confirmed one Arcade game per profile with matching earned masks
+(0/0, 0/0, 0x20000000/0 and 0x08200000/0x20). Other award criteria
+were not exhaustively exercised.
+
+The Docks start in QA 299 showed diagonal cuts across intact crates.
+The disc models for crates 2–6 have empty roots and alternate children.
+The original damage routine switches bits 2, 4 and 8 in sequence.
+Build 301 selects child 1 at placement instead of drawing the broken
+shells over it. QA 301 confirmed continuous panels from the same
+Docks viewpoint. This fixes the intact appearance. Damage transitions
+and collision changes on destruction remain open. All three runs used
+isolated saves and returned to debug XShell by warm reboot.
+
 ### Build 298, Story results and mission selection
 
 QA 297 showed Mission Complete on an unplayed Chinese after Tomb.
