@@ -38,6 +38,35 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Build 302, damage to wooden crates and casks
+
+The model dispatch at 0x268d38–0x268e44 assigns crateDamage to 195,
+200, 288 and 293. The metal variants 291 and 292 have a no-op callback.
+The wooden variants change shells above 1 and above 2 damage. The last
+transition removes the movement barrier. Both crossings emit explosion
+type 0, particle burst 15 and a sound from 98–103. The native target
+list stores these objects after defense goals and turrets so neither
+the objective count nor gun targeting includes ordinary crates.
+
+QA 302 injected moving projectiles in Tomb, Chinese, Village and Docks
+at 38 placements. In 152 observations all damage values through 1
+retained the intact solid, values above 1 through 2 retained the
+damaged solid and values above 2 left nonsolid debris. Not every
+projectile reached its intended target. The four rounds ended with
+9, 8, 12 and 3 broken objects respectively. These are controlled
+projectile checks, not player aiming tests.
+
+QA 303–305 used a temporary camera to inspect both transitions.
+Tomb and Chinese showed splintered sides followed by low debris.
+The initial Village view was inside another cask. A side view showed
+the full cask, lit burst, smoke, broken staves and collapsed remains.
+Player-sized movement sweeps in all three missions stopped at the same
+point before and after the first hit threshold, then passed through
+the former obstacle after the second. This tests collision directly,
+without physical input. Model 288 was absent from the installed maps.
+Audio timing and exact particle matching remain unverified. All four
+tests used isolated saves, cleaned up and returned to debug XShell.
+
 ### Xbox QA 299–301, Story groups, awards and intact crates
 
 QA 299 started with no player bank. A newly created profile cleared

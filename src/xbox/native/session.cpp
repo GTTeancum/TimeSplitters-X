@@ -243,7 +243,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
         cues[total++]=170;
     }
     bool lineShots=false,pulses=setup.splitterAttacks;
-    bool burst=match.defenseCount()!=0 || setup.guardGrenades, rebound=setup.guardGrenades;
+    bool burst=match.damageTargets()!=0 || setup.guardGrenades, rebound=setup.guardGrenades;
     bool thrown=false, attached=false;
     for (unsigned i=1; i<=32; ++i) if (audible&(1u<<(i-1)))
         for (const auto &a : match.map().equipment(i).actions) {

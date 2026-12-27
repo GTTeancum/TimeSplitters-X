@@ -573,6 +573,16 @@ void Roster::report() const
         if (glass>0 && unsigned(glass)<sizeof line) xboxLogWrite(line,unsigned(glass));
     }
     if (session.game().damageTargets()) {
+        const auto &scenery=session.game();
+        unsigned shells[3]{};
+        for (unsigned i=0;i<scenery.damageTargets();++i)
+            if (scenery.crateTarget(i)) ++shells[scenery.crateStage(i)-1];
+        if (shells[0] || shells[1] || shells[2]) {
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:crates] intact=%u damaged=%u broken=%u ticks=%u\n",
+                shells[0],shells[1],shells[2],time.level);
+            if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+        }
         const auto &game=session.game();
         const auto &debris=effects.stats;
         const int damage=std::snprintf(line,sizeof line,

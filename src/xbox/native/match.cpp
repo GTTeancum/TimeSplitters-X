@@ -42,9 +42,24 @@ Matrix objectLights(const Matrix &directions, const Matrix &root)
 // The four-part crate models have an empty root and three alternative
 // shells. crateDamage changes the visible child mask from 2 to 4 to 8
 // (0x274a60 and 0x274b50). Model 194 is a single intact mesh.
+// propNew (0x268d38 to 0x268e44) assigns the same damage callback to
+// the cask and three wooden crates. Metal crates have an empty callback.
+constexpr bool woodenShell(unsigned model)
+{
+    return model==195 || model==200 || model==288 || model==293;
+}
+
+constexpr unsigned shellStage(float damage)
+{
+    return damage>2.f ? 3 : damage>1.f ? 2 : 1;
+}
+static_assert(shellStage(1.f)==1 && shellStage(1.01f)==2 &&
+              shellStage(2.f)==2 && shellStage(2.01f)==3 &&
+              woodenShell(200) && !woodenShell(291) && !woodenShell(292));
+
 constexpr bool crateShell(unsigned model)
 {
-    return model==195 || model==288 || (model>=291 && model<=293);
+    return woodenShell(model) || model==291 || model==292;
 }
 static_assert(!crateShell(194) && crateShell(195) && !crateShell(201) &&
               crateShell(288) && !crateShell(290) && crateShell(293) && !crateShell(294));
@@ -266,7 +281,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     pickupIndex={};
     items.reset();
     bases.reset();
-    intactBarrels = targetCount = baseCount = propCount = pickupCount = capacity = 0;
+    intactBarrels = targetCount = gunEnd = baseCount = propCount = pickupCount = capacity = 0;
     bagCount = bagDelay = padCount = 0;
     std::unique_ptr<MapRoutes> layout;
     if (setup.map) {
@@ -329,7 +344,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         return p && ((mode==6 && (p->model==201 || p->model==202)) ||
                      p->modes==PropLocation::barrelPlacement);
     };
-    unsigned targets=0, guns=0;
+    unsigned targets=0, guns=0, crates=0;
     unsigned wrecks[2]={~0u,~0u};
     for (unsigned i=0;i<level.gunSites();++i) {
         const auto model=level.gunSite(i).placement.model;
@@ -343,6 +358,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         // Include objective meshes in World::reserveActors hand capacity.
         if ((pickup && pickup->category==1) || (p && crateShell(p->model)))
             list[id].separateParts=true;
+        if (p && woodenShell(p->model)) ++crates;
         if (destructible(p)) {
             list[id].separateParts=true;
             ++targets;
@@ -364,8 +380,8 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         }
     for (unsigned i=0; i<pickupCount; ++i) append(pickups[i].asset,nullptr,pickups.get()+i);
     if (mode==6 && targets>10) return false;
-    if (targets || guns) {
-        bases.reset(new(std::nothrow) Base[targets+guns]);
+    if (targets || guns || crates) {
+        bases.reset(new(std::nothrow) Base[targets+guns+crates]);
         if (!bases) return false;
     }
     // Resolve all selectable foreground models before the first frame. No
@@ -484,7 +500,11 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!collision.allocateScenery(solids)) return false;
     if (!level.locate(world) || !routes.open(level,setup.levelBudget-level.residentBytes()))
         return false;
-    targetCount=targets;
+    // Objectives, turrets and ordinary scenery occupy disjoint ranges.
+    // Preserve turret indices used by live projectiles.
+    gunEnd=targets+guns;
+    targetCount=gunEnd;
+    unsigned nextGun=targets;
     for (unsigned i=0; i<propCount; ++i) {
         if (!place(i)) return false;
         if ((mode==1 || mode==5) && props[i].pickup && props[i].pickup->category==1) {
@@ -496,6 +516,7 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         if (p && crateShell(p->model)) {
             if (items[i].object.mesh->partCount!=4) return false;
             items[i].object.part=1;
+            if (woodenShell(p->model)) bases[targetCount++]={i,0,0};
         }
         const bool defense=destructible(p);
         if (defense) {
@@ -541,20 +562,20 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             gun.rate=site.parameters[4];
             gun.target=~0u;
             const unsigned wreck=wrecks[p->model==423];
-            if (targetCount>=targets+guns || wreck==~0u) return false;
+            if (nextGun>=gunEnd || wreck==~0u) return false;
             const auto *mesh=world.model(wreck);
             if (!mesh || mesh->partCount!=2 || *mesh->shapeCount()) return false;
-            bases[targetCount++]={i,0,0,wreck};
+            bases[nextGun++]={i,0,0,wreck};
         } else if (p && !p->doorRoom && !world.linkScenery(obj)) return false;
         if (solid(p)) {
             const unsigned room=world.roomAt(p->position,.1f,0xffff);
             if (!collision.addSolid(i,room ? room : props[i].rooms[0],
-                                    obj.mesh->bounds(),props[i].pose.root.world,defense)) return false;
+                                    obj.mesh->bounds(),props[i].pose.root.world,defense || woodenShell(p->model))) return false;
         }
     }
     // Door setup can append an authored room. Freeze membership only
     // after that addition so all owner slots belong to the same object.
-    if (targetCount!=targets+guns || baseCount!=targets) return false;
+    if (nextGun!=gunEnd || targetCount!=gunEnd+crates || baseCount!=targets) return false;
     collision.finishScenery();
     if (!initDoors() || !world.linkPlacements(items.get(),propCount-pickupCount)) return false;
     // Prepend in reverse so destination queries preserve authored ties.
@@ -597,7 +618,7 @@ void Match::poseTurret(unsigned prop,const Turret &gun)
 unsigned Match::tickTurrets(const Collector *seats,unsigned count,Random &sequence,TurretShot (&shots)[9])
 {
     unsigned fired=0;
-    for (unsigned i=baseCount;i<targetCount;++i) {
+    for (unsigned i=baseCount;i<gunEnd;++i) {
         if (targetBroken(i)) continue;
         const auto prop=bases[i].prop;
         const auto index=props[prop].source->extra;
@@ -690,11 +711,11 @@ unsigned Match::tickTurrets(const Collector *seats,unsigned count,Random &sequen
 
 void Match::reportTurrets() const
 {
-    if (targetCount==baseCount) return;
+    if (gunEnd==baseCount) return;
     char line[144];
     const int n=std::snprintf(line,sizeof line,
         "[TS:turrets] activeSites=%u acquired=%u trackingTicks=%u alignedTicks=%u returns=%u shots=%u\n",
-        targetCount-baseCount,acquired,tracking,aligned,returns,discharges);
+        gunEnd-baseCount,acquired,tracking,aligned,returns,discharges);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
 }
 
@@ -729,6 +750,13 @@ void Match::damageDefense(unsigned i, float damage)
 {
     if (i>=targetCount || !(damage>0) || targetBroken(i)) return;
     auto &base = bases[i];
+    if (crateTarget(i)) {
+        base.damage+=damage;
+        const unsigned stage=shellStage(base.damage);
+        items[base.prop].object.part=stage;
+        if (stage==3) world.collision().removeSolid(base.prop);
+        return;
+    }
     if (gunTarget(i)) {
         base.damage+=damage;
         if (targetBroken(i)) {

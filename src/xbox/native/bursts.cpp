@@ -79,6 +79,20 @@ void Roster::hitBase(unsigned base,float power,unsigned source,unsigned kind)
 {
     auto &game=session.game();
     if (game.targetBroken(base)) return;
+    if (game.crateTarget(base)) {
+        const unsigned before=game.crateStage(base);
+        game.damageDefense(base,power);
+        // crateDamage runs both transitions for a single heavy impact.
+        // The explosion and burst 15 are visual. No secondary damage.
+        const auto center=game.defenseCenter(base);
+        auto &rng=session.sequence();
+        for (unsigned stage=before;stage<game.crateStage(base);++stage) {
+            effects.explode(center,0,rng);
+            effects.gunSmoke(center,rng);
+            session.effectAt(98+rng.next()%6,center);
+        }
+        return;
+    }
     game.damageDefense(base,power);
     if (!game.targetBroken(base)) return;
     auto &batch=bursts[burstCursor];

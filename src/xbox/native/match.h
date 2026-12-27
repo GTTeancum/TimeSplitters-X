@@ -106,7 +106,7 @@ class Match {
     unsigned propCount = 0, pickupCount = 0, capacity = 0;
     struct Base { unsigned prop, waypoint; float damage; unsigned wreck=~0u; };
     std::unique_ptr<Base[]> bases;
-    unsigned baseCount = 0, targetCount=0, intactBarrels=0;
+    unsigned baseCount = 0, gunEnd=0, targetCount=0, intactBarrels=0;
     struct Turret {
         Point pivot;
         float pitch,yaw,homePitch,homeYaw,rate;
@@ -203,8 +203,13 @@ public:
     void dropBag(Inventory &inventory, Point feet);
     unsigned defenseCount() const { return baseCount; }
     unsigned damageTargets() const { return targetCount; }
-    bool gunTarget(unsigned i) const { return i>=baseCount && i<targetCount; }
+    bool gunTarget(unsigned i) const { return i>=baseCount && i<gunEnd; }
+    bool crateTarget(unsigned i) const { return i>=gunEnd && i<targetCount; }
+    unsigned crateStage(unsigned i) const {
+        return items[bases[i].prop].object.part;
+    }
     bool targetBroken(unsigned i) const {
+        if (crateTarget(i)) return crateStage(i)==3;
         return gunTarget(i) ? bases[i].damage>1.f : bases[i].damage>=1.f;
     }
     Point destructionOrigin(unsigned i) const;
