@@ -38,6 +38,38 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox builds 317 and 318, Last Stand and gameplay borders
+
+bossMainLoop at 0x200a48 draws four black borders per player after
+the HUD. Restored their inclusive coordinates from playerSetWindow
+and dlFillRectangle. Checked the twelve 640 by 480 captures from QA
+317. The outer two rows and columns and rows 238 through 243 were
+black on every view pair. Other splits and output sizes still need
+a direct border check.
+
+QA 317 drove two local players through all four Last Stand arenas.
+Controlled hits cleared the first wave, then the next wave started
+before controlled player or base damage ended the round. Checked
+gameplay, bonus and result images on each. The time bonus on Mansion
+was 1,071. Base bonuses were 4,000 on Planet-X, 3,000 on Warzone and
+1,000 on Chemical Plant. All eight updates succeeded. The Xbox now
+has gameplay captures from all 18 Arcade arenas across these batches.
+This does not establish all viewpoints, modes or duration on each.
+
+The results showed individual points, but the HUD displayed the sum
+on both halves. Planet-X showed 8,080 instead of 4,050 and 4,030.
+hudLSScoreGfx reads the actor score at 0x2b1944. Build 318 uses that
+score in Last Stand and preserves teamGetScore behavior elsewhere.
+
+QA 318 on Planet-X assigned the first wave's assisted hits to player
+one and the second wave's to player two. The HUD showed 10 and 0,
+then 4,080 and 4,000, then 12,080 and 12,130 after the 8,000-point
+second bonus. Phase 3 began and all four bases were destroyed. Both
+five-digit scores matched the results. Both save approvals succeeded.
+Both runs preserved Story times and bank checksums and ended with a
+warm reboot to XShell and XBDM. Later waves and unassisted balance
+remain unverified.
+
 ### Xbox build 316, room edges and Escort
 
 The original bgGfx sets a viewport clip at 0x2569e8 and checks the

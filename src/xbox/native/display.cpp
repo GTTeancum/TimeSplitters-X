@@ -1071,6 +1071,39 @@ bool Display::menu(Overlay paint, void *context, unsigned tick)
     return finish(nextFrame(),tick);
 }
 
+// bossMainLoop (0x200a48) draws four black rectangles after the HUD.
+// The source uses inclusive window ends and inclusive fill coordinates.
+// Keep their widths in the original 640 by 224 coordinate system.
+static bool playerBorders(Commands &commands,unsigned players)
+{
+    if (!commands.reserve(17+players*4*7)) return false;
+    auto *&p=commands.cursor;
+    method(p,NV097_SET_WINDOW_CLIP_HORIZONTAL,16);
+    for (unsigned i=0;i<8;++i) *p++=(outputMode.width-1)<<16;
+    for (unsigned i=0;i<8;++i) *p++=(outputMode.height-1)<<16;
+    auto fill=[&](int x0,int y0,int x1,int y1) {
+        const int l=outputMode.column(x0),r=outputMode.column(x1);
+        const int t=outputMode.row(std::clamp((y0*480+112)/224,0,480));
+        const int b=outputMode.row(std::clamp((y1*480+112)/224,0,480));
+        if (l>=r || t>=b) return;
+        method(p,NV097_SET_CLEAR_RECT_HORIZONTAL,2);
+        *p++=l|((r-1)<<16);
+        *p++=t|((b-1)<<16);
+        method(p,NV097_SET_ZSTENCIL_CLEAR_VALUE,3);
+        *p++=0;
+        *p++=0;
+        *p++=0xf0; // color only
+    };
+    for (unsigned i=0;i<players;++i) {
+        const auto w=GameWindow::player(i,players);
+        fill(w.left-2,w.top-1,w.right+1,w.top+1);
+        fill(w.left-2,w.bottom-1,w.right+1,w.bottom+1);
+        fill(w.left-2,w.top-1,w.left+2,w.bottom+1);
+        fill(w.right-2,w.top-1,w.right+2,w.bottom+1);
+    }
+    return true;
+}
+
 bool Display::renderPlayers(World &world, const PlayerView *players, unsigned number,
                             const Placement *items, unsigned count, uint32_t clearColor, uint32_t gameFrame,
                             uint32_t tick, GameOverlay overlay)
@@ -1122,6 +1155,7 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     const auto effectsEnd=cycles();
     if (overlay.draw) for (unsigned view=0; complete && view<players; ++view)
         complete=overlay.draw(commands,cameras[view],view,overlay.context);
+    if (complete) complete=playerBorders(commands,players);
     if (!complete) {
         flush();
         // An interrupted effect pass may still own the model slots.

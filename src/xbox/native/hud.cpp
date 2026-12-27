@@ -1594,8 +1594,10 @@ bool Hud::prepareView(Roster &r,unsigned slot)
                            playerColor(a.settings) : slots[slot];
         const int y=panelY;
         panelY+=panelStep;
-        int score=r.standings.teams[a.teamRank].score;
-        bool last=r.rules.mode==6, timed=r.rules.mode==1;
+        const bool last=r.rules.mode==6, timed=r.rules.mode==1;
+        // hudLSScoreGfx (0x2b1944) reads this player's points. The
+        // other score panels use teamGetScore, even in solo modes.
+        const int score=last ? a.score : r.standings.teams[a.teamRank].score;
         int width=timed ? 100 : 54;
         int slide=last ? width+4 : (width+4)*int(a.scorePanel.slide())/32;
         if (slide) {
