@@ -38,6 +38,35 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox QA 309 and 310, two-player Arcade on build 302
+
+Both batches used isolated saves, in-process controls and assisted
+objective contacts. We reviewed both halves of the gameplay captures
+for all five modes. QA 309 logged a misleading "unintended host edge"
+because the old Story script expected tick 95. All five launches had
+both seats ready and an intentional host A press. QA 310 removed that
+test-only timestamp assumption.
+
+* Tomb BagTag ended at the shortened 450-tick limit. The carrier had
+  385 possession ticks. Both results panels displayed 0:06 against 0:00.
+* Tomb KnockOut and Capture the Bag each ended on one delivery at tick
+  236. Both KnockOut views showed Red 1, Blue 0. A reused capture slot
+  missed the Tomb Capture the Bag results. QA 310 separated the slots
+  and checked Chinese. The carrier saw "Got the bag!" while the other
+  player saw "Your bag has been stolen!" Both saw Red 1, Blue 0.
+* Chemical Plant Escort and Last Stand first exercised early exits.
+  In QA 310 controlled hits killed the escortee. Both views reported
+  the death and a defender loss. Last Stand showed Phase 1, then base
+  damage triggered BasesLost and Game Over on both halves. Only the
+  host had Restart and Quit. The guest saw the waiting message.
+
+All 16 individual save approvals succeeded, generations 105 through
+120. Both launches reloaded all 18 mission rows for A and AA including
+Normal co-op records. The full solo and co-op tables were unchanged
+after each batch and both bank checksums passed each time. Both warm
+reboots returned to XShell with XBDM. Winning Escort, extended waves,
+unassisted play and remaining arena coverage are still open.
+
 ### Xbox QA 307–308, two-player Story on build 302
 
 QA 306 selected one seat before the title finished opening and was
