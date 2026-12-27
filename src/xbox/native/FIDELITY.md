@@ -38,6 +38,35 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Build 294, armed pursuit distances
+
+The original attack routine reads two distances from each of the 26
+records at 0x380920. Previously a mobile Story gunner could keep
+closing until two metres from the player. Ordinary armed pursuit now
+brakes below the midpoint (0x2c1dc0), handles height separation above
+1.5 and resumes navigation on lost sight or beyond the outer distance
+plus one (0x2c20e4). The same table retains the cover burst counts.
+This covers the approach and holding rules. Close-range evasions,
+lateral steps and matching every attack phase remain open.
+
+Both Xbox builds compiled. Offline checks matched every distance and
+burst to the supplied data. The Xbox ran recordings 1, 2 and 5 with
+the title wait shortened. Nine inspected frames show the industrial
+corridors and shots, Tomb exterior, interior passage and final crate
+room, plus Arcade rank and the R108 kill message. No health override.
+
+| Recording | Stops | Lost sight | Beyond range | Result |
+|---|---:|---:|---:|---|
+| 1 | 9 | 7 | 0 | Player lost at 1,670 of 3,612 ticks |
+| 2 | 12 | 9 | 1 | All 3,619 ticks, 35 hits and 0.831 pre-armour damage |
+| 5 | 9 | 0 | 0 | Dismissed at 1,068 with simulated A on port four alone |
+
+The dismissal now reports consumed ticks correctly. The Xbox returned
+to XShell by warm reboot. Tomb still needed 3,079 random corrections,
+so full duration does not establish route fidelity. The first recording
+still shows the player firing into nearby walls. Recordings 3, 4, 6 and
+7 have not run with this change.
+
 ### Build 293, title recording setup and dismissal
 
 gameReset at 0x21ebb4 clears radar and sets the playback flag. Neither

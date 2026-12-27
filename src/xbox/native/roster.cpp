@@ -690,6 +690,10 @@ void Roster::report() const
         actions.muzzleShots,actions.posedTargets,actions.lowTargets,actions.alignmentWait,
         actions.plantedShots,actions.chestShots);
     if (poseLength>0 && unsigned(poseLength)<sizeof line) xboxLogWrite(line,unsigned(poseLength));
+    const int rangeLength=std::snprintf(line,sizeof line,
+        "[TS:attackRange] stops=%u held=%u sightLost=%u beyondRange=%u\n",
+        actions.rangeStops,actions.rangeHolds,actions.rangeLost,actions.rangeDepartures);
+    if (rangeLength>0 && unsigned(rangeLength)<sizeof line) xboxLogWrite(line,unsigned(rangeLength));
     const int hiddenLength=std::snprintf(line,sizeof line,
         "[TS:offscreen] skillTotal=%u volleys=%u contacts=%u accepted=%u storySkips=%u reactionSamples=%u objectWaits=%u reactionResets=%u obscured=%u obscuredResets=%u\n",
         botSkillTotal,actions.hiddenVolleys,actions.hiddenContacts,actions.hiddenAccepted,actions.hiddenStorySkips,
@@ -1115,6 +1119,46 @@ void Roster::animateLocals()
     }
 }
 
+// attack (0x2c1d78, 0x2c20c0) changes how far a gunner advances
+// independently of the firing clock. Keep turning toward a visible
+// target while braking. Lost sight must return control to navigation.
+bool Roster::holdAttackRange(unsigned slot,unsigned target)
+{
+    auto &a=actors[slot];
+    auto &state=a.action;
+    const unsigned previous=state.rangedTarget;
+    state.rangedTarget=~0u;
+    if (target>=count || !actors[target].active || a.guarding() || a.splitter(rules) ||
+        ((rules.flags&1) && actors[target].settings.team==a.settings.team)) return false;
+    const auto id=rules.mode==7 ? a.settings.post.character : a.settings.character;
+    if (undeadAttackClass(id,rules.mode,rules.flags,stand.header.level)) return false;
+    const auto &inv=equipment(slot);
+    if (!inv.selected || !rules.gunAllowed(inv.bag)) return false;
+    const int weapon=session.game().map().equipment(inv.selected).primary;
+    const auto *range=attackRange(weapon);
+    if (!range) return false;
+
+    const bool settled=previous==target && state.rangedWeapon==weapon;
+    Point from=a.feet,to=actors[target].feet;
+    const float x=to.x-from.x,y=to.y-from.y,z=to.z-from.z;
+    if (!range->stop(x*x+y*y+z*z,y,settled)) {
+        actions.rangeDepartures+=settled;
+        return false;
+    }
+    from.y+=1.5f;
+    to.y+=1.5f;
+    if (target<local) to=session.game().local().views[target].eye;
+    if (session.game().environment().collision().blocked(from,to,56)) {
+        actions.rangeLost+=settled;
+        return false;
+    }
+    state.rangedTarget=target;
+    state.rangedWeapon=weapon;
+    actions.rangeStops+=!settled;
+    ++actions.rangeHolds;
+    return true;
+}
+
 bool Roster::pursue(unsigned slot)
 {
     auto &a = actors[slot];
@@ -1123,6 +1167,7 @@ bool Roster::pursue(unsigned slot)
     const auto &goal = a.goal;
     Point target = a.feet;
     int next = -1;
+    if (goal.kind!=Destination::Actor) a.action.rangedTarget=~0u;
     switch (goal.kind) {
     case Destination::Hold: break;
     case Destination::Position: target = goal.point; break;
@@ -1132,8 +1177,9 @@ bool Roster::pursue(unsigned slot)
         if (next==-1) target = session.game().map().waypoint(goal.index).position;
         break;
     case Destination::Actor:
-        if (a.holdPost && goal.index<local) target=actors[goal.index].feet;
-        else next = session.followActor(slot,goal.index,target);
+        if (holdAttackRange(slot,goal.index) || (a.holdPost && goal.index<local))
+            target=actors[goal.index].feet;
+        else next=session.followActor(slot,goal.index,target);
         break;
     case Destination::Item: next = session.followItem(slot,goal.index,target); break;
     case Destination::Base:
@@ -1176,7 +1222,7 @@ bool Roster::walk(unsigned slot, Point destination, bool run)
     a.yaw += std::clamp(turn,-limit,limit);
     const float speed = slot==objective.escort ? 1.4f :
                         run ? a.settings.runSpeed : a.settings.walkSpeed;
-    const float goal = a.holdPost ? 0.f : std::min(speed,remaining*60/ticks);
+    const float goal = (a.holdPost || a.action.rangedTarget!=~0u) ? 0.f : std::min(speed,remaining*60/ticks);
     a.speed = approach(a.speed,goal,a.settings.acceleration*ticks);
     if (a.splitter(rules)) return walkSplitter(slot,turn);
     if (a.scriptedPose()) {

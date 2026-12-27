@@ -351,7 +351,36 @@ struct SplitterMotion {
         } else clip=Lower;
     }
 };
+// attack uses the first two fields at 0x380920 for pursuit and
+// enemyGunUpdate uses the last one for the number of cover shots.
+struct AttackRange {
+    uint8_t inner, outer, burst;
+    constexpr bool stop(float distance2,float height,bool settled) const {
+        // State 2 brakes below the midpoint or across a height change
+        // above 1.5. State 7 keeps the stance until outer + 1.
+        const float limit=settled ? outer+1.f :
+            (height>1.5f || height<-1.5f) ? float(outer) : (inner+outer)*.5f;
+        return settled ? distance2<=limit*limit : distance2<limit*limit;
+    }
+};
+inline constexpr AttackRange attackRanges[]={
+    {8,18,2},{8,25,6},{10,25,6},{12,40,1},{8,25,6},{12,25,6},
+    {8,25,15},{8,25,6},{12,40,1},{8,18,3},{8,25,15},{8,25,1},
+    {12,25,1},{12,25,1},{6,12,1},{6,12,1},{6,12,1},{10,22,1},
+    {10,22,1},{8,25,6},{12,35,2},{8,25,10},{8,18,1},{8,18,2},
+    {12,25,2},{8,18,1}
+};
+constexpr const AttackRange *attackRange(int weapon) {
+    return unsigned(weapon)<sizeof attackRanges/sizeof *attackRanges ? &attackRanges[weapon] : nullptr;
+}
+static_assert(attackRange(0)->stop(168,0,false) && !attackRange(0)->stop(169,0,false) &&
+              attackRange(0)->stop(361,0,true) && !attackRange(0)->stop(362,0,true) &&
+              !attackRange(0)->stop(225,1.5f,false) && attackRange(0)->stop(225,-1.6f,false) &&
+              attackRange(3)->stop(625,0,false) && !attackRange(3)->stop(676,0,false));
+
 struct ActionState {
+    unsigned rangedTarget=~0u;
+    int rangedWeapon=-1;
     WeaponChange change[2]{};
     ReloadMotion reload[2]{};
     unsigned leftChoice=0;
@@ -413,6 +442,7 @@ struct ActionStats {
     unsigned storyHits, rawImpactChanges, easyUndeadFinishes, pairedMotorTicks;
     float storyRaw, storyScaled;
     unsigned obscuredUpdates, obscuredResets;
+    unsigned rangeStops=0, rangeHolds=0, rangeLost=0, rangeDepartures=0;
     unsigned reactionSamples, reactionResets, objectWaits, plantedShots, chestShots;
     unsigned blendWait, bearingWait;
     unsigned poseWait, specialPoseWait, undeadStops, leftAttempts, pairedAttempts, splitterCasts, splitterReleases;
@@ -876,6 +906,7 @@ class Roster {
     bool specialMovement(const Character &a) const;
     unsigned locomotion(unsigned slot,unsigned clip);
     Float4 animate(Character &actor, unsigned clip, float speed, float turn);
+    bool holdAttackRange(unsigned slot,unsigned target);
     bool walk(unsigned slot, Point destination, bool run);
     bool walkSplitter(unsigned slot,float turn);
     bool applyTravel(unsigned slot,Float4 move);

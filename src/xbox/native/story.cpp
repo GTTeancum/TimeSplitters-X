@@ -164,11 +164,10 @@ bool Roster::advanceWaves()
     return true;
 }
 
-// enemyGunUpdate reads the third field in the weapon attack record.
 static constexpr unsigned coverBurst(int weapon)
 {
-    constexpr uint8_t shots[]{2,6,6,1,6,6,15,6,1,3,15,1,1,1,1,1,1,1,1,6,2,10,1,2,2,1};
-    return unsigned(weapon)<sizeof shots ? shots[weapon] : 0;
+    const auto *range=attackRange(weapon);
+    return range ? range->burst : 0;
 }
 static_assert(coverBurst(-1)==0 && coverBurst(24)==2 && coverBurst(5)==6 &&
               coverBurst(21)==10 && coverBurst(26)==0);
