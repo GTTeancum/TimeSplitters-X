@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277 and 278 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278 and 279 exercised the menu path with process-local input.
 
-## Current player path audit through build 278
+## Current player path audit through build 279
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 278
+### Verification coverage through build 279
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -38,13 +38,14 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
-### Build 279 spawn particles and character shutter (hardware pending)
+### Build 279 spawn particles and character shutter
 
 The original fxSelectCharGfx passes 0x7f000000 at 0x238d70 and 0x238da4.
 dlFillRectangle takes red from the high byte at 0x2b84b4. Draw both
 opaque panels in dark red and truncate each edge separately in menu
-coordinates. Verify close, reopen and the unobscured character after
-cancelling and reselecting at both resolutions.
+coordinates. Xbox captures show dark red panels during selection and the full
+character visible after cancellation at 480p and 720p. Four-player
+shutter timing remains unchecked.
 
 particleManualGfx at 0x2a0ad0..0x2a0d40 puts the four texture corners
 on the rotated axes. The old arrival sprites covered twice the intended
@@ -60,7 +61,15 @@ at 33.367 ms over the floor budget. Frame 753 had an estimated 3,686,400
 overlapping sphere pixels versus 8,877 pixels of impact bounds. This
 estimate counted clipped rectangles before depth and texture tests.
 Build 279 counts clipped diamonds for spheres. Neither estimate measures
-GPU time. Performance for build 279 remains unverified.
+GPU time. Build 279 followed the same single-player Challenge path with
+process-local input and a pause for capture. Each mode displayed 553
+distinct gameplay frames across two segments with 551 intervals at
+59.940 FPS, averaging 16.683 ms with zero intervals over 33.333 ms.
+Worst intervals were 16.702 ms at 480p and 16.726 ms at 720p. The
+480p run submitted sphere particles and the 720p run submitted rings.
+Neither tick-91 still showed the burst. Verify its appearance with
+event-triggered captures and check 720p sphere performance separately.
+These samples do not establish four-player performance.
 
 ### Build 277 Challenge rewards and menu verification
 
