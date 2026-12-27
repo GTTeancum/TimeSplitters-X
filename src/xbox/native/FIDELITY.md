@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267 and 268 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268 and 269 exercised the menu path with process-local input.
 
-## Current player path audit through build 268
+## Current player path audit through build 269
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 268
+### Verification coverage through build 269
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,31 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 269 retry after interrupted profile access
+
+Previously a failed storage scan left every save attempt disabled until
+reload. A blocked write now tries to mount the drive if necessary and
+rescans both files without loading over staged results. A newer generation
+or a different checksum at the same generation blocks the retry. The
+saveError record distinguishes open, short transfer, write, flush and
+close failures in the profile and settings writers.
+
+The 720p stock Xbox test used process-local pads and isolated files.
+With generation 8 committed, the test held the sibling open exclusively
+and forced a rescan on Player 4 approval. The scan reported one valid
+file and an I/O error. Inspected the Save failed screen for AAAA.
+After release, A Retry found both files valid and committed generation 9.
+Inspected the return to Select Level. Both file checksums passed. Only
+the generation, checksum and Player 4 history and visit bytes changed.
+Each player had one match and 1,800 ticks. This verifies recovery from
+a transient read error. Ordinary E drive files, conflicts, remounts and
+the original failure cause remain unverified.
+
+Chinese four-player Deathmatch showed 1,800 distinct frames over 1,799
+intervals at 59.907 FPS (16.693 ms average). Frame 2428 took 33.366 ms,
+one floor violation before the save test. Its ready interval was 16.876 ms
+after the prior frame had only 0.082 ms of margin. No 480p rerun this build.
 
 ### Build 268 transparent fragments and four-player saves
 

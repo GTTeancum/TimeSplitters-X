@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdio>
+#include "run_log.h"
 #define NOMINMAX
 #include <windows.h>
 #include <xboxkrnl/xboxkrnl.h>
@@ -72,11 +73,25 @@ bool writeSaveSlot(const char *path,const Record &data)
     CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
     const auto file=CreateFileA(path,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,
                                 FILE_FLAG_WRITE_THROUGH,nullptr);
-    if (file==INVALID_HANDLE_VALUE) return false;
+    auto failure=[&](const char *step,unsigned code,unsigned bytes) {
+        char line[144];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:saveError] path=%s step=%s code=0x%x bytes=%u expected=%u\n",
+            path,step,code,bytes,unsigned(sizeof data));
+        if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+        return false;
+    };
+    if (file==INVALID_HANDLE_VALUE) return failure("open",GetLastError(),0);
     DWORD bytes=0;
     IO_STATUS_BLOCK io{};
-    const bool written=WriteFile(file,&data,sizeof data,&bytes,nullptr) && bytes==sizeof data &&
-                       NT_SUCCESS(NtFlushBuffersFile(file,&io));
-    return CloseHandle(file) && written;
+    const bool ok=WriteFile(file,&data,sizeof data,&bytes,nullptr);
+    const unsigned error=ok ? 0 : GetLastError();
+    const bool written=ok && bytes==sizeof data;
+    const auto status=written ? NtFlushBuffersFile(file,&io) : 0;
+    const bool closed=CloseHandle(file);
+    const unsigned closeError=closed ? 0 : GetLastError();
+    if (!written) return failure(ok ? "short" : "write",error,bytes);
+    if (!NT_SUCCESS(status)) return failure("flush",status,bytes);
+    return closed || failure("close",closeError,bytes);
 }
 }

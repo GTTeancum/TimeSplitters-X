@@ -121,7 +121,7 @@ private:
     bool writable=false, dirty=false;
     unsigned dialog=0,opened=0;
     bool dialogShown=false;
-    bool readBank();
+    bool readBank(bool retry=false);
     bool freeToLeave(unsigned count) const;
     bool taken(unsigned index) const;
     bool save(unsigned approved=16);

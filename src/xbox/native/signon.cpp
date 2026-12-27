@@ -100,8 +100,9 @@ bool SignOn::load()
     return writable;
 }
 
-bool SignOn::readBank()
+bool SignOn::readBank(bool retry)
 {
+    bool conflict=false;
     SaveScan scan;
     bool current=false;
     unsigned validMask=0, lengths[2]{};
@@ -251,6 +252,13 @@ bool SignOn::readBank()
         }
         if (!valid || !b.generation) continue;
         validMask|=1u<<slot;
+        // A retry owns unsaved changes, including the approved result.
+        // Compare against the last committed checksum, never the live draft.
+        if (retry && (b.generation>bank.generation ||
+            (b.generation==bank.generation && b.digest()!=bank.checksum))) {
+            conflict=true;
+            continue;
+        }
         if (b.generation<bank.generation || (current && b.generation==bank.generation)) continue;
         // Backups can be restored under either filename. Protect the
         // actual current file, even on a reload of the same generation.
@@ -262,7 +270,8 @@ bool SignOn::readBank()
         }
     }
     // A stale reload must not turn an older disk copy into a write target.
-    writable=scan.writable(current) && (current || !bank.generation);
+    writable=!conflict && scan.writable(current) && (current || !bank.generation);
+    if (conflict) logStage("profile retry refused changed disk record");
     char line[160];
     const int n=std::snprintf(line,sizeof line,
         "[TS:profileBanks] validMask=%x generation=%u current=%u nextSlot=%u writable=%u readBytes=%u,%u ioError=%u\n",
@@ -359,7 +368,18 @@ bool SignOn::save(unsigned approved)
 bool SignOn::writeBank()
 {
     dirty=true;
-    if (!writable || bank.generation==UINT32_MAX) return false;
+    if (!writable) {
+        if (!nxIsDriveMounted('E') && !nxMountDrive('E',"\\Device\\Harddisk0\\Partition1\\")) {
+            logStage("profile retry could not mount E");
+            return false;
+        }
+        readBank(true);
+        if (!writable) return false;
+    }
+    if (bank.generation==UINT32_MAX) {
+        logStage("profile generation exhausted");
+        return false;
+    }
     // Avoid a second 37 KiB bank on the game stack. A failed attempt
     // must retry the same slot with the same generation.
     const auto previous=bank.checksum;
