@@ -578,9 +578,9 @@ void Session::reportSession()
     const auto &v=graph.visibilityReport();
     const int visibility=std::snprintf(line,sizeof line,
         "[TS:visibility] frames=%u avgUs=%u originGroups=%u linkSteps=%u sharedSteps=%u "
-        "portalProjections=%u apertureUses=%u peakProjections=%u workspaceBytes=%u\n",
+        "portalProjections=%u apertureUses=%u peakProjections=%u workspaceBytes=%u eyeCrossings=%u tighterUses=%u rejectedUses=%u\n",
         v.frames,v.frames ? micros(v.cycles/v.frames) : 0,v.roots,v.linkSteps,v.sharedSteps,
-        v.projections,v.apertureUses,v.peakProjections,v.bytes);
+        v.projections,v.apertureUses,v.peakProjections,v.bytes,v.crossings,v.narrowed,v.rejected);
     if (visibility>0 && unsigned(visibility)<sizeof line) xboxLogWrite(line,unsigned(visibility));
     for (unsigned i=0; i<match.local().count; ++i) {
         const auto &m = movement[i];

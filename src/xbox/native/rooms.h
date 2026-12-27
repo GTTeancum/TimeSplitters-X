@@ -35,6 +35,7 @@ struct LightStats {
     unsigned updates, stationary, palettes;
 };
 struct VisibilityStats {
+    unsigned crossings, narrowed, rejected;
     unsigned frames, roots, linkSteps, sharedSteps, projections, apertureUses, peakProjections, bytes;
     uint64_t cycles;
 };
@@ -61,6 +62,7 @@ class Rooms {
         Window bounds[4];
         uint8_t forward, backward;
         bool faced, projected;
+        uint8_t crossing, pending;
     };
     struct RoomState {
         uint8_t visible, visiting;

@@ -373,7 +373,56 @@ struct Rooms::Projection {
             }
             out.bounds[v]={uint16_t(c.left),uint16_t(c.top),uint16_t(c.right),uint16_t(c.bottom)};
         }
+        out.crossing=out.pending=uint8_t(any&~all);
         out.projected=true;
+    }
+
+    // At the eye plane a projected edge can run to infinity along one
+    // axis while still ruling out most or all of the opposite side.
+    // Start with the finite front vertices. A proposed lower bound L
+    // holds for the whole polygon if X-L*W >= 0 at every vertex, even
+    // behind the eye. Test the four bounds independently in homogeneous
+    // space so there is no near-plane cutoff on a doorway.
+    Window crossingWindow(unsigned v,const Point *vertices,unsigned count) const
+    {
+        const auto &view=cameras[v].view;
+        const auto *m=view.projectionView.rows;
+        const Clip full=cameras[v].viewport;
+        float left=full.right+2.f,right=full.left-2.f;
+        float top=full.bottom+2.f,bottom=full.top-2.f;
+        Point behind[64]; // Rooms::install checks the portal vertex limit.
+        unsigned n=0;
+        for (unsigned i=0;i<count;++i) {
+            const auto p=vertices[i];
+            const float w=p.x*m[0].w+p.y*m[1].w+p.z*m[2].w+m[3].w;
+            const float x=(p.x*m[0].x+p.y*m[1].x+p.z*m[2].x+m[3].x)*view.scale.x;
+            const float y=(p.x*m[0].y+p.y*m[1].y+p.z*m[2].y+m[3].y)*view.scale.y;
+            if (w<=0) {
+                behind[n++]={x,y,w};
+                continue;
+            }
+            const float sx=x/w+view.bias.x,sy=y/w+view.bias.y;
+            left=std::min(left,sx);
+            right=std::max(right,sx);
+            top=std::min(top,sy);
+            bottom=std::max(bottom,sy);
+        }
+        if (n==count) return {};
+        // Expand before testing. A nearly coplanar edge must err on the
+        // side of retaining the adjacent room, including at a doorway.
+        left=std::max(float(full.left),left-2);
+        top=std::max(float(full.top),top-2);
+        right=std::min(float(full.right),right+2);
+        bottom=std::min(float(full.bottom),bottom+2);
+        for (unsigned i=0;i<n;++i) {
+            const auto p=behind[i];
+            constexpr float tolerance=.05f;
+            if (p.x-(left-view.bias.x)*p.z<tolerance) left=full.left;
+            if ((right-view.bias.x)*p.z-p.x<tolerance) right=full.right;
+            if (p.y-(top-view.bias.y)*p.z<tolerance) top=full.top;
+            if ((bottom-view.bias.y)*p.z-p.y<tolerance) bottom=full.bottom;
+        }
+        return {uint16_t(left),uint16_t(top),uint16_t(std::ceil(right)),uint16_t(std::ceil(bottom))};
     }
 };
 
@@ -427,9 +476,19 @@ void Rooms::walk(const Projection &projection,unsigned origin,unsigned mask)
             lanes&=lanes-1;
             ++visibilityStats.apertureUses;
             const Clip parent=visibility(v,step.room).clip;
+            if (window.pending&bit) {
+                window.pending&=~bit;
+                ++visibilityStats.crossings;
+                window.bounds[v]=projection.crossingWindow(v,points+p.first,p.count);
+            }
             const Window &w=window.bounds[v];
             Clip c{std::max(parent.left,int(w.left)),std::max(parent.top,int(w.top)),
                    std::min(parent.right,int(w.right)),std::min(parent.bottom,int(w.bottom))};
+            if (window.crossing&bit) {
+                if (empty(c)) ++visibilityStats.rejected;
+                else if (c.left!=parent.left || c.top!=parent.top ||
+                         c.right!=parent.right || c.bottom!=parent.bottom) ++visibilityStats.narrowed;
+            }
             if (empty(c)) continue;
             int nextDepth=int(depth);
             if (s.visible&bit) {
