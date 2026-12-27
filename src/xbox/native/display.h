@@ -48,6 +48,14 @@ class Display {
     const void *submittedPixels=nullptr;
     uint32_t generation = 1;
     bool active = false, installed = false, roomLighting = false;
+    struct PendingClear {
+        const void *target=nullptr;
+        uint32_t color=0;
+        int shift=0;
+        uint64_t issued=0;
+    } cleared;
+    unsigned earlyClears=0,busyClears=0;
+    uint64_t clearLead=0;
     unsigned scanIndex = 0, queued = 0, previous = 0, lastBlank = 0, lastSubmitted = 0;
     uint64_t lastCycles = 0;
     ScanStats scans{},gameplay{};
@@ -56,7 +64,7 @@ class Display {
         unsigned id,ticks;
         uint64_t simulation,prepare,draw,target,ring,present;
         unsigned smoke=0,explosions=0,decalFans=0,closeFans=0;
-        uint64_t worldCycles=0,effectsCycles=0;
+        uint64_t worldCycles=0,effectsCycles=0,clearLead=0;
     };
     FrameCost gameTags[8]{};
     struct DisplayGap {
@@ -81,6 +89,7 @@ class Display {
     void collect();
     void flush();
     bool acquire(unsigned words);
+    bool clearTarget(uint32_t color,bool variableLight);
     bool begin(uint32_t clearColor,bool variableLight=false);
     bool finish(uint32_t gameFrame, uint32_t tick);
 public:
@@ -136,6 +145,7 @@ public:
     void beginTrace();
     bool saveTrace();
     void beginMatch();
+    bool prepareTarget(uint32_t color,bool variableLight);
     void endMatch(unsigned level,unsigned mode,unsigned players,const char *source);
     void recordSimulation(unsigned ticks,uint64_t elapsedCycles,bool playing);
     void report();

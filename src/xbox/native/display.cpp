@@ -381,6 +381,9 @@ void Display::beginMatch()
 {
     gameplay={};
     gameplaySubmitted=gameplayRuns=0;
+    earlyClears=busyClears=0;
+    clearLead=0;
+    cleared={};
     previousPlaying=false;
     for (auto &tag:gameTags) tag={};
     worst={};
@@ -409,6 +412,10 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
         Decimal(s.averageMs()).text,Decimal(s.worstMs()).text,s.worstFrame,s.missedRefresh,
         s.over33ms,s.overTwoRefreshes,s.skipped,s.lost,s.untagged);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    const int clears=std::snprintf(line,sizeof line,
+        "[TS:earlyClear] reused=%u busy=%u averageLeadMs=%s\n",
+        earlyClears,busyClears,Decimal(earlyClears ? clearLead*(1000.0/cpuHz)/earlyClears : 0).text);
+    if (clears>0 && unsigned(clears)<sizeof line) xboxLogWrite(line,unsigned(clears));
     if (mostCloseFans.id) {
         const int count=std::snprintf(line,sizeof line,
             "[TS:nearMarks] frame=%u fans=%u withinOneUnit=%u smokeQuads=%u\n",
@@ -431,9 +438,9 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
             Decimal(gap.tail*ms).text,Decimal(gap.ready*ms).text,c.smoke,c.explosions);
         if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
         const int stages=std::snprintf(line,sizeof line,
-            "[TS:drawStages] frame=%u worldMs=%s effectsMs=%s overlayMs=%s fans=%u withinOneUnit=%u\n",
+            "[TS:drawStages] frame=%u worldMs=%s effectsMs=%s overlayMs=%s fans=%u withinOneUnit=%u clearLeadMs=%s\n",
             c.id,Decimal(c.worldCycles*ms).text,Decimal(c.effectsCycles*ms).text,
-            Decimal((c.draw-c.worldCycles-c.effectsCycles)*ms).text,c.decalFans,c.closeFans);
+            Decimal((c.draw-c.worldCycles-c.effectsCycles)*ms).text,c.decalFans,c.closeFans,Decimal(c.clearLead*ms).text);
         if (stages>0 && unsigned(stages)<sizeof line) xboxLogWrite(line,unsigned(stages));
         // Both ready timestamps precede their scans. Subtract the two
         // queue ages to recover spacing between PB_FINISHED callbacks.
@@ -809,6 +816,7 @@ bool Commands::reserve(unsigned words)
 
 void Display::drain()
 {
+    cleared={};
     if (!active) return;
     flush();
     while (pb_busy()) SwitchToThread();
@@ -820,8 +828,25 @@ void Display::drain()
     }
 }
 
+// The next target and level color are known before any actors move.
+// Never wait here. A late flip can retire during the simulation instead.
+bool Display::prepareTarget(uint32_t color,bool variableLight)
+{
+    if (!active || !inMatch || start || cleared.target) return true;
+    collect();
+    if (queued>=2 || pb_ts_back_buffer_on_screen()) {
+        ++busyClears;
+        return true;
+    }
+    if (!clearTarget(color,variableLight)) return false;
+    cleared={pb_back_buffer(),color,outputMode.shift(),cycles()};
+    return true;
+}
+
 bool Display::begin(uint32_t color,bool variableLight)
 {
+    const auto pending=cleared;
+    cleared={};
     const auto before = cycles();
     // Three buffers. The other two can be in flight, but the next target
     // may still be scanned out until a queued flip actually retires.
@@ -832,6 +857,20 @@ bool Display::begin(uint32_t color,bool variableLight)
         pb_ts_wait_after(observed);
     }
     submits.ownershipCycles += cycles()-before;
+    // Revalidate after any intervening input, capture or screen adjustment.
+    if (pending.target && pending.target==pb_back_buffer() && pending.color==color &&
+        pending.shift==outputMode.shift() && installed && roomLighting==variableLight) {
+        const auto lead=before-pending.issued;
+        ++earlyClears;
+        clearLead+=lead;
+        auto &tag=gameTags[nextFrame()&7];
+        if (tag.id==nextFrame()) tag.clearLead=lead;
+    } else if (!clearTarget(color,variableLight)) return false;
+    return acquire(1024);
+}
+
+bool Display::clearTarget(uint32_t color,bool variableLight)
+{
     if ((flashEnabled || routePending) && flashCount) retireFlash();
     if (!acquire(1024)) return false;
     if (!installed || roomLighting!=variableLight) {
@@ -871,9 +910,9 @@ bool Display::begin(uint32_t color,bool variableLight)
         *p++=0xf0;
         set(p,NV097_SET_CLEAR_RECT_HORIZONTAL,(outputMode.width-1)<<16);
     }
-    // Start the full-resolution clears while the CPU builds the first view.
+    // Leave no open command block while simulation owns the CPU.
     flush();
-    return acquire(1024);
+    return !submissionFailed;
 }
 
 bool Display::finish(uint32_t gameFrame, uint32_t tick)

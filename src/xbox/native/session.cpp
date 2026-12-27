@@ -731,6 +731,10 @@ FrameTime Session::begin(bool playing,unsigned waiting)
         counters.lateUpdates += elapsed>2;
         counters.longestUpdate = std::max<unsigned>(counters.longestUpdate,elapsed);
     }
+    // Sample pads and settle pause ownership before touching a target.
+    // The preclear is ordered after the previous frame in the same ring.
+    if (playing && !paused && !display.prepareTarget(match.map().clearColor(),
+            match.environment().graph().usesRoomLight())) return {};
     pending=true;
     return step();
 }
