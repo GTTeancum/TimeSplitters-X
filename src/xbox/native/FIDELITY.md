@@ -38,6 +38,34 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Build 293, title recording setup and dismissal
+
+gameReset at 0x21ebb4 clears radar and sets the playback flag. Neither
+of the recorded modes adds teams at 0x21ed3c. playerRestart at 0x27f938
+reads the solo character at byte 21. Both byte 18 and byte 21 happen
+to be zero in all seven supplied headers. The changed conversion
+therefore produces identical files. Use the recorded player even for
+Story playback. Normal Story selection retains its mission cast check.
+
+QA 292 shortened the title wait and played all seven in order on Xbox.
+Both Arcade recordings ran 3,605 ticks. The five Story recordings lost
+their player at 1,562, 1,779, 1,493, 1,189 and 2,490 ticks respectively.
+The eighth start wrapped to the first recording. Port four's A button
+did not interrupt it with port one connected.
+
+QA 293 checked the new setup on all seven. Inspected tick 120 of each,
+the first Story camera at 630 and 1,140, and the returning title.
+Both Arcade scenes show DEMO and rank without radar. The first Story
+death still occurred at tick 1,562. It faces a wall at 630 and returns
+to the corridor by 1,140. All other clips were intentionally interrupted
+by A with port four alone. Each reported exitPorts=8. The summary used
+the empty dismissal frame and reported zero ticks. It now reads the
+session clock. This last logging change passed the Xbox builds and offline
+checks but awaits hardware confirmation. Both tests ended in XShell.
+
+Route drift and early deaths remain unresolved. Neither a complete
+playback duration nor random state correction establishes route accuracy.
+
 ### QA 291, all weapons on build 290
 
 A four-seat Xbox fixture made all 32 choices available, supplied reserves

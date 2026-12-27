@@ -719,10 +719,12 @@ def attract_clips(archive, files, target):
         header = archive.read(112)
         players, views, bots = struct.unpack_from("<3I", header)
         level, _, mode, difficulty, rules = struct.unpack_from("<5I", header, 64)
-        cast = header[22:27]
+        # playerRestart reads byte 0x15 for the solo player. The five
+        # following bytes are the recorded opponents, in roster order.
+        actor, cast = header[21], header[22:27]
         if (players != 1 or views != 1 or not 1 <= level <= 28 or
                 (mode, bots, difficulty, rules) not in ((7, 0, 0, 0), (3, 5, 1, 2)) or
-                max(cast) >= 80 or header[18] >= 80):
+                max(cast) >= 80 or actor >= 80):
             raise ValueError("Unsupported title recording setup")
         samples = bytearray()
         previous = 0
@@ -753,7 +755,7 @@ def attract_clips(archive, files, target):
             raise ValueError("Unexpected title recording duration")
         with (target / f"demo{index}.xdm").open("xb") as out:
             out.write(struct.pack("<4sI4B5s", b"XDM2", len(samples)//12, level, mode,
-                                  bots, header[18], cast))
+                                  bots, actor, cast))
             out.write(samples)
 
 

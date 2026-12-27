@@ -3539,7 +3539,7 @@ struct TitleDemo {
         if (game.mode==7 && !bots) {
             for (unsigned i=0;i<9;++i) if (game.story.missions[i].number==setup[0]) {
                 game.story.index=i;
-                game.character[0]=game.story.missions[i].character[0];
+                game.character[0]=setup[3];
                 return true;
             }
         } else if (game.mode==3 && bots==5) {
@@ -3570,12 +3570,15 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     const bool story=game.mode==7;
     const auto &mission=game.story.missions[game.story.index];
     const auto &options=game.options[game.mode];
-    const bool teams=options.teams || story;
+    const bool teams=!demo && (options.teams || story);
     if (!measure && !demo && game.mode<=5) setup.map=game.custom.get();
     setup.number=story ? mission.number : setup.map ? 100 : game.maps[game.map].number;
+    // gameReset (0x21ebb4) clears radar and sets playback on the
+    // recorded flags. Both supported recording types then have only
+    // the playback bit. Do not inherit live Story teams or Arcade limits.
     setup.rules={game.mode,story ? game.story.difficulty : 1u,0,
-                 story ? 1u : (measure || demo) ? 2u : game.flags()};
-    setup.rules.cheats=measure ? 0 : game.activeCheats();
+                 demo ? 0x2000u : story ? 1u : measure ? 2u : game.flags()};
+    setup.rules.cheats=(measure || demo) ? 0 : game.activeCheats();
     // The same five choices feed gun pickups, matching ammo boxes and
     // playerSetStartGun. Keep the measurement route on the authored map set.
     const auto weapons=game.weaponSettings();
@@ -3585,7 +3588,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     }
     setup.selection.teamMask=teams && !game.selectTeams() ? 6 : 0;
     setup.players=game.players;
-    setup.timeLimitTicks=measure ? 36000 : options.minutes*3600;
+    setup.timeLimitTicks=demo ? 0 : measure ? 36000 : options.minutes*3600;
     setup.scoreLimit=(measure || demo) ? 0 : options.score;
     setup.levelBudget=2u<<20;
     setup.dynamic.geometryAndTextures=36u<<20;
@@ -3617,7 +3620,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         }
         if (game.selectTeams()) setup.selection.teamMask|=1u<<p.team;
         if (game.mode==6) p.team=p.autonomous ? 2 : 1;
-        if (story) {
+        if (story && !demo) {
             if (p.character!=mission.character[0] && p.character!=mission.character[1]) return false;
             p.team=1;
         }
@@ -3707,9 +3710,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
             return true;
         }
         n=std::snprintf(line,sizeof line,
-            "[TS:demoInput] level=%u ticks=%u run=%u pitch=%u sightRun=%u sightPitch=%u\n",
+            "[TS:demoInput] level=%u ticks=%u run=%u pitch=%u sightRun=%u sightPitch=%u actor=%u flags=%x\n",
             setup.number,demo->ticks,unsigned(controls[0].normal.forward),unsigned(controls[0].normal.pitch),
-            unsigned(controls[0].sight.forward),unsigned(controls[0].sight.pitch));
+            unsigned(controls[0].sight.forward),unsigned(controls[0].sight.pitch),game.character[0],setup.rules.flags);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     }
     const auto &world=session.game().environment();
@@ -3871,7 +3874,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
     }
     if (demo) {
         n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u randomCorrections=%u firstDriftTick=%u exitPorts=%x\n",
-                        roster.levelTicks(),demo->ticks,unsigned(roster.objectives().outcome),
+                        session.demoTicks(),demo->ticks,unsigned(roster.objectives().outcome),
                         session.driftCount(),session.driftStart(),session.demoInputPorts());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         if (route.camera.room) {
@@ -3966,9 +3969,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-290-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-293-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-290-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-293-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

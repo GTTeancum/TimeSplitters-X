@@ -158,6 +158,9 @@ public:
     unsigned driftCount() const { return demoDrift; }
     unsigned driftStart() const { return firstDrift; }
     bool demo() const { return recording!=nullptr; }
+    // begin returns an empty presentation on dismissal. The session
+    // clock still owns the number of recording samples already consumed.
+    unsigned demoTicks() const { return time.level; }
     unsigned demoInputPorts() const { return demoExitPorts; }
     bool demoDone() const { return recording && (demoExitPorts || time.level>=duration); }
     void measureFourPlayers() { measurementRead=1; }
