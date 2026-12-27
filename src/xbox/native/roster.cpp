@@ -353,6 +353,16 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     standings = {};
     actions = {};
     aimPair=0;
+    // bgLineTest starts with FLT_MAX squared distance. Use a finite
+    // segment spanning the level to keep native intersection math stable.
+    Point lo{},hi{};
+    for (unsigned id=1;id<=world.graph().size();++id) {
+        const auto &room=world.graph().get(id);
+        lo={std::min(lo.x,room.lower.x),std::min(lo.y,room.lower.y),std::min(lo.z,room.lower.z)};
+        hi={std::max(hi.x,room.upper.x),std::max(hi.y,room.upper.y),std::max(hi.z,room.upper.z)};
+    }
+    const float dx=hi.x-lo.x,dy=hi.y-lo.y,dz=hi.z-lo.z;
+    sightReach=std::max(1000.f,std::sqrt(dx*dx+dy*dy+dz*dz)+Body::height*2);
     coopCursor=coopPhase=coopChecks=coopSwitches=sentryRequests=0;
     coopObserver=sleeperObserver=~0u;
     sleeperCursor=wakeViews=wakeRays=sleepChecks=sleepReturns=0;
@@ -731,6 +741,12 @@ void Roster::report() const
         "[TS:sight] manualRays=%u actors=%u bases=%u surfaces=%u misses=%u\n",
         actions.sightRays,actions.sightActors,actions.sightBases,actions.sightSurfaces,actions.sightMisses);
     if (sightLength>0 && unsigned(sightLength)<sizeof line) xboxLogWrite(line,unsigned(sightLength));
+    const int sightSeats=std::snprintf(line,sizeof line,
+        "[TS:sightSeats] ticks=%u,%u,%u,%u releases=%u,%u,%u,%u reach=%u beyondCamera=%u\n",
+        actions.sightTicks[0],actions.sightTicks[1],actions.sightTicks[2],actions.sightTicks[3],
+        actions.sightHands[0],actions.sightHands[1],actions.sightHands[2],actions.sightHands[3],
+        unsigned(sightReach),actions.sightBeyondCamera);
+    if (sightSeats>0 && unsigned(sightSeats)<sizeof line) xboxLogWrite(line,unsigned(sightSeats));
     const int zoomLength=std::snprintf(line,sizeof line,
         "[TS:zoom] hiddenViews=%u,%u,%u,%u hiddenShotViews=%u\n",
         foreground.zoomHidden[0],foreground.zoomHidden[1],foreground.zoomHidden[2],

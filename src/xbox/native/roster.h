@@ -404,6 +404,7 @@ struct ActionStats {
     unsigned lowered=0,raised=0,triggerDuringChange=0,staggeredTicks=0,mixedTicks=0;
     unsigned aimChecks, aimBlocks, aimCandidates, aimRejected, aimTicks, assistedShots, manualSightShots;
     unsigned sightRays, sightActors, sightBases, sightSurfaces, sightMisses;
+    unsigned sightHands[4],sightTicks[4],sightBeyondCamera;
     unsigned bodyQueries, bodySlots, bodyCandidates;
     unsigned stances[10], muzzleShots, lowTargets, posedTargets, alignmentWait;
     unsigned hiddenVolleys, hiddenContacts, hiddenAccepted, hiddenStorySkips;
@@ -783,6 +784,13 @@ class Roster {
     bool drawPunch(Commands &out,const Camera &camera,unsigned slot);
     void swipeZombie(unsigned slot);
     unsigned aimPair=0;
+    // One playerTick eye contact feeds both hands before any gun fires.
+    struct ManualSight {
+        Point ray{},target{};
+        bool hit=false;
+    } sights[4];
+    float sightReach=0;
+    void prepareSights();
     unsigned coopCursor=0, coopPhase=0, coopObserver=~0u;
     unsigned coopChecks=0, coopSwitches=0, sentryRequests=0;
     unsigned sleeperCursor=0, sleeperObserver=~0u;

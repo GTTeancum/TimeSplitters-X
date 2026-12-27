@@ -358,15 +358,14 @@ Roster::ShotContact Roster::shotContact(unsigned source,Point origin,Point d,uns
 
 // playerTick tests the manual sight from the eye. playerFireShots then
 // aims from each barrel at the contact before applying pellet scatter.
-// Resolve only on release, using the camera far plane as the ray bound.
 bool Roster::manualTarget(unsigned slot,Point ray,Point &target)
 {
     auto &game=session.game();
     const auto eye=game.local().views[slot].eye;
-    const auto farPoint=add(eye,ray,Lens{}.farPlane);
+    const auto farPoint=add(eye,ray,sightReach);
     SegmentHit surface{};
     const bool wall=game.environment().collision().blocked(eye,farPoint,114,&surface);
-    const Point path=add({},ray,Lens{}.farPlane*surface.fraction);
+    const Point path=add({},ray,sightReach*surface.fraction);
     const auto hit=shotContact(slot,eye,path);
     ++actions.sightRays;
     if (hit.fraction<=1) {
@@ -380,6 +379,8 @@ bool Roster::manualTarget(unsigned slot,Point ray,Point &target)
         ++actions.sightMisses;
         return false;
     }
+    if (sightReach>Lens{}.farPlane && sightReach*surface.fraction*std::min(hit.fraction,1.f)>Lens{}.farPlane)
+        ++actions.sightBeyondCamera;
     return true;
 }
 
@@ -459,6 +460,24 @@ static_assert(barrelAligned({0,0,1},{0,0,1},3) &&
               !barrelAligned({0,0,1},{0,0,.98f},3) &&
               barrelAligned({0,0,1},{1,0,0},1));
 
+void Roster::prepareSights()
+{
+    const auto &views=session.game().local().views;
+    for (unsigned slot=0;slot<local;++slot) {
+        const auto &m=session.motion(slot);
+        if (!actors[slot].active || actors[slot].spawnWait || !m.aiming) continue;
+        const auto &view=views[slot];
+        const auto forward=view.direction();
+        const float yaw=(view.yaw+view.yawOffset)*radians;
+        const Point side{std::cos(yaw),0,-std::sin(yaw)};
+        const Point up{side.z*forward.y,side.x*forward.z-side.z*forward.x,-side.x*forward.y};
+        auto &s=sights[slot];
+        s.ray=sightRay(forward,side,up,view.sightPlane(GameWindow::player(slot,local)),m.reticleX,m.reticleY);
+        s.hit=manualTarget(slot,s.ray,s.target);
+        ++actions.sightTicks[slot];
+    }
+}
+
 void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, const ActionRule &rule,bool alternate,bool converged,unsigned blockedHand)
 {
     actors[slot].quietTicks=0;
@@ -481,13 +500,15 @@ void Roster::emit(unsigned slot,unsigned hand,Point origin, Point direction, con
     if (view && !converged) {
         // Hip fire and a sight over empty space keep the unnormalized ray.
         const auto &m=session.motion(slot);
-        const auto plane=view->sightPlane(GameWindow::player(slot,local));
-        direction=sightRay(direction,side,up,plane,m.reticleX,m.reticleY);
-        if (m.aiming) {
+        if (!m.aiming) {
+            direction=sightRay(direction,side,up,view->sightPlane(GameWindow::player(slot,local)),m.reticleX,m.reticleY);
+        } else {
             ++actions.manualSightShots;
-            Point target{};
-            if (manualTarget(slot,direction,target)) {
-                const Point delta=minus(target,origin);
+            ++actions.sightHands[slot];
+            const auto &s=sights[slot];
+            direction=s.ray;
+            if (s.hit) {
+                const Point delta=minus(s.target,origin);
                 const float square=length2(delta);
                 if (square>0) direction=add({},delta,1/std::sqrt(square));
             }
@@ -1936,6 +1957,7 @@ bool Roster::updateActions()
     if (awards && local>=2) for (unsigned i=0;i<local;++i)
         playerStats[i].seenTicks+=__builtin_popcount(actors[i].seenBy)*time.elapsed;
     checkAimVisibility();
+    prepareSights();
     for (unsigned i=0; i<count; ++i) if (actors[i].active && !actors[i].spawnWait) act(i);
     unsigned out = 0;
     for (unsigned i=0; i<flying; ++i) {

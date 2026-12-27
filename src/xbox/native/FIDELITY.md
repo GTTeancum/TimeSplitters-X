@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264 and 265 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265 and 266 exercised the menu path with process-local input.
 
-## Current player path audit through build 265
+## Current player path audit through build 266
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 265
+### Verification coverage through build 266
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -33,10 +33,58 @@ controller samples inside the game and kept save data isolated.
 | Startup and menus | Boot to four-seat Arcade setup, Story Tomb Easy start, character and team selection | Other modes, original colors, transitions and full menu comparison |
 | Accidental launch | Four-seat Arcade rejected repeated Start at game type, simultaneous host Start and guest Back, and held Start after reconnect | Physical hotplug and other modes |
 | Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
-| Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked | Physical ports, stick feel, layouts, vibration and hotplug |
+| Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
-| Rendering and sound | Tomb gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+| Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 266 manual sight
+
+The original playerTick passes one eye ray to bgLineTest at 0x283aa0,
+stores the contact at 0x340 and writes its validity at 0x33c. Each
+playerFireShots reads that result at 0x28ed24. Build 149 and later
+looked up a target separately at each hand release, after the muzzle
+check, and limited the ray to the camera far plane.
+
+The native simulation now resolves one eye ray per active aiming seat
+per tick after character contact preparation and before weapon updates.
+Both hands use the same hit point, with convergence from their own
+origin, or retain the original off-center ray on a miss. Each hand
+still checks nearby cover, applies spread and resolves damage separately.
+Automatic assistance and hip fire keep their own direction rules.
+
+The original search initializes its squared distance with FLT_MAX.
+Use the room envelope diagonal plus two body heights with a minimum
+of 1,000 world units for finite segment tests. The sightSeats log
+counts queries and manual releases by seat, the level reach and hits
+past the camera plane. Converted geometry and target poses still need
+comparison with original contacts.
+
+At 720p on Chinese, four process-local controllers produced 757, 757,
+276 and 186 active aiming ticks. Query counts matched each seat. The
+1,976 rays returned 1,793 surfaces and 183 misses. The HUD counted
+1,975 sight views. It gates on actor activity after damage, while the
+query runs before damage. The log does not identify the unmatched tick.
+The capture before pause showed offset green sights on the two upper
+views and no sights on the lower views. Two local death messages and
+no local respawn requests were recorded. All four players crouched for
+50 ticks each and released 30, 18, 8 and 4 manual shots respectively.
+The third player's pistol flash cleared between frames 1027 and 1028.
+
+At 480p, all 2,359 queries matched the per-seat aiming ticks and hit
+surfaces. The HUD recorded 2,358 sights. Inspected the second and fourth
+players' offset sights, consecutive third-seat flash and recoil crops,
+and return to Chinese. The four players fired 55 manually aimed shots.
+Neither run demonstrated manual actor or base contact, a two-hand
+release, or a hit beyond the old plane. Physical stick feel and trigger
+thresholds remain open.
+
+Each four-player Chinese team Deathmatch with six bots displayed 1,800
+distinct gameplay frames, averaging 59.940 FPS and 16.683 ms across
+1,799 intervals. Worst intervals were 16.711 ms at 480p and 16.707 ms
+at 720p with no missed refreshes. Both saved four isolated profiles
+and returned to the debug shell by warm reboot. The installed ordinary
+build was read back without launching.
 
 ### Build 265 native command submission
 
