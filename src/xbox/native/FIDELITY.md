@@ -38,6 +38,28 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox build 316, room edges and Escort
+
+The original bgGfx sets a viewport clip at 0x2569e8 and checks the
+room rectangle for visibility at 0x256b08. Bank room 19 owns doorway
+trim extending past the portal into room 18. Use the viewport for
+room sections, surfaces and their decals. Keep portal traversal and
+the existing object and actor clips.
+
+Replayed Bank starts 297 and 384 on hardware. Reviewed the garage
+doorway from room 18. All 116 exposed background pixels in the corner
+(x 397 through 409, y 56 through 78) now show trim. Two rows between
+players still showed the level clear color. This is a separate border
+issue. On Spaceship, controlled exterior cameras showed the moving
+ships from two angles. Their full cycles and materials remain unaudited.
+
+On Chemical Plant the protected escortee followed all 10 route entries
+without injected positions. Both players saw DEFENDERS Win. The host
+had Restart and Quit and the guest saw the waiting prompt. The Bank
+and Spaceship rounds were bounded early exits. All six updates saved,
+both checksums passed, and all Story records survived. Warm reboot
+returned to XShell with XBDM.
+
 ### Xbox QA 312 and build 315, Arcade arenas and exterior scenery
 
 QA 312 reloaded every solo Hard time and ended seven two-player matches.

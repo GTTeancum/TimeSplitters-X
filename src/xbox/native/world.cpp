@@ -714,12 +714,10 @@ bool World::prepareLists(unsigned memberships)
         prepared[i]={};
         prepared[i].source.layers=layers.get()+2*i;
         if (!scene.include(i,views)) return false;
-        Clip apertures[4]{};
-        for (unsigned m=views;m;m&=m-1) {
-            const unsigned v=__builtin_ctz(m);
-            apertures[v]=rooms.visibility(v,roomId).clip;
-        }
-        const unsigned opaqueRoom=scene.selectRoom(*assets[i].mesh,layers[2*i],apertures,views);
+        // bgGfx tests the portal rectangle for room visibility but sets
+        // the viewport as the raster clip. A neighbour can own the trim
+        // on this side of the opening. Keep those sections in both passes.
+        const unsigned opaqueRoom=scene.selectRoom(*assets[i].mesh,layers[2*i],windows,views);
         // Keep authored props, dynamic actors and room geometry in their
         // original order. Both passes address this same sequence.
         unsigned group=0,lanes=0,groupFirst=0,live=list.head;
@@ -997,7 +995,7 @@ bool World::draw(Commands &out, unsigned camera)
         // Rooms::walk starts at the viewport and only intersects or unions
         // clips within it. Actor windows inherit that same invariant.
         const Clip portal=rooms.visibility(camera,id).clip;
-        if (layer && decalHeads[id] && !drawDecals(out,camera,id,portal)) return false;
+        if (layer && decalHeads[id] && !drawDecals(out,camera,id,windows[camera])) return false;
         for (unsigned j=0;j<list.blocks;++j) {
             uint32_t selected=blocks[list.firstBlock+j].selected[layer][camera];
             const auto *span=draws.get()+list.first+32*j;
@@ -1010,7 +1008,8 @@ bool World::draw(Commands &out, unsigned camera)
                 }
                 const auto &item=prepared[index];
                 const auto &object=objects[index];
-                const Clip clip=object.actorClips ? object.actorClips[camera] : portal;
+                const Clip clip=index==id-1 ? windows[camera] :
+                                object.actorClips ? object.actorClips[camera] : portal;
                 ++scene.stats.roomVisits;
                 const unsigned mask=item.passes[layer];
                 if (item.source.actor) {

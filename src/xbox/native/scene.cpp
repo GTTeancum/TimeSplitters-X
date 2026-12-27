@@ -129,7 +129,7 @@ unsigned Scene::selectRoom(const Mesh &mesh,MeshLayer &layer,const Clip *clips,u
 {
     if (!layer.whole.count) return 0;
     if (!layer.boundaries) return views;
-    // In homogeneous coordinates each portal edge is a plane. Expand
+    // In homogeneous coordinates each viewport edge is a plane. Expand
     // by two pixels for raster rounding and leave near/far clipping to
     // NV2A. One SIMD lane per camera, including disjoint split screens.
     PlaneGroup edges[4]{};
