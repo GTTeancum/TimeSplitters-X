@@ -63,7 +63,7 @@ struct Menu {
         unsigned focus, column, candidate, slot, source;
         bool bots, custom, teams, above, below, pending;
     } sets{};
-    bool challengeOpen=false, creditsOpen=false, arcadePreview=false;
+    bool challengeOpen=false, creditsOpen=false, fixedCharacter=false;
     unsigned players=0, modes=0, mapActions=0, difficulties=0;
     const char *brief=nullptr, *mapDescription=nullptr;
     const char *heading=nullptr;
@@ -80,10 +80,10 @@ struct Menu {
     bool deleting=false;
     // The shutter and character labels use the same seat as the stage.
     GameWindow previewSeat(unsigned slot) const {
-        return GameWindow::menu(slot,seats,!arcadePreview && seats<=2);
+        return GameWindow::menu(slot,seats,false);
     }
-    // chrplayer_pageTick 0x237df4, then std_menumake applies the split shift.
-    int arcadeRow() const { return seats==1 ? 170 : seats==2 ? 300/2 : 150/2; }
+    // Character menu rows at 0x237df4, 0x23b9bc and 0x23c58c use the split shift.
+    int characterRow() const { return seats==1 ? 170 : seats==2 ? 300/2 : 150/2; }
     struct Panel {
         char lines[6][40];
         int highlight, key;

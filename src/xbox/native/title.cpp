@@ -1284,39 +1284,23 @@ struct CharacterSelection {
                     "Veteran (Health - 5)","Hero (Health - 10)"};
             // chrplayer_pageTick chooses one two-item menu per stage.
             // The first item is a null text anchor until the player is ready.
-            if (menu.arcadePreview) {
-                if (s.stage==Character) std::snprintf(p.lines[1],40,"%s",c.name);
-                if (s.stage==Team) {
-                    constexpr const char *teamNames[]={"RED","BLUE","YELLOW","GREEN"};
-                    p.team=s.team;
-                    std::snprintf(p.lines[1],40,"%s",teamNames[s.team-1]);
-                }
-                if (s.stage==Ready) {
-                    std::snprintf(p.lines[1],40,"%s",!i && confirmed ? "A Start Game" : "Awaiting other players");
-                    std::snprintf(p.lines[5],40,"Y Back");
-                    continue;
-                }
-                std::snprintf(p.lines[5],40,"%s",i && s.stage==Character ? "A Ok" : "A Ok   Y Back");
-                if (s.stage==Handicap) std::snprintf(p.lines[1],40,"%s",labels[s.handicap]);
+            if (s.stage==Character) std::snprintf(p.lines[1],40,"%s",c.name);
+            if (s.stage==Team) {
+                constexpr const char *teamNames[]={"RED","BLUE","YELLOW","GREEN"};
+                p.team=s.team;
+                std::snprintf(p.lines[1],40,"%s",teamNames[s.team-1]);
+            }
+            if (s.stage==Ready) {
+                std::snprintf(p.lines[1],40,"%s",!i && confirmed ? "A Start Game" : "Awaiting other players");
+                std::snprintf(p.lines[5],40,"Y Back");
                 continue;
             }
-            std::snprintf(p.lines[0],40,"P%u   %s",i+1,game.profiles.name(i));
-            std::snprintf(p.lines[1],40,s.stage==Character && count>1 ? "< %s >" : "%s",c.name);
-            constexpr const char *colors[]={"Red","Blue","Yellow","Green"};
-            if (teams) std::snprintf(p.lines[2],40,s.stage==Team ? "< %s Team >" : "%s Team",colors[s.team-1]);
-            else if (game.mode==4 || game.mode==6) std::snprintf(p.lines[2],40,"Red Team");
-            if (handicaps) {
-                std::snprintf(p.lines[4],40,s.stage==Handicap ? "< %s >" : "%s",labels[s.handicap]);
-            }
-            if (game.mode==7)
-                std::snprintf(p.lines[2],40,"%s",game.story.missions[game.story.index].name);
-            if (game.mode==8) std::snprintf(p.lines[2],40,"%s",game.scenario.title);
-            if (s.stage==Character && count>1) std::snprintf(p.lines[3],40,"%u / %u",s.index+1,count);
-            else if (s.stage==Ready) std::snprintf(p.lines[3],40,"%s",
-                confirmed ? "Ready" : "Awaiting other players");
-            std::snprintf(p.lines[5],40,"%s",i && s.stage==Character ? "A / Start Select" :
-                s.stage!=Ready ? "A / Start Select    Y Back" :
-                confirmed && !i ? "A / Start Game    Y Back" : "Y Back");
+            // Story uses 0x354ca8 (string 127). Challenge uses 0x353d88
+            // (184). Both reuse the waiting and Start Game pages above.
+            const char *prompt=game.mode==7 ? "A Start" :
+                               i && s.stage==Character ? "A Ok" : "A Ok   Y Back";
+            std::snprintf(p.lines[5],40,"%s",prompt);
+            if (s.stage==Handicap) std::snprintf(p.lines[1],40,"%s",labels[s.handicap]);
         }
         if (launch(canStart,confirmed,keys[game.ports[0]])) {
             char line[96];
@@ -1878,6 +1862,11 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             logStage("character preview load failed");
             previews.reset();
         }
+        char line[112];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:characterPage] mode=%u seats=%u choices=%u preview=%u\n",
+            game.mode,game.players,selection.count,unsigned(bool(previews)));
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         return true;
     };
     BotEditor editor{};
@@ -2226,7 +2215,7 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
             }
         } else if (page==Characters) {
             menu.previews=previews.get();
-            menu.arcadePreview=game.mode<=6;
+            menu.fixedCharacter=game.mode==8;
             const auto result=selection.tick(game,keys,menu,sound,navigation);
             if (result==CharacterSelection::Cancel) {
                 page=game.mode<=6 ? Options : Setup;
@@ -3969,9 +3958,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-275-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-276-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-275-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-276-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

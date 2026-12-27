@@ -1160,47 +1160,41 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 b.flush();
                 b.blend=Blend::Alpha;
             }
-            if (m.arcadePreview) {
-                // 0x353d88..0x353ec7. The null first label fails the
-                // 0x2370c0 fill guard. drawCharName draws it separately.
-                const auto win=m.previewSeat(i);
-                const int center=(win.left+win.right)/2;
-                const int shift=m.seats>1;
-                const int row=win.top+m.arcadeRow();
-                const unsigned font=shift ? 2 : 1;
-                if (p.highlight<0) {
-                    b.prompt(m,font,p.lines[1],center,row,win.right-win.left,itemInk(true));
-                } else {
-                    Hud::Line<40> name;
-                    // textSelect(2) changes the atlas, not the half-size flag.
-                    // chrplayer_pageDraw uses the seat scale for the team name.
-                    if (!name.Label::layout(b.hud,b.art,p.team ? 2 : font,p.lines[1],
-                                            name.storage,40,shift!=0)) return false;
+            // 0x353d88..0x353ec7. The null first label fails the
+            // 0x2370c0 fill guard. drawCharName draws it separately.
+            const auto win=m.previewSeat(i);
+            const int center=(win.left+win.right)/2;
+            const int shift=m.seats>1;
+            const int row=win.top+m.characterRow();
+            const unsigned font=shift ? 2 : 1;
+            if (p.highlight<0) {
+                b.prompt(m,font,p.lines[1],center,row,win.right-win.left,itemInk(true));
+            } else {
+                Hud::Line<40> name;
+                // textSelect(2) changes the atlas, not the half-size flag.
+                // chrplayer_pageDraw uses the seat scale for the team name.
+                if (!name.Label::layout(b.hud,b.art,p.team ? 2 : font,p.lines[1],
+                                        name.storage,40,shift!=0)) return false;
+                // drawCharName receives zero for the fixed Challenge cast
+                // (0x23c39c) and one for the selectable Story pair (0x23b600).
+                if (!m.fixedCharacter) {
                     const int radius=std::max(400>>shift,int(name.width))/2;
                     selector(0,center-radius-18,row+3);
                     selector(1,center+radius,row+3);
-                    if (p.team) {
-                        const auto color=menuColor(teamInk[p.team-1]);
-                        ramp(center-(180>>shift),row-1,360>>shift,2+(16>>shift),color,color&0xffffff);
-                    }
-                    if (p.highlight==4) b.text(font,"Select Handicap",center,row-12,1);
-                    const bool cyan=bool(m.ticks&32)==(p.highlight==1);
-                    b.menuOutline(name,center-name.width/2,row,cyan ? 0x40787880 : 0x7f7f7f80);
                 }
-                b.prompt(m,font,p.lines[5],center,row+((p.team ? 16 : 12)>>shift),win.right-win.left);
-                continue;
+                if (p.team) {
+                    const auto color=menuColor(teamInk[p.team-1]);
+                    ramp(center-(180>>shift),row-1,360>>shift,2+(16>>shift),color,color&0xffffff);
+                }
+                if (p.highlight==4) b.text(font,"Select Handicap",center,row-12,1);
+                const bool cyan=!m.fixedCharacter && bool(m.ticks&32)==(p.highlight==1);
+                b.menuOutline(name,center-name.width/2,row,cyan ? 0x40787880 : 0x7f7f7f80);
             }
-            const int x=m.seats==1 ? 460 : 226+int(i%2)*320;
-            const int y=m.seats<=2 ? 70 : (i<2 ? 2 : 114);
-            const int half=m.seats==1 ? 156 : 90;
-            for (int j=0;j<6;++j) if (p.lines[j][0]) {
-                if (j==5) b.prompt(m,0,p.lines[j],x,y+4+17*j,2*half-8);
-                else b.panelText(0,p.lines[j],x,y+4+17*j,2*half-8,1,itemInk(p.highlight==j));
-            }
+            b.prompt(m,font,p.lines[5],center,row+((p.team ? 16 : 12)>>shift),win.right-win.left);
         }
         // characterselect_pageDrawAfter restores the full canvas before
         // drawLittleGuys. A single strip serves all seats, players first.
-        if (m.arcadePreview && (m.lineup.count || m.lineup.mask)) {
+        if (m.lineup.count || m.lineup.mask) {
             const auto &line=m.lineup;
             int counts[5]{},groups=0,largest=0;
             for (unsigned i=0;i<line.count;++i) ++counts[line.entries[i].team];

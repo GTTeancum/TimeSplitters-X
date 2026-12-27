@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274 and 275 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275 and 276 exercised the menu path with process-local input.
 
-## Current player path audit through build 275
+## Current player path audit through build 276
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 275
+### Verification coverage through build 276
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,32 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 276 Story and Challenge character screens
+
+Story uses the selector at 0x354ca8 with prompt 127 and the same row
+offsets as Arcade (0x23b9a0). Challenge uses 0x353d88 with prompt 184
+and row 170 (0x23c58c). Both draw the name under the preview. Story
+enables arrows at 0x23b600 and Challenge disables them at 0x23c39c.
+Removed the separate side layout, profile and mission labels, fraction
+and text arrows. Ready uses the shared waiting and host prompts.
+The characterPage diagnostic records the mode, seat and choice counts
+and whether the preview loaded.
+
+Each stock Xbox run combined isolated sign-on, solo Story selection,
+switching from Captain Ash to Lady Jayne, Ready, cancellation, another
+Ready and a fresh launch press. Inspected the centered selector, Ready,
+return to Lady Jayne, Tomb gameplay and consecutive flash and clear
+captures at both resolutions. Also inspected sign-on, loading and pause
+at 480p. Process-local controller samples triggered reset from pause.
+The test intercepted the final dashboard call and returned via XBDM warm
+reboot. Physical input, co-op framing, exact preview animation and
+Challenge visuals remain open. Challenge was locked on the test profile.
+
+Each short solo sample had 599 distinct displayed frames and 598
+intervals at 59.940 FPS, averaging 16.683 ms. Worst intervals were
+16.709 ms at 480p and 16.697 ms at 720p. No refresh was missed and
+no interval exceeded 33.333 ms. Longer sessions remain unverified.
 
 ### Build 275 pause control save recovery
 
