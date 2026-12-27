@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288 and 289 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289 and 290 exercised the menu path with process-local input.
 
-## Current player path audit through build 289
+## Current player path audit through build 290
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 289
+### Verification coverage through build 290
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -35,8 +35,38 @@ controller samples inside the game and kept save data isolated.
 | Dashboard reset | Simulated split chord rejected and port 4 chord exited setup | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
-| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F and return to setup | Awards, mission progression, unlocks and MapMaker persistence across restart |
+| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 290 saved Duplex and default MapMaker music
+
+A zero music selection is Default. The old path passed zero to the
+level header and skipped playback. lvGetTuneNum at 0x225988 returns
+an explicit selection unchanged. Otherwise its table at 0x3a0da0
+selects tracks 3, 2, 1, 5 and 4 for Virtual, Industrial, Gothic,
+Alien and Spaceport respectively. Checked all five against the supplied
+executable and catalog. Resolve the default only in the assembled map
+so changing the tile set still changes the default. The installer now
+checks the presence of all selectable tracks and the five defaults.
+
+A fresh 480p Xbox process used isolated copies of both recovered saves
+and the profile from build 289, with process-local controller input.
+The browser loaded generation two from slot one. The saved and template
+maps share the name Duplex, so the selected index and generation were
+checked in both the browser and assembled level. The selector showed
+Deathmatch and Capture the Bag. The host confirmed Deathmatch after
+setup and character selection. Level 100 loaded eight rooms, 14 starts
+and 16 objects. The saved Default setting resolved to Industrial.
+The music stream retired 59 packets without starvation. Track selection
+and streaming were observed independently of the user's prior audio check.
+
+Captures showed the map layout, arena selector, lit rooms with bots,
+weapon pickups, HUD, dimmed pause view and later damage during play.
+Pause resumed. Four flashes were submitted and ammo changed from ten
+to six. These snapshots do not establish every recoil phase or the
+other modes. A simulated reset chord exited from pause. XShell and
+XBDM returned after warm reboot. Both map files were byte-identical
+to their inputs before the isolated test files were removed.
 
 ### Build 289 MapMaker save recovery
 
@@ -125,7 +155,7 @@ comparison of transition duration. Other arrival styles remain open.
 The console returned to the debug shell by warm reboot. Removed the
 isolated test files and left the ordinary build 286 installed.
 
-### Character shutter and spawn comparison through build 289
+### Character shutter and spawn comparison through build 290
 
 The supplied executable stores 4.8 and 1/60 at 0x3ac9dc and 0x3ac9e0.
 At 0x238ce8..0x238d40 the original folds twice the elapsed phase around

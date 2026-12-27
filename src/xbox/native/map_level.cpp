@@ -5,6 +5,18 @@
 #include <new>
 
 namespace tsx {
+namespace {
+// lvGetTuneNum uses the saved choice first. Zero means the tile set's
+// default. Resolve it when starting play so edits keep the Default choice.
+constexpr unsigned mapTrack(unsigned theme,unsigned choice)
+{
+    constexpr unsigned tracks[]={3,2,1,5,4}; // Virtual, Industrial, Gothic, Alien, Spaceport
+    return choice ? choice : theme<5 ? tracks[theme] : 0;
+}
+static_assert(mapTrack(0,0)==3 && mapTrack(1,0)==2 && mapTrack(2,0)==1 &&
+              mapTrack(3,0)==5 && mapTrack(4,0)==4 && mapTrack(1,27)==27);
+}
+
 bool Level::assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
                      unsigned budget,std::unique_ptr<uint8_t[]> &data,unsigned &size)
 {
@@ -25,7 +37,7 @@ bool Level::assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
     auto *h=reinterpret_cast<Header *>(data.get());
     std::memcpy(h->magic,"XLVN",4);
     h->level=100;
-    h->track=m.info.tune;
+    h->track=mapTrack(m.info.theme,m.info.tune);
     h->nodes=routes.count;
     h->arcs=routes.connections;
     h->starts=spawn;
@@ -85,10 +97,11 @@ bool Level::assemble(const MapMaker &map,const MapRoutes &routes,Rules settings,
             p.restore=theme.restore[k&1];
         }
     }
-    char line[160];
+    char line[208];
     int n=std::snprintf(line,sizeof line,
-        "[TS:mapplay] map=%u mode=%u starts=%u items=%u nodes=%u arcs=%u bytes=%u\n",
-        map.selected+1,settings.mode,spawn,objects,h->nodes,h->arcs,size);
+        "[TS:mapplay] map=%u mode=%u starts=%u items=%u nodes=%u arcs=%u bytes=%u theme=%u tune=%u track=%u generation=%u\n",
+        map.selected+1,settings.mode,spawn,objects,h->nodes,h->arcs,size,m.info.theme,
+        m.info.tune,h->track,map.selected>=10 ? map.generations[map.selected-10] : 0);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     return true;
 }
