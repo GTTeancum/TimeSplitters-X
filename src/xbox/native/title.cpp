@@ -1113,6 +1113,20 @@ struct CharacterSelection {
         }
     } performance[4];
     bool teams=false, handicaps=false, confirmed=false;
+    // Preserve each seat's selected actor and stage, but discard pending
+    // input while the reconnect notice owns the screen. Require a new
+    // rendered Ready prompt before a host press can start the match.
+    constexpr unsigned interruptSelection(unsigned now) {
+        unsigned discarded=0;
+        confirmed=false;
+        for (unsigned i=0;i<4;++i) {
+            auto &slide=slides[i];
+            if (slide.pending) discarded|=1u<<i;
+            slide.pending=false;
+            slide.last=now;
+        }
+        return discarded;
+    }
     void open(Arcade &game)
     {
         *this=CharacterSelection{};
@@ -1390,6 +1404,15 @@ static_assert([] {
     b.update(52,0,0,two,3);
     if (b.fast || b.offset()<-1.891f || b.offset()>-1.889f) return false;
     if (b.update(53,Y,0,two,3)!=Y || b.direction || b.pending) return false;
+    C interrupted{};
+    interrupted.confirmed=true;
+    if (interrupted.interruptSelection(42) || interrupted.confirmed) return false;
+    auto &slide=interrupted.slides[2];
+    auto &seat=interrupted.seat[2];
+    slide.update(43,Right,Right,seat,3);
+    slide.update(64,A,0,seat,3);
+    if (!slide.pending || interrupted.interruptSelection(100)!=4 ||
+        slide.update(121,0,0,seat,3) || seat.index!=1 || slide.direction) return false;
     C::Performance p{};
     if (p.cue(0,true,true) || p.cue(1,true,false) || p.cue(1,false,false) ||
         !p.cue(2,false,false) || p.cue(3,false,false) || p.cue(4,false,true) ||
@@ -2032,8 +2055,17 @@ bool configure(Display &video,Audio &audio,Controllers &pads,Arcade &game,bool t
                 break;
             }
         } else if (!connected || reconnecting) {
-            if (page==Characters)
-                for (auto &slide:selection.slides) slide.last=menu.ticks;
+            if (page==Characters) {
+                const bool hadPrompt=selection.confirmed;
+                const unsigned discarded=selection.interruptSelection(menu.ticks);
+                if (discarded || hadPrompt) {
+                    char line[96];
+                    const int n=std::snprintf(line,sizeof line,
+                        "[TS:selectInterrupted] ready=%u clearedSeats=%x tick=%u\n",
+                        unsigned(hadPrompt),discarded,menu.ticks);
+                    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
+                }
+            }
             reconnecting=!connected;
             updateArmed=false;
             rewardLast=menu.ticks;
@@ -3921,9 +3953,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-262-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-263-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-262-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-263-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

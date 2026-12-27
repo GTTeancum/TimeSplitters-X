@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261 and 262 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262 and 263 exercised the menu path with process-local input.
 
-## Current player path audit through build 262
+## Current player path audit through build 263
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 262
+### Verification coverage through build 263
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,21 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 263 character selection after a disconnect
+
+The reconnect notice froze carousel motion but retained the pending
+acceptance and the previous all-ready flag. This let an interrupted
+selection finish without new input, or a fresh Start immediately after
+reconnect start a match before the host saw the restored prompt.
+Character selection now discards queued confirmations while preserving
+the current actor and stage. Recompute readiness on the first visible
+character screen before allowing a new host edge. Existing physical port
+ownership and the raw reset chord check are unchanged.
+
+The selectInterrupted log records the previous Ready prompt and the
+mask of pending confirmations cleared. Compile-time checks cover
+interrupting the incoming animation and retaining the new actor.
 
 ### Builds 261 and 262 save recovery
 
