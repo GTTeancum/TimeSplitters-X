@@ -1,6 +1,7 @@
 #include "roster.h"
 #include "preview.h"
 #include "mapmaker.h"
+#include "map_routes.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1709,38 +1710,72 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     return b.ok;
 }
 
-bool Hud::openGlows(unsigned level,const World &world)
+bool Hud::openGlows(unsigned level,const World &world,const MapMaker *map)
 {
     auto &g=*gameplay;
     g.glowCount=0;
-    glowViews=glowRolls=glowDips=0;
-    if (level==100) return true;
-    if (!level || level>28) return false;
+    glowViews=glowRolls=glowDips=glowOccluded=0;
+    for (auto &n:glowSeats) n=0;
+    const auto &rooms=world.graph();
+    if (map) {
+        if (map->active.info.theme>=5 || rooms.tileCount()!=map->active.info.count) return false;
+    } else if (!level || level>28) return false;
     g.glowArt=world.art().find(Effects::radiusAsset);
     if (g.glowArt==Textures::None) return false;
-    auto *file=std::fopen("D:\\levels\\glows.xlg","rb");
+    auto *file=std::fopen(map ? "D:\\levels\\tileglow.xlg" : "D:\\levels\\glows.xlg","rb");
     if (!file) return false;
     char magic[4];
-    uint16_t counts[28]{};
+    const unsigned entries=map ? 105 : 28;
+    uint16_t counts[105]{};
+    unsigned offsets[106]{};
     static_assert(sizeof(Gameplay::Lamp)==80);
-    bool ok=std::fread(magic,4,1,file)==1 && !std::memcmp(magic,"XLG1",4) &&
-            std::fread(counts,sizeof counts,1,file)==1;
-    unsigned skip=0;
-    for (unsigned i=0;i<level-1;++i) skip+=counts[i];
-    const unsigned count=counts[level-1];
-    ok=ok && count<=128 && !std::fseek(file,long(skip*80),SEEK_CUR);
+    bool ok=std::fread(magic,4,1,file)==1 && !std::memcmp(magic,map ? "XTG1" : "XLG1",4) &&
+            std::fread(counts,2,entries,file)==entries;
+    for (unsigned i=0;i<entries;++i) {
+        if (counts[i]>(map ? 28u : 128u)) ok=false;
+        offsets[i+1]=offsets[i]+counts[i];
+    }
+    const unsigned placements=map ? rooms.tileCount() : 1;
+    auto source=[&](unsigned i) {
+        return map ? 21u*map->active.info.theme+map->active.tiles[i].type : level-1;
+    };
+    unsigned count=0;
+    for (unsigned i=0;i<placements && ok;++i) {
+        if (source(i)>=entries) ok=false;
+        else count+=counts[source(i)];
+    }
     if (ok && count) {
         g.glows.reset(new(std::nothrow) Gameplay::Glow[count]{});
         ok=bool(g.glows);
-        for (unsigned i=0;i<count && ok;++i) {
-            auto &lamp=g.glows[i].lamp;
-            ok=std::fread(&lamp,sizeof lamp,1,file)==1 && lamp.room &&
-                lamp.room<=world.graph().size() && (lamp.kind==0 || lamp.kind==2);
+        for (unsigned i=0;i<placements && ok;++i) {
+            const unsigned id=source(i);
+            if (!counts[id]) continue;
+            ok=!std::fseek(file,long(4+entries*2+offsets[id]*80),SEEK_SET);
+            const unsigned first=map ? rooms.tileStart(i) : 0;
+            const unsigned end=map ? rooms.tileStart(i+1) : rooms.size();
+            for (unsigned j=0;j<counts[id] && ok;++j) {
+                auto &lamp=g.glows[g.glowCount++].lamp;
+                ok=std::fread(&lamp,sizeof lamp,1,file)==1 && lamp.room &&
+                    first+lamp.room<=end && (lamp.kind==0 || lamp.kind==2);
+                if (!ok || !map) continue;
+                const TileTransform tr(*map,i);
+                lamp.room+=first;
+                lamp.center=tr.point(lamp.center);
+                for (auto &v:lamp.corners) v=tr.point(v);
+                lamp.normal=tr.direction(lamp.normal);
+                // roomlightGetRoomColourIntensity supplies the tile color
+                // for ordinary lights. Flickering lamps retain their own.
+                if (!lamp.kind) {
+                    const unsigned tint=map->active.tiles[i].light;
+                    lamp.red=uint8_t(tint>>24);
+                    lamp.green=uint8_t(tint>>16);
+                    lamp.blue=uint8_t(tint>>8);
+                }
+            }
         }
     }
     std::fclose(file);
-    if (ok) g.glowCount=count;
-    return ok;
+    return ok && g.glowCount==count;
 }
 
 // partGfx samples the center, perimeter and half-radius points. Use
@@ -1766,7 +1801,7 @@ bool Hud::drawGlows(Roster &r,Commands &out,const Camera &camera,unsigned slot)
             glow.previous[slot]=0;
             continue;
         }
-        if (!l.kind) glow.brightness=255;
+        if (!l.kind) glow.brightness=uint8_t(rooms.intensity(l.room));
         else if (r.session.updateSpan()) {
             ++glowRolls;
             if (!(r.session.sequence().next()&31)) {
@@ -1793,7 +1828,12 @@ bool Hud::drawGlows(Roster &r,Commands &out,const Camera &camera,unsigned slot)
         if (distance<=0) continue;
         const float dot=(d.x*l.normal.x+d.y*l.normal.y+d.z*l.normal.z)/distance;
         const float angle=l.directional ? std::max(0.f,(dot+.5f)/1.5f) : (dot+3)*.25f;
-        auto clear=[&](Point at) { return !world.collision().blocked(view.eye,at,56); };
+        auto clear=[&](Point at) {
+            if (world.collision().blocked(view.eye,at,56)) return false;
+            if (!r.actorBlocksGlow(slot,view.eye,at)) return true;
+            ++glowOccluded;
+            return false;
+        };
         unsigned weight=clear(p) ? 100 : 0;
         for (const auto &v:l.corners) {
             if (clear(v)) weight+=10;
@@ -1818,6 +1858,7 @@ bool Hud::drawGlows(Roster &r,Commands &out,const Camera &camera,unsigned slot)
     }
     b.flush();
     glowViews+=drawn;
+    glowSeats[slot]+=drawn;
     return b.ok;
 }
 

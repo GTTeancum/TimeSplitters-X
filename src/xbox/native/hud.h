@@ -201,8 +201,8 @@ struct Hud {
     static const char *const assets[buttonStart+5];
     bool open(const Textures &textures);
     bool openGameplay(const Textures &textures,const char *bag);
-    unsigned glowViews=0,glowRolls=0,glowDips=0;
-    bool openGlows(unsigned level,const World &world);
+    unsigned glowViews=0,glowRolls=0,glowDips=0,glowOccluded=0,glowSeats[4]{};
+    bool openGlows(unsigned level,const World &world,const MapMaker *map);
     bool drawGlows(Roster &r,Commands &out,const Camera &camera,unsigned slot);
     void prepare(Roster &roster);
     bool draw(Commands &out,const Camera &camera,unsigned slot,const World &world);

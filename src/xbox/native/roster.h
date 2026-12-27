@@ -807,6 +807,7 @@ class Roster {
     float traceActor(unsigned slot, Point origin, Point delta, unsigned &region,
                      const Point *previous=nullptr,Point *normal=nullptr,
                      Flight::Attachment *mount=nullptr,Point *contact=nullptr);
+    bool actorBlocksGlow(unsigned view,Point eye,Point end);
     bool followAttachment(Flight &f);
     bool moveZombie(unsigned slot,Point destination);
     struct Punch {

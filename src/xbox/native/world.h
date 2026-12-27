@@ -185,6 +185,11 @@ public:
     bool reserveActors(unsigned count);
     bool prepare(const Camera *cameras, const RoomCamera *origins, unsigned players,
                  const Placement *items, unsigned count);
+    const Joint *actorPose(unsigned slot) const {
+        const unsigned n=rooms.size();
+        return frameReady && slot<actorSlots && n+propCount+slot<objectLimit ?
+               objects[n+propCount+slot].sampled : nullptr;
+    }
     void beginSampling() { sampled = 0; }
     void shadeActor(Instance &object,ActorLighting &lighting,unsigned home);
     void shadeRigid(Instance &object,unsigned home);

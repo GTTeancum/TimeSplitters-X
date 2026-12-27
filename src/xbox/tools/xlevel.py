@@ -320,6 +320,27 @@ def lamp_records(data):
     return rows
 
 
+def tile_glows(archive, target):
+    lamps = [bytes() for _ in range(105)]
+    with archive.open("rb") as f:
+        magic, table, size = struct.unpack("<4sII", f.read(12))
+        if magic != b"P4CK" or size % 60:
+            raise ValueError("Invalid tile archive")
+        f.seek(table)
+        for raw, start, length, flags in struct.iter_unpack("<48sIII", f.read(size)):
+            name = raw.partition(b"\0")[0].decode("ascii")
+            if not name.startswith("ob/tile") or not length:
+                continue
+            theme, tile = map(int, name.split("/")[1][4:].split("_"))
+            if flags or not 1 <= theme <= 5 or not 1 <= tile <= 21:
+                raise ValueError("Invalid tile light source")
+            f.seek(start)
+            lamps[21*(theme-1)+tile-1] = lamp_records(f.read(length))
+    with (target / "tileglow.xlg").open("xb") as out:
+        out.write(struct.pack("<4s105H", b"XTG1", *(len(row)//80 for row in lamps)))
+        out.writelines(lamps)
+
+
 def volumes(archive, target):
     lamps = [bytes() for _ in range(28)]
     result = {}
@@ -1069,6 +1090,7 @@ def build(source, target):
     check_particle_assets(image)
     image.pivots = weapon_pivots(source / "PAK/OB.PAK")
     target.mkdir()
+    tile_glows(source / "PAK/OB.PAK", target)
     smoke_vents(image, target)
     gun_sites(image, target)
     carried_origins(image, target)

@@ -38,6 +38,26 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Build 323, MapMaker fixtures and characters blocking light
+
+Reconvert levels for levels/tileglow.xlg. Compared 211 steady and six
+flickering records against OB.PAK. Placed lamps use each tile's transform
+and room range. Steady lamps use the tile tint. Each view tests the
+visible character poses against the rays used for lamp visibility.
+
+* QA 323 at 480p reloaded generation two of Duplex with isolated saves.
+  The crossing and pause images show the room and illuminated ceiling
+  fixtures. The run recorded 236 lamp draws and no character obstructions.
+* QA 324 used the same code at 720p with four simulated players on
+  level 14. The views recorded 0, 1470, 961 and 5 lamp draws. Character
+  geometry blocked 22 individual rays. Reviewed gameplay, pause and
+  character selection before, during and after the upper right shutter.
+  Four views stayed separated and the character returned after the wipe.
+  The captures do not isolate the precise frames of the blocked rays.
+
+Both tests returned to the debug shell by warm reboot. Separate sun
+flares and exact depth agreement remain unverified.
+
 ### Xbox builds 321 and 322, steady and flickering room lights
 
 Reconvert levels for levels/glows.xlg before installing the new XBE.

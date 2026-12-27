@@ -340,7 +340,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
             return false;
         }
     }
-    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !hudState.openGlows(map.number(),world) ||
+    if (!hudState.openGameplay(world.art(),map.bagIcon()) || !hudState.openGlows(map.number(),world,setup.map) ||
         !effects.open(world,setup.players,chargeSlots,defenseEffects)) {
         session.end();
         return false;
@@ -825,8 +825,9 @@ void Roster::report() const
         hudState.frames,hudState.radarSources,hudState.radarDots,hudState.sharedLabels,hudState.labelReplays,hudState.scaledLabels);
     if (ui>0 && unsigned(ui)<sizeof line) xboxLogWrite(line,unsigned(ui));
     const int lamps=std::snprintf(line,sizeof line,
-        "[TS:glows] views=%u flickerRolls=%u dips=%u\n",
-        hudState.glowViews,hudState.glowRolls,hudState.glowDips);
+        "[TS:glows] views=%u flickerRolls=%u dips=%u actorBlocks=%u seats=%u,%u,%u,%u\n",
+        hudState.glowViews,hudState.glowRolls,hudState.glowDips,hudState.glowOccluded,
+        hudState.glowSeats[0],hudState.glowSeats[1],hudState.glowSeats[2],hudState.glowSeats[3]);
     if (lamps>0 && unsigned(lamps)<sizeof line) xboxLogWrite(line,unsigned(lamps));
     const int plans=std::snprintf(line,sizeof line,
         "[TS:hudPlans] elements=%u numericLayouts=%u sharedNumbers=%u retainedNumbers=%u bagViews=%u painViews=%u gameplayBytes=%u\n",

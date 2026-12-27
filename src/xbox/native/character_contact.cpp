@@ -122,13 +122,48 @@ const Joint *Roster::contactPose(unsigned slot)
     return object.sampled;
 }
 
-static Point posedVertex(const Character &object,unsigned reference)
+static Point posedVertex(const Character &object,unsigned reference,const Joint *pose=nullptr)
 {
     const auto &mesh=*object.contactMesh;
     const auto *v=reinterpret_cast<const uint8_t *>(&mesh)+mesh.vertexStart+44*(reference&65535u);
     Point p;
     std::memcpy(&p,v,sizeof p);
-    return transform(object.sampled[reference>>16].world,p);
+    return transform((pose ? pose : object.sampled)[reference>>16].world,p);
+}
+
+// The renderer owns the frame's joint arena here. Read the same poses
+// that were submitted for this camera without allocating gameplay contacts.
+bool Roster::actorBlocksGlow(unsigned view,Point eye,Point end)
+{
+    const auto delta=difference(end,eye);
+    const auto &world=session.game().environment();
+    auto nearby=session.bodiesNear(eye,end,contactRadius+.001f);
+    for (unsigned w=0;w<BodyPool::words;++w) nearby.bits[w]|=fallingTargets.bits[w];
+    for (unsigned i=nearby.next();i<count;i=nearby.next()) {
+        const auto &a=actors[i];
+        if (i==view || !(a.palette.visibleViews&(1u<<view))) continue;
+        const auto *pose=world.actorPose(i);
+        if (!pose) continue;
+        const auto &mesh=*a.contactMesh;
+        const auto *ranges=mesh.contacts();
+        for (unsigned j=0;j<mesh.partCount;++j) {
+            const auto &part=mesh.parts()[j];
+            if (!part.count || (a.detached && part.region==2) ||
+                !overlaps(mesh.shapes()[j],part,pose,eye,delta,1,nullptr)) continue;
+            for (unsigned k=0;k<part.count;++k) {
+                const auto &range=ranges[part.first+k];
+                const auto *data=range.data(ranges);
+                const auto *corners=data+3*range.points;
+                Point points[ActorRange::capacity];
+                for (unsigned p=0;p<range.points;++p)
+                    points[p]=posedVertex(a,ActorRange::reference(data,p),pose);
+                for (unsigned t=0;t<range.count;t+=3)
+                    if (triangle(eye,delta,points[corners[t]],points[corners[t+1]],
+                                 points[corners[t+2]])<1) return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool Roster::followAttachment(Flight &f)
