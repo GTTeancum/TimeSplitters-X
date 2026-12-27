@@ -87,6 +87,14 @@ void World::shadeRigid(Instance &object,unsigned home)
     object.lightColors.rows[3]=ambient(p,home);
 }
 
+// Exterior models have no collision surface or floor room. The original
+// spaceship2PropTick, spaceship3PropTick and bigshipPropTick translate
+// from the authored origin using the same 2048-sample cycle as pickups.
+static bool driftingShip(unsigned model)
+{
+    return model==266 || model==267 || model==269;
+}
+
 bool Match::place(unsigned index, const Point *drop, const PickupLocation *pad)
 {
     auto &entry = props[index];
@@ -148,6 +156,9 @@ bool Match::place(unsigned index, const Point *drop, const PickupLocation *pad)
         carriedModel(pickup->value)==item.model) item.object.part=Instance::rootOnly;
     item.rooms = entry.rooms;
     item.roomCount = 0;
+    const bool exterior=!pickup && entry.source->kind==128 && entry.source->flags==17 &&
+                        !entry.source->doorRoom && !mesh->lighting && mesh->jointCount==1;
+    if (exterior && driftingShip(entry.source->model)) return true;
     const Rooms &rooms = world.graph();
     // Room membership uses the yaw-rotated local center and the original
     // mesh extents. Keep the larger animated bounds above for culling only.
@@ -172,7 +183,7 @@ bool Match::place(unsigned index, const Point *drop, const PickupLocation *pad)
     }
     if (!item.roomCount) {
         const unsigned room = world.roomAt(p,0.1f,0xffff);
-        if (!room) return false;
+        if (!room) return exterior;
         entry.rooms[item.roomCount++] = uint16_t(room);
     }
     if (mesh->lighting) {
@@ -566,7 +577,13 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
             const auto *mesh=world.model(wreck);
             if (!mesh || mesh->partCount!=2 || *mesh->shapeCount()) return false;
             bases[nextGun++]={i,0,0,wreck};
-        } else if (p && !p->doorRoom && !world.linkScenery(obj)) return false;
+        } else if (p && !p->doorRoom && items[i].roomCount && !world.linkScenery(obj)) return false;
+        if (p && !items[i].roomCount) {
+            char line[96];
+            const int len=std::snprintf(line,sizeof line,"[TS:exterior] level=%u model=%u moving=%u\n",
+                                        number,p->model,unsigned(driftingShip(p->model)));
+            if (len>0 && unsigned(len)<sizeof line) xboxLogWrite(line,len);
+        }
         if (solid(p)) {
             const unsigned room=world.roomAt(p->position,.1f,0xffff);
             if (!collision.addSolid(i,room ? room : props[i].rooms[0],
@@ -785,6 +802,22 @@ void Match::damageDefense(unsigned i, float damage)
 void Match::advanceItems(float gameTicks, uint32_t levelTicks)
 {
     if (!players.count || !(gameTicks>0)) return;
+    auto wave=[levelTicks](float rate) {
+        const unsigned phase=unsigned(float(levelTicks)*rate*325.9493103027344f+.5f)&2047;
+        return std::sin(float(phase)*.0030679615757712823f);
+    };
+    for (unsigned i=0;i<propCount-pickupCount;++i) {
+        if (items[i].roomCount) continue;
+        const auto &source=*props[i].source;
+        auto &offset=props[i].pose.root.world.rows[3];
+        const auto p=source.position;
+        if (source.model==266) {
+            offset.x=p.x+3.f*wave(.005f);
+            offset.y=p.y+wave(.003f);
+            offset.z=p.z+10.f*wave(.01f);
+        } else if (source.model==267 || source.model==269)
+            offset.y=p.y+.15f*wave(source.model==267 ? .15f : .008f);
+    }
     spin = std::fmod(spin+2.f*gameTicks,360.f);
     const float angle = spin*0.017453292519943295f;
     spinCos=std::cos(angle);

@@ -38,6 +38,40 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox QA 312 and build 315, Arcade arenas and exterior scenery
+
+QA 312 reloaded every solo Hard time and ended seven two-player matches.
+Spaceship then stopped in placement before gameplay. The original room
+bounds do not intersect model 267 at its authored position. Requiring
+every prop to belong to a room rejected that exterior object.
+
+Build 315 draws roomless, unlit, non-solid exterior scenery with a
+world-space transform and ordinary depth testing. Pickups, doors and
+collision props still require rooms. Models 266, 267 and 269 translate
+from their authored origins using the rates and amplitudes from
+0x27add8, 0x27aeb0 and 0x27af08. All three registered on Xbox and
+Spaceship reached gameplay. Both corridor views and results were
+reviewed. These cameras do not establish the exterior animation or
+the separate ship 265, hologram and laser behavior.
+
+Reviewed both views and results for each of the following. Test-only
+controls and saves were isolated. All 26 updates succeeded across
+13 matches. Both banks passed checksums after each run and solo and
+co-op times were unchanged. Both warm reboots returned to XShell.
+
+* Site and Castle capture, Village and Compound KnockOut. Assisted
+  pickups and deliveries ended each game with Red 1, Blue 0.
+* Cyberden and Mall BagTag. Short timer, Brown Zombie and A won
+  respectively. Other actors could take and hold the bag.
+* Graveyard, Streets, Bank, Spaceship, Docks and Spaceways Escort.
+  Protected escortee, bounded exits only. Bank was visited twice.
+  Full route completion remains open.
+
+Bank QA 312 shows background through the top right corner of the
+garage doorway from room 18. Original room 19 triangles project past
+the right edge of the connecting portal. The different start on QA
+315 did not retest that view. Keep the doorway issue open.
+
 ### Xbox QA 311, solo Hard unlocks on build 302
 
 Starting from the QA 310 isolated profiles, A selected solo Hard for

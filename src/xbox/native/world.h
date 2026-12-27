@@ -62,7 +62,7 @@ class World {
     };
     std::unique_ptr<PropNode[]> propNodes;
     std::unique_ptr<PropGroup[]> propGroups;
-    unsigned authoredCount=0, authoredLinks=0;
+    unsigned authoredCount=0, authoredLinks=0, exteriorCount=0;
     uint32_t propFrame=0;
     bool indexPlacements(const Placement *items,unsigned count);
     unsigned visibleLanes(const PropGroup &group,unsigned views);

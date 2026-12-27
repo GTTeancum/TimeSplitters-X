@@ -151,7 +151,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     sceneryCount=0;
     propNodes.reset();
     propGroups.reset();
-    authoredCount=authoredLinks=0;
+    authoredCount=authoredLinks=exteriorCount=0;
     propFrame=0;
     layers.reset();
     objects.reset();
@@ -304,6 +304,10 @@ bool World::indexPlacements(const Placement *items,unsigned count)
     for (unsigned i=count;i--;) {
         const auto &p=items[i];
         if (p.model>=modelCount || (p.roomCount && !p.rooms)) return false;
+        if (!p.roomCount) {
+            if (!p.object.rigid || p.object.jointCount!=1 || p.object.mesh->lighting) return false;
+            ++exteriorCount;
+        }
         for (unsigned j=0;j<p.roomCount;++j) {
             const unsigned room=p.rooms[j]-1u;
             if (room>=n || used==linkLimit) return false;
@@ -967,6 +971,20 @@ bool World::draw(Commands &out, unsigned camera)
     if (!n) return false;
     scene.invalidateState();
     if (sky && !drawSky(out,camera)) return false;
+    // Roomless scenery is world-space geometry beyond the room graph.
+    // Keep parallax and normal depth tests. Opaque room walls drawn
+    // after it cover the exterior except where there are openings.
+    if (exteriorCount) {
+        for (unsigned pass=0;pass<2;++pass) for (unsigned i=0;i<authoredCount;++i) {
+            const auto &p=residentProps[i];
+            if (p.roomCount || !(p.object.playerMask&(1u<<camera))) continue;
+            DrawSource prop{p.object.mesh,&p.object.rigid->root,nullptr,nullptr,nullptr,1,
+                            modelLayers(p.model),{}};
+            if (!prop.layers || !prop.select(p.object.part) ||
+                !scene.replay(out,{&prop,windows[camera],camera},pass)) return false;
+        }
+        scene.invalidateState();
+    }
     unsigned intensity=255;
     auto submitRoom=[&](unsigned id,unsigned layer) {
         const auto &list=lists[id-1];
