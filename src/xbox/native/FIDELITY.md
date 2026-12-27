@@ -1,27 +1,5 @@
 # Player experience audit
 
-## Current goal and stopping rule
-
-Finish the Xbox player build. This scope supersedes the exhaustive
-verification lists below. Performance is closed. Preserve verified audio.
-
-* Fix crashes, hangs, lost saves, blocked progression, incorrect controls,
-  broken gameplay and obvious visual errors during normal play.
-* Use existing evidence first. Batch representative checks of startup,
-  menus, weapons, split screen, Story, co-op, Arcade, Challenge progression,
-  awards, unlocks, profile persistence, MapMaker recovery and in-game reset.
-  Check that idle demos start, show gameplay, exit and return control.
-* Skip exact replay routes and random sequences, minor lighting differences,
-  pixel and frame matching, and exhaustive combinations of maps, weapons,
-  challenges and menus. Expand coverage only to investigate a concrete
-  player-facing failure.
-* Verify the ordinary player build and its matching assets. Inspect actual
-  output and distinguish assisted checks from ordinary play. Warm reboot
-  to the debug shell after hardware tests.
-* Stop when the material issues and representative checks possible without
-  the user are done. Give the user only the remaining hands-on checks with
-  steps and expected results. Leave untested variants marked unverified.
-
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
