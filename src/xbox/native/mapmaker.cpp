@@ -259,8 +259,7 @@ bool MapMaker::open()
     }
     file.reset();
     for (unsigned i=0;i<10;++i) {
-        unsigned generation=0;
-        occupied[i]=readSlot(i,scratch,generation);
+        occupied[i]=readSlot(i,scratch,generations[i],&writable[i]);
     }
     return load(0);
 }
@@ -270,7 +269,8 @@ bool MapMaker::load(unsigned index)
     if (index>=20) return false;
     if (index>=10) {
         unsigned generation=0;
-        if (!readSlot(index-10,scratch,generation)) return false;
+        if (!readSlot(index-10,scratch,generation,&writable[index-10])) return false;
+        generations[index-10]=generation;
         slot=index-10;
     } else {
         const auto &m=maps[index];
@@ -281,7 +281,11 @@ bool MapMaker::load(unsigned index)
             std::fread(scratch.items,sizeof(Item),m.items,file.get())!=m.items ||
             !validate(scratch)) return false;
         slot=0;
-        while (slot<9 && occupied[slot]) ++slot;
+        while (slot<10 && (occupied[slot] || !writable[slot])) ++slot;
+        if (slot==10) {
+            slot=9;
+            while (slot && !writable[slot]) --slot;
+        }
     }
     active=scratch;
     selected=index;
@@ -465,32 +469,39 @@ static_assert(allowMapWrite(true,false,false) && allowMapWrite(true,true,true) &
 bool MapMaker::save()
 {
     if (!nxIsDriveMounted('E') || !validate(active)) return false;
-    CreateDirectoryA("E:\\UDATA",nullptr);
-    CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
-    unsigned generation=0;
-    bool canWrite=false;
-    const bool existing=readSlot(slot,scratch,generation,&canWrite);
-    if (!allowMapWrite(canWrite,occupied[slot],existing)) {
+    if (slot>=10 || !writable[slot]) {
         notice="Slot unavailable. Choose another";
         return false;
     }
+    unsigned generation=0;
+    bool canWrite=false;
+    const bool existing=readSlot(slot,scratch,generation,&canWrite);
+    if (!allowMapWrite(canWrite,occupied[slot],existing) || generation!=generations[slot]) {
+        notice="Slot changed or unavailable";
+        return false;
+    }
     if (!++generation) return false;
-    scratch=active;
-    auto &m=scratch.info;
-    const uint32_t header[]={0x31534d58,generation,digest(scratch,generation)};
+    const auto &m=active.info;
+    const uint32_t header[]={0x31534d58,generation,digest(active,generation)};
+    const unsigned tiles=sizeof(Tile)*m.count, items=sizeof(Item)*m.items;
+    const unsigned length=sizeof header+sizeof m+tiles+items;
+    std::unique_ptr<uint8_t[]> record(new(std::nothrow) uint8_t[length]);
+    if (!record) return false;
+    auto *dest=record.get();
+    std::memcpy(dest,header,sizeof header);
+    std::memcpy(dest+sizeof header,&m,sizeof m);
+    dest+=sizeof header+sizeof m;
+    std::memcpy(dest,active.tiles,tiles);
+    std::memcpy(dest+tiles,active.items,items);
     char name[64];
     savePath(name,slot,generation);
-    auto f=std::fopen(name,"wb");
-    if (!f) return false;
-    const bool written=std::fwrite(header,sizeof header,1,f)==1 &&
-        std::fwrite(&m,sizeof m,1,f)==1 &&
-        std::fwrite(scratch.tiles,sizeof(Tile),m.count,f)==m.count &&
-        std::fwrite(scratch.items,sizeof(Item),m.items,f)==m.items;
-    if (std::fclose(f) || !written) return false;
+    if (!writeSaveBytes(name,record.get(),length)) return false;
+    record.reset();
     unsigned check=0;
     if (!readSlot(slot,scratch,check) || generation!=check || digest(scratch,check)!=header[2])
         return false;
     active=scratch;
+    generations[slot]=generation;
     occupied[slot]=true;
     selected=10+slot;
     dirty=false;
@@ -607,6 +618,10 @@ bool MapMaker::update(unsigned keys)
             if (option==Save && (keys&(Left|Right))) slot=(slot+(keys&Left ? 9 : 1))%10;
         }
         if (!(keys&A)) return true;
+        if (option==Save && !writable[slot]) {
+            notice="Slot unavailable. Choose another";
+            return true;
+        }
         if (mode==Options && (option==Clear || (option==Save && occupied[slot]) ||
                              (option==Leave && dirty))) {
             mode=Confirm;
@@ -640,9 +655,9 @@ bool MapMaker::update(unsigned keys)
             if (!active.info.count) { notice="Place a tile before saving"; return true; }
             const bool ok=save();
             if (!notice) notice=ok ? "Map saved" : "Save failed";
-            char line[96];
-            const int n=std::snprintf(line,sizeof line,"[TS:mapmaker] saveSlot=%u verified=%u nameLength=%u descriptionLength=%u\n",
-                slot+1,unsigned(ok),unsigned(std::strlen(active.info.name)),unsigned(std::strlen(active.info.description)));
+            char line[144];
+            const int n=std::snprintf(line,sizeof line,"[TS:mapmaker] saveSlot=%u verified=%u generation=%u nameLength=%u descriptionLength=%u\n",
+                slot+1,unsigned(ok),generations[slot],unsigned(std::strlen(active.info.name)),unsigned(std::strlen(active.info.description)));
             if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
         } else if (option==Leave && !load(selected)) notice="Map load failed";
         return true;

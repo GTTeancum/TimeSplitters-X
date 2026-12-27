@@ -65,10 +65,9 @@ static_assert(SaveScan{}.writable(false) && !SaveScan{true,false}.writable(false
               SaveScan{true,false}.writable(true) && !SaveScan{true,true}.writable(true) &&
               !SaveScan{false,true}.writable(false));
 
-// Both save families alternate slots. Publish the new generation only
-// after the complete record has reached the drive and the handle closes.
-template<class Record>
-bool writeSaveSlot(const char *path,const Record &data)
+// Publish the new generation only after a flushed, byte-verified write.
+// MapMaker records have variable-length tile and item arrays.
+inline bool writeSaveBytes(const char *path,const void *data,unsigned length)
 {
     CreateDirectoryA("E:\\UDATA",nullptr);
     CreateDirectoryA("E:\\UDATA\\54530001",nullptr);
@@ -78,16 +77,16 @@ bool writeSaveSlot(const char *path,const Record &data)
         char line[144];
         const int n=std::snprintf(line,sizeof line,
             "[TS:saveError] path=%s step=%s code=0x%x bytes=%u expected=%u\n",
-            path,step,code,bytes,unsigned(sizeof data));
+            path,step,code,bytes,length);
         if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
         return false;
     };
     if (file==INVALID_HANDLE_VALUE) return failure("open",GetLastError(),0);
     DWORD bytes=0;
     IO_STATUS_BLOCK io{};
-    const bool ok=WriteFile(file,&data,sizeof data,&bytes,nullptr);
+    const bool ok=WriteFile(file,data,length,&bytes,nullptr);
     const unsigned error=ok ? 0 : GetLastError();
-    const bool written=ok && bytes==sizeof data;
+    const bool written=ok && bytes==length;
     const auto status=written ? NtFlushBuffersFile(file,&io) : 0;
     const bool closed=CloseHandle(file);
     const unsigned closeError=closed ? 0 : GetLastError();
@@ -100,8 +99,8 @@ bool writeSaveSlot(const char *path,const Record &data)
     unsigned verified=0;
     {
         SaveScan::Reader input(check,path);
-        if (!check.failed && input.left==sizeof data) {
-            const auto *expected=reinterpret_cast<const unsigned char *>(&data);
+        if (!check.failed && input.left==length) {
+            const auto *expected=reinterpret_cast<const unsigned char *>(data);
             unsigned char block[2048];
             while (input.left) {
                 const unsigned count=input.left<sizeof block ? input.left : sizeof block;
@@ -110,8 +109,14 @@ bool writeSaveSlot(const char *path,const Record &data)
             }
         }
     }
-    if (check.failed || verified!=sizeof data)
+    if (check.failed || verified!=length)
         return failure(check.failed ? "readback" : "mismatch",0,verified);
     return true;
+}
+
+template<class Record>
+bool writeSaveSlot(const char *path,const Record &data)
+{
+    return writeSaveBytes(path,&data,sizeof data);
 }
 }

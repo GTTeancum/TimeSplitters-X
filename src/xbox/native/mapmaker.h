@@ -51,6 +51,8 @@ struct MapMaker {
     unsigned option=0, slot=0, type=0, rotation=0;
     int cursorX=0, cursorZ=0, source=-1;
     bool moving=false, dirty=false, canUndo=false, occupied[10]{};
+    bool writable[10]{};
+    unsigned generations[10]{};
     const char *notice=nullptr;
     Tile ghost{};
     bool valid=false,selecting=false;

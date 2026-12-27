@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287 and 288 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288 and 289 exercised the menu path with process-local input.
 
-## Current player path audit through build 288
+## Current player path audit through build 289
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 288
+### Verification coverage through build 289
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -35,8 +35,36 @@ controller samples inside the game and kept save data isolated.
 | Dashboard reset | Simulated split chord rejected and port 4 chord exited setup | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
-| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
+| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F and return to setup | Awards, mission progression, unlocks and MapMaker persistence across restart |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 289 MapMaker save recovery
+
+MapMaker now uses the same write-through, flush, close and byte comparison
+as profile and campaign saves. The existing variable-length map format
+is unchanged. It also reopens the layout through the map reader and
+checks generation and digest before clearing the unsaved indicator.
+Save prompts distinguish unavailable slots from empty ones. An occupancy
+or generation change between browsing and saving prevents the write.
+
+A 480p Xbox run used process-local inputs through sign-on, Arcade,
+MapMaker and the editor. Test files were isolated on F. A three-byte
+invalid record in slot two remained unchanged after a save attempt.
+The menu displayed Unavailable. Saving Duplex in slot one produced
+generation one with tune 0. The settings screen showed Gothic after
+changing the music. The overwrite prompt appeared and the browser
+reloaded generation two with tune 1.
+
+The test then truncated only the new isolated copy to three bytes.
+Browsing away and back recovered generation one with tune 0. Another
+confirmed save and reload gave generation two with tune 0. Both files
+read back after the warm reboot were 368 bytes with valid checksums
+and identical payloads including four tiles and 30 items. The captured
+browser views matched before and after resaving. A simulated reset chord
+exited MapMaker. XShell and XBDM were present after warm reboot.
+Removed the test files after readback. This covers same-session recovery
+and durable bytes. A fresh player launch reading the recovered map,
+physical reset input and real storage faults remain unverified.
 
 ### Build 288 column opacity and two-player spawn evidence
 
@@ -97,7 +125,7 @@ comparison of transition duration. Other arrival styles remain open.
 The console returned to the debug shell by warm reboot. Removed the
 isolated test files and left the ordinary build 286 installed.
 
-### Character shutter and spawn comparison through build 288
+### Character shutter and spawn comparison through build 289
 
 The supplied executable stores 4.8 and 1/60 at 0x3ac9dc and 0x3ac9e0.
 At 0x238ce8..0x238d40 the original folds twice the elapsed phase around

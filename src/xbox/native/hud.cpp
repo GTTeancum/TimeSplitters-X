@@ -1120,7 +1120,7 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 b.prompt(m,1,"A Confirm    Y Cancel",320,134);
             } else {
                 std::snprintf(line,sizeof line,"< Save Map %u   %s >",map.slot+1,
-                              map.occupied[map.slot] ? "Used" : "Empty");
+                              !map.writable[map.slot] ? "Unavailable" : map.occupied[map.slot] ? "Used" : "Empty");
                 const char *rows[]={"Resume",map.canUndo ? "Undo last change" : "No change to undo",
                                     "Clear Map",line,"Map Settings...","Check Routes","Back to maps"};
                 highlight(320,82+map.option*18,178,18);
