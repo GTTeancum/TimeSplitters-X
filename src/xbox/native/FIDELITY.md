@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285 and 286 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286 and 287 exercised the menu path with process-local input.
 
-## Current player path audit through build 286
+## Current player path audit through build 287
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 286
+### Verification coverage through build 287
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -38,7 +38,37 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
-### Character shutter and spawn comparison through build 286
+### Build 287 arrival visibility and shutter sequence
+
+The spawn capture previously accepted a projected center after the shader
+had truncated its alpha to zero. The native arrival definition now supplies
+whole alpha units to both the capture filter and the draw, with compile-time
+checks at the overlapping ramps and the tail of the ring effect.
+
+One 480p Xbox session followed the four-seat Arcade setup into Tomb with
+process-local controller samples and isolated saves. The verification XBE
+recorded two vertical lines across player two's stage for 16 consecutive
+menu submissions. The line at x=360 was black before and at selection.
+The next four submissions had exposed strips 127, 67, 105 and 143 pixels
+high between red panels. The following ten had no panels. The character
+line at x=480 retained detail. Both full Ready captures show all four
+characters, the host Start Game prompt and three waiting prompts. A
+simultaneous cancellation did not launch the match. The later deliberate
+host press did. The paused view shows the host pause tab and three waiting
+views over the matching dimmed gameplay backgrounds.
+
+The test kept the sticks still after backing up and delayed firing and
+pause. Six 192 by 144 RGB565 regions from seat three show yellow stars
+and bands at ages 18 and 42, a narrow band at 89, residual glow without
+the band at 90 and no distinct star or band at 105 and 108. The last two
+samples cannot resolve an alpha of one against a textured surface.
+These observations cover one ring arrival and the sampled shutter cycle.
+The capture fence and variable menu update intervals preclude an exact
+comparison of transition duration. Other arrival styles remain open.
+The console returned to the debug shell by warm reboot. Removed the
+isolated test files and left the ordinary build 286 installed.
+
+### Character shutter and spawn comparison through build 287
 
 The supplied executable stores 4.8 and 1/60 at 0x3ac9dc and 0x3ac9e0.
 At 0x238ce8..0x238d40 the original folds twice the elapsed phase around

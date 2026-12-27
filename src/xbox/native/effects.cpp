@@ -18,6 +18,13 @@ constexpr uint32_t smokeColors[]={0x006f4f3f,0x005f3f3f,0x005f3f5f,0x003f3f5f,
 struct Arrival {
     unsigned count,life;
     float rise,fall,size,growth,turn,horizontal,vertical;
+    // particleManualGfx gives the rise precedence where the ramps overlap.
+    // Match the whole alpha units used by the vertex shader for visibility.
+    constexpr unsigned alpha(unsigned age) const {
+        if (age>=life) return 0;
+        const float fade=age<rise ? age/rise : std::min(1.f,(life-age)/fall);
+        return unsigned(40*fade);
+    }
 };
 constexpr Arrival arrivals[]={
     {20,138,3,102,60,1,360,-2.4f,-1.2f},
@@ -26,6 +33,9 @@ constexpr Arrival arrivals[]={
     {20,108,24,90,40,1.1f,300,0,0},
     {35,210,24,180,20,1,600,.48f,0} // Original manual group 16.
 };
+static_assert(arrivals[2].alpha(23)==38 && arrivals[2].alpha(24)==37 &&
+              arrivals[3].alpha(90)==8 && arrivals[3].alpha(105)==1 &&
+              !arrivals[3].alpha(106) && !arrivals[3].alpha(108));
 float rotation[2048];
 
 // Four lanes hold x, y, z and w. Bound the homogeneous coordinates directly
@@ -685,6 +695,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                         growth=1;
                     } else if (arrival) {
                         const auto &d=arrivals[style-planet];
+                        if (!d.alpha(t->age)) continue;
                         size=d.size;
                         growth=1+d.growth*(t->age/60.f);
                     } else {
@@ -1254,14 +1265,14 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot,boo
         } else if (!replay && manual) {
             const auto &t=trails[span.trail];
             const auto &d=arrivals[style-planet];
-            const float fade=t.age<d.rise ? t.age/d.rise : std::min(1.f,(d.life-t.age)/d.fall);
+            const float alpha=float(d.alpha(t.age));
             for (unsigned j=0;j<count;++j) {
                 const auto &sample=t.samples[span.first+j];
                 const auto p=sample.center;
                 const unsigned k=style==pickupStars ?
                     unsigned(sample.spin*(t.age/60.f)*(2048.f/360.f)+.5f)&2047 : 0;
                 axial(j,p,k,sample.tint);
-                shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,2};
+                shapes[j]={d.size,1+d.growth*(t.age/60.f),alpha,2};
             }
         } else if (!replay && style==ventSmoke) {
             const auto &t=trails[span.trail];
