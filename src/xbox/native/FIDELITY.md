@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268 and 269 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269 and 270 exercised the menu path with process-local input.
 
-## Current player path audit through build 269
+## Current player path audit through build 270
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 269
+### Verification coverage through build 270
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,37 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 270 first-person depth coverage
+
+Partition each resident weapon into body and flash bounds once at load.
+Project the flash box only on its visible pose. Include translated slides,
+pivots and shells in the shared clear before drawing either hand. Clip
+boxes against a conservative near plane and include edge intersections.
+Mixed weapon swaps retain a full viewport clear. The installed catalog
+check covered 32 choices with 25 separate flash parts. A numerical
+check sampled 183,367 projected coordinates across 3,000 transforms
+including 1,850 crossing the guard plane.
+
+On the stock Xbox both four-seat Chinese Deathmatch runs used in-process
+pads and displayed 1,800 distinct frames over 1,799 intervals each.
+Inspected the four views, paired pistols, impact marks and successive
+flash and recovery captures at both resolutions. All four approvals
+succeeded in each run and both generations passed checksums. Inspected
+the return to Select Level at 480p. Neither run exercised near clipping,
+rotating parts or shotgun shells. Those still need visual verification.
+
+| Mode | FPS | Mean ms | Worst ms | Over 33.333 ms | Partial clears | Pixels cleared |
+|---|---:|---:|---:|---:|---:|---:|
+| 480p | 59.940 | 16.683 | 16.706 | 0 | 8,867 | 150,394,224 |
+| 720p | 59.412 | 16.832 | 33.370 | 16 | 8,809 | 340,794,896 |
+
+The 720p weapon clears averaged 38,687 pixels per view including pauses,
+down from about 206,106 in build 269. The floor failed. Opaque and
+translucent room passes averaged 13.610 and 15.248 per frame compared
+with 7.044 and 6.093 previously. Frame 1931 had an 18.533 ms ready
+interval after 0.927 ms of margin. These workloads cannot isolate the
+timing effect of the smaller clears.
 
 ### Build 269 retry after interrupted profile access
 

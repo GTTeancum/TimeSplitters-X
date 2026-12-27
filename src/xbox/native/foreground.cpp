@@ -86,36 +86,52 @@ Matrix seatShell(Matrix barrel,Point seat)
     return barrel;
 }
 
-// Bound both hands before drawing either. The foreground lens looks down
-// -Z from the origin. With positive W, the projected box lies inside the
-// projected corner extrema. Keep the entire player window at the near plane.
-Clip handRegion(const Camera &camera,const LocalBounds &box,const Matrix *poses,unsigned hands)
+// Project the vertices of the box clipped against the foreground near
+// plane. A positive-W projection reaches each extremum at a vertex,
+// including intersections on the twelve original edges. Keep a small
+// safety margin in front of the 0.015 lens plane and round outwards.
+void includePose(Clip &region,const Camera &camera,const LocalBounds &box,
+                 const Matrix &pose,unsigned &nearBoxes)
 {
+    constexpr float guard=.014f;
     const auto &v=camera.view;
     const auto *m=v.projectionView.rows;
     const Clip full=camera.viewport;
-    Clip region={full.right,full.bottom,full.left,full.top};
+    auto include=[&](Point p) {
+        const float u=p.x*m[0].x/p.z, a=p.y*m[1].y/p.z;
+        const int px=int(std::clamp(v.bias.x+v.scale.x*u,float(full.left),float(full.right)));
+        const int py=int(std::clamp(v.bias.y+v.scale.y*a,float(full.top),float(full.bottom)));
+        region.left=std::min(region.left,px-3);
+        region.right=std::max(region.right,px+4);
+        region.top=std::min(region.top,py-3);
+        region.bottom=std::max(region.bottom,py+4);
+    };
+    const auto *r=pose.rows;
+    Point corners[8];
+    unsigned inside=0;
     for (unsigned i=0;i<8;++i) {
         const float x=i&1 ? box.maxX : box.minX;
         const float y=i&2 ? box.maxY : box.minY;
         const float z=i&4 ? box.maxZ : box.minZ;
-        for (unsigned h=0;h<hands;++h) {
-            const auto *r=poses[h].rows;
-            const auto t=r[3];
-            const float w=-(x*r[0].z+y*r[1].z+z*r[2].z+t.z);
-            if (!(w>.015f)) return full;
-            const float u=(x*r[0].x+y*r[1].x+z*r[2].x+t.x)*m[0].x/w;
-            const float a=(x*r[0].y+y*r[1].y+z*r[2].y+t.y)*m[1].y/w;
-            const int px=int(std::clamp(v.bias.x+v.scale.x*u,float(full.left),float(full.right)));
-            const int py=int(std::clamp(v.bias.y+v.scale.y*a,float(full.top),float(full.bottom)));
-            region.left=std::min(region.left,px-3);
-            region.right=std::max(region.right,px+4);
-            region.top=std::min(region.top,py-3);
-            region.bottom=std::max(region.bottom,py+4);
+        auto &p=corners[i];
+        p={x*r[0].x+y*r[1].x+z*r[2].x+r[3].x,
+           x*r[0].y+y*r[1].y+z*r[2].y+r[3].y,
+          -(x*r[0].z+y*r[1].z+z*r[2].z+r[3].z)};
+        if (p.z>=guard) {
+            inside|=1u<<i;
+            include(p);
         }
     }
-    return {std::max(full.left,region.left),std::max(full.top,region.top),
-            std::min(full.right,region.right),std::min(full.bottom,region.bottom)};
+    if (inside==255 || !inside) return;
+    ++nearBoxes;
+    for (unsigned axis=1;axis<=4;axis*=2) {
+        for (unsigned i=0;i<8;++i) if (!(i&axis)) {
+            const auto a=corners[i],b=corners[i|axis];
+            if ((a.z>=guard)==(b.z>=guard)) continue;
+            const float t=(guard-a.z)/(b.z-a.z);
+            include({a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),guard});
+        }
+    }
 }
 
 bool clearDepth(Commands &out,Clip clip)
@@ -410,7 +426,8 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
             if (p.part && (p.part>=mesh->partCount || !layers[0].parts[p.part].count)) return false;
     }
     float slides[2]{};
-    auto bounds=mesh->bounds();
+    const auto &body=game.gunBounds(visible,false);
+    auto bounds=body;
     Matrix shells[4];
     unsigned shellCount=0;
     for (unsigned hand=first;hand<hands;++hand) {
@@ -424,8 +441,8 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
         if (weapon.slidePart>=0 && std::abs(pose.slide)>.00001f) {
             slides[hand]=pose.slide;
             // The original and translated envelopes share the same basis.
-            bounds.minZ=std::min(bounds.minZ,mesh->bounds().minZ+pose.slide);
-            bounds.maxZ=std::max(bounds.maxZ,mesh->bounds().maxZ+pose.slide);
+            bounds.minZ=std::min(bounds.minZ,body.minZ+pose.slide);
+            bounds.maxZ=std::max(bounds.maxZ,body.maxZ+pose.slide);
         }
         poses[hand]=frame.pose(hand,offset,pose,reload);
         foreground.peakKick[hand]=std::max(foreground.peakKick[hand],pose.kick);
@@ -504,16 +521,27 @@ bool Roster::drawGuns(Commands &out,GunPass &pass,unsigned slot,
             }
         }
     }
-    auto region=handRegion(close,bounds,poses+first,poseCount-first);
-    if (shellCount) {
-        if (!game.shellMesh() || !game.shellLayers()) return false;
-        const auto extra=handRegion(close,game.shellMesh()->bounds(),shells,shellCount);
-        region={std::min(region.left,extra.left),std::min(region.top,extra.top),
-                std::max(region.right,extra.right),std::max(region.bottom,extra.bottom)};
+    if (shellCount && (!game.shellMesh() || !game.shellLayers())) return false;
+    if (!mixed) {
+        const auto full=close.viewport;
+        Clip region{full.right,full.bottom,full.left,full.top};
+        for (unsigned i=first;i<poseCount;++i) {
+            const bool flashPose=i>=hands && (i==muzzle[0] || i==muzzle[1]);
+            includePose(region,close,flashPose ? game.gunBounds(visible,true) : bounds,
+                        poses[i],foreground.nearBoxes);
+        }
+        for (unsigned i=0;i<shellCount;++i)
+            includePose(region,close,game.shellMesh()->bounds(),shells[i],foreground.nearBoxes);
+        region=Clip{std::max(full.left,region.left),std::max(full.top,region.top),
+                    std::min(full.right,region.right),std::min(full.bottom,region.bottom)}.raster();
+        if (region.left<region.right && region.top<region.bottom) {
+            if (!clearDepth(out,region)) return false;
+            const auto viewport=full.raster();
+            const int pixels=(region.right-region.left)*(region.bottom-region.top);
+            foreground.clearPixels+=pixels;
+            foreground.partialClears+=pixels<(viewport.right-viewport.left)*(viewport.bottom-viewport.top);
+        }
     }
-    region=region.raster();
-    if (!mixed && !clearDepth(out,region)) return false;
-    if (!mixed) foreground.clearPixels+=(region.right-region.left)*(region.bottom-region.top);
     for (unsigned hand=first;hand<hands;++hand) {
         root.world=poses[hand];
         for (unsigned i=0;i<3;++i)

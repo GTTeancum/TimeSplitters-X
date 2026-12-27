@@ -437,9 +437,37 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         const auto *mesh=shellMesh();
         if (!mesh || mesh->jointCount!=1 || mesh->partCount!=1 || *mesh->shapeCount()) return false;
     }
-    for (unsigned id:viewModels) if (id!=~0u) {
-        const auto *mesh=world.model(id);
+    // The flash rotates independently and is absent between shots.
+    // Partition the resident vertex pools once for all cameras. Include
+    // unused vertices in shared pools to keep the bounds conservative.
+    for (unsigned choice=1;choice<=32;++choice) if (viewModels[choice]!=~0u) {
+        const auto *mesh=viewMesh(choice);
         if (!mesh || !mesh->jointCount || mesh->jointCount>16) return false;
+        const unsigned flash=level.viewModel(choice).flashPart;
+        if (flash>=mesh->partCount || (flash && mesh->parts()[flash].count!=1)) return false;
+        bool seen[2]{};
+        for (unsigned i=0;i<mesh->drawCount;++i) {
+            const auto &draw=mesh->draws()[i];
+            const bool burst=flash && i==mesh->parts()[flash].first;
+            auto &box=burst ? gunFlashes[choice] : gunBodies[choice];
+            const auto *v=mesh->vertices(draw);
+            for (unsigned j=0;j<draw.vertexCount;++j,v+=draw.stride()) {
+                Point p;
+                std::memcpy(&p,v,sizeof p);
+                if (!seen[burst]) {
+                    box={p.x,p.y,p.z,p.x,p.y,p.z};
+                    seen[burst]=true;
+                } else {
+                    box.minX=std::min(box.minX,p.x);
+                    box.minY=std::min(box.minY,p.y);
+                    box.minZ=std::min(box.minZ,p.z);
+                    box.maxX=std::max(box.maxX,p.x);
+                    box.maxY=std::max(box.maxY,p.y);
+                    box.maxZ=std::max(box.maxZ,p.z);
+                }
+            }
+        }
+        if (!seen[0] || (flash && !seen[1])) return false;
     }
     auto &collision=world.collision();
     if (!collision.allocateScenery(solids)) return false;

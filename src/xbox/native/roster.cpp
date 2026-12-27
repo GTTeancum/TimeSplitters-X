@@ -822,9 +822,10 @@ void Roster::report() const
         foreground.ejected,foreground.inserted,foreground.shellDraws,foreground.dryClicks);
     if (shells>0 && unsigned(shells)<sizeof line) xboxLogWrite(line,unsigned(shells));
     const int fg=std::snprintf(line,sizeof line,
-        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u bags=%u clearPixels=%u flashes=%u hidden=%u slidingHands=%u rotatingHands=%u openBarrels=%u\n",
+        "[TS:foreground] views=%u paired=%u draws=%u triangles=%u missing=%u carrying=%u pairedActors=%u bags=%u clearPixels=%u partial=%u nearBoxes=%u flashes=%u hidden=%u slidingHands=%u rotatingHands=%u openBarrels=%u\n",
         foreground.views,foreground.paired,foreground.draws,foreground.triangles,foreground.missing,
         foreground.carried,foreground.pairedActors,foreground.carriedBags,foreground.clearPixels,
+        foreground.partialClears,foreground.nearBoxes,
         foreground.flashes,foreground.hidden,foreground.slidingHands,foreground.rotatingHands,foreground.openBarrels);
     if (fg>0 && unsigned(fg)<sizeof line) xboxLogWrite(line,unsigned(fg));
     const auto &fx=effects.stats;

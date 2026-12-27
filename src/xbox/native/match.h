@@ -91,6 +91,7 @@ class Match {
     Inventory inventory[4]{};
     unsigned shellModel=~0u, caseModels[4]{};
     unsigned viewModels[33]{};
+    LocalBounds gunBodies[33]{}, gunFlashes[33]{};
     unsigned carriedModels[33]{};
     unsigned flightModels[10]{};
     unsigned spawnModels[14]{};
@@ -159,6 +160,9 @@ public:
     const MeshLayer *shellLayers() const { return world.modelLayers(shellModel); }
     const Mesh *viewMesh(unsigned choice) const {
         return choice<33 ? world.model(viewModels[choice]) : nullptr;
+    }
+    const LocalBounds &gunBounds(unsigned choice,bool flash) const {
+        return flash ? gunFlashes[choice] : gunBodies[choice];
     }
     const MeshLayer *viewLayers(unsigned choice) const {
         return choice<33 ? world.modelLayers(viewModels[choice]) : nullptr;

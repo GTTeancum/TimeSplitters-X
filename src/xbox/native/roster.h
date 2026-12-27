@@ -596,6 +596,7 @@ class Roster {
     Hud hudState{};
     Effects effects;
     struct Foreground {
+        unsigned partialClears=0, nearBoxes=0;
         unsigned carried=0, pairedActors=0, carriedBags=0, clearPixels=0;
         unsigned alphaFlashes=0, opaqueFlashes=0, rotatedFlashes=0, drumHidden=0;
         unsigned zoomHidden[4]{}, zoomPulses=0;
