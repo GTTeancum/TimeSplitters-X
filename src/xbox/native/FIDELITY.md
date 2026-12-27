@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276 and 277 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277 and 278 exercised the menu path with process-local input.
 
-## Current player path audit through build 277
+## Current player path audit through build 278
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 277
+### Verification coverage through build 278
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,30 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 279 spawn particles and character shutter (hardware pending)
+
+The original fxSelectCharGfx passes 0x7f000000 at 0x238d70 and 0x238da4.
+dlFillRectangle takes red from the high byte at 0x2b84b4. Draw both
+opaque panels in dark red and truncate each edge separately in menu
+coordinates. Verify close, reopen and the unobscured character after
+cancelling and reselecting at both resolutions.
+
+particleManualGfx at 0x2a0ad0..0x2a0d40 puts the four texture corners
+on the rotated axes. The old arrival sprites covered twice the intended
+unclipped area. The native shader now uses the original UV order for
+arrival and pickup sprites. Extreme projections shrink positions and
+UVs together outside the visible region. Local checks covered four
+corners at all 2,048 angles. Check the actual effect during spawning,
+including the fade and depth ordering, before accepting the change.
+
+Build 278 measured 599 distinct frames on Xbox in single-player Challenge
+1-A at 720p. The average was 16.767 ms (59.641 FPS), with three intervals
+at 33.367 ms over the floor budget. Frame 753 had an estimated 3,686,400
+overlapping sphere pixels versus 8,877 pixels of impact bounds. This
+estimate counted clipped rectangles before depth and texture tests.
+Build 279 counts clipped diamonds for spheres. Neither estimate measures
+GPU time. Performance for build 279 remains unverified.
 
 ### Build 277 Challenge rewards and menu verification
 
@@ -463,7 +487,7 @@ modes, and the physical controller path open.
 ### Build 264 character shutter and animation
 
 The original fxSelectCharGfx blends the white flash, changes mode at
-0x238d64 and draws two black masks. The Xbox menu previously submitted
+0x238d64 and draws two masks. Build 264 used black in error. The Xbox menu previously submitted
 all three rectangles in a single alpha batch. Flush the flash and draw
 the masks with blending disabled, then restore alpha for menu text.
 The brief slit at the midpoint is part of the transition. A missing

@@ -1667,7 +1667,8 @@ bool Roster::submit(const Placement *extra, unsigned extraCount, uint32_t clearC
         const auto smoke=fx.stats.smokeSubmitted,explosions=fx.stats.explosionViews;
         if (!fx.drawViews(out,cameras,players)) return false;
         if (out.owner) out.owner->recordParticles(fx.stats.smokeSubmitted-smoke,
-                                                 fx.stats.explosionViews-explosions);
+                                                 fx.stats.explosionViews-explosions,
+                                                 fx.spherePixels,fx.impactBounds,fx.sphereClips);
         return true;
     };
     return session.submit(objects.get(),placements,clearColor,{prepare,drawOverlay,this,drawEffects});

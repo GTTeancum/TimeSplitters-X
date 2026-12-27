@@ -26,18 +26,30 @@ Output main(Input v, uniform float4 k[93] : C0)
     // Explosion, impact and manual sprites use signed clip Z for radius.
     // Free trails use W and depth attenuation. Explosion height uses
     // the integer half-width.
-    float divisor=lerp(p.w,p.z,shape.w);
+    // shape.w 0 uses W, 1 uses Z, 2 uses Z with the original
+    // manual sprite's transposed texture coordinates.
+    float useZ=min(shape.w,mode.w);
+    float divisor=lerp(p.w,p.z,useZ);
     float extent=shape.x*mode.x/max(abs(divisor),units.x)*shape.y;
     visible*=step(size.z,extent)*(k[34].y-step(size.w,extent));
     float width=floor(extent*visible);
     float height=floor(width*size.y)*size.x;
     float attenuation=k[34].y-depth*units.z;
-    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,mode.w-shape.w)));
+    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,mode.w-useZ)));
     float orientation=sign(divisor)*step(k[34].y,alpha);
     float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
     float3 base=float3(ndc.xy,depth)*k[28].xyz+k[29].xyz;
-    o.position=float4(base.xy+axis*float2(width*k[34].w,height)*orientation,base.z,k[34].y);
+    // Bound extreme clip-Z projections without cutting into the view.
+    // In radius units each rotated quad contains a disc of radius
+    // at least 1/sqrt(2). Shrink geometry and UVs together, preserving
+    // the texel at every covered pixel, even for a negative divisor.
+    float2 delta=axis*float2(width*k[34].w,height)*orientation;
+    float2 reach=abs(k[28].xy)+abs(base.xy-k[29].xy)+k[34].yy+k[34].yy;
+    float extentLimit=2*max(reach.x,reach.y);
+    float fraction=min(k[34].y,extentLimit/max(k[34].y,width*k[34].w));
+    o.position=float4(base.xy+delta*fraction,base.z,k[34].y);
     o.color=float4(tint.rgb,alpha*units.y);
-    o.tex=v.tex;
+    float2 uv=lerp(v.tex.xy,v.tex.yx,shape.w-useZ);
+    o.tex=float4(k[34].zz+(uv-k[34].zz)*fraction,v.tex.zw);
     return o;
 }

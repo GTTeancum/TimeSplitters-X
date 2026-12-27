@@ -166,6 +166,8 @@ void Display::collect()
             ++gameplay.distinct;
             const auto &cost=gameTags[frame&7];
             if (cost.closeFans>mostCloseFans.closeFans) mostCloseFans=cost;
+            if (cost.spherePixels+cost.impactBounds>mostParticles.spherePixels+mostParticles.impactBounds)
+                mostParticles=cost;
             if (!previousPlaying) ++gameplayRuns;
         }
         ++scans.distinct;
@@ -387,7 +389,7 @@ void Display::beginMatch()
     previousPlaying=false;
     for (auto &tag:gameTags) tag={};
     worst={};
-    mostCloseFans={};
+    mostCloseFans=mostParticles={};
     sampled=0;
     inMatch=true;
 }
@@ -422,11 +424,19 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
             mostCloseFans.id,mostCloseFans.decalFans,mostCloseFans.closeFans,mostCloseFans.smoke);
         if (count>0 && unsigned(count)<sizeof line) xboxLogWrite(line,unsigned(count));
     }
+    auto reportParticles=[&](const FrameCost &c) {
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:particleArea] frame=%u spherePixels=%u impactBounds=%u sphereClips=%u\n",
+            c.id,c.spherePixels,c.impactBounds,c.sphereClips);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    };
+    if (mostParticles.id) reportParticles(mostParticles);
     // Attach costs to the frame actually displayed after the longest gap.
     // Ring waits are inside draw. Submit-to-ready overlaps CPU work and
     // can also include older queued work. These times are not additive.
     auto reportGap=[&](const char *name,const DisplayGap &gap) {
         const auto &c=gap.cost;
+        reportParticles(c);
         constexpr double ms=1000.0/cpuHz;
         const int length=std::snprintf(line,sizeof line,
             "[TS:%s] frame=%u tick=%u ticks=%u blanks=%u gapMs=%s "

@@ -588,6 +588,7 @@ static_assert([] {
 
 void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms)
 {
+    spherePixels=impactBounds=sphereClips=0;
     if (players!=viewCount) { viewCount=0; return; }
     for (unsigned v=0;v<players;++v) {
         auto &list=frame->lists[v];
@@ -626,7 +627,51 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         unsigned mask=0;
         for (unsigned v=0;v<players;++v) {
             if (!(candidates&(1u<<v))) continue;
-            if (clip[v].intersects(low,high)) mask|=1u<<v;
+            if (clip[v].intersects(low,high)) {
+                mask|=1u<<v;
+                if (trail>=trailLimit) continue;
+                const auto &t=trails[trail];
+                if (t.style!=sphere && t.style!=impact) continue;
+                // Project only these two effects for diagnostics. Count
+                // overlapping projected areas before texture/depth tests.
+                // Impact rotates inside the enclosing square.
+                const auto &view=cameras[v].view;
+                const auto &r=clip[v].rows;
+                const auto bounds=cameras[v].viewport.raster();
+                for (unsigned j=first;j<first+count;++j) {
+                    const auto p=center(j);
+                    auto q=_mm_add_ps(_mm_mul_ps(r[0],_mm_set1_ps(p.x)),_mm_mul_ps(r[1],_mm_set1_ps(p.y)));
+                    q=_mm_add_ps(_mm_add_ps(q,_mm_mul_ps(r[2],_mm_set1_ps(p.z))),r[3]);
+                    Float4 h;
+                    _mm_storeu_ps(&h.x,q);
+                    if (h.w<=0 || std::fabs(h.x)>h.w || std::fabs(h.y)>h.w || std::fabs(h.z)>h.w) continue;
+                    const bool ball=t.style==sphere;
+                    const float age=ball ? float(t.age) : sampleAge(t.age,j,t.count,false,true);
+                    const float radius=(ball ? 40.f : 150.f)*frame->lists[v].zoom /
+                        std::max(1.e-20f,std::fabs(h.z))*(1+(ball ? 1.2f : 1.f)*age/60);
+                    if (!(radius>=1 && radius<2147483648.f)) continue;
+                    const float x=(view.bias.x+view.scale.x*h.x/h.w)*outputMode.x+outputMode.shift();
+                    const float y=(view.bias.y+view.scale.y*h.y/h.w)*outputMode.y;
+                    const float w=int(radius)*outputMode.y, height=int(radius)*(outputMode.height/448.f);
+                    const float dx=std::min(x+w,float(bounds.right))-std::max(x-w,float(bounds.left));
+                    const float dy=std::min(y+height,float(bounds.bottom))-std::max(y-height,float(bounds.top));
+                    if (dx<=0 || dy<=0) continue;
+                    if (ball) {
+                        // Integrate the unrotated diamond in four quadrants.
+                        // The missing triangle starts at |u|+|v|=1.
+                        auto area=[](float u,float v) {
+                            u=std::min(1.f,std::max(0.f,u));
+                            v=std::min(1.f,std::max(0.f,v));
+                            const float cut=std::max(0.f,u+v-1);
+                            return u*v-.5f*cut*cut;
+                        };
+                        const float l=(x-bounds.left)/w,rgt=(bounds.right-x)/w;
+                        const float top=(y-bounds.top)/height,bot=(bounds.bottom-y)/height;
+                        spherePixels+=unsigned((area(l,top)+area(l,bot)+area(rgt,top)+area(rgt,bot))*w*height);
+                    } else impactBounds+=unsigned(dx*dy);
+                    if (ball && (dx+5<2*w || dy+5<2*height)) ++sphereClips;
+                }
+            }
             else if (trail==trailLimit) stats.sparkCulled+=count;
             else stats.smokeCulled+=count;
         }
@@ -1125,8 +1170,12 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
                 const auto p=sample.center;
                 const unsigned k=style==pickupStars ?
                     unsigned(sample.spin*(t.age/60.f)*(2048.f/360.f)+.5f)&2047 : 0;
-                batch.put(j,p.x,p.y,p.z,rotation[(k+512)&2047],rotation[k],sample.tint);
-                shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,1};
+                // particleManualGfx 0x2a0ad0..0x2a0b6c places UV 00
+                // on the positive X axis and UV 01 below it at zero spin.
+                // Express those axial points in the shared corner basis.
+                const float c=rotation[(k+512)&2047],sn=rotation[k];
+                batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),sample.tint);
+                shapes[j]={d.size,1+d.growth*(t.age/60.f),40*fade,2};
             }
         } else if (!replay && style==ventSmoke) {
             const auto &t=trails[span.trail];

@@ -1155,8 +1155,13 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 // Only the exposed strip should show the flashed stage.
                 b.flush();
                 b.blend=Blend::Opaque;
-                b.rect(window.left,window.top,w,bar,0x80000000,0x80000000);
-                b.rect(window.left,window.bottom-bar,w,bar,0x80000000,0x80000000);
+                // fxSelectCharGfx 0x238d70 and 0x238da4 supply RRGGBBAA.
+                // dlFillRectangle writes red with blending off. Convert
+                // each edge independently in the original 224-row canvas.
+                constexpr auto shutter=menuColor(0x7f000000u);
+                const int upper=int(window.top+bar),lower=int(window.bottom-bar);
+                b.rect(window.left,window.top,w,upper-window.top,shutter,shutter);
+                b.rect(window.left,lower,w,window.bottom-lower,shutter,shutter);
                 b.flush();
                 b.blend=Blend::Alpha;
             }
