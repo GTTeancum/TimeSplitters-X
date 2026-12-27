@@ -38,6 +38,22 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox QA 311, solo Hard unlocks on build 302
+
+Starting from the QA 310 isolated profiles, A selected solo Hard for
+all nine Story missions. Contacts with objective pickups and delivery
+points were assisted only during item collision checks. All nine
+missions reported completion with a new best. The available Arcade
+count rose from 9 to 18 by exactly one arena on each clear. Reviewed
+the new Arcade level notification and all nine post-mission selectors.
+Each displayed Mission Complete, the previous Easy time, a blank Normal
+slot and the new Hard time. These times reflect the scripted contacts.
+
+Both profile banks passed checksums. All nine solo Hard times matched
+their round logs. All other solo and co-op times stayed unchanged. The
+console warm reboot returned to XShell with XBDM. QA 312 then loaded
+the profiles in a fresh process and reported 18 available arenas.
+
 ### Xbox QA 309 and 310, two-player Arcade on build 302
 
 Both batches used isolated saves, in-process controls and assisted
