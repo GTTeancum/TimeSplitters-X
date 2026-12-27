@@ -60,10 +60,33 @@ struct SmokeClip {
 };
 
 // Age is relative to the current trail length, even when paused.
+// particleNewTrail scales the rate to an integer before particleTrailTick
+// measures elapsed time since the last write. Each write resets the clock.
+constexpr unsigned trailSamples(unsigned rate,unsigned period,unsigned elapsed)
+{
+    return (rate/period)*elapsed/60;
+}
+static_assert(trailSamples(10,4,24)==0 && trailSamples(10,4,30)==1 &&
+              trailSamples(80,2,1)==0 && trailSamples(80,2,2)==1 &&
+              trailSamples(80,1,1)==1 && trailSamples(60,4,4)==1 &&
+              trailSamples(20,4,12)==1);
+
 float sampleAge(unsigned styleAge,unsigned index,unsigned count,bool star,bool cloud)
 {
     if (star) return float(styleAge);
     return cloud ? float(styleAge)-6.f*index : styleAge-30.f*index/count;
+}
+
+Float4 trailShape(float age,bool star,bool cloud)
+{
+    if (cloud) {
+        const float fade=age<30 ? age/30 : age>60 ? (90-age)/30 : 1;
+        return {150,1+age/60,40*fade,2};
+    }
+    const float opacity=star ? 1-age/42 :
+        std::min(1.f,std::min(age/30.f,(300-age)/180.f));
+    return {star ? 4.f : 100.f,star ? 1+age/42 : 1+1.2f*(age/300.f),
+            opacity*300,-1};
 }
 }
 
@@ -104,8 +127,8 @@ bool Effects::open(const World &world,unsigned players,unsigned splitters,bool d
     if (!groups) groups.reset(new(std::nothrow) Group[capacity]{});
     if (!trails) trails.reset(new(std::nothrow) Trail[trailLimit]);
     if (!frame) frame.reset(new(std::nothrow) Frame);
-    // Long smoke trails set the storage bound. An ember group lasts only
-    // 42 ticks and fits at every split-screen emission rate.
+    // Long smoke trails set the storage bound. A timed projectile lasts
+    // at most 102 ticks, writing at most 100, 51 or 34 ember samples.
     period=players==1 ? 1 : players==2 ? 2 : 4;
     trailCapacity=std::min(sampleLimit,1+(flightTicks-2)/period);
     const unsigned total=trailLimit*trailCapacity;
@@ -134,19 +157,15 @@ void Effects::trail(Point center,unsigned kind,unsigned age,Random &random,
 {
     if (kind<8 || kind>13 || !age) return;
     const unsigned style=kind<10 ? 0 : kind==13 ? 7 : kind-9;
-    if ((age-1)%((style ? 3u : 1u)*period)) return;
-    emitTrail(center,style,random,handle);
+    emitTrail(center,style,style ? 20 : 60,random,handle);
 }
 
 void Effects::timedTrail(Point center,unsigned age,Random &random,unsigned &smoke,unsigned &stars,
                          bool moving)
 {
     if (!age) return;
-    if (moving && (age-1)%(6*period)==0) emitTrail(center,4,random,smoke);
-    // The authored rate is 80 samples per second before split-screen scaling.
-    const unsigned rate=80/period;
-    const unsigned n=age==1 ? 1 : ((age-1)*rate)/60-((age-2)*rate)/60;
-    for (unsigned i=0;i<n;++i) emitTrail(center,ember,random,stars);
+    if (moving) emitTrail(center,4,10,random,smoke);
+    emitTrail(center,ember,80,random,stars);
 }
 
 Effects::Trail &Effects::newTrail(unsigned style)
@@ -164,7 +183,7 @@ Effects::Trail &Effects::newTrail(unsigned style)
     if (serial>=~0u/trailLimit-1) serial=0;
     auto &t=trails[slot];
     t.serial=(++serial)*trailLimit+slot;
-    t.count=t.age=0;
+    t.lastSample=t.count=t.age=0;
     t.style=style;
     return t;
 }
@@ -277,13 +296,16 @@ void Effects::impactSmoke(Point center,Random &random)
     stats.smokePeak=std::max(stats.smokePeak,puffCount);
 }
 
-void Effects::emitTrail(Point center,unsigned style,Random &random,unsigned &handle)
+void Effects::emitTrail(Point center,unsigned style,unsigned rate,Random &random,unsigned &handle)
 {
     Trail *t=handle ? &trails[handle%trailLimit] : nullptr;
-    if (!t || t->serial!=handle || t->count==trailCapacity || (style==ember && t->age>=42)) {
+    if (!t || t->serial!=handle || t->count==trailCapacity) {
         t=&newTrail(style);
         handle=t->serial;
-    }
+    } else if (!trailSamples(rate,period,t->age-t->lastSample)) return;
+    // Called once per 60 Hz simulation step. Even the maximum rate (80)
+    // emits one sample per step because the write consumes the interval.
+    t->lastSample=t->age;
     auto &p=t->samples[t->count++];
     ++puffCount;
     p={};
@@ -391,7 +413,7 @@ void Effects::advanceSmoke(unsigned ticks)
                                 t.style==ventSmoke ? (t.count ? t.samples[t.count-1].born+240 : 120) :
                                 t.style>=handGlow ? t.samples[t.count-1].born+60 :
                                 t.style>=planet ? arrivals[t.style-planet].life :
-                                t.style==ember ? 42u : t.style==impact ? 120u : 330u;
+                                t.style==ember ? t.lastSample+84u : t.style==impact ? 120u : 330u;
         if (t.age<lifetime) {
             if (t.style==ventSmoke) {
                 for (unsigned j=0;j<t.count;++j) {
@@ -405,7 +427,7 @@ void Effects::advanceSmoke(unsigned ticks)
                               t.origin.z+p.driftZ*dt};
                 }
             }
-            if (t.style==ember)
+            if (t.style==ember && t.age<42)
                 for (unsigned j=0;j<t.count;++j) t.samples[j].drift(ticks);
             if (t.style==gunCloud) {
                 const float age=t.age/60.f;
@@ -588,6 +610,7 @@ static_assert([] {
 
 void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned players,bool advance,const Rooms &rooms,const Collision &collision)
 {
+    trailBounds=explosionPixels=0;
     spherePixels=impactBounds=sphereClips=ringPixels=starPixels=0;
     // Ordinary play uses the GPU projection only. Per-sprite CPU coverage
     // estimates are reserved for explicitly requested diagnostic runs.
@@ -632,14 +655,16 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             if (!(candidates&(1u<<v))) continue;
             if (clip[v].intersects(low,high)) {
                 mask|=1u<<v;
-                if (!diagnostics || trail>=trailLimit) continue;
-                const auto &t=trails[trail];
-                const bool arrival=t.style>=planet && t.style<=stars;
-                if (!arrival && t.style!=impact) continue;
+                if (!diagnostics) continue;
+                const bool explosion=trail==trailLimit;
+                const auto *t=explosion ? nullptr : &trails[trail];
+                const unsigned style=explosion ? 0 : t->style;
+                const bool arrival=style>=planet && style<=stars;
+                if (!arrival && style>=ventSmoke) continue;
                 // Group 11 precedes the stars in every paired spawn. Its
                 // center cannot establish visibility of the group 12 art.
-                const bool target=advance && t.style!=ring && t.age>=18 &&
-                    arrival && Display::needsSpawnSample();
+                const bool target=advance && arrival && style!=ring && t->age>=18 &&
+                    Display::needsSpawnSample();
                 // Estimate overlapping areas before texture/depth tests.
                 // Impact rotates inside the enclosing square.
                 const auto &view=cameras[v].view;
@@ -652,15 +677,38 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                     Float4 h;
                     _mm_storeu_ps(&h.x,q);
                     if (h.w<=0 || std::fabs(h.x)>h.w || std::fabs(h.y)>h.w || std::fabs(h.z)>h.w) continue;
-                    const float age=arrival ? float(t.age) : sampleAge(t.age,j,t.count,false,true);
-                    const float size=arrival ? arrivals[t.style-planet].size : 150.f;
-                    const float growth=arrival ? arrivals[t.style-planet].growth : 1.f;
+                    float size,growth,divisor=h.z;
+                    if (explosion) {
+                        const auto &spark=*frame->live[j];
+                        if (!(spark.color>>24)) continue;
+                        size=spark.radius;
+                        growth=1;
+                    } else if (arrival) {
+                        const auto &d=arrivals[style-planet];
+                        size=d.size;
+                        growth=1+d.growth*(t->age/60.f);
+                    } else {
+                        const bool star=style==ember,cloud=style==impact;
+                        const auto shape=trailShape(sampleAge(t->age,j,t->count,star,cloud),star,cloud);
+                        float alpha=shape.z;
+                        if (!cloud) {
+                            divisor/=h.w;
+                            const float depth=std::max(-1.f,divisor-100.f/32767);
+                            alpha*=1-depth*(32767.f/32768);
+                        }
+                        if (alpha<1) continue;
+                        size=shape.x;
+                        growth=shape.y;
+                    }
                     const float radius=size*frame->lists[v].zoom /
-                        std::max(1.e-20f,std::fabs(h.z))*(1+growth*age/60);
-                    if (!(radius>=1 && radius<2147483648.f)) continue;
+                        std::max(1.e-20f,std::fabs(divisor))*growth;
+                    if (!(radius>=(explosion ? 2 : 1) && radius<2147483648.f)) continue;
                     const float x=(view.bias.x+view.scale.x*h.x/h.w)*outputMode.x+outputMode.shift();
                     const float y=(view.bias.y+view.scale.y*h.y/h.w)*outputMode.y;
-                    const float w=int(radius)*outputMode.y, height=int(radius)*(outputMode.height/448.f);
+                    const int whole=int(radius);
+                    const float w=whole*outputMode.y;
+                    const float height=explosion ? (whole/2)*(outputMode.height/224.f) :
+                                                   whole*(outputMode.height/448.f);
                     if (target && Display::needsSpawnSample()) {
                         // An in-frustum particle can be in another room behind
                         // a wall. Require a nearby, unobstructed center before
@@ -671,9 +719,9 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                         if (w>=8 && w<=144 && x-margin>=bounds.left &&
                             x+margin<bounds.right && y-margin>=bounds.top && y+margin<bounds.bottom &&
                             !collision.blocked(views[v].eye,p,120))
-                            Display::targetSpawn(v,t.style,t.age,int(x),int(y),bounds);
+                            Display::targetSpawn(v,style,t->age,int(x),int(y),bounds);
                     }
-                    if (t.style==planet) continue;
+                    if (style==planet) continue;
                     const float dx=std::min(x+w,float(bounds.right))-std::max(x-w,float(bounds.left));
                     const float dy=std::min(y+height,float(bounds.bottom))-std::max(y-height,float(bounds.top));
                     if (dx<=0 || dy<=0) continue;
@@ -688,10 +736,12 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
                         };
                         const float l=(x-bounds.left)/w,rgt=(bounds.right-x)/w;
                         const float top=(y-bounds.top)/height,bot=(bounds.bottom-y)/height;
-                        auto &pixels=t.style==ring ? ringPixels : t.style==stars ? starPixels : spherePixels;
+                        auto &pixels=style==ring ? ringPixels : style==stars ? starPixels : spherePixels;
                         pixels+=unsigned((area(l,top)+area(l,bot)+area(rgt,top)+area(rgt,bot))*w*height);
-                    } else impactBounds+=unsigned(dx*dy);
-                    if (t.style==sphere && (dx+5<2*w || dy+5<2*height)) ++sphereClips;
+                    } else if (explosion) explosionPixels+=unsigned(dx*dy);
+                    else if (style==impact) impactBounds+=unsigned(dx*dy);
+                    else trailBounds+=unsigned(dx*dy);
+                    if (style==sphere && (dx+5<2*w || dy+5<2*height)) ++sphereClips;
                 }
             }
             else if (trail==trailLimit) stats.sparkCulled+=count;
@@ -723,6 +773,9 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
             continue;
         }
         const bool star=t.style==ember;
+        // The emitter can still own its group after the shared fade ends.
+        // Starting a new group here would cause a second visible flare.
+        if (star && t.age>=42) continue;
         const bool cloud=t.style==impact;
         unsigned first=t.count,end=0;
         for (unsigned j=0;j<t.count;++j) {
@@ -1229,15 +1282,7 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot,boo
                 axial(j,p,k,smokeColors[trail.style]);
                 const bool star=trail.style==ember,cloud=trail.style==impact;
                 const float age=sampleAge(trail.age,span.first+j,trail.count,star,cloud);
-                if (cloud) {
-                    const float fade=age<30 ? age/30 : age>60 ? (90-age)/30 : 1;
-                    shapes[j]={150,1+age/60,40*fade,2};
-                } else {
-                    const float opacity=star ? 1-age/42 :
-                        std::min(1.f,std::min(age/30.f,(300-age)/180.f));
-                    shapes[j]={star ? 4.f : 100.f,star ? 1+age/42 : 1+1.2f*(age/300.f),
-                               opacity*300,-1};
-                }
+                shapes[j]=trailShape(age,star,cloud);
             }
         } else if (!replay) {
             for (unsigned j=0;j<count;++j) {

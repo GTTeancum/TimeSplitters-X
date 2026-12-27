@@ -177,8 +177,7 @@ void Display::collect()
             ++gameplay.distinct;
             const auto &cost=gameTags[frame&7];
             if (cost.closeFans>mostCloseFans.closeFans) mostCloseFans=cost;
-            if (cost.spherePixels+cost.impactBounds+cost.ringPixels+cost.starPixels>
-                mostParticles.spherePixels+mostParticles.impactBounds+mostParticles.ringPixels+mostParticles.starPixels)
+            if (cost.particleArea()>mostParticles.particleArea())
                 mostParticles=cost;
             if (!previousPlaying) ++gameplayRuns;
         }
@@ -493,9 +492,9 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
     auto reportParticles=[&](const FrameCost &c) {
         const int n=std::snprintf(line,sizeof line,
             "[TS:particleArea] frame=%u spherePixels=%u impactBounds=%u sphereClips=%u ringPixels=%u starPixels=%u "
-            "linearWords=%u readerWaits=%u ringKiB=%u\n",
+            "trailBounds=%u explosionPixels=%u linearWords=%u readerWaits=%u ringKiB=%u\n",
             c.id,c.spherePixels,c.impactBounds,c.sphereClips,c.ringPixels,c.starPixels,
-            c.linearWords,c.readerWaits,pushBytes/1024);
+            c.trailBounds,c.explosionPixels,c.linearWords,c.readerWaits,pushBytes/1024);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     };
     if (mostParticles.id) reportParticles(mostParticles);

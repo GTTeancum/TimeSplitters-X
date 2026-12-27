@@ -42,6 +42,7 @@ private:
     struct Trail {
         Puff *samples;
         unsigned serial, style, age, count;
+        unsigned lastSample=0;
         Point origin{};
     };
     static constexpr unsigned trailLimit=100;
@@ -88,7 +89,7 @@ private:
     unsigned ventCount=0;
     void arrivalCloud(Point origin,unsigned style,unsigned color,bool reverse,Random &random);
     Trail &newTrail(unsigned style);
-    void emitTrail(Point center,unsigned style,Random &random,unsigned &handle);
+    void emitTrail(Point center,unsigned style,unsigned rate,Random &random,unsigned &handle);
     const MaterialBank *materials=nullptr;
     MaterialKey smokeBinding, sparkBinding, starBinding;
     MaterialKey streakBindings[4], gunBinding, handBinding, electricBinding, baseStarBinding, radiusBinding;
@@ -148,6 +149,7 @@ public:
         unsigned gunGroups,gunDraws,gunQuads,gunMask;
         unsigned activeViews,particleLoads,streakLoads,worldRestores;
     } stats{};
+    unsigned trailBounds=0,explosionPixels=0;
     unsigned spherePixels=0,impactBounds=0,sphereClips=0,ringPixels=0,starPixels=0;
     static constexpr const char *handAsset="textures/misc/tsblast.qpm";
     static constexpr const char *electricAsset="textures/misc/tselec.qpm";

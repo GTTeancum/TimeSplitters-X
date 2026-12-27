@@ -66,7 +66,10 @@ class Display {
         unsigned smoke=0,explosions=0,decalFans=0,closeFans=0;
         unsigned spherePixels=0,impactBounds=0,sphereClips=0,ringPixels=0,starPixels=0;
         uint64_t worldCycles=0,effectsCycles=0,clearLead=0;
-        unsigned linearWords=0,readerWaits=0;
+        unsigned linearWords=0,readerWaits=0,trailBounds=0,explosionPixels=0;
+        uint64_t particleArea() const {
+            return uint64_t(trailBounds)+explosionPixels+spherePixels+impactBounds+ringPixels+starPixels;
+        }
     };
     FrameCost gameTags[8]{};
     struct DisplayGap {
@@ -121,7 +124,7 @@ public:
         return inMatch && lastSubmitted && gameTags[lastSubmitted&7].id==lastSubmitted;
     }
     void recordParticles(unsigned smoke,unsigned explosions,unsigned sphere,unsigned impact,unsigned clips,
-                         unsigned rings,unsigned stars) {
+                         unsigned rings,unsigned stars,unsigned trails,unsigned blasts) {
         auto &tag=gameTags[nextFrame()&7];
         if (inMatch && tag.id==nextFrame()) {
             tag.smoke=smoke;
@@ -131,6 +134,8 @@ public:
             tag.sphereClips=clips;
             tag.ringPixels=rings;
             tag.starPixels=stars;
+            tag.trailBounds=trails;
+            tag.explosionPixels=blasts;
         }
     }
     unsigned lastFrame() const { return lastSubmitted; }
