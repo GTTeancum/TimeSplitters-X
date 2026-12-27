@@ -38,6 +38,28 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox QA 295–296, Challenge progression on build 294
+
+Two launches used disposable sign-on files and process-local input. The
+starting profile already had Challenge mode open. Test code supplied head
+hits directly to the damage routine on active enemies. The game handled
+detachment, respawning, counters, scoring, results, rewards and saving.
+This bypasses aiming, reach and weapon contact. These times are test data.
+
+* 1-A showed 5/50 during play, completed in 4,140 ticks (1m 9.0s) and
+  displayed New Best Score. Bot set and bot notices logged. The update
+  prompt accepted the save to generation 2. The test script entered
+  character selection again and reported failure on its own timeout.
+* After a warm reboot, both banks validated. The briefing showed the
+  saved 1-A time and Right opened 1-B. The second script stopped sending
+  confirmation on return. 1-B completed in 2,385 ticks (39.7s displayed).
+  Captures show New Best Score, New Playable Character available and
+  the unlocked 1-C briefing after the generation 3 save.
+
+This covers two Challenge wins and one cross-launch reload. It does not
+establish every reward, multiplayer medals or unassisted completion.
+Both launches returned to debug XShell by warm reboot.
+
 ### Build 294, armed pursuit distances
 
 The original attack routine reads two distances from each of the 26
