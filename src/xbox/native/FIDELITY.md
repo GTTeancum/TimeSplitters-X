@@ -38,6 +38,29 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox build 320, player wall slides
+
+In moveTestDoSlide the branch at 0x27dbe4 separates local players
+from other actors. Player retries must advance along the requested
+direction. The third sweep projects the remaining displacement onto
+the second slide direction. The final test at 0x27debc through
+0x27df54 compares squared horizontal travel against 0.00001, or
+0.000001 after a third sweep. Contact normals with a dot product
+below 0.9 raise that limit to 0.0001 when both impacts are present.
+The Xbox player path now applies those tests and clears discarded
+glass crossings. The bot path keeps its existing behavior.
+
+QA 320 ran original recordings 1 and 4 at 480p with a shortened
+title wait. Cyberden logged 373 contacts and discarded 65 small
+movements including one corner stop. Level 5 logged 76 contacts
+and discarded nine small movements with no corner stops. Inspected
+six captures showing pickups, moving views, enemies and weapon changes.
+Deaths still ended playback at 1657 of 3612 and 1544 of 3604 ticks.
+The first random mismatch was at tick five in both. These results
+confirm the new paths ran. Exact collision and combat agreement with
+the original remains unverified. Warm reboot restored XShell and XBDM.
+Removed isolated test files after readback.
+
 ### Xbox build 319, recorded movement timing
 
 replayTick at 0x202e44 reads the elapsed ticks for each recorded

@@ -57,7 +57,7 @@ struct Movement {
     }
     enum class Lookahead : uint8_t { Idle, Manual, Returning };
     Lookahead lookahead=Lookahead::Idle;
-    unsigned contacts = 0, landings = 0;
+    unsigned contacts = 0, landings = 0, smallMoves = 0, cornerStops = 0;
     void start(const World &world, const PlayerView &view);
     unsigned zoomChoice=~0u;
     float savedZoom=60;

@@ -155,10 +155,30 @@ struct PlayerMoves {
     }
 };
 
+// moveTestDoSlide (0x27debc..0x27df54) tests the player's final
+// horizontal displacement, including the separation from the wall.
+// A third sweep uses a tighter cutoff unless two contact normals diverge.
+constexpr float slideLimit(bool third,bool corner)
+{
+    return corner ? .0001f : third ? .000001f : .00001f;
+}
+constexpr bool differentWalls(XZ a,XZ b)
+{
+    return a.x*b.x+a.z*b.z<.9f;
+}
+static_assert(!differentWalls({1,0},{.9f,.43589f}) && differentWalls({1,0},{0,1}));
+static_assert(.002f*.002f<slideLimit(false,false) && .002f*.002f>slideLimit(true,false) &&
+              .008f*.008f<slideLimit(true,true) && .011f*.011f>slideLimit(false,true));
+
 Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsigned &contacts,
-                   Actors actors,SlidePath &path,PlayerMoves *players=nullptr)
+                   Actors actors,SlidePath &path,PlayerMoves *players=nullptr,
+                   Movement *player=nullptr)
 {
     path.count=0;
+    const Point start=query.feet;
+    const XZ requested=query.delta;
+    XZ firstNormal{};
+    bool firstBlocked=false,third=false;
     Point &p=query.feet;
     XZ &delta=query.delta;
     for (unsigned pass=0; pass<3; ++pass) {
@@ -169,6 +189,11 @@ Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsig
         // changes its height but cannot invalidate this candidate set.
         if (players && (nearby.bits[0]&players->pending)) players->finish(true);
         actors.collide(query,hit,travel,nearby);
+        if (!pass) {
+            firstBlocked=hit.blocked();
+            firstNormal=hit.impactNormal;
+        }
+        third=pass==2;
         if (hit.overlapping()) {
             const float push = 0.005f+(1-std::sqrt(hit.distanceSquared)/radius)*ticks*(4.f/60);
             p.x += hit.nearestNormal.x*push;
@@ -192,7 +217,32 @@ Point resolveSlide(const World &world, Sweep query,Contact hit,float ticks,unsig
         const float inward = delta.x*normal.x+delta.z*normal.z;
         delta.x = (delta.x-normal.x*inward)*(1-hit.fraction);
         delta.z = (delta.z-normal.z*inward)*(1-hit.fraction);
-        if (delta.x*delta.x+delta.z*delta.z<0.000001f) break;
+        if (!player) {
+            if (delta.x*delta.x+delta.z*delta.z<.000001f) break;
+            continue;
+        }
+        // Only follow a slide that advances along the requested direction.
+        if (requested.x*delta.x+requested.z*delta.z<=0) break;
+        if (pass==1) {
+            const float length2=delta.x*delta.x+delta.z*delta.z;
+            const float along=(start.x+requested.x-p.x)*delta.x+
+                              (start.z+requested.z-p.z)*delta.z;
+            if (along<=0 || length2<=0) break;
+            const float scale=along/length2;
+            delta={delta.x*scale,delta.z*scale};
+        }
+    }
+    if (player) {
+        const float dx=p.x-start.x,dz=p.z-start.z;
+        const bool corner=firstBlocked && hit.blocked() && differentWalls(firstNormal,hit.impactNormal);
+        if (dx*dx+dz*dz<slideLimit(third,corner)) {
+            if (dx || dz) {
+                ++player->smallMoves;
+                player->cornerStops+=corner;
+            }
+            path.count=0;
+            return start;
+        }
     }
     return p;
 }
@@ -312,7 +362,7 @@ void Movement::resolvePlayers(const World &world,LocalPlayers &players,Movement 
         const unsigned i=__builtin_ctz(bits);
         auto &m=moves[i];
         const Point next=resolveSlide(world,intent[i],terrain[i],ticks,m.contacts,
-                                      {bodies,count,i},m.path,&group);
+                                      {bodies,count,i},m.path,&group,&m);
         // Publish the horizontal result immediately, including any slide.
         // Vertical resolution can wait until another player needs it.
         bodies.move(i,next);
