@@ -38,6 +38,49 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Character shutter and spawn comparison through build 286
+
+The supplied executable stores 4.8 and 1/60 at 0x3ac9dc and 0x3ac9e0.
+At 0x238ce8..0x238d40 the original folds twice the elapsed phase around
+one, then multiplies by 127 for the flash and half the seat height for
+the bars. The two fills at 0x238d70 and 0x238da4 use red 127 with
+blending disabled. The native curve reaches 0.96 at tick 6, 0.88 at
+tick 7, 0.72 at tick 8 and clears at tick 13. A narrow exposed strip at
+the closest sampled approach is expected.
+
+For 13 Xbox capture pairs from builds 280 through 286, read the upper
+half of the raw RGB565 buffer at x = 9 times width / 16, clear of the
+model and labels. All shutter samples have two 0x7800 runs separated by
+a brighter strip. All matching all-ready samples are black at that column.
+Build 286 at 480p gave 104 red rows, 28 flashed rows and 107 red rows,
+then a black divider. At 720p the counts were 128, 100 and 131 plus the
+divider. These fit the tick 7 and 8 openings to within one raster row.
+The captures lack the precise input timestamp, so the inferred phases
+do not independently verify onset or the full close and reopen sequence.
+
+The original manual particle table starts at 0x3698c0 with 104 bytes per
+group. Offsets 12, 24 and 28 give lifetime, rise and fall in seconds.
+The rise branch at 0x2a08b0 takes precedence even when the intervals
+overlap. The factor of 40 at 0x2a0a30 is applied before integer conversion
+at 0x2a0b10. The native arrival table and particle shader agree at the
+following nominal 60 Hz boundaries.
+
+| Group | Lifetime in ticks | Rise | Fall | Last tick with nonzero integer alpha |
+|---|---:|---:|---:|---:|
+| 9 planet | 138 | 3 | 102 | 135 |
+| 10 sphere | 210 | 24 | 180 | 205 |
+| 11 ring glow and 12 star | 108 | 24 | 90 | 105 |
+| 16 pickup | 210 | 24 | 180 | 205 |
+
+For both ring groups, alpha goes from 38 at age 23 to 37 at age 24
+because the fall is already underway. At age 90 the ring mesh ends
+while the sprites still have alpha 8. At age 105 alpha is 1 and at 106
+it is zero. Group lifetime includes two fully transparent ticks.
+Build 286 captured the star at age 18 and the same screen region 24 ticks
+later at both resolutions. The stars moved and the red ring remained
+visible. These images do not show the terminal fade. Compare that phase
+in a stationary view, accounting for occlusion and the camera position.
+
 ### Build 286 projectile emission clocks
 
 bulletTick requests rates of 60, 20, 10 and 80 per second at 0x28b300,
