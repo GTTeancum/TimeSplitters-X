@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdio>
+#include <cstring>
 #include "run_log.h"
 #define NOMINMAX
 #include <windows.h>
@@ -92,6 +93,25 @@ bool writeSaveSlot(const char *path,const Record &data)
     const unsigned closeError=closed ? 0 : GetLastError();
     if (!written) return failure(ok ? "short" : "write",error,bytes);
     if (!NT_SUCCESS(status)) return failure("flush",status,bytes);
-    return closed || failure("close",closeError,bytes);
+    if (!closed) return failure("close",closeError,bytes);
+    // Read from a fresh handle before advancing the generation. Keep
+    // the prior slot intact even if the new file was truncated on disk.
+    SaveScan check;
+    unsigned verified=0;
+    {
+        SaveScan::Reader input(check,path);
+        if (!check.failed && input.left==sizeof data) {
+            const auto *expected=reinterpret_cast<const unsigned char *>(&data);
+            unsigned char block[2048];
+            while (input.left) {
+                const unsigned count=input.left<sizeof block ? input.left : sizeof block;
+                if (!input.read(block,count) || std::memcmp(block,expected+verified,count)) break;
+                verified+=count;
+            }
+        }
+    }
+    if (check.failed || verified!=sizeof data)
+        return failure(check.failed ? "readback" : "mismatch",0,verified);
+    return true;
 }
 }

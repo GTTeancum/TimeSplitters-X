@@ -86,6 +86,7 @@ private:
     } record;
     unsigned nextSlot=1;
     bool writable=false, avDirty=false;
+    bool scanProgress(bool retry);
     bool save();
 };
 }

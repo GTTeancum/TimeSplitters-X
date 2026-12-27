@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271 and 272 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272 and 273 exercised the menu path with process-local input.
 
-## Current player path audit through build 272
+## Current player path audit through build 273
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 272
+### Verification coverage through build 273
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -35,8 +35,37 @@ controller samples inside the game and kept save data isolated.
 | Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
-| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
+| Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 273 Xbox save directory and settings retry
+
+Profile and settings writers now close, reopen and verify the exact
+length and every byte before advancing to the next slot. A settings
+scan error previously disabled saving for the entire session. Rescan
+on the next write and preserve pending edits. Refuse newer generations
+and divergent records at the same generation. Compare checksums after
+migration so a legacy format has a consistent baseline.
+
+The stock Xbox tests used process-local pads and unique filenames in
+the normal E drive UDATA directory for title 54530001. The 720p run
+checked those names were unused and created four profiles. After warm
+reboot the 480p run matched all three files byte for byte against the
+archived copies and loaded generation 9. The Sign On capture showed
+A, AA, AAA and AAAA selected in order. An exclusive lock caused a
+settings scan error. After release, the next save rescanned successfully
+and wrote generation 2 with the original settings payload intact.
+
+Both runs showed four-player Chinese Deathmatch, the Save Sign On prompt
+and the return to Select Level. Every player approved the results twice.
+Generation 14 held two matches and 3,600 ticks for each player. In both
+runs the final approval changed only Player 4 data, generation and
+checksum. All archived checksums passed. The game removed the isolated
+E files. The user's existing files and original failure remain unverified.
+
+Each run displayed 1,800 distinct frames and 1,799 intervals averaging
+16.683 ms (59.940 FPS). Worst intervals were 16.709 ms at 720p and
+16.730 ms at 480p. Neither missed a refresh or exceeded 33.333 ms.
 
 ### Build 272 overlap target clearing with simulation
 

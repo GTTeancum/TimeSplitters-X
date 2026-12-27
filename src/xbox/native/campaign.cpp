@@ -71,10 +71,15 @@ uint32_t Campaign::Record::digest() const
 
 bool Campaign::readProgress()
 {
+    return scanProgress(false);
+}
+
+bool Campaign::scanProgress(bool retry)
+{
     writable=nxIsDriveMounted('E') || nxMountDrive('E',"\\Device\\Harddisk0\\Partition1\\");
     if (!writable) return false;
     SaveScan scan;
-    bool current=false;
+    bool current=false,conflict=false;
     for (unsigned slot=0;slot<2;++slot) {
         Record next{};
         const auto bytes=scan.readRecord(slots[slot],next);
@@ -110,13 +115,26 @@ bool Campaign::readProgress()
             next.weapons=WeaponSettings{};
             next.format=record.format;
         }
-        if (!valid || !next.generation || next.generation<record.generation ||
-            (current && next.generation==record.generation)) continue;
+        if (!valid || !next.generation || next.generation<record.generation) continue;
+        // Compare the migrated representation with the last committed
+        // record. Pending options must survive a retry without replacing
+        // another writer's newer or conflicting settings.
+        next.checksum=next.digest();
+        if (retry && (next.generation!=record.generation || next.checksum!=record.checksum)) {
+            conflict=true;
+            continue;
+        }
+        if (current && next.generation==record.generation) continue;
         current=true;
         nextSlot=slot^1u;
         if (next.generation>record.generation) record=next;
     }
-    writable=scan.writable(current) && (current || !record.generation);
+    writable=!conflict && scan.writable(current) && (current || !record.generation);
+    char line[136];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:settings] generation=%u retry=%u writable=%u conflict=%u ioError=%u\n",
+        record.generation,unsigned(retry),unsigned(writable),unsigned(conflict),unsigned(scan.failed));
+    if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     if (scan.failed) logStage("settings read error, protecting save slots");
     return writable;
 }
@@ -164,7 +182,7 @@ bool Campaign::challengeUnlocked(unsigned index) const
 
 bool Campaign::save()
 {
-    if (!writable || record.generation==UINT32_MAX) return false;
+    if (record.generation==UINT32_MAX || (!writable && !scanProgress(true))) return false;
     // Keep the previous completed write intact until the next slot closes.
     Record next=record;
     ++next.generation;
