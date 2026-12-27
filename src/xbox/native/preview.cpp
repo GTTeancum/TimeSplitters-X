@@ -85,6 +85,16 @@ static_assert(previewFlash(695,.7f,42)==1 && !previewFlash(695,1.7f,102) &&
 
 Previews::~Previews()
 {
+    for (unsigned i=0;i<4;++i) {
+        const auto &seat=seats[i];
+        if (!seat.firstExit) continue;
+        const auto &m=models[seat.id];
+        char line[160];
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:previewExit] seat=%u actor=%u clips=%u,%u start=%u lastAction=%u firstExit=%u\n",
+            i+1,seat.id,unsigned(m.clips[1]),unsigned(m.clips[2]),seat.started,seat.lastAction,seat.firstExit);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
     if (armedViews) {
         char line[112];
         const int n=std::snprintf(line,sizeof line,
@@ -248,6 +258,7 @@ bool Previews::draw(Commands &out,const Menu &menu)
         if (seat.ready!=menu.ready[i]) {
             seat.ready=menu.ready[i];
             seat.started=menu.ticks;
+            seat.lastAction=seat.firstExit=0;
         }
         unsigned phase=seat.ready ? 1 : 0;
         const auto *clip=motion.get(m.clips[phase]);
@@ -259,6 +270,8 @@ bool Previews::draw(Commands &out,const Menu &menu)
             phase=2;
             clip=motion.get(m.clips[phase]);
         }
+        if (phase==1) seat.lastAction=menu.ticks;
+        if (phase==2 && !seat.firstExit) seat.firstExit=menu.ticks;
         MotionPose pose{};
         pose.current={clip,previewTime(elapsed,clip->duration(),m.loops&(1u<<phase)),m.scale};
         // These clips were authored in stage coordinates. Removing X/Z

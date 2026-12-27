@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262 and 263 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263 and 264 exercised the menu path with process-local input.
 
-## Current player path audit through build 263
+## Current player path audit through build 264
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 263
+### Verification coverage through build 264
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,39 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, reloads counted | Other weapons, paired hands, animation timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 264 character shutter and animation
+
+The original fxSelectCharGfx blends the white flash, changes mode at
+0x238d64 and draws two black masks. The Xbox menu previously submitted
+all three rectangles in a single alpha batch. Flush the flash and draw
+the masks with blending disabled, then restore alpha for menu text.
+The brief slit at the midpoint is part of the transition. A missing
+character after the shutter reopens would be a separate failure.
+
+The installed roster maps Malone to action 691 and exit 692. The action
+ends at 3.667 seconds with root X at -2.955. The exit starts at X zero.
+The original tlhAdjustChrPosition excludes actor 1 from its offsets.
+Preserve clip travel and record the last action and first exit menu
+ticks when releasing the previews. The log uses absolute menu ticks,
+which can advance by several steps between rendered frames.
+
+On the stock Xbox at 720p with process-local input, the second seat
+showed a narrow gray strip at tick 952 and the full actor again by
+1174. Malone was near the left edge at 1174 and centered at 1201.
+Her action began at 964 and ran through 1184. The exit began at 1185.
+These captures confirm the transition and clip timing. Exact original
+framing and external video remain unverified.
+
+The reconnect sequence cleared pending acceptance and the ready prompt.
+The host initiated the match with a fresh press. Four-player Tomb with
+six bots displayed 1,800 distinct frames across 1,799 intervals, averaging
+16.693 ms (59.907 FPS). Frame 1556 missed the floor at 33.369 ms.
+The GPU ready interval was 17.052 ms after just 0.067 ms of margin on
+the previous frame. No other interval missed a refresh. All four isolated
+profile updates succeeded. Inspected the gameplay and returned Select
+Level captures. Warm reboot restored the debug shell. The ordinary XBE
+was installed and read back without launching.
 
 ### Build 263 character selection after a disconnect
 

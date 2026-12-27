@@ -14,6 +14,7 @@ class Previews {
     struct Seat {
         unsigned id=80, started=0;
         bool ready=false;
+        unsigned lastAction=0, firstExit=0;
     } seats[4];
     Mesh *stage=nullptr;
     Mesh *guns[23]{};

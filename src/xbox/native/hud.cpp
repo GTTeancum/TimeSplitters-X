@@ -1151,8 +1151,14 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 const float bar=h*.5f*m.flash[i];
                 const uint32_t whiteFlash=(unsigned(127*m.flash[i])<<24)|0x007f7f7f;
                 b.rect(window.left,window.top,w,h,whiteFlash,whiteFlash);
-                b.rect(window.left,window.top,w,bar,0x7f000000,0x7f000000);
-                b.rect(window.left,window.bottom-bar,w,bar,0x7f000000,0x7f000000);
+                // fxSelectCharGfx switches blend mode at 0x238d64.
+                // Only the exposed strip should show the flashed stage.
+                b.flush();
+                b.blend=Blend::Opaque;
+                b.rect(window.left,window.top,w,bar,0x80000000,0x80000000);
+                b.rect(window.left,window.bottom-bar,w,bar,0x80000000,0x80000000);
+                b.flush();
+                b.blend=Blend::Alpha;
             }
             if (m.arcadePreview) {
                 // 0x353d88..0x353ec7. The null first label fails the
