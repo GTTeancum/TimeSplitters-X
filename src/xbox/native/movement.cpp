@@ -225,7 +225,7 @@ static_assert([] {
     return s.horizontal==0 && s.vertical==360;
 }());
 
-Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
+void Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
                      unsigned choice,const EquipmentRule &weapon)
 {
     crouching = action(pad,controls.crouch,controls.toggleCrouch,crouching);
@@ -291,6 +291,13 @@ Sweep Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contr
                 momentum = {n.x*(8.f/60)/len,n.z*(8.f/60)/len};
         }
     }
+}
+
+// The original player update computes the new speed and heading once
+// for the whole input record (0x282898..0x282924). Sweep that velocity
+// one physics tick at a time so moving bodies still share a clock.
+Sweep Movement::travel(const PlayerView &view,float ticks) const
+{
     return {view.feet,{momentum.x*ticks,momentum.z*ticks},radius,height,0xffff};
 }
 

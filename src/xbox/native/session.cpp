@@ -793,8 +793,12 @@ FrameTime Session::step()
             const unsigned choice=match.equipment(i).drawn;
             if (choice>32) return {};
             const bool aiming=movement[i].aiming;
-            intent[i]=movement[i].plan(players.views[i],pad,profiles[i],float(time.elapsed),
-                                       choice,match.map().equipment(choice));
+            if (const unsigned span=updateSpan()) {
+                movement[i].plan(players.views[i],pad,profiles[i],float(span),
+                                 choice,match.map().equipment(choice));
+                if (recording) ++demoPlans;
+            }
+            intent[i]=movement[i].travel(players.views[i],float(time.elapsed));
             auto &stats=look[i];
             stats.aimEntries+=!aiming && movement[i].aiming;
             stats.sightTicks+=movement[i].aiming;

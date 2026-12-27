@@ -38,6 +38,40 @@ controller samples inside the game and kept save data isolated.
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E, isolated MapMaker recovery on F, fresh launch into saved Duplex and return to setup | Awards, mission progression, unlocks and physical storage faults |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
 
+### Xbox build 319, recorded movement timing
+
+replayTick at 0x202e44 reads the elapsed ticks for each recorded
+update. playerTick uses that interval for turn, pitch, acceleration
+and displacement at 0x2821d0, 0x28228c and 0x282808 through 0x282924.
+The port previously recalculated the stick response for every expanded
+tick. Apply it once per input record and sweep the resulting velocity
+on each physics tick. Live play still samples movement every tick.
+The inputPlans log counts movement decisions while alive and movable.
+
+QA 319 shortened the title wait and rotated all seven unmodified
+input tracks on Xbox at 480p. No dismissal buttons were sent. Compared
+the movement counter with record boundaries through the final tick.
+
+| Recording | Level | Played / recorded ticks | Movement updates | Random corrections |
+|---|---:|---:|---:|---:|
+| Story 1 | 14 | 1670 / 3612 | 1664 | 1456 |
+| Story 2 | 23 | 3619 / 3619 | 3600 | 3079 |
+| Story 3 | 2 | 3309 / 3629 | 3294 | 2734 |
+| Story 4 | 5 | 1544 / 3604 | 1540 | 1187 |
+| Arcade 5 | 14 | 3605 / 3605 | 2323 | 2734 |
+| Arcade 6 | 10 | 3605 / 3605 | 2086 | 3006 |
+| Story 7 | 27 | 3172 / 3614 | 3161 | 2431 |
+
+All five Story update counts matched the consumed records. Four ended
+in death. Recording 1 still faced a pillar while ejecting a casing at
+tick 905. Recording 2 ended facing a wall beside crates. Arcade skips
+movement while dead. Recording 5 showed a death by R108 at tick 905,
+a low death camera at 1505 and another death by R108 near the end.
+The first recorded Use press occurs at 2113. The two Arcade logs show
+one and four respawn requests respectively. Inspected 24 gameplay
+captures. Route and combat accuracy remain open for all seven.
+Warm reboot returned to XShell with XBDM. Removed the isolated QA files.
+
 ### Xbox builds 317 and 318, Last Stand and gameplay borders
 
 bossMainLoop at 0x200a48 draws four black borders per player after

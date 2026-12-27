@@ -3885,9 +3885,9 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
         }
     }
     if (demo) {
-        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u randomCorrections=%u firstDriftTick=%u exitPorts=%x\n",
+        n=std::snprintf(line,sizeof line,"[TS:demo] ticks=%u duration=%u outcome=%u randomCorrections=%u firstDriftTick=%u exitPorts=%x inputPlans=%u\n",
                         session.demoTicks(),demo->ticks,unsigned(roster.objectives().outcome),
-                        session.driftCount(),session.driftStart(),session.demoInputPorts());
+                        session.driftCount(),session.driftStart(),session.demoInputPorts(),session.plannedInputs());
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
         if (route.camera.room) {
             video.saveRoute();
@@ -3981,9 +3981,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-318-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-319-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-318-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-319-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

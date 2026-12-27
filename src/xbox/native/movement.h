@@ -61,8 +61,9 @@ struct Movement {
     void start(const World &world, const PlayerView &view);
     unsigned zoomChoice=~0u;
     float savedZoom=60;
-    Sweep plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
+    void plan(PlayerView &view,const Pad &pad,const ControlProfile &controls,float ticks,
                unsigned choice,const EquipmentRule &weapon);
+    Sweep travel(const PlayerView &view,float ticks) const;
     void settle(const World &world,PlayerView &view,float ticks,Point next,const Ground &ground);
     static void resolvePlayers(const World &world,LocalPlayers &players,Movement (&moves)[4],
                                BodyPool &bodies,unsigned count,float ticks,

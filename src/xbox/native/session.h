@@ -78,7 +78,7 @@ class Session {
     unsigned personalMenus=0, startOwner=4;
     unsigned measurementRead=0;
     const DemoSample *recording=nullptr;
-    unsigned duration=0, demoDrift=0, firstDrift=0;
+    unsigned duration=0, demoPlans=0, demoDrift=0, firstDrift=0;
     unsigned demoExitPorts=0;
     ControlProfile profiles[4]{};
     Movement movement[4]{};
@@ -148,13 +148,14 @@ public:
     void playback(const DemoSample *track,unsigned ticks) {
         recording=track;
         duration=ticks;
-        demoDrift=firstDrift=0;
+        demoPlans=demoDrift=firstDrift=0;
     }
     // Roster actions and effects run after step advances the level clock.
     unsigned updateSpan() const {
         if (!recording) return time.elapsed;
         return time.elapsed && time.level ? recordedSpan(recording,duration,time.level-1) : 0;
     }
+    unsigned plannedInputs() const { return demoPlans; }
     unsigned driftCount() const { return demoDrift; }
     unsigned driftStart() const { return firstDrift; }
     bool demo() const { return recording!=nullptr; }
