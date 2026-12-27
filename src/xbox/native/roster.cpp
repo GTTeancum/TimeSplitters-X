@@ -122,6 +122,7 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     bodiesCreated=shortFades=bodiesSkipped=0;
     openingSpawns=true;
     spawnFull=waitTicks=0;
+    columnNegative=columnLeaks=0;
     meshCount=meshDrops=meshDraws=0;
     for (auto &v:turnFrames) v=0;
     for (auto &count:columnFrames) count=0;
@@ -659,6 +660,11 @@ void Roster::report() const
         meshCount,meshDraws,meshDrops,columnFrames[0],columnFrames[1],columnFrames[2],
         turnFrames[0],turnFrames[1],turnFrames[2]);
     if (spawnLength>0 && unsigned(spawnLength)<sizeof line) xboxLogWrite(line,unsigned(spawnLength));
+    if (columnNegative) {
+        const int n=std::snprintf(line,sizeof line,
+            "[TS:column] negativeBottom=%u nonzeroAlpha=%u\n",columnNegative,columnLeaks);
+        if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    }
     const int actionLength = std::snprintf(line,sizeof line,
         "[TS:actions] emitted=%u peak=%u poolFull=%u stopped=%u expired=%u "
         "specialRequests=%u reloads=%u cycles=%u breakActions=%u completed=%u leftShots=%u leftReloads=%u\n",actions.emitted,actions.peak,actions.exhausted,

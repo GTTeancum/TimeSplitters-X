@@ -9,6 +9,16 @@ Point offset(Point p,Point d,float t)
 }
 float dot(Point a,Point b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
 
+// planetspawnPropTick converts the alpha wave to an unsigned value.
+// The delayed bottom wave is negative before the rise and after the fall.
+// Preserve the authored 1.1 peak, which exceeds 127 in the packed byte.
+constexpr unsigned columnAlpha(float opacity)
+{
+    return opacity>0.f ? unsigned(opacity*127.f) : 0;
+}
+static_assert(!columnAlpha(-1.1f) && !columnAlpha(0.f) &&
+              columnAlpha(.5f)==63 && columnAlpha(1.1f)==139);
+
 // The original props turn from creation, including ticks spent at zero
 // scale. The four sphere pieces start a quarter turn apart on both axes.
 constexpr unsigned spawnAngle(unsigned model,unsigned initial,unsigned ticks)
@@ -589,7 +599,7 @@ bool Roster::placeSpawns(unsigned &placements,unsigned &used)
             constexpr float ramps[][6]={{.931f,.69f,.958f,1,.9f,1},
                                         {1,.3f,.1f,1,.65f,.4f},{1,1,.2f,1,1,.4f}};
             auto pack=[](const float *rgb,float opacity) {
-                const unsigned alpha=unsigned(int(opacity*127.f))&255u;
+                const unsigned alpha=columnAlpha(opacity);
                 return (alpha<<24)|(unsigned(rgb[0]*127)<<16)|
                        (unsigned(rgb[1]*127)<<8)|unsigned(rgb[2]*127);
             };
@@ -597,6 +607,10 @@ bool Roster::placeSpawns(unsigned &placements,unsigned &used)
             const float bottom=Effects::wave((piece.age/60.f-.2f)*pi);
             piece.colors={{},pack(rgb,1.1f*bottom),pack(rgb+3,1.1f*wave)};
             objects[placements].object.column=&piece.colors;
+            if (bottom<0) {
+                ++columnNegative;
+                if (piece.colors.bottom>>24) ++columnLeaks;
+            }
             ++columnFrames[piece.gradient];
         }
         ++placements;

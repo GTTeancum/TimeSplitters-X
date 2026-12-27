@@ -702,6 +702,7 @@ class Roster {
         ColumnColors colors{};
     };
     SpawnMesh spawnMeshes[spawnLimit]{};
+    unsigned columnNegative=0,columnLeaks=0;
     unsigned meshCount=0,meshDrops=0,meshDraws=0,turnFrames[3]{},columnFrames[3]{};
     void emitSpawn(unsigned slot,unsigned type);
     bool placeSpawns(unsigned &placements,unsigned &used);

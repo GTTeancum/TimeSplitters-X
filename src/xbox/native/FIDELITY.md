@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286 and 287 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287 and 288 exercised the menu path with process-local input.
 
-## Current player path audit through build 287
+## Current player path audit through build 288
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 287
+### Verification coverage through build 288
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,35 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 288 column opacity and two-player spawn evidence
+
+planetspawnPropTick multiplies vertex opacity by 127 and calls fptoui
+at 0x27baf8. The unpacker stores the sign at offset 4 (0x2e3b84 and
+0x2e3b98). For a set sign, 0x2e4540 branches to the return with zero
+in the result register. The native signed conversion followed by a byte
+mask wrapped negative values into bright alpha values. Clamp the negative
+wave to zero while retaining the positive peak of 139. This matters at
+both ends of the delayed bottom wave.
+
+The 480p Xbox verification build selected a column and a sphere for
+the two local arrivals in Tomb. It used isolated profiles, controller
+samples and the regular Arcade setup. Only the verification build
+overrode the two initial style choices. All 104 negative bottom samples
+had zero packed alpha. Three planet groups produced 30 sprites. The six
+gameplay captures at ticks 22, 47, 74, 106, 141 and 161 show scattered
+white particles, a bright yellow column, then a fading column and a
+clear upper view. The lower view shows blue arcs and a diffuse blue
+glow that diminishes by tick 161. These samples do not establish exact
+occlusion, random style selection or the last sphere particle tick.
+
+The QA launch label still expected the four-seat script's frame 345.
+The two-seat log shows the guest cancelling on the first host Start,
+both players ready again, then a new host Start at frame 1416 (script
+step 291). The simulated disconnect affected unused port four. Both
+the Back and Ready captures match the two active seats. This run
+cannot verify an active-seat disconnect. Warm reboot restored the
+debug shell. Removed the test files and left the ordinary XBE untouched.
 
 ### Build 287 arrival visibility and shutter sequence
 
@@ -68,7 +97,7 @@ comparison of transition duration. Other arrival styles remain open.
 The console returned to the debug shell by warm reboot. Removed the
 isolated test files and left the ordinary build 286 installed.
 
-### Character shutter and spawn comparison through build 287
+### Character shutter and spawn comparison through build 288
 
 The supplied executable stores 4.8 and 1/60 at 0x3ac9dc and 0x3ac9e0.
 At 0x238ce8..0x238d40 the original folds twice the elapsed phase around
