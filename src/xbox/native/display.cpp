@@ -164,6 +164,8 @@ void Display::collect()
         const bool playing=inMatch && gameTags[frame&7].id==frame;
         if (playing) {
             ++gameplay.distinct;
+            const auto &cost=gameTags[frame&7];
+            if (cost.closeFans>mostCloseFans.closeFans) mostCloseFans=cost;
             if (!previousPlaying) ++gameplayRuns;
         }
         ++scans.distinct;
@@ -382,6 +384,7 @@ void Display::beginMatch()
     previousPlaying=false;
     for (auto &tag:gameTags) tag={};
     worst={};
+    mostCloseFans={};
     sampled=0;
     inMatch=true;
 }
@@ -406,6 +409,12 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
         Decimal(s.averageMs()).text,Decimal(s.worstMs()).text,s.worstFrame,s.missedRefresh,
         s.over33ms,s.overTwoRefreshes,s.skipped,s.lost,s.untagged);
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    if (mostCloseFans.id) {
+        const int count=std::snprintf(line,sizeof line,
+            "[TS:nearMarks] frame=%u fans=%u withinOneUnit=%u smokeQuads=%u\n",
+            mostCloseFans.id,mostCloseFans.decalFans,mostCloseFans.closeFans,mostCloseFans.smoke);
+        if (count>0 && unsigned(count)<sizeof line) xboxLogWrite(line,unsigned(count));
+    }
     // Attach costs to the frame actually displayed after the longest gap.
     // Ring waits are inside draw. Submit-to-ready overlaps CPU work and
     // can also include older queued work. These times are not additive.
@@ -422,9 +431,9 @@ void Display::endMatch(unsigned level,unsigned mode,unsigned players,const char 
             Decimal(gap.tail*ms).text,Decimal(gap.ready*ms).text,c.smoke,c.explosions);
         if (length>0 && unsigned(length)<sizeof line) xboxLogWrite(line,unsigned(length));
         const int stages=std::snprintf(line,sizeof line,
-            "[TS:drawStages] frame=%u worldMs=%s effectsMs=%s overlayMs=%s\n",
+            "[TS:drawStages] frame=%u worldMs=%s effectsMs=%s overlayMs=%s fans=%u withinOneUnit=%u\n",
             c.id,Decimal(c.worldCycles*ms).text,Decimal(c.effectsCycles*ms).text,
-            Decimal((c.draw-c.worldCycles-c.effectsCycles)*ms).text);
+            Decimal((c.draw-c.worldCycles-c.effectsCycles)*ms).text,c.decalFans,c.closeFans);
         if (stages>0 && unsigned(stages)<sizeof line) xboxLogWrite(line,unsigned(stages));
         // Both ready timestamps precede their scans. Subtract the two
         // queue ages to recover spacing between PB_FINISHED callbacks.
@@ -1002,6 +1011,8 @@ bool Display::render(World &world, const Camera *cameras, const RoomCamera *orig
     submits.drawCycles += cycles()-before-(submits.ownershipCycles-beforeWait);
     auto &tag=gameTags[gameFrame&7];
     if (inMatch && tag.id==gameFrame) {
+        tag.decalFans=world.stats().decalFans;
+        tag.closeFans=world.stats().closeFans;
         tag.worldCycles=worldEnd-before-(submits.ownershipCycles-beforeWait);
         tag.effectsCycles=effectsEnd-worldEnd;
     }

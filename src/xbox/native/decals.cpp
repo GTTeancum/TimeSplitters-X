@@ -356,6 +356,12 @@ bool World::drawDecals(Commands &out,unsigned camera,unsigned room,Clip clip)
         for (const auto &p:planes)
             if (s.x*p.x+s.y*p.y+s.z*p.z+p.w < -s.w) { outside=true; break; }
         if (outside) { ++decalStats.culled; continue; }
+        // The projection W column is the camera forward axis. Report
+        // nearby fan bounds without treating them as measured pixel cost.
+        const auto *m=view.projectionView.rows;
+        const float depth=s.x*m[0].w+s.y*m[1].w+s.z*m[2].w+m[3].w;
+        ++scene.stats.decalFans;
+        scene.stats.closeFans+=depth-s.w<1.f;
         if (!started) {
             if (!out.reserve(30+Geometry::layoutWords) || !Geometry::setView(out,view)) return false;
             Geometry::spriteLayout(out);

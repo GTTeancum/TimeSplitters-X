@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266 and 267 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267 and 268 exercised the menu path with process-local input.
 
-## Current player path audit through build 267
+## Current player path audit through build 268
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 267
+### Verification coverage through build 268
 
 The seven earlier acceptance areas are broad and unequal. Six have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,34 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile recovery and return to setup | Awards, mission progression, unlocks, settings and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 268 transparent fragments and four-player saves
+
+The NV2A alpha test rejects zero-alpha fragments for blended passes
+with depth writes disabled. Alpha, additive and reverse subtract passes
+all scale source color by alpha and retain the destination at zero.
+Explicit cutout thresholds and depth-writing passes retain their rules.
+The nearMarks record counts submitted impact fans whose bounds reach
+within one forward unit of the camera. Both runs peaked at 81 nearby
+fans. This measures neither covered pixels nor time saved.
+
+Stock Xbox Chinese team Deathmatch with four process-local controllers
+and paired pistols produced 1,800 distinct displayed frames per run.
+Each run averaged 16.683 ms (59.940 FPS) over 1,799 intervals with zero
+missed refreshes or intervals over 33.333 ms. Worst intervals were
+16.706 ms at 480p and 16.705 ms at 720p. Different gameplay workloads
+preclude attributing the difference from build 267 to one change.
+
+At both resolutions the four views showed impact marks and HUDs, the
+paired captures showed a flash clearing, and the menu returned to Select
+Level. The 480p Save Sign On capture showed the first approval prompt.
+All four approvals wrote generations 6 through 9 in order. Both 37,728
+byte files per run passed independent checksum and generation checks.
+These tests redirected saves to isolated files in the game directory.
+The debug monitor could not list the ordinary E drive title directory.
+The original Player 4 failure remains unattributed. Build 262 verified
+one reproducible recovery case. Physical controller input and ordinary
+save storage still require verification.
 
 ### Build 267 sight lifetime and respawning
 

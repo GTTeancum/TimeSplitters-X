@@ -139,6 +139,26 @@ void writeSurface(uint32_t *&p,const TextureBinding &binding,const TextureBindin
     }
 }
 
+// Every blended path uses SRC_ALPHA. At zero alpha the destination
+// factor is one, including for reverse subtraction. Leave depth-writing
+// passes alone and retain explicit cutout thresholds.
+constexpr bool rejectZeroAlpha(const Pass &pass)
+{
+    return pass.cutout || (!pass.depthWrite && pass.blend!=Blend::Opaque);
+}
+static_assert([] {
+    for (auto mode:{Blend::Opaque,Blend::Alpha,Blend::Add,Blend::Subtract}) {
+        Pass p{};
+        p.blend=mode;
+        if (rejectZeroAlpha(p)) return false;
+        p.depthWrite=false;
+        if (rejectZeroAlpha(p)!=(mode!=Blend::Opaque)) return false;
+        p.cutout=true;
+        if (!rejectZeroAlpha(p)) return false;
+    }
+    return true;
+}());
+
 void writeRaster(uint32_t *&p,uint32_t &raster,const Pass &pass)
 {
     auto emit = [&](unsigned method, uint32_t value) {
@@ -158,9 +178,9 @@ void writeRaster(uint32_t *&p,uint32_t &raster,const Pass &pass)
             emit(NV097_SET_BLEND_EQUATION, pass.blend == Blend::Subtract ?
                  NV097_SET_BLEND_EQUATION_V_FUNC_REVERSE_SUBTRACT : NV097_SET_BLEND_EQUATION_V_FUNC_ADD);
         }
-        emit(NV097_SET_ALPHA_TEST_ENABLE, pass.cutout);
+        emit(NV097_SET_ALPHA_TEST_ENABLE, rejectZeroAlpha(pass));
         emit(NV097_SET_ALPHA_FUNC, NV097_SET_ALPHA_FUNC_V_GREATER);
-        emit(NV097_SET_ALPHA_REF, pass.threshold);
+        emit(NV097_SET_ALPHA_REF, pass.cutout ? pass.threshold : 0);
         emit(NV097_SET_DEPTH_TEST_ENABLE, pass.depthTest);
         emit(NV097_SET_DEPTH_FUNC, NV097_SET_DEPTH_FUNC_V_GEQUAL);
         emit(NV097_SET_DEPTH_MASK, pass.depthWrite);
