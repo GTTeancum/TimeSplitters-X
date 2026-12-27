@@ -38,6 +38,9 @@ constexpr uint32_t gunspark[] = {
 constexpr uint32_t streak[] = {
 #include "streak.inl"
 };
+constexpr uint32_t explosion[] = {
+#include "explosion.inl"
+};
 constexpr uint32_t particle[] = {
 #include "particle.inl"
 };
@@ -97,6 +100,7 @@ constexpr unsigned restoreSlots=overlayBytes<=roomStart*16 ? roomStart :
     overlayBytes<=glyphStart*16 ? glyphStart : words/4;
 // Temporary effects only overwrite the model prefix. A restore must
 // leave the selected room variant intact for the rest of the match.
+static_assert(sizeof explosion<=roomStart*16);
 static_assert(overlayBytes<=roomStart*16 && sizeof gunspark<=roomStart*16);
 template<unsigned slots> void uploadWorld(Commands &out,bool variableLight=false)
 {
@@ -402,15 +406,16 @@ bool Geometry::streakStyle(Commands &out,unsigned style,ConstantPacket *programP
     return true;
 }
 
-bool Geometry::beginBillboards(Commands &out,const View &view,ConstantPacket *code)
+bool Geometry::beginBillboards(Commands &out,const View &view,ConstantPacket *code,bool explosions)
 {
-    constexpr unsigned size=2+5*(sizeof particle/16);
+    const unsigned size=2+5*((explosions ? sizeof explosion : sizeof particle)/16);
     if (!out.corners || !out.reserve((code ? size+3 : 0)+30+23) || !setView(out,view)) return false;
     if (code) {
         code->shared=true;
         if (!sharedCommands(out,code,size,[&] {
             set(out,NV097_SET_TRANSFORM_PROGRAM_LOAD,0);
-            upload(out,particle);
+            if (explosions) upload(out,explosion);
+            else upload(out,particle);
         })) return false;
     }
     bindCorners(out,false,0);

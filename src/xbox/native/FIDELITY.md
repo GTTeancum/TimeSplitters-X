@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281 and 282 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282 and 283 exercised the menu path with process-local input.
 
-## Current player path audit through build 282
+## Current player path audit through build 283
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,7 +22,7 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 282
+### Verification coverage through build 283
 
 The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
@@ -37,6 +37,36 @@ controller samples inside the game and kept save data isolated.
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 283 viewport clipping for explosions
+
+A separate NV2A program clips each edge of an explosion to the current
+camera with a rounding margin. It adjusts UVs by the same fraction.
+Rotated particles keep uniform scaling. All cameras share one upload
+per active program and retain their own blend order. Both programs fit
+before the resident room shader. Checked 2,240 UV samples offline.
+
+Both Xbox runs followed the four-seat Arcade menu path with process-local
+input, six bots and rockets on Tomb. Each recorded 1,757 distinct frames
+in two gameplay segments, yielding 1,755 intervals.
+
+| Output | FPS | Average ms | Worst ms | Intervals over 33.333 ms |
+|---|---:|---:|---:|---:|
+| 480p | 59.940 | 16.683 | 16.708 | 0 |
+| 720p | 59.872 | 16.702 | 33.367 | 2 |
+
+720p still failed the floor. Frame 1398 had zero smoke or explosion
+quads and a 16.924 ms ready interval. Frame 1658 had 55 smoke and 54
+explosion quads with a 19.176 ms ready interval. Match workloads vary.
+The change from 29 misses to two cannot be attributed solely to clipping.
+
+At both resolutions the upper right shutter surrounded a bright strip
+with dark red panels, then all four models were visible. Explosions
+appeared in every seat. The two spawn crops at ticks 19 and 43 show
+moving red bands. At 480p a blue effect surrounds a nearby character.
+The 720p crops do not resolve the stars. Exact timing and original
+visual parity remain open. The ordinary XBE was installed and read back
+without launch. Both tests returned to the debug shell by warm reboot.
 
 ### Builds 281 and 282 particle projection and shader constants
 

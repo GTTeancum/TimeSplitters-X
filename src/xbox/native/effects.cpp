@@ -598,7 +598,7 @@ void Effects::prepare(const Camera *cameras,const PlayerView *views,unsigned pla
         list.count=list.transparent=list.explosions=0;
         list.zoom=60/views[v].fov;
     }
-    particleCode=worldCode={};
+    particleCode=explosionCode=worldCode={};
     if (!active && !puffCount && !handCount) return;
     unsigned spans=0;
     // Keep the same lane order for every camera. Each list references
@@ -1024,12 +1024,20 @@ bool Effects::drawViews(Commands &out,const Camera *cameras,unsigned players)
         }
         stats.peakPulses=std::max(stats.peakPulses,list.pulseCount);
         if (frame->lists[v].count || list.count || guns[v].count) ++stats.activeViews;
-        if (!frame->lists[v].count) continue;
-        if (!Geometry::beginBillboards(out,cameras[v].view,particles ? nullptr : &particleCode))
-            return false;
-        if (!particles) ++stats.particleLoads;
-        particles=true;
-        if (!drawParticles(out,cameras[v],v)) return false;
+    }
+    // Disjoint viewports keep their blend order. Load each projection
+    // program once across all seats and skip empty passes entirely.
+    for (bool explosions:{false,true}) {
+        auto *code=explosions ? &explosionCode : &particleCode;
+        for (unsigned v=0;v<players;++v) {
+            const auto &list=frame->lists[v];
+            if (explosions ? list.count==list.explosions : !list.explosions) continue;
+            if (!Geometry::beginBillboards(out,cameras[v].view,code,explosions)) return false;
+            if (code) ++stats.particleLoads;
+            code=nullptr;
+            particles=true;
+            if (!drawParticles(out,cameras[v],v,explosions)) return false;
+        }
     }
     bool loaded=false;
     for (unsigned v=0;v<players;++v) {
@@ -1118,7 +1126,7 @@ bool Effects::drawRun(Commands &out,const Camera &camera,unsigned slot,unsigned 
     return true;
 }
 
-bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
+bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot,bool explosions)
 {
     const auto &list=frame->lists[slot];
     ResidentState state{};
@@ -1130,7 +1138,8 @@ bool Effects::drawParticles(Commands &out,const Camera &camera,unsigned slot)
         const float c=rotation[(k+512)&2047],sn=rotation[k];
         batch.put(j,p.x,p.y,p.z,-.5f*(c+sn),.5f*(sn-c),color);
     };
-    for (unsigned i=0;i<list.count;++i) {
+    const unsigned end=explosions ? list.count : list.explosions;
+    for (unsigned i=explosions ? list.explosions : 0;i<end;++i) {
         const bool smoke=i<list.transparent;
         auto &span=frame->spans[list.indices[i]];
         const bool manual=!smoke && i<list.explosions;

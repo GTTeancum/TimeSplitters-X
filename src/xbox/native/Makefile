@@ -69,7 +69,11 @@ $(SHADERS)/tile.inl: $(XBOX)/native/room.vs.cg
 	@mkdir -p $(dir $@)
 	$(call compile_vertex,-DMAP_LIGHTS)
 
-VERTEX := $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX) $(SHADERS)/tile.inl
+$(SHADERS)/explosion.inl: $(XBOX)/native/particle.vs.cg
+	@mkdir -p $(dir $@)
+	$(call compile_vertex,-DEXPLOSION)
+
+VERTEX := $(SHADERS)/explosion.inl $(foreach v,plain env lit,$(SHADERS)/model_$(v).inl) $(NATIVE_VERTEX) $(SHADERS)/tile.inl
 $(VERTEX): $(XBOX)/native/Makefile | $(OUT)/tmp
 $(OBJ)/native/geometry.obj: $(VERTEX)
 $(OUT)/main.exe: $(OBJECTS)

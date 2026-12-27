@@ -108,7 +108,7 @@ private:
     Random variation{};
     // All views reference the same ordered set of world-space segments.
     std::unique_ptr<Geometry::Streak[]> segments;
-    ConstantPacket particleCode{},pulseCode{},worldCode{},lineCode{};
+    ConstantPacket particleCode{},explosionCode{},pulseCode{},worldCode{},lineCode{};
     struct StreakView {
         struct Entry { uint8_t style,index; bool personal; } entries[flightLimit];
         unsigned count,pulseCount,runs;
@@ -116,7 +116,7 @@ private:
     std::unique_ptr<StreakView[]> streaks;
     bool drawRun(Commands &out,const Camera &camera,unsigned slot,unsigned &cursor,
                  bool pulse,ConstantPacket *program);
-    bool drawParticles(Commands &out,const Camera &camera,unsigned slot);
+    bool drawParticles(Commands &out,const Camera &camera,unsigned slot,bool explosions);
     void advanceSmoke(unsigned ticks);
     unsigned active=0;
     void update(Group &g);

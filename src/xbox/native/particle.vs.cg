@@ -23,33 +23,53 @@ Output main(Input v, uniform float4 k[93] : C0)
     float3 ndc=p.xyz*(visible/max(p.w,units.x));
     float depth=max(-k[34].y,ndc.z-mode.z);
 
+#ifdef EXPLOSION
+    float divisor=p.z;
+    float2 axis=v.corner.xy;
+    float alpha=shape.z;
+    float2 uv=v.tex.xy;
+#else
     // Trails (-1), streams and bursts (0) divide size by Z/W.
     // Explosions and hand panels (1), impacts and arrivals (2) use
     // signed clip Z. Only trails attenuate alpha with depth.
     float divisor=lerp(ndc.z,p.z,step(mode.w,shape.w));
     float axial=step(mode.w,abs(shape.w-mode.w));
+    float attenuation=k[34].y-depth*units.z;
+    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,step(shape.w,-mode.w))));
+    float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
+    float2 uv=lerp(v.tex.xy,v.tex.yx,axial);
+#endif
     float extent=shape.x*mode.x/max(abs(divisor),units.x)*shape.y;
     visible*=step(size.z,extent)*(k[34].y-step(size.w,extent));
     float width=floor(extent*visible);
     float height=floor(width*size.y)*size.x;
-    float attenuation=k[34].y-depth*units.z;
-    float alpha=floor(min(units.w,shape.z*lerp(k[34].y,attenuation,step(shape.w,-mode.w))));
     // c[93] belongs to room lighting. Use only uploaded constants for
     // zero and half, including the sign test and the clipping margin.
     float orientation=(step(k[34].x,divisor)-step(divisor,k[34].x))*step(k[34].y,alpha);
-    float2 axis=v.corner.xy*world.w+float2(-v.corner.y,v.corner.x)*tint.w;
     float3 base=float3(ndc.xy,depth)*k[28].xyz+k[29].xyz;
+    float2 delta=axis*float2(width*k[34].w,height)*orientation;
+#ifdef EXPLOSION
+    // Clip rectangular explosions before rasterization.
+    // A camera can round its half-height down by half a game row.
+    // Pad by four output-scaled pixels for the missing row and rounding.
+    // The visible center is inside these bounds even with signed Z.
+    float2 margin=k[34].ww+k[34].ww;
+    float2 bounds=abs(k[28].xy)+margin+margin;
+    float2 center=base.xy-k[29].xy;
+    float2 cut=clamp(center+delta,-bounds,bounds)-center;
+    float2 fraction=min(k[34].yy,abs(cut)/max(abs(delta),k[34].yy));
+#else
     // Bound extreme clip-Z projections without cutting into the view.
     // In radius units each rotated quad contains a disc of radius
     // at least 1/sqrt(2). Shrink geometry and UVs together, preserving
     // the texel at every covered pixel, even for a negative divisor.
-    float2 delta=axis*float2(width*k[34].w,height)*orientation;
     float2 reach=abs(k[28].xy)+abs(base.xy-k[29].xy)+k[34].yy+k[34].yy;
     float extentLimit=max(reach.x,reach.y)/k[34].z;
     float fraction=min(k[34].y,extentLimit/max(k[34].y,width*k[34].w));
+
+#endif
     o.position=float4(base.xy+delta*fraction,base.z,k[34].y);
     o.color=float4(tint.rgb,alpha*units.y);
-    float2 uv=lerp(v.tex.xy,v.tex.yx,axial);
     o.tex=float4(k[34].zz+(uv-k[34].zz)*fraction,v.tex.zw);
     return o;
 }
