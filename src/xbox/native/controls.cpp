@@ -10,6 +10,46 @@ constexpr bool dashboardChord(unsigned held)
     constexpr unsigned reset=LeftTrigger|RightTrigger|BackButton|Black;
     return (held&reset)==reset;
 }
+// joyFixVal divides the signed byte around 128 by 128 or 127.
+// Round each half of the Xbox axis separately. SDL complements the two
+// Y axes, so physical zero can arrive as -1 instead of 0. Both must
+// stay neutral even in manual aim, where the dead zone is disabled.
+constexpr float stickSample(int v)
+{
+    if (v<0) return -float(((-v)*128+16384)/32768)/128.f;
+    return float((v*127+16383)/32767)/127.f;
+}
+static_assert(stickSample(-32768)==-1 && stickSample(32767)==1 &&
+              stickSample(-128)==-1.f/128 && stickSample(-127)==0 &&
+              stickSample(-1)==0 && stickSample(0)==0 && stickSample(1)==0 &&
+              stickSample(129)==0 && stickSample(130)==1.f/127);
+static_assert([] {
+    for (int sample=-128;sample<=127;++sample) {
+        const int value=sample<0 ? sample*256 : (sample*32767+63)/127;
+        if (stickSample(value)!=float(sample)/(sample<0 ? 128 : 127)) return false;
+    }
+    return true;
+}());
+
+template<class ButtonState,class AxisState>
+constexpr unsigned readButtons(ButtonState button,AxisState axis)
+{
+    constexpr struct { SDL_GameControllerButton source; unsigned target; } map[]={
+        {SDL_CONTROLLER_BUTTON_A,A},{SDL_CONTROLLER_BUTTON_B,B},
+        {SDL_CONTROLLER_BUTTON_X,X},{SDL_CONTROLLER_BUTTON_Y,Y},
+        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER,White},{SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,Black},
+        {SDL_CONTROLLER_BUTTON_LEFTSTICK,LeftClick},{SDL_CONTROLLER_BUTTON_RIGHTSTICK,RightClick},
+        {SDL_CONTROLLER_BUTTON_START,StartButton},{SDL_CONTROLLER_BUTTON_BACK,BackButton},
+        {SDL_CONTROLLER_BUTTON_DPAD_UP,Up},{SDL_CONTROLLER_BUTTON_DPAD_DOWN,Down},
+        {SDL_CONTROLLER_BUTTON_DPAD_LEFT,Left},{SDL_CONTROLLER_BUTTON_DPAD_RIGHT,Right}
+    };
+    unsigned held=0;
+    for (const auto &entry:map) if (button(entry.source)) held|=entry.target;
+    if (axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT)>8000) held|=LeftTrigger;
+    if (axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>8000) held|=RightTrigger;
+    return held;
+}
+
 constexpr bool resetCheck()
 {
     constexpr unsigned buttons[]={LeftTrigger,RightTrigger,BackButton,Black};
@@ -17,6 +57,14 @@ constexpr bool resetCheck()
         unsigned held=White|A|StartButton;
         for (unsigned bit=0;bit<4;++bit) if (set&(1u<<bit)) held|=buttons[bit];
         if (dashboardChord(held)!=(set==15)) return false;
+        const auto decoded=readButtons([set](SDL_GameControllerButton b) {
+            return b==SDL_CONTROLLER_BUTTON_LEFTSHOULDER ||
+                   (b==SDL_CONTROLLER_BUTTON_BACK && (set&4)) ||
+                   (b==SDL_CONTROLLER_BUTTON_RIGHTSHOULDER && (set&8));
+        },[set](SDL_GameControllerAxis a) {
+            return (set&(a==SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 1 : 2)) ? 8001 : 8000;
+        });
+        if (decoded!=(held&~(A|StartButton)) || dashboardChord(decoded)!=(set==15)) return false;
     }
     return true;
 }
@@ -166,14 +214,6 @@ void Controllers::poll()
             "[TS:ports] opened=%x detached=%x replaced=%x\n",opened,detached,opened&detached);
         if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
     }
-    static constexpr SDL_GameControllerButton buttons[]{
-        SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,
-        SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
-        SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,SDL_CONTROLLER_BUTTON_LEFTSTICK,
-        SDL_CONTROLLER_BUTTON_RIGHTSTICK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_BACK,
-        SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-        SDL_CONTROLLER_BUTTON_DPAD_LEFT,SDL_CONTROLLER_BUTTON_DPAD_RIGHT
-    };
     for (unsigned i=0; i<4; ++i) {
         auto *device = devices[i];
         auto &p = pads[i];
@@ -182,25 +222,24 @@ void Controllers::poll()
         p = {};
         if (!device) { p.released = old; continue; }
         p.attached = true;
-        for (unsigned j=0; j<14; ++j)
-            if (SDL_GameControllerGetButton(device,buttons[j])) p.held |= 1u<<(j<6 ? j : j+2);
-        if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERLEFT)>8000) p.held |= LeftTrigger;
-        if (SDL_GameControllerGetAxis(device,SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>8000) p.held |= RightTrigger;
+        p.held=readButtons(
+            [device](SDL_GameControllerButton b){ return SDL_GameControllerGetButton(device,b); },
+            [device](SDL_GameControllerAxis a){ return SDL_GameControllerGetAxis(device,a); });
         // Check a single physical pad before player remapping or scripted
         // input. Latch across the initial poll when opening a new screen.
         if (dashboardChord(p.held)) {
             silence();
             resetRequested=true;
+            char line[80];
+            const int n=std::snprintf(line,sizeof line,
+                "[TS:reset] port=%u held=%x beforeRemap=1\n",i+1,p.held);
+            if (n>0 && unsigned(n)<sizeof line) writeRunLog(line,unsigned(n));
             logStage("IGR requested on physical controller");
             p={};
             return;
         }
         auto stick = [device](SDL_GameControllerAxis id) {
-            const int v = SDL_GameControllerGetAxis(device,id);
-            // Match the original input resolution and asymmetric centre.
-            const float raw=float(v)/(v<0 ? 32768.f : 32767.f);
-            const int sample=int((raw+1.f)*127.5f+.5f)-128;
-            return float(sample)/(sample<0 ? 128.f : 127.f);
+            return stickSample(SDL_GameControllerGetAxis(device,id));
         };
         p.lx = stick(SDL_CONTROLLER_AXIS_LEFTX);
         p.ly = -stick(SDL_CONTROLLER_AXIS_LEFTY);

@@ -3,9 +3,9 @@
 A normal build starts from the controller-driven title path. Only a separate
 `HARNESS=1` build can read the measurement marker. Its scripted match skips
 sign-in and setup. See the build 211 measurements for scripted four-player performance.
-Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272 and 273 exercised the menu path with process-local input.
+Builds 224, 243, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273 and 274 exercised the menu path with process-local input.
 
-## Current player path audit through build 273
+## Current player path audit through build 274
 
 The ordinary XBE loads settings and profiles before opening the title.
 Only an idle title can open a recording after the 5,400-tick countdown.
@@ -22,9 +22,9 @@ pause, save recovery and the physical reset chord. Check the
 idle recording separately from a user-started match. These source
 checks establish neither runtime behavior nor displayed frame timing.
 
-### Verification coverage through build 273
+### Verification coverage through build 274
 
-The seven earlier acceptance areas are broad and unequal. Six have partial
+The seven earlier acceptance areas are broad and unequal. All seven have partial
 hardware evidence. None has passed every acceptance check. Tests supplied
 controller samples inside the game and kept save data isolated.
 
@@ -32,11 +32,37 @@ controller samples inside the game and kept save data isolated.
 |---|---|---|
 | Startup and menus | Boot to four-seat Arcade setup, Story Tomb Easy start, character and team selection | Other modes, original colors, transitions and full menu comparison |
 | Accidental launch | Four-seat Arcade rejected repeated Start at game type, simultaneous host Start and guest Back, and held Start after reconnect | Physical hotplug and other modes |
-| Dashboard reset | Debug warm reboot is a separate operation | Physical triggers plus Back and Black from title, setup, play and pause |
+| Dashboard reset | Simulated split chord rejected and port 4 chord exited setup | Physical triggers plus Back and Black from title, setup, play and pause |
 | Controls | Inversion and Auto Aim persisted through reboot, simulated disconnect and release gate worked, manual sight and crouch recorded on all four seats | Physical ports, stick feel, layouts, vibration and hotplug |
 | Weapon motion | Mauser and Arcade pistol flash cleared with recoil on consecutive ticks, paired pistol releases and reloads counted | Other weapons, exact paired-hand timing and sounds |
 | Pause and progression | Pause, waiting views, setup, Cancel, resume, preference reload, Arcade results, individual approvals, declined saves, profile and settings recovery on E and return to setup | Awards, mission progression, unlocks and MapMaker recovery |
 | Rendering and sound | Tomb and Chinese gameplay captures, displayed intervals, user-confirmed audible playback and stream counters | External video, other maps and modes, sustained performance |
+
+### Build 274 stick center and reset routing
+
+The linked Xbox SDL driver complements the two signed Y samples. A
+centered stick can therefore read as -1. The old conversion rounded
+that to -1/128 before vertical inversion. Manual aim used that offset
+without a dead zone. Round each half independently to preserve zero,
+the signed endpoints and the original joyFixVal divisors at 0x2030a8
+and 0x2030c4. Compiler checks cover the 256 sample representatives.
+An independent integer check covered monotonicity and range for all
+65,536 input codes. The driver maps Black to button 5 and White to 4.
+The reset log records the port and mask before profile remapping.
+
+On stock Xbox both four-player Tomb runs used game-local input. At
+Select Level after results the test supplied triggers on port 1 and
+Back plus Black on port 4 to the button decoder. Both rejected the
+split chord. The complete port 4 chord produced mask 0x8e0 and exited
+the title. The test intercepted dashboard launch and the host issued
+a warm reboot into the debug shell. Physical input, vibration, the
+other reset entry points and dashboard arrival remain unverified.
+
+Inspected both four-view scenes, flash and recovery pairs and returns
+to Select Level. All four isolated saves passed in each run. Each
+displayed 1,800 distinct frames over 1,799 intervals averaging 16.683 ms
+(59.940 FPS), with zero misses or floor violations. Worst intervals
+were 16.710 ms at 480p and 16.723 ms at 720p.
 
 ### Build 273 Xbox save directory and settings retry
 
