@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[3]
 BUILD = ROOT / "build/xbox"
 GAME = ROOT / "project"
 TOOLS = Path(__file__).resolve().parent
@@ -925,6 +925,17 @@ def check_install(stage):
     print(f"Checked {arenas} arenas, 9 missions and {clips} motion entries", flush=True)
 
 
+def check_player(xbe):
+    executable = xbe.read_bytes()
+    if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
+                                                b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
+                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
+                                                b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
+                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
+                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\glows.xlg", b"D:\\levels\\tileglow.xlg", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-323-MANUAL")):
+        raise ValueError("The executable lacks support for the native Xbox asset set")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, nargs="?", default=GAME / "disc/TimeSplitters.iso")
@@ -938,14 +949,7 @@ def main():
     xbe = BUILD / "native/default.xbe"
     if not xbe.is_file():
         raise ValueError("Build the Xbox title with bash src/xbox/build.sh first")
-    executable = xbe.read_bytes()
-    if not all(path in executable for path in (b"D:\\geometry.xms", b"D:\\textures.xtn",
-                                                b"D:\\effects.xsb", b"D:\\music\\", b"D:\\motion.xan",
-                                                b"D:\\levels\\hud.xhf", b"D:\\levels\\arcade.xar", b"D:\\levels\\maps.xmm", b"D:\\levels\\mapitems.xmi", b"D:\\levels\\maproutes.xmr", b"D:\\levels\\mapplay.xmp",
-                                                b"D:\\roster.xrc", b"D:\\levels\\preview.xpv",
-                                                b"D:\\levels\\front.xfe", b"D:\\levels\\credits.xcr",
-                                                b"D:\\levels\\cheats.xct", b"D:\\levels\\heads.xhd", b"D:\\levels\\barrels.xbr", b"D:\\levels\\demo%u.xdm", b"D:\\levels\\voices.xvc", b"D:\\levels\\stand.xbf", b"D:\\levels\\vents.xfx", b"D:\\levels\\glows.xlg", b"D:\\levels\\tileglow.xlg", b"D:\\levels\\guns.xgs", b"TSX-NATIVE-323-MANUAL")):
-        raise ValueError("The executable lacks support for the native Xbox asset set")
+    check_player(xbe)
     if not args.image.is_file():
         raise FileNotFoundError(args.image)
     destination = BUILD / "install/TimeSplitters-X"
