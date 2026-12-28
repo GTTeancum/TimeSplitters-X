@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 ENTRY = "TimeSplitters-X Setup"
 README = r"""TimeSplitters-X v1.1 | Original Xbox
 
-1. Extract the whole ZIP on your PC. Keep the _internal folder in place.
+1. Extract the ZIP on your PC. Setup includes Python and the Xbox executable.
 2. Double-click TimeSplitters-X Setup.exe.
 3. Select your own USA v2.00 TimeSplitters ISO or BIN and a location
    with at least 3 GB free. Choose Create Xbox folder.
@@ -30,12 +30,13 @@ https://github.com/GTTeancum/TimeSplitters-X
 
 def build(folder):
     cmd = [sys.executable, "-I", "-B", "-m", "PyInstaller", "--noconfirm",
-           "--windowed", "--onedir", "--noupx", "--name", ENTRY, "--workpath",
+           "--windowed", "--onefile", "--noupx", "--name", ENTRY, "--workpath",
            str(folder/"work"), "--distpath", str(folder/"dist"), "--specpath",
            str(folder/"spec"), "--paths", "scripts"]
     for name in ("scipy", "matplotlib", "pytest", "IPython", "pandas", "cv2"):
         cmd.extend(["--exclude-module", name])
-    for name, target in (("project/analysis/game-data-manifest.json", "project/analysis"),
+    for name, target in (("build/xbox/native/default.xbe", "."),
+                         ("project/analysis/game-data-manifest.json", "project/analysis"),
                          ("src/xbox/assets/buttons/qpm", "src/xbox/assets/buttons/qpm"),
                          ("src/xbox/assets/*.xbx", "src/xbox/assets")):
         cmd.extend(["--add-data", f"{ROOT/name}:{target}"])
@@ -43,24 +44,21 @@ def build(folder):
 
 
 def package(folder, xbe):
-    app = folder / "dist" / ENTRY
+    app = folder / "dist" / (ENTRY + ".exe")
     dest = folder / "TimeSplitters-X-v1.1.zip"
     binary = xbe.read_bytes()
     if b"TSX-NATIVE-323-MANUAL" not in binary:
         raise ValueError("Expected the v1.1 player build")
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("default.xbe", binary)
-        z.write(app / (ENTRY + ".exe"), ENTRY + ".exe")
+        z.write(app, app.name)
         z.writestr("README.txt", README.replace("\n", "\r\n"))
-        for path in sorted((app / "_internal").rglob("*")):
-            if path.is_file():
-                z.write(path, path.relative_to(app).as_posix())
-        z.write(Path(sys.base_prefix) / "LICENSE.txt", "_internal/licenses/Python.txt")
+        z.write(Path(sys.base_prefix) / "LICENSE.txt", "licenses/Python.txt")
         for name in ("numpy", "pillow", "pyinstaller"):
             license_file = next(p for p in importlib.metadata.files(name)
                                 if ".dist-info/" in str(p) and
                                 p.name.upper() in ("LICENSE.TXT", "LICENSE", "COPYING.TXT"))
-            z.write(license_file.locate(), "_internal/licenses/" + name + ".txt")
+            z.write(license_file.locate(), "licenses/" + name + ".txt")
     with zipfile.ZipFile(dest) as z:
         if z.testzip() or z.read("default.xbe") != binary:
             raise ValueError("Package verification failed")
@@ -68,7 +66,7 @@ def package(folder, xbe):
 
 
 if __name__ == "__main__":
-    out = ROOT / "build/xbox/native/v11/gui"
+    out = ROOT / "build/xbox/native/v11/standalone"
     out.mkdir(parents=True, exist_ok=True)
     build(out)
     package(out, ROOT / "build/xbox/native/default.xbe")

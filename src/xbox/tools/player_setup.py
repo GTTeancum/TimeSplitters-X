@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-APP = Path(sys.executable).parent
+APP = Path(__file__).resolve().parent
 NAME = "TimeSplitters-X"
 
 
@@ -26,7 +26,7 @@ def prepare(image, parent, work):
                 raise ValueError("This folder already contains TimeSplitters-X. Choose a different location.")
             xbe = APP / "default.xbe"
             if not xbe.is_file():
-                raise ValueError("Extract the entire ZIP and keep default.xbe beside the installer.")
+                raise ValueError("Setup is missing its built-in Xbox executable. Download a fresh copy.")
             if not image.is_file():
                 raise ValueError("Choose your USA v2.00 disc image (.iso or .bin).")
             if shutil.disk_usage(parent).free < 3 * 1024**3:
@@ -78,12 +78,14 @@ def prepare(image, parent, work):
     return 0
 
 
-def window():
+def window(check=None):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
     import ctypes
     ctypes.windll.user32.SetProcessDPIAware()
     ui = tk.Tk()
+    if check:
+        ui.withdraw()
     ui.title("TimeSplitters-X  •  Xbox installer")
     ui.configure(bg="#f5f7fa")
     ui.resizable(False, False)
@@ -134,9 +136,10 @@ def window():
     status = label(5, "Allow 3 GB of free space. Your original disc image stays unchanged.")
     status.configure(wraplength=ui.winfo_fpixels("4.8i"))
     job = None
+    completed = False
 
     def poll():
-        nonlocal job
+        nonlocal job, completed
         proc, work, dest = job
         done = proc.poll()
         path = Path(work.name) / "progress.txt"
@@ -155,12 +158,18 @@ def window():
         if done or not (dest / "default.xbe").is_file():
             if bar["value"] != 0:
                 status.configure(text="Conversion stopped. Check free space and extract the entire ZIP again.")
+            if check:
+                ui.destroy()
+                return
             messagebox.showerror("Could not create the Xbox folder", status.cget("text"), parent=ui)
             for w in widgets:
                 w.configure(state="normal")
             return
         status.configure(text="Ready! Copy the entire TimeSplitters-X folder to your Xbox games folder, then launch default.xbe.")
         go.configure(text="Show Xbox folder", command=lambda: os.startfile(dest.parent), state="normal")
+        completed = True
+        if check:
+            ui.destroy()
 
     def start():
         nonlocal job
@@ -173,6 +182,8 @@ def window():
             proc = subprocess.Popen([sys.executable, "--prepare", image.get(), parent.get(), work.name],
                                     creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as exc:
+            if check:
+                raise
             messagebox.showerror(NAME, str(exc), parent=ui)
             return
         job = (proc, work, dest)
@@ -192,11 +203,24 @@ def window():
     go.grid(row=6, column=0, columnspan=2, sticky="e", pady=(12, 0))
     widgets.append(go)
     ui.protocol("WM_DELETE_WINDOW", close)
+    if check:
+        # Exercise the shipped Tk layout, worker startup and progress loop
+        # without activating a desktop window or injecting user input.
+        ui.update_idletasks()
+        if ui.winfo_reqwidth() < 300 or ui.winfo_reqheight() < 150:
+            raise RuntimeError("Setup window did not initialize")
+        image.set(check[0])
+        parent.set(check[1])
+        start()
     ui.mainloop()
+    if check:
+        return 0 if completed else 1
 
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
     if len(sys.argv) == 5 and sys.argv[1] == "--prepare":
         sys.exit(prepare(*map(Path, sys.argv[2:])))
+    if len(sys.argv) == 4 and sys.argv[1] == "--check-setup":
+        sys.exit(window(sys.argv[2:]))
     window()
