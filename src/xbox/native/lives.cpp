@@ -535,31 +535,17 @@ bool Roster::leaveBody(unsigned slot)
 {
     const auto &a=actors[slot];
     const auto &rooms=session.game().environment().graph();
-    const bool release=slot>=local && rules.mode==7 && a.droppedAmmo;
-    const bool visible=slot<local || rooms.viewMask(a.room);
-    if (!visible && !release) return true;
+    if (slot>=local && !rooms.viewMask(a.room)) return true;
     unsigned i=0;
     while (i<corpseLimit && corpses[i].remaining) ++i;
-    if (i==corpseLimit && !release) { ++bodiesSkipped; return true; }
-    // Use the final hand position even if the corpse is culled or the
-    // corpse pool is full. A visible body shares this evaluation.
-    Joint scratch[32];
-    auto *joints=visible && i<corpseLimit ? corpses[i].joints : scratch;
-    orient(slot);
-    auto pose=a.pose;
-    const auto *mesh=session.game().environment().model(a.model);
-    if (!mesh || mesh->jointCount>32 || !pose.evaluate(*mesh,joints,mesh->jointCount)) return false;
-    if (release) {
-        if (*mesh->rigCount()<=10) return false;
-        const auto &hand=joints[mesh->rig()[10].output].world.rows[3];
-        if (!session.game().dropGun(equipment(slot).selected,a.droppedAmmo,
-            {hand.x,hand.y,hand.z},a.feet,a.yaw,session.waypoint(slot))) return false;
-    }
-    if (!visible) return true;
     if (i==corpseLimit) { ++bodiesSkipped; return true; }
     auto &body=corpses[i];
+    orient(slot);
     body.arrival=~0u;
-    body.pose=pose;
+    body.pose=a.pose;
+    const auto *mesh=session.game().environment().model(a.model);
+    if (!mesh || mesh->jointCount>32 ||
+        !body.pose.evaluate(*mesh,body.joints,mesh->jointCount)) return false;
     body.room=a.room;
     body.model=a.model;
     body.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));

@@ -680,16 +680,7 @@ bool Match::dropGun(unsigned choice,unsigned amount,Point hand,Point feet,float 
         states[i].waypoint=target;
         const Point delta{at.x-hand.x,at.y+gun.height-hand.y,at.z-hand.z};
         fallingGuns[inFlight++]={hand,delta,i,0};
-        auto &root=props[slot].pose.root.world;
-        root.rows[3]={hand.x,hand.y,hand.z,1};
-        // Include both ends of the flight in the visibility bounds.
-        auto &bounds=items[slot].object.bounds;
-        bounds.lower.x=std::min(bounds.lower.x,hand.x);
-        bounds.lower.y=std::min(bounds.lower.y,hand.y);
-        bounds.lower.z=std::min(bounds.lower.z,hand.z);
-        bounds.upper.x=std::max(bounds.upper.x,hand.x);
-        bounds.upper.y=std::max(bounds.upper.y,hand.y);
-        bounds.upper.z=std::max(bounds.upper.z,hand.z);
+        poseDrop(fallingGuns[inFlight-1]);
         ++gunsDropped;
         return true;
     }
@@ -697,28 +688,36 @@ bool Match::dropGun(unsigned choice,unsigned amount,Point hand,Point feet,float 
     return true;
 }
 
-void Match::advanceDrops(unsigned ticks,ItemNotify notify,void *context)
+void Match::poseDrop(const FallingGun &flight)
 {
     // 0x26f3b0 and droppingPickupPropTick. A gun travels for 20 game
     // ticks, turning 50 degrees per unit travelled along each axis.
+    const unsigned slot=propCount-pickupCount+flight.item;
+    auto &prop=props[slot];
+    auto &root=prop.pose.root.world;
+    const auto d=flight.delta;
+    const float t=std::min(1.f,flight.age/20.f);
+    const float k=50.f*.017453292519943295f*t;
+    const float pitch=t<1 ? d.x*k : 0,roll=t<1 ? d.z*k : 1.57079632679f;
+    const float c=std::cos(d.y*k),s=std::sin(d.y*k);
+    const float a=std::cos(roll),b=std::sin(roll),u=std::cos(pitch),v=std::sin(pitch);
+    const auto p=flight.start;
+    root={{{a*c+b*v*s,b*u,b*v*c-a*s,0},{a*v*s-b*c,a*u,b*s+a*v*c,0},
+           {s*u,-v,c*u,0},{p.x+t*d.x,p.y+t*d.y,p.z+t*d.z,1}}};
+    if (items[slot].object.mesh->lighting)
+        prop.pose.root.lightDirections=objectLights(prop.directions,root);
+    auto &object=items[slot].object;
+    object.bounds=rotatedBounds(object.mesh->bounds(),root);
+}
+
+void Match::advanceDrops(unsigned ticks,ItemNotify notify,void *context)
+{
     for (unsigned j=0;j<inFlight;) {
         auto &flight=fallingGuns[j];
-        const unsigned i=flight.item,slot=propCount-pickupCount+i;
+        const unsigned i=flight.item;
         const auto &state=states[i];
         flight.age+=ticks;
-        auto &prop=props[slot];
-        auto &root=prop.pose.root.world;
-        const auto d=flight.delta;
-        const float t=std::min(1.f,flight.age/20.f);
-        const float k=50.f*.017453292519943295f*t;
-        const float pitch=t<1 ? d.x*k : 0,roll=t<1 ? d.z*k : 1.57079632679f;
-        const float c=std::cos(d.y*k),s=std::sin(d.y*k);
-        const float a=std::cos(roll),b=std::sin(roll),u=std::cos(pitch),v=std::sin(pitch);
-        const auto p=flight.start;
-        root={{{a*c+b*v*s,b*u,b*v*c-a*s,0},{a*v*s-b*c,a*u,b*s+a*v*c,0},
-               {s*u,-v,c*u,0},{p.x+t*d.x,p.y+t*d.y,p.z+t*d.z,1}}};
-        if (items[slot].object.mesh->lighting)
-            prop.pose.root.lightDirections=objectLights(prop.directions,root);
+        poseDrop(flight);
         if (flight.age<20) { ++j; continue; }
         pickupIndex.add(i,pickups[i],state.anchor);
         notify({ItemEvent::Landed,i,~0u,196,0,state.anchor,false},context);

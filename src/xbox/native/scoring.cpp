@@ -250,9 +250,22 @@ void Roster::fall(unsigned victim, const Hit &hit)
         if (victim<local && hit.animationClass>0 && (clip==568 || clip==579))
             clip = 576+rng.next()%3;
     }
+    // enemyDie tail-calls chrClearGuns at 0x2c6ff4. The gun leaves the
+    // live hand before the death animation replaces the contact pose.
+    auto &game=session.game();
     if (rules.mode==7 && victim>=local &&
-        spawnClass(a.settings.post.character,7,rules.flags,session.game().map().number(),true)<2)
-        a.droppedAmmo=session.game().dropAmmo(equipment(victim).selected,rng);
+        spawnClass(a.settings.post.character,7,rules.flags,game.map().number(),true)<2) {
+        const unsigned choice=equipment(victim).selected;
+        if (const unsigned amount=game.dropAmmo(choice,rng)) {
+            const auto *joints=contactPose(victim);
+            if (!joints || *a.contactMesh->rigCount()<=10) sampleFailed=true;
+            else {
+                const auto &hand=joints[a.contactMesh->rig()[10].output].world.rows[3];
+                if (!game.dropGun(choice,amount,{hand.x,hand.y,hand.z},a.feet,a.yaw,
+                                  session.waypoint(victim))) sampleFailed=true;
+            }
+        }
+    }
     a.deathClip = clip+(clip!=471 && a.clipOffset ? 21 : 0);
     const unsigned reaction=a.pose.reactionTicks;
     a.pose = {};

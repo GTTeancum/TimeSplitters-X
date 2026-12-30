@@ -110,6 +110,7 @@ class Match {
     };
     std::unique_ptr<FallingGun[]> fallingGuns;
     unsigned inFlight=0;
+    void poseDrop(const FallingGun &flight);
     void advanceDrops(unsigned ticks,ItemNotify notify,void *context);
     unsigned authoredItems=0, gunsDropped=0, gunsCollected=0, dropsMissed=0;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;

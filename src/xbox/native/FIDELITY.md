@@ -6682,3 +6682,48 @@ Original preserves playerTick rates. Both speed defaults are 0.75x
 by choice. Tested all four steps independently in each mode and a
 profile write. Verify old-save migration, physical sticks, audio,
 other Story encounters and hardware stability separately.
+
+## Build 327 — Release the gun on the lethal hit
+
+The USA enemyDie tail jump at 0x2c6ff4 goes directly to chrClearGuns
+(0x288928). The call at 0x288984 sends the right-hand weapon to
+propDrop (0x26eee8) before clearing its pointer at 0x28898c.
+enemyDeleteNPC can also clear guns, but the pointer is already gone.
+Build 326 waited for leaveBody and could delay release by the entire
+death clip (5.55 s observed for 576). Use the live contact pose on
+the lethal hit and update the weapon bounds from the same transform
+as the rendered mesh, including at tick zero and on landing.
+
+Tested on 64 MiB XEMU with isolated snapshot storage. A generated
+37,728-byte TSNE save loaded into a fresh SignOn with 0.75x, 0.75x,
+crosshair on. Both TSNF writes reloaded identically in fresh instances.
+After pause edits the active profile read back 0.50x, Original, off.
+The landing event submitted cue 196 with no missed cues. Audible output
+and real controller response remain unverified.
+
+In Tomb an injected lethal hit after simulation at tick 243 landed
+the gun at 263. Separate tests used in-process trigger input, scripted
+position and aim, and repositioning onto the item for collection.
+Easy and Normal started the encounter without a Tommy Gun. Pistol hits
+killed the guard and produced a visible gun, pickup text and 8 and 6
+additional rounds respectively. Normal later reached the player death
+results screen and the emulator was closed there. Hard used the placed
+Tommy Gun, then collected the guard's gun for 13 more reserve rounds.
+The two pistol records in the original setup use mask 192, excluding
+Hard. Shooting tests count the hit tick as the first flight tick.
+
+| Test | Release | Landing | Distinct frames | FPS | Mean ms | Worst ms | Over 33.333 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Easy injected hit | 243 | 263 | 460 | 48.552 | 20.597 | 466.694 | 4 |
+| Easy pistol | 309 | 328 | 233 | 37.878 | 26.401 | 466.801 | 5 |
+| Normal pistol | 324 | 343 | unavailable | — | — | — | — |
+| Hard Tommy Gun | 335 | 354 | 232 | 35.124 | 28.470 | 483.345 | 6 |
+
+The 450 ms capture holds affect the displayed intervals. These
+diagnostics do not establish production or hardware performance.
+
+A second Hard run tracked the landing point. The floor gun was
+visible, disappeared on pickup and increased reserve from 96 to 125
+for a logged 29-round drop. Release tick 328, landing tick 347.
+225 distinct frames, 34.761 FPS, 28.768 ms mean, 467.030 ms worst,
+six intervals over 33.333 ms including capture holds.
