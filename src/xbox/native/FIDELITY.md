@@ -6759,3 +6759,46 @@ logs and captures. It requests the dashboard on exit. The earlier
 diagnostic deliberately waited for XBDM after exit. Whether it reached
 that wait on the frozen console is unknown. Physical verification is
 pending. The production executable contains neither diagnostic path.
+
+### Build 327 on a 64 MiB Xbox, December 30
+
+Recovered the build 325 journal from the console. The original QA binary
+matched the local copy. Cyberden crashed on frame 709 in Roster::animate
+at 0x000aa0ca reading 0x3e19999a. The failure preceded the debugger
+wait. The bad pointer is consistent with the old allocation overrun,
+but the log alone cannot establish the writer. Build 327 completed the
+same Cyberden Easy start, SciFi Handgun pickup, firing, aim, controls
+edit and dashboard return. Tomb and two-player Arcade also exited cleanly.
+
+Inspected native 640x480 captures. Solo and player two shutters closed
+without red. Player one's panel remained visible. Both wheel images
+matched the independently checked XEMU frames byte for byte. Tomb drew
+ten wheel frames. The silver sight moved under aim, and the hip sight
+disappeared when switched off. The previous save format and two newer
+generations reloaded identically in the private test bank. The Xbox
+reported all four expected angular rates in both modes.
+
+On Easy in Tomb, scripted aim and trigger input hit guard 10 on ticks
+211 and 226. Choice 22 left the hand on 226 and landed on 245. The
+gun was visible while animation 582 continued. Scripted movement onto
+the gun removed it, added 19 rounds (reserve 30 to 49), displayed the
+Tommy Gun message and switched weapons. Cues 196 and 133 played and
+finished per DirectSound. No missed cues, starvation or audio errors.
+Physical stick feel and speaker output require a human check.
+
+| Diagnostic | Distinct frames | Intervals | FPS | Mean ms | Worst ms | Over 33.333 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Tomb | 321 | 319 | 52.243 | 19.141 | 150.150 | 14 |
+| Cyberden | 260 | 258 | 56.440 | 17.718 | 83.417 | 5 |
+
+These runs include synchronous captures and diagnostic writes. The
+previous 323 manual journal shows two Tomb Easy attempts with 12 fixed
+posts each, 40 and 53 incoming hits and zero manual sight views. Both
+averaged 59.940 FPS with no floor violations. These older results
+cannot establish performance for 327.
+
+For pre-release testing keep only the newest default.xbe on the console.
+Test saves may be overwritten. Retrieve diagnostics into the repository
+and remove test executables and captures from the console after use.
+The installed 327 manual executable matched the local build byte for
+byte. The dashboard was left open.
