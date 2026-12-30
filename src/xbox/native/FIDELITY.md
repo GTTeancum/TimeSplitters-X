@@ -6727,3 +6727,35 @@ visible, disappeared on pickup and increased reserve from 96 to 125
 for a logged 29-round drop. Release tick 328, landing tick 347.
 225 distinct frames, 34.761 FPS, 28.768 ms mean, 467.030 ms worst,
 six intervals over 33.333 ms including capture holds.
+
+### Build 327 controller and audio verification
+
+In a private Xbox build in 64 MiB XEMU, passed all 256 original
+signed samples through the Xbox axis quantizer and Movement::plan
+at each of four speeds, in normal and manual aim, on both sticks and
+with both inversion settings. All 8,192 cases agreed within 0.00001
+degrees per tick and 0.000001 normalized sight position. The reference
+used joyFixVal (0x203088) and playerTick (0x281800–0x281a18).
+For lower settings the expected camera rate is the original times the
+selected gain. The movable sight blends squared and fourth-power
+travel so full reach remains available.
+
+At 640x480, half travel at default aim moved the silver sight 52 pixels
+right without a camera turn. Disabling the hip sight removed it from
+the centre. Compared all RGB565 pixels of loading phases 0 and 3
+with the eight reference squares and black background. Zero mismatches.
+155 distinct frames, 39.253 FPS, mean 25.475 ms, worst 466.677 ms,
+three intervals above 33.333 ms including deliberate capture holds.
+
+In a separate Easy pistol run the APU reported playing and then
+finished for both cue 196 (landing, 22,064 samples) and 133 (pickup,
+7,084 samples). Both channels had positive gain. The PCM peaks were
+28,672 and 28,828 respectively. No device errors. 321 distinct frames,
+39.790 FPS, mean 25.132 ms, worst 466.685 ms, six intervals above
+33.333 ms including capture holds. Speaker output remains unverified.
+
+The private console diagnostic has its own filename prefix for saves,
+logs and captures. It requests the dashboard on exit. The earlier
+diagnostic deliberately waited for XBDM after exit. Whether it reached
+that wait on the frozen console is unknown. Physical verification is
+pending. The production executable contains neither diagnostic path.
