@@ -213,6 +213,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
         spawnBag(rng,notify,context);
         if (placementFailed) return false;
     }
+    if (inFlight) advanceDrops(unsigned(gameTicks),notify,context);
     pickupIndex.beginTick();
     // Drain all expired timers before resolving any touches. Emit in item
     // order to preserve sound and the shared random stream on tied returns.
@@ -296,6 +297,7 @@ bool Match::tickItems(float gameTicks, uint32_t levelTicks, const Collector *act
             }
             if (!take(level,p,inv,local,event)) continue;
             items[first+i].object.playerMask = 0;
+            if (i>=authoredItems) ++gunsCollected;
             states[i].takenAt = levelTicks;
             if (!story && !pickupIndex.schedule(i)) return false;
             notify(event,context);

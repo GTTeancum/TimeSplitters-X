@@ -3516,6 +3516,7 @@ struct TitleDemo {
     // normal movement axes change. Manual sight keeps the default layout.
     static constexpr ControlProfile controls() {
         ControlProfile c{};
+        c.look={3,3,0}; // Play back the original camera and HUD.
         c.normal=ControlProfile::presetB();
         c.motors=false;
         c.vibration=1;
@@ -3569,6 +3570,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
           const TitleDemo *demo=nullptr)
 {
     if (!measure && !demo && game.mode<=6 && !game.custom && !game.available(game.map)) return false;
+    if (!video.loadingWheel(true)) return false;
     if (!measure && !demo && !game.profiles.reserveResults(game.players)) {
         logStage("result snapshot reservation failed");
         return false;
@@ -3701,7 +3703,7 @@ bool play(Display &video,Audio &audio,Controllers &pads,Arcade &game,const char 
                         bots.selected,i,actors[i].character,actors[i].team,actors[i].skill);
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     }
-    if (!roster.start(setup,sound,demo ? 1u : pb_vbl_count(),Events::pickup,&events,
+    if (!video.loadingWheel() || !roster.start(setup,sound,demo ? 1u : pb_vbl_count(),Events::pickup,&events,
                       controls,actors,size,6u<<20)) {
         if (pads.dashboardRequested()) { game.dashboard=true; return false; }
         constexpr char failure[]="[TS:load] failed during roster start\n";
@@ -3981,9 +3983,9 @@ int title()
     auto *request=std::fopen("D:\\measure.4p","rb");
     const bool measure=request!=nullptr;
     if (request) std::fclose(request);
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-323-HARNESS-WARM\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-326-HARNESS-WARM\n";
 #else
-    constexpr char banner[]="[TS:boot] TSX-NATIVE-323-MANUAL\n";
+    constexpr char banner[]="[TS:boot] TSX-NATIVE-326-MANUAL\n";
 #endif
     xboxLogWrite(banner,sizeof banner-1);
     Arcade game{};

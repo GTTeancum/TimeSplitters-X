@@ -2,6 +2,7 @@
 #include "collision.h"
 
 namespace tsx {
+class Display;
 class Random;
 struct ModelRequest {
     const char *name;
@@ -158,7 +159,7 @@ class World {
     unsigned sceneryCount=0;
     unsigned meshGroups = 0, meshSavings = 0, meshSplits = 0;
     MeshLayer::LinkStats streamStats{};
-    bool loadMeshes(const char *level, const ModelRequest *models, unsigned count,
+    bool loadMeshes(Display &display,const char *level, const ModelRequest *models, unsigned count,
                     const char *skyName, unsigned budget,const MapMaker *map,const MapRoutes *routes);
     unsigned sampled = 0;
     bool loaded = false, frameReady = false;
@@ -170,7 +171,7 @@ public:
     struct Limits {
         uint32_t geometryAndTextures, instances, joints, links;
     };
-    bool loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
+    bool loadAfterFence(Display &display,const char *level, const ModelRequest *models, unsigned count,
                         const char *const *effects, unsigned effectCount, Limits limits,
                         const char *skyName,unsigned players,bool paint,
                         const MapMaker *map=nullptr,const MapRoutes *routes=nullptr);

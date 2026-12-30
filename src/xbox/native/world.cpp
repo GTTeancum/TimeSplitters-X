@@ -1,4 +1,5 @@
 #include "world.h"
+#include "display.h"
 #include "map_routes.h"
 #include "../xbox_log.h"
 #include "level.h"
@@ -18,7 +19,7 @@ World::Resident::~Resident()
     if (allocation) MmFreeContiguousMemory(allocation);
 }
 
-bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned count,
+bool World::loadMeshes(Display &display,const char *level, const ModelRequest *models, unsigned count,
                        const char *skyName, unsigned budget,const MapMaker *map,const MapRoutes *routes)
 {
     const unsigned n=rooms.size(), total=n+count+(skyName ? 1 : 0);
@@ -52,6 +53,7 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
     // Read in archive order. Never split an individual GPU packet or vertex
     // array across physical allocations. Keep large meshes on their own.
     for (unsigned first=0;first<total;) {
+        if (!display.loadingWheel()) return false;
         unsigned last=first, used=0;
         while (last<total) {
             auto &entry=plan[last];
@@ -116,7 +118,7 @@ bool World::loadMeshes(const char *level, const ModelRequest *models, unsigned c
     return true;
 }
 
-bool World::loadAfterFence(const char *level, const ModelRequest *models, unsigned count,
+bool World::loadAfterFence(Display &display,const char *level, const ModelRequest *models, unsigned count,
                            const char *const *effects, unsigned effectCount, Limits limits,
                            const char *skyName,unsigned players,bool paint,
                            const MapMaker *map,const MapRoutes *routes)
@@ -182,7 +184,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     geometryBytes+=unsigned(arena);
     textures.beginSelection();
     if (!textures.loadAfterFence(0)) return false;
-    if (!loadMeshes(level,models,count,skyName,limits.geometryAndTextures,map,routes)) return false;
+    if (!loadMeshes(display,level,models,count,skyName,limits.geometryAndTextures,map,routes)) return false;
     if (skyName) {
         sky=assets[n+count].mesh;
         if (!sky->jointCount || sky->jointCount>2 || sky->lighting) return false;
@@ -194,6 +196,7 @@ bool World::loadAfterFence(const char *level, const ModelRequest *models, unsign
     const unsigned marks=paintball ? decalTypes : paneCount ? paintArt : glassArt;
     for (unsigned i=firstMark;i<marks;++i)
         if (!textures.select(textures.find(decalArt[i]))) return false;
+    if (!display.loadingWheel()) return false;
     if (!textures.loadAfterFence(limits.geometryAndTextures - geometryBytes)) return false;
     unsigned available=limits.geometryAndTextures-geometryBytes-textures.residentBytes();
     if (!materialBank.linkOverlays(textures,effects,effectCount,available)) return false;

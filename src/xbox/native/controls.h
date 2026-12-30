@@ -143,6 +143,12 @@ struct StickLayout {
     StickAxis forward=StickAxis::LeftY, strafe=StickAxis::LeftX;
     StickAxis pitch=StickAxis::RightY, yaw=StickAxis::RightX;
 };
+struct LookOptions {
+    // Indices select quarter steps. 3 preserves the original playerTick rates.
+    uint8_t normal=2, aim=2, crosshair=1;
+    constexpr bool valid() const { return normal<4 && aim<4 && crosshair<2; }
+    constexpr float gain(bool sight) const { return ((sight ? aim : normal)+1)*.25f; }
+};
 struct ControlProfile {
     static constexpr StickLayout presetB() {
         return {StickAxis::RightY,StickAxis::LeftX,StickAxis::LeftY,StickAxis::RightX};
@@ -158,6 +164,7 @@ struct ControlProfile {
     uint32_t primary = RightTrigger, secondary = Black, reload = Y;
     uint32_t previous = Left, next = Right;
     uint32_t interact = A;
+    LookOptions look{};
 };
 
 class Controllers {

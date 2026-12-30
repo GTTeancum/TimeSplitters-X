@@ -39,6 +39,8 @@ struct SubmitStats {
 
 class Display {
     friend struct Commands;
+    uint64_t lastWheel=0;
+    unsigned wheelFrames=0;
     uint32_t *ringEnd = nullptr, *start = nullptr;
     uint32_t *storage = nullptr, *next = nullptr;
     bool submissionFailed = false;
@@ -146,6 +148,7 @@ public:
         void *context;
         bool (*effects)(Commands &,const Camera *,unsigned,void *) = nullptr;
     };
+    bool loadingWheel(bool start=false);
     bool menu(Overlay paint, void *context, unsigned tick);
     bool renderPlayers(World &world, const PlayerView *players, unsigned number,
                        const Placement *items, unsigned count, uint32_t clearColor, uint32_t gameFrame,

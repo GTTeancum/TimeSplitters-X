@@ -103,11 +103,10 @@ bool Match::place(unsigned index, const Point *drop, const PickupLocation *pad)
     const Mesh *mesh = world.model(item.model);
     if (!mesh || !mesh->jointCount || *mesh->shapeCount()) return false;
     if (pickup && !pad) pad=pickup->location;
-    Point p = pickup ? level.waypoint(pad->waypoint).position : entry.source->position;
-    if (drop) p = *drop;
+    Point p = drop ? *drop : pickup ? level.waypoint(pad->waypoint).position : entry.source->position;
     const Point anchor = p;
     if (pickup) p.y += pickup->height;
-    const float angle = (pickup ? pad->transform[0] : entry.source->yaw)*0.017453292519943295f;
+    const float angle = (pickup ? (pad ? pad->transform[0] : 0.f) : entry.source->yaw)*0.017453292519943295f;
     const float c = std::cos(angle), s = std::sin(angle);
     const float roll = pickup ? pickup->roll*0.017453292519943295f : 0;
     const float a = std::cos(roll), bRoll = std::sin(roll);
@@ -311,10 +310,26 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         }
     }
     Random sequence = rng;
-    const unsigned maxItems = level.pickupCount()*2;
+    // Size the array before selectItems resolves the five allowed choices.
+    // Only eligible releases get room links and GPU model reservations.
+    gunsDropped=gunsCollected=dropsMissed=inFlight=0;
+    fallingGuns.reset();
+    unsigned maxItems = level.pickupCount()*2;
+    Pickup gun{};
+    for (unsigned count:setup.storyDrops) maxItems+=count;
     pickups.reset(new(std::nothrow) Pickup[maxItems]);
     if (!level.selectItems(setup.selection,pickups.get(),maxItems,pickupCount,sequence)) return false;
-    states.reset(new(std::nothrow) ItemState[pickupCount]);
+    authoredItems=pickupCount;
+    for (unsigned id=1;id<=32;++id) if (setup.storyDrops[id] && level.storyGun(id,gun)) {
+        if (setup.storyDrops[id]>maxItems-pickupCount) return false;
+        gun.amount=0;
+        for (unsigned n=0;n<setup.storyDrops[id];++n) pickups[pickupCount++]=gun;
+    }
+    if (pickupCount>authoredItems) {
+        fallingGuns.reset(new(std::nothrow) FallingGun[pickupCount-authoredItems]);
+        if (!fallingGuns) return false;
+    }
+    states.reset(new(std::nothrow) ItemState[pickupCount]{});
     if (pickupCount && !states) return false;
     acquired=tracking=aligned=returns=discharges=0;
     propCount = pickupCount;
@@ -457,9 +472,10 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
         withIcon[artCount++]=icon;
         art=withIcon.get();
     }
-    if (!world.loadAfterFence(level.background(),list.get(),models,art,
+    if (!world.loadAfterFence(display,level.background(),list.get(),models,art,
                               artCount,limits,level.sky(),setup.players,setup.rules.cheats&Rules::Paintball,
                               setup.map,layout.get())) return false;
+    if (!display.loadingWheel()) return false;
     layout.reset();
     withIcon.reset();
     list.reset();
@@ -517,6 +533,13 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     targetCount=gunEnd;
     unsigned nextGun=targets;
     for (unsigned i=0; i<propCount; ++i) {
+        if (i>=propCount-(pickupCount-authoredItems)) {
+            items[i].object={};
+            items[i].object.playerMask=0;
+            items[i].roomCount=0;
+            items[i].rooms=props[i].rooms;
+            continue;
+        }
         if (!place(i)) return false;
         if ((mode==1 || mode==5) && props[i].pickup && props[i].pickup->category==1) {
             if (bagCount>=20) return false;
@@ -597,12 +620,120 @@ bool Match::load(Display &display, const MatchSetup &setup, Random &rng)
     if (!initDoors() || !world.linkPlacements(items.get(),propCount-pickupCount)) return false;
     // Prepend in reverse so destination queries preserve authored ties.
     if (!pickupIndex.open(pickupCount)) return false;
-    for (unsigned i=pickupCount;i--;) pickupIndex.add(i,pickups[i],states[i].anchor);
+    for (unsigned i=authoredItems;i--;) pickupIndex.add(i,pickups[i],states[i].anchor);
     if (!level.startLocal(world,setup.local,setup.players,sequence,players)) return false;
     auto animate=[](void *ctx,unsigned i) { return static_cast<Match *>(ctx)->animateProp(i); };
     if (!world.bindProps(items.get(),propCount,animate,this)) return false;
     rng = sequence;
     return true;
+}
+
+// enemyDie 0x2c6f54..0x2c6fb0 uses 5 + rand % int(0.3 * ammo).
+// The catalog single field is gun[primary]+0x18, before dual wield doubling.
+unsigned Match::dropAmmo(unsigned choice,Random &rng) const
+{
+    Pickup gun{};
+    if (!story || !level.storyGun(choice,gun)) return 0;
+    const unsigned range=unsigned(.3f*gun.amount);
+    return range ? 5+rng.next()%range : 0;
+}
+
+bool Match::dropGun(unsigned choice,unsigned amount,Point hand,Point feet,float yaw,int waypoint)
+{
+    if (!amount) return true;
+    // propDrop 0x26f0f8..0x26f378. Prefer the closest unoccupied
+    // forward pad, then fall back to the nearest candidate in any direction.
+    if (unsigned(waypoint)>=level.waypointCount()) waypoint=level.nearest(feet);
+    if (waypoint<0) return false;
+    const auto &node=level.waypoint(waypoint);
+    const unsigned neighbors=std::min(19u,unsigned(node.neighbors));
+    const float angle=yaw*.017453292519943295f;
+    const float sx=std::sin(angle),sz=std::cos(angle);
+    float best=14,nearest=10000;
+    int target=-1,fallback=waypoint;
+    for (unsigned j=0;j<=neighbors;++j) {
+        const unsigned id=j==neighbors ? unsigned(waypoint) : level.connections(waypoint)[j].to;
+        const Point p=level.waypoint(id).position;
+        const float x=p.x-hand.x,y=p.y-hand.y,z=p.z-hand.z;
+        const float distance=x*x+y*y+z*z;
+        if (distance<nearest) { nearest=distance; fallback=id; }
+        if (y>.2f || distance>=best || (p.x-feet.x)*sx+(p.z-feet.z)*sz<=0) continue;
+        bool occupied=false;
+        for (unsigned k=0;k<pickupCount;++k)
+            if (available(k) && states[k].waypoint==id) { occupied=true; break; }
+        if (!occupied) { best=distance; target=id; }
+    }
+    if (target<0) target=fallback;
+    const Point at=level.waypoint(target).position;
+    for (unsigned i=authoredItems;i<pickupCount;++i) {
+        auto &gun=pickups[i];
+        if (gun.value!=choice || gun.amount) continue;
+        const unsigned slot=propCount-pickupCount+i;
+        if (!place(slot,&at)) {
+            items[slot].object.playerMask=0;
+            items[slot].roomCount=0;
+            ++dropsMissed;
+            return true;
+        }
+        if (!world.relocatePickup(slot,items[slot].rooms,0)) return false;
+        gun.amount=amount;
+        states[i].waypoint=target;
+        const Point delta{at.x-hand.x,at.y+gun.height-hand.y,at.z-hand.z};
+        fallingGuns[inFlight++]={hand,delta,i,0};
+        auto &root=props[slot].pose.root.world;
+        root.rows[3]={hand.x,hand.y,hand.z,1};
+        // Include both ends of the flight in the visibility bounds.
+        auto &bounds=items[slot].object.bounds;
+        bounds.lower.x=std::min(bounds.lower.x,hand.x);
+        bounds.lower.y=std::min(bounds.lower.y,hand.y);
+        bounds.lower.z=std::min(bounds.lower.z,hand.z);
+        bounds.upper.x=std::max(bounds.upper.x,hand.x);
+        bounds.upper.y=std::max(bounds.upper.y,hand.y);
+        bounds.upper.z=std::max(bounds.upper.z,hand.z);
+        ++gunsDropped;
+        return true;
+    }
+    ++dropsMissed;
+    return true;
+}
+
+void Match::advanceDrops(unsigned ticks,ItemNotify notify,void *context)
+{
+    // 0x26f3b0 and droppingPickupPropTick. A gun travels for 20 game
+    // ticks, turning 50 degrees per unit travelled along each axis.
+    for (unsigned j=0;j<inFlight;) {
+        auto &flight=fallingGuns[j];
+        const unsigned i=flight.item,slot=propCount-pickupCount+i;
+        const auto &state=states[i];
+        flight.age+=ticks;
+        auto &prop=props[slot];
+        auto &root=prop.pose.root.world;
+        const auto d=flight.delta;
+        const float t=std::min(1.f,flight.age/20.f);
+        const float k=50.f*.017453292519943295f*t;
+        const float pitch=t<1 ? d.x*k : 0,roll=t<1 ? d.z*k : 1.57079632679f;
+        const float c=std::cos(d.y*k),s=std::sin(d.y*k);
+        const float a=std::cos(roll),b=std::sin(roll),u=std::cos(pitch),v=std::sin(pitch);
+        const auto p=flight.start;
+        root={{{a*c+b*v*s,b*u,b*v*c-a*s,0},{a*v*s-b*c,a*u,b*s+a*v*c,0},
+               {s*u,-v,c*u,0},{p.x+t*d.x,p.y+t*d.y,p.z+t*d.z,1}}};
+        if (items[slot].object.mesh->lighting)
+            prop.pose.root.lightDirections=objectLights(prop.directions,root);
+        if (flight.age<20) { ++j; continue; }
+        pickupIndex.add(i,pickups[i],state.anchor);
+        notify({ItemEvent::Landed,i,~0u,196,0,state.anchor,false},context);
+        flight=fallingGuns[--inFlight];
+    }
+}
+
+void Match::reportDrops() const
+{
+    if (!story) return;
+    char line[128];
+    const int n=std::snprintf(line,sizeof line,
+        "[TS:story-guns] slots=%u dropped=%u collected=%u missed=%u\n",
+        pickupCount-authoredItems,gunsDropped,gunsCollected,dropsMissed);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
 }
 
 namespace {

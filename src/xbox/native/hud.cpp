@@ -1156,10 +1156,10 @@ bool Menu::paint(Commands &out,const Camera &camera,unsigned,void *context)
                 // Only the exposed strip should show the flashed stage.
                 b.flush();
                 b.blend=Blend::Opaque;
-                // fxSelectCharGfx 0x238d70 and 0x238da4 supply RRGGBBAA.
-                // dlFillRectangle writes red with blending off. Convert
-                // each edge independently in the original 224-row canvas.
-                constexpr auto shutter=menuColor(0x7f000000u);
+                // dlFillRectangle enables ABE. Blend 0 (0x380814 = 0x88)
+                // computes (Cs - 0) * As + 0. Both 0x7f000000 RRGGBBAA
+                // bars have zero alpha, so the final RGB is black.
+                constexpr uint32_t shutter=0x80000000u;
                 const int upper=int(window.top+bar),lower=int(window.bottom-bar);
                 b.rect(window.left,window.top,w,upper-window.top,shutter,shutter);
                 b.rect(window.left,lower,w,window.bottom-lower,shutter,shutter);
@@ -1656,7 +1656,8 @@ bool Hud::prepareView(Roster &r,unsigned slot)
     const auto &motion=r.session.motion(slot);
     // menuGfx 0x20d028 reads the playerTick sight flag. A later
     // lethal hit in this tick must not erase an already sampled sight.
-    if (motion.aiming && r.time.elapsed) {
+    const bool hipSight=a.active && !a.spawnWait && r.session.profile(slot).look.crosshair;
+    if ((motion.aiming || hipSight) && r.time.elapsed) {
         if (!a.active) {
             ++r.actions.deathSightViews;
             r.actions.lastDeathSightView=r.time.level;
@@ -1668,14 +1669,15 @@ bool Hud::prepareView(Roster &r,unsigned slot)
         auto offset=[](float value,int half) {
             return int(std::round(value*std::round(GameWindow::sightRange*half)));
         };
-        const float x=(screen.left+halfX+offset(motion.reticleX,halfX))*outputMode.x/outputMode.y;
-        const float y=screen.top+halfY+offset(motion.reticleY,halfY);
-        constexpr uint32_t green=0x8000ff00;
-        b.rect(x,y-8,1,6,green,green);
-        b.rect(x,y+3,1,6,green,green);
-        b.rect(x-15,y,11,1,green,green);
-        b.rect(x+5,y,11,1,green,green);
-        ++sightViews;
+        const float x=(screen.left+halfX+(motion.aiming ? offset(motion.reticleX,halfX) : 0))*outputMode.x/outputMode.y;
+        const float y=screen.top+halfY+(motion.aiming ? offset(motion.reticleY,halfY) : 0);
+        // N64Recomp menu_renderer.cpp silver, with full native HUD alpha.
+        constexpr uint32_t silver=0x80c0c0c8;
+        b.rect(x,y-8,1,6,silver,silver);
+        b.rect(x,y+3,1,6,silver,silver);
+        b.rect(x-15,y,11,1,silver,silver);
+        b.rect(x+5,y,11,1,silver,silver);
+        if (motion.aiming) ++sightViews;
     }
     for (unsigned channel=0;channel<2 && r.time.elapsed;++channel) {
         const auto &m=r.messages[slot][channel];

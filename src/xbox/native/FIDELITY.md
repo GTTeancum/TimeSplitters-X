@@ -6618,3 +6618,67 @@ Checked dispatch and multipliers in the supplied code, compiled all
 difficulty bounds and verified 110 staged files. The two earlier
 missing startup draws on level 14 remain separate. No hardware run.
 Guard behavior, wave timing, cover, route and survival remain unverified.
+
+## Build 326 — Story difficulty, pickups and controls
+
+USA SLUS_200.90 mission order at 0x32c338 starts with 23 (Tomb).
+story_pageTick subtracts two from the row at 0x23c2ac. The mode 7
+jump at 0x3a15e8 selects 0x228dfc. The spawn check at 0x2c449c
+uses flags 64, 128 and 256. Compared the original setup records to
+the staged XEN and XRW files for all nine Story levels. Post starts,
+difficulty masks and wave concurrency and total fields matched.
+These are authored populations. Reinforcements depend on triggers.
+
+| Tomb | Fixed posts | Wave total | Ordinary reaction sample | Incoming scale | Health factor floor | Hit cap | Player attack scale |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Easy | 12 | 11 | 0.5–1 s | 0.4 | 0.04 | 10% | 5 |
+| Normal | 35 | 28 | 0.2–0.4 s | 0.6 | 0.06 | 20% | 3 |
+| Hard | 52 | 140 | 0.1–0.2 s | 0.9 | 0.08 | 40% | 1.75 |
+
+enemyReactTime starts at 0x2c15f8. bulletTick passes projectile power
+to propDamage at 0x28ac80 and 0x28af80. The region table at 0x3a7fe0
+agrees with the installer channel mapping. For an ordinary enemy hit,
+0x272010–0x2721f4 multiplies power by max(health/5, floor), the
+incoming scale and a proximity factor. Inside ten units the factor
+is 1 + 2 * (100 - squared distance) / (100 * incoming scale).
+Apply the region multiplier (head 5, limbs 0.4, torso 1), cap the hit,
+then subtract armour at 0x272260. Constants use GP 0x3b47f0.
+Preserved the existing damage calculation.
+
+In 64 MiB XEMU, in-process pad scripts selected all three rows.
+Inspected each selection and checked story-start and actual loaded counts.
+Seven controlled Roster::damage calls per setting used a guard and the
+converted Tommy Gun primary (choice 22, weapon 19, power 0.2).
+Compared health and armour deltas against an independent calculation
+from the ELF. All 21 matched within 0.000001 of full health. Cases
+covered 12 and 5 unit torso shots, a capped point-blank head shot,
+a limb, 10% starting health and partial and full absorption. Seven
+additional live Normal guard hits agreed within log rounding. No live
+hits were sampled in the Easy and Hard runs. Sight, exposure, firing
+cadence and time to death in free play still need comparison.
+
+The scripted kill used direct damage and repositioned the player for
+contact after the death and weapon flight. All three runs logged one
+release, one pickup and zero missed drops. Inspected the gun on the
+ground and the acquisition message. The first Hard check timed out
+before release and the extended test passed. The hardware 325 diagnostic
+forced Cyberden (14) and froze. Its cause remains unknown. The revised
+allocation counts eligible weapons after item selection.
+
+| XEMU diagnostic | Distinct frames | Intervals | FPS | Mean ms | Worst ms | Over 33.333 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Easy | 460 | 458 | 48.552 | 20.597 | 467.133 | 4 |
+| Normal | 460 | 458 | 48.553 | 20.596 | 467.155 | 4 |
+| Hard | 460 | 458 | 48.553 | 20.596 | 467.112 | 4 |
+
+Native framebuffer reads intentionally held individual frames for
+450 ms. These runs cannot establish the hardware frame floor.
+Inspected the white flash and black shutter in solo and two-player
+Arcade, two loading wheel phases, silver sight, aim offset, toggle,
+pause settings and pickup. The wheel follows nv2a_draw_loading_frame
+in Perfect-Dark-X 46aa1ed530008060a0ee6a0b90d47590b5f400ed.
+The reticle uses N64Recomp menu_renderer.cpp silver #c0c0c8.
+Original preserves playerTick rates. Both speed defaults are 0.75x
+by choice. Tested all four steps independently in each mode and a
+profile write. Verify old-save migration, physical sticks, audio,
+other Story encounters and hardware stability separately.

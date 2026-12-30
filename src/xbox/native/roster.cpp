@@ -238,6 +238,8 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
         w.data.character=setup.rules.enemyCharacter(original);
         w.data.choice=setup.rules.weaponChoice(w.data.choice);
         if (!registerModel(w.data.character,w,original)) return false;
+        if (w.data.choice && spawnClass(original,7,setup.rules.flags,setup.number,true)<2)
+            plan.storyDrops[w.data.choice]+=w.data.total;
         if (w.data.choice) plan.npcStarts|=1u<<(w.data.choice-1);
     }
     for (unsigned i=0;i<stand.header.sites;++i) {
@@ -310,6 +312,9 @@ bool Roster::start(const MatchSetup &setup, const SessionSound &sound, uint32_t 
     for (unsigned i=0; i<size; ++i) {
         const auto choice = members[i].startingChoice;
         if (choice) {
+            if (setup.rules.mode==7 && i>=local &&
+                spawnClass(members[i].post.character,7,setup.rules.flags,setup.number,true)<2)
+                ++plan.storyDrops[choice];
             auto &mask=i<local ? plan.playerStarts : plan.npcStarts;
             mask|=1u<<(choice-1);
         }

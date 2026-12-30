@@ -31,6 +31,16 @@ static_assert(storyDamage(1,0,true,false,1,100,1)>.079f &&
               storyDamage(1,0,false,true,1,100,1)==5 &&
               storyDamage(1,2,false,false,1,100,1)==1);
 
+// USA propDamage 0x272010..0x2721f4. Tommy Gun primary power is
+// 0.2 (record 19). At five units the proximity term adds 6% of
+// maximum health to a full-health torso hit on every difficulty.
+static_assert(storyDamage(.2f,0,true,false,1,25,1)>.075999f &&
+              storyDamage(.2f,0,true,false,1,25,1)<.076001f &&
+              storyDamage(.2f,1,true,false,1,25,1)>.083999f &&
+              storyDamage(.2f,1,true,false,1,25,1)<.084001f &&
+              storyDamage(.2f,2,true,false,1,25,1)>.095999f &&
+              storyDamage(.2f,2,true,false,1,25,1)<.096001f);
+
 // propDamage keeps the unmodified input for impact feedback even when
 // difficulty, handicap or armour changes the health loss.
 struct ImpactResponse { float strength, decay; };
@@ -525,17 +535,31 @@ bool Roster::leaveBody(unsigned slot)
 {
     const auto &a=actors[slot];
     const auto &rooms=session.game().environment().graph();
-    if (slot>=local && !rooms.viewMask(a.room)) return true;
+    const bool release=slot>=local && rules.mode==7 && a.droppedAmmo;
+    const bool visible=slot<local || rooms.viewMask(a.room);
+    if (!visible && !release) return true;
     unsigned i=0;
     while (i<corpseLimit && corpses[i].remaining) ++i;
+    if (i==corpseLimit && !release) { ++bodiesSkipped; return true; }
+    // Use the final hand position even if the corpse is culled or the
+    // corpse pool is full. A visible body shares this evaluation.
+    Joint scratch[32];
+    auto *joints=visible && i<corpseLimit ? corpses[i].joints : scratch;
+    orient(slot);
+    auto pose=a.pose;
+    const auto *mesh=session.game().environment().model(a.model);
+    if (!mesh || mesh->jointCount>32 || !pose.evaluate(*mesh,joints,mesh->jointCount)) return false;
+    if (release) {
+        if (*mesh->rigCount()<=10) return false;
+        const auto &hand=joints[mesh->rig()[10].output].world.rows[3];
+        if (!session.game().dropGun(equipment(slot).selected,a.droppedAmmo,
+            {hand.x,hand.y,hand.z},a.feet,a.yaw,session.waypoint(slot))) return false;
+    }
+    if (!visible) return true;
     if (i==corpseLimit) { ++bodiesSkipped; return true; }
     auto &body=corpses[i];
-    orient(slot);
     body.arrival=~0u;
-    body.pose=a.pose;
-    const auto *mesh=session.game().environment().model(a.model);
-    if (!mesh || mesh->jointCount>32 ||
-        !body.pose.evaluate(*mesh,body.joints,mesh->jointCount)) return false;
+    body.pose=pose;
     body.room=a.room;
     body.model=a.model;
     body.appearance=uint16_t((rules.cheats&0x2007)|(a.detached ? 0x2000 : 0));

@@ -68,6 +68,7 @@ public:
         friend class SignOn;
         constexpr Result change(unsigned buttons);
         Profile draft{}, beforeBindings{};
+        LookOptions look{};
         bool preferences=false, bindingsOpen=false, changed=false;
         unsigned row=0, first=0, profile=16;
     };
@@ -76,7 +77,7 @@ public:
     bool flushControls() { return !dirty || save(); }
 private:
     struct Bank {
-        uint32_t format=0x454e5354, generation=0;
+        uint32_t format=0x464e5354, generation=0;
         Profile entries[16]{};
         Lifetime history[16][3]{};
         uint8_t handicaps[16]{3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3};
@@ -92,6 +93,8 @@ private:
         // TSND retains the TSNC prefix and stores one set per category.
         LifetimeCombat combat[16][3]{};
         LevelVisits visits[16]{};
+        // TSNF keeps the TSNE records at their original offsets.
+        LookOptions look[16]{};
         uint32_t checksum=0;
         uint32_t digest() const;
     } bank;

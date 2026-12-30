@@ -523,6 +523,20 @@ const char *Level::bagIcon() const
     return icons[index];
 }
 
+// propDrop 0x26ef80..0x26f054 tests the combination against the
+// five resolved level slots, then filters the individual gun number.
+bool Level::storyGun(unsigned choice,Pickup &item) const
+{
+    if (!choice || choice>32 || !(validDrops&(1u<<(choice-1)))) return false;
+    const auto &row=catalog->choices[choice];
+    const int gun=equipment(choice).primary;
+    if (gun<0 || (gun>=14 && gun<=16) || gun==18 || gun==25 || row.model<320 ||
+        row.model>384 || row.group>=15 || !row.single) return false;
+    // A released gun has no authored waypoint. Its anchor comes from the actor.
+    item={nullptr,catalog->names[row.model-320],row.model,2,choice,row.group,row.single,.15f,90,0,1};
+    return true;
+}
+
 bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned capacity,
                         unsigned &count, Random &rng)
 {
@@ -540,9 +554,11 @@ bool Level::selectItems(const ItemSelection &selection, Pickup *out, unsigned ca
     if (preset>=18) return false;
     const auto *source = selection.custom && rules.mode!=6 ? selection.custom : catalog->sets[preset];
     unsigned set[5];
+    validDrops=0;
     for (unsigned i=0;i<5;++i) {
         if (source[i]>=33) return false;
         set[i]=rules.weaponChoice(source[i]);
+        if (rules.mode==7 && set[i]) validDrops|=1u<<(set[i]-1);
     }
     startChoice = 0;
     if ((rules.flags&0x220)==0x200) {

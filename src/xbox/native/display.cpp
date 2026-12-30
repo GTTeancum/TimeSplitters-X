@@ -446,6 +446,10 @@ void Display::resetMeasurements()
 
 void Display::beginMatch()
 {
+    drain();
+    char line[64];
+    const int n=std::snprintf(line,sizeof line,"[TS:loading] wheelFrames=%u\n",wheelFrames);
+    if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
     gameplay={};
     gameplaySubmitted=gameplayRuns=0;
     earlyClears=busyClears=0;
@@ -1057,6 +1061,44 @@ bool Display::captureLast(const char *path, Audio *audio)
         y+=rows;
     }
     return CloseHandle(file) && y==outputMode.height;
+}
+
+// Perfect-Dark-X 46aa1ed, port/fast3d/gfx_nv2a.cpp, nv2a_draw_loading_frame.
+// Keep its physical screen coordinates and clock. Submit through our own
+// RGB565 target ownership and presentation path, without resetting pbkit.
+bool Display::loadingWheel(bool start)
+{
+    const uint64_t now=KeQueryPerformanceCounter();
+    if (start) wheelFrames=0;
+    if (wheelFrames && now-lastWheel<KeQueryPerformanceFrequency()/10u) return true;
+    if (!begin(0xff000000) || !commands.reserve(8*7)) return false;
+    const float scale=outputMode.height/480.f;
+    const float cx=outputMode.width*.5f,cy=outputMode.height-30.f*scale;
+    const float radius=13.f*scale;
+    const int dot=std::max(3,int(3.5f*scale+.5f));
+    constexpr float offsets[8][2]={
+        {0,-1},{.707f,-.707f},{1,0},{.707f,.707f},
+        {0,1},{-.707f,.707f},{-1,0},{-.707f,-.707f}
+    };
+    auto *&p=commands.cursor;
+    for (unsigned i=0;i<8;++i) {
+        const unsigned age=(i-(wheelFrames&7u)+8u)&7u;
+        const unsigned red=18u+(7u-age)*4u,green=80u+(7u-age)*18u,blue=135u+(7u-age)*14u;
+        const unsigned rgb=((red>>3)<<11)|((green>>2)<<5)|(blue>>3);
+        const int x=int(cx+offsets[i][0]*radius+.5f);
+        const int y=int(cy+offsets[i][1]*radius+.5f);
+        method(p,NV097_SET_CLEAR_RECT_HORIZONTAL,2);
+        *p++=(x-dot)|((x+dot-1)<<16);
+        *p++=(y-dot)|((y+dot-1)<<16);
+        method(p,NV097_SET_ZSTENCIL_CLEAR_VALUE,3);
+        *p++=0;
+        *p++=rgb|(rgb<<16);
+        *p++=0xf0;
+    }
+    if (!finish(nextFrame(),pb_vbl_count())) return false;
+    lastWheel=now;
+    ++wheelFrames;
+    return true;
 }
 
 bool Display::menu(Overlay paint, void *context, unsigned tick)

@@ -308,6 +308,16 @@ void Movement::plan(PlayerView &view,const Pad &pad,const ControlProfile &contro
         yaw = -stickAxis(crossX,0.5f);
         pitch = -stickAxis(crossY,0.5f);
     }
+    // playerTick 0x2821ac and 0x28226c use 200/60 and 100/60.
+    // Scale only manual motion after the original dead zones. Keep
+    // movement, automatic centring and the outer aim range intact.
+    const float gain=controls.look.gain(aiming);
+    yaw*=gain;
+    pitch*=gain;
+    if (aiming) {
+        crossX*=gain+(1-gain)*std::abs(crossX);
+        crossY*=gain+(1-gain)*std::abs(crossY);
+    }
     desiredX=crossX;
     desiredY=crossY;
     reticleX += (crossX-reticleX)*0.2f*ticks;

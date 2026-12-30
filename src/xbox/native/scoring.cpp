@@ -250,6 +250,9 @@ void Roster::fall(unsigned victim, const Hit &hit)
         if (victim<local && hit.animationClass>0 && (clip==568 || clip==579))
             clip = 576+rng.next()%3;
     }
+    if (rules.mode==7 && victim>=local &&
+        spawnClass(a.settings.post.character,7,rules.flags,session.game().map().number(),true)<2)
+        a.droppedAmmo=session.game().dropAmmo(equipment(victim).selected,rng);
     a.deathClip = clip+(clip!=471 && a.clipOffset ? 21 : 0);
     const unsigned reaction=a.pose.reactionTicks;
     a.pose = {};

@@ -167,6 +167,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
         if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,n);
     };
     if (!display.open()) return false;
+    if (!display.loadingWheel()) return false;
     stage("audio");
     if (!audio.open()) return false;
     stage("controllers");
@@ -198,7 +199,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
     // Two actions per choice, defense, glass, story, waves, bursts and impacts.
     SceneSounds scene;
     if (!scene.collect(match.map())) return false;
-    constexpr unsigned extraCues=2+7+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
+    constexpr unsigned extraCues=2+8+32*2+2+4+4+4+6+5+5+2+1+17+34+Audio::sourceLimit;
     std::unique_ptr<uint16_t[]> cues(new(std::nothrow) uint16_t[total+extraCues]);
     if (!cues) return false;
     std::copy_n(pickupCues,n,cues.get());
@@ -213,6 +214,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
     if (match.environment().glassCount())
         for (unsigned id=201;id<=204;++id) cues[total++]=uint16_t(id);
     if (setup.rules.mode==7) {
+        cues[total++]=196;
         cues[total++]=188;
         cues[total++]=655;
     }
@@ -276,8 +278,10 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
     if (burst || attached) for (unsigned id=98;id<=103;++id) cues[total++]=uint16_t(id);
     if (rebound) for (unsigned id=179;id<=182;++id) cues[total++]=uint16_t(id);
     for (unsigned i=0;i<scene.count;++i) cues[total++]=scene.sources[i].cue;
+    if (!display.loadingWheel()) return false;
     stage("samples");
     if (!audio.preload(cues.get(),sound.effects>0 ? total : 0,sound.budget)) return false;
+    if (!display.loadingWheel()) return false;
     stage("dialogue");
     {
         static_assert(sizeof(lines)==3840);
@@ -295,6 +299,7 @@ bool Session::start(const MatchSetup &setup, const SessionSound &sound,
         "[TS:assets] foregroundMask=%08x npcOnlyMask=%08x\n",
         unsigned(match.foregroundChoices()),unsigned(audible & ~match.foregroundChoices()));
     if (length>0 && unsigned(length)<sizeof selection) xboxLogWrite(selection,unsigned(length));
+    if (!display.loadingWheel()) return false;
     stage("roster");
     gain = sound.effects;
     if (gain>0) for (unsigned i=0;i<scene.count;++i) {
@@ -474,6 +479,7 @@ void Session::reportSession()
         a.deviceErrors+a.streamErrors,a.sampleBytes,match.environment().residentBytes(),
         match.map().residentBytes());
     if (n>0 && unsigned(n)<sizeof line) xboxLogWrite(line,unsigned(n));
+    match.reportDrops();
     const int impact=std::snprintf(line,sizeof line,
         "[TS:impact] immediate=%u queued=%u dispatched=%u queueFull=%u tagged=%u\n",
         impacts.immediate,impacts.queued,impacts.dispatched,impacts.dropped,impacts.tagged);
@@ -589,7 +595,7 @@ void Session::reportSession()
             "[TS:controls] slot=%u port=%u normal=%u%u%u%u sight=%u%u%u%u "
             "invert=%u toggleAim=%u toggleCrouch=%u lookahead=%u pickup=%u motors=%u mode=%u autoAim=%u "
             "aim=%x zoomIn=%x zoomOut=%x fire=%x alt=%x reload=%x crouch=%x "
-            "activate=%x prev=%x next=%x\n",
+            "activate=%x prev=%x next=%x lookPct=%u aimPct=%u crosshair=%u\n",
             i,p.port,unsigned(p.normal.forward),unsigned(p.normal.yaw),
             unsigned(p.normal.strafe),unsigned(p.normal.pitch),
             unsigned(p.sight.forward),unsigned(p.sight.yaw),
@@ -597,7 +603,7 @@ void Session::reportSession()
             unsigned(p.invert),unsigned(p.toggleAim),unsigned(p.toggleCrouch),
             unsigned(p.centre),unsigned(p.autoSwitch),unsigned(p.motors),unsigned(p.vibration),unsigned(p.autoAim),
             p.aim,p.zoomIn,p.zoomOut,
-            p.primary,p.secondary,p.reload,p.crouch,p.interact,p.previous,p.next);
+            p.primary,p.secondary,p.reload,p.crouch,p.interact,p.previous,p.next,25u*(1+p.look.normal),25u*(1+p.look.aim),unsigned(p.look.crosshair));
         if (settings>0 && unsigned(settings)<sizeof line) xboxLogWrite(line,unsigned(settings));
         const auto &stats=look[i];
         const int aim=std::snprintf(line,sizeof line,
@@ -899,6 +905,7 @@ void Session::event(const ItemEvent &item, void *context)
 {
     auto &s = *static_cast<Session *>(context);
     switch (item.kind) {
+    case ItemEvent::Landed: s.effectAt(item.sound,item.position); return;
     case ItemEvent::Taken: ++s.counters.taken; break;
     case ItemEvent::Returned: ++s.counters.returned; break;
     case ItemEvent::BagTaken: ++s.counters.carried; break;

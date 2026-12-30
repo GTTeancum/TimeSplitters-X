@@ -141,12 +141,19 @@ bool SignOn::readBank(bool retry)
                       offsetof(Bank,solo)==25880 && offsetof(Bank,challenges)==27608 &&
                       offsetof(Bank,names)==31064 && offsetof(Bank,coop)==31560 &&
                       offsetof(Bank,legacyCoop)==33288 && offsetof(Bank,teams)==33292 && offsetof(Bank,combat)==33308 &&
-                      sizeof(LifetimeCombat)==12 && offsetof(Bank,visits)==33884 && sizeof(Bank)==37728);
+                      sizeof(LifetimeCombat)==12 && offsetof(Bank,visits)==33884 && offsetof(Bank,look)==37724 && sizeof(Bank)==37776);
         Bank b{};
         const auto size=scan.readRecord(paths[slot],b);
         lengths[slot]=size;
         if (!size) continue;
         bool valid=size==sizeof b && b.format==bank.format && b.checksum==b.digest();
+        if (size==offsetof(Bank,look)+4 && b.format==0x454e5354) {
+            uint32_t checksum;
+            std::memcpy(&checksum,b.look,4);
+            valid=checksum==checksumOf(&b,offsetof(Bank,look));
+            for (auto &v:b.look) v=LookOptions{};
+            b.format=bank.format;
+        }
         // TSND had no per-level counts. Do not infer them from best times.
         if (size==offsetof(Bank,visits)+4 && b.format==0x444e5354) {
             valid=b.visits[0].story[0]==checksumOf(&b,offsetof(Bank,visits));
@@ -238,6 +245,7 @@ bool SignOn::readBank(bool retry)
             b.checksum=b.digest();
         }
         if (b.legacyCoop&~0xffffu) valid=false;
+        for (auto v:b.look) if (!v.valid()) valid=false;
         for (auto t:b.teams) if (t<1 || t>4) valid=false;
         for (auto h:b.handicaps) if (h>6) valid=false;
         for (const auto &p:b.entries) if (!p.valid()) valid=false;
@@ -443,6 +451,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             const auto profile=bank.entries[id];
             const auto handicap=bank.handicaps[id];
             const auto team=bank.teams[id];
+            const auto look=bank.look[id];
             const auto legacy=bank.legacyCoop;
             const bool wasDirty=dirty;
             char name[31];
@@ -452,6 +461,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
             bank.entries[id]=Profile{};
             bank.handicaps[id]=3;
             bank.teams[id]=1;
+            bank.look[id]={};
             bank.legacyCoop&=~(1u<<id);
             std::memset(bank.names[id],0,sizeof name);
             if (save()) {
@@ -463,6 +473,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
                 bank.entries[id]=profile;
                 bank.handicaps[id]=handicap;
                 bank.teams[id]=team;
+                bank.look[id]=look;
                 bank.legacyCoop=legacy;
                 std::memcpy(bank.names[id],name,sizeof name);
                 dirty=wasDirty;
@@ -478,6 +489,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
         else if (k&A) {
             s.editor=Editor{};
             s.editor.draft=bank.entries[s.index];
+            s.editor.look=bank.look[s.index];
             s.editor.preferences=s.key!=0;
             s.page=Settings;
         }
@@ -487,6 +499,7 @@ void SignOn::input(Seat &s,unsigned k,const Menu &menu)
         const auto result=s.editor.input(k);
         if (result==Editor::Accept) {
             bank.entries[s.index]=s.editor.draft;
+            bank.look[s.index]=s.editor.look;
             if (!save()) s.error="Changes unsaved";
         }
         if (result!=Editor::Editing) s.page=Options;
@@ -712,6 +725,7 @@ SignOn::Editor SignOn::edit(unsigned player,bool preferences) const
     if (seat[player].page==Ready) {
         editor.profile=seat[player].index;
         editor.draft=bank.entries[editor.profile];
+        editor.look=bank.look[editor.profile];
     }
     return editor;
 }
@@ -723,6 +737,7 @@ bool SignOn::stageControls(unsigned player,const Editor &editor)
     auto &p=bank.entries[s.index];
     if (std::strcmp(p.base.name,editor.draft.base.name)) return false;
     p=editor.draft;
+    bank.look[s.index]=editor.look;
     dirty=true;
     return true;
 }
@@ -774,7 +789,10 @@ ControlProfile SignOn::Profile::controls() const
 ControlProfile SignOn::controls(unsigned player) const
 {
     const auto &s=seat[player];
-    return s.page==Ready ? bank.entries[s.index].controls() : ControlProfile{};
+    if (s.page!=Ready) return ControlProfile{};
+    auto profile=bank.entries[s.index].controls();
+    profile.look=bank.look[s.index];
+    return profile;
 }
 
 constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
@@ -782,7 +800,7 @@ constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
     // ingame_menutick changes list values with horizontal input only.
     // Confirm follows a page link or the final Accept Changes row.
     cue=0;
-    const unsigned last=bindingsOpen ? 18 : preferences ? (draft.motors ? 3 : 2) : 4;
+    const unsigned last=bindingsOpen ? 18 : preferences ? (draft.motors ? 3 : 2) : 7;
     if (k&(Y|B|BackButton|StartButton)) {
         cue=142;
         if (!bindingsOpen) return changed ? Accept : Cancel;
@@ -793,6 +811,7 @@ constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
         cue=140;
         row=(row+(k&Up ? last : 1))%(last+1);
         if (bindingsOpen) first=firstVisible(first,row,19,3);
+        else if (!preferences) first=firstVisible(first,row,8,5);
     } else if (bindingsOpen && row==18) {
         if (k&A) {
             cue=142;
@@ -825,6 +844,9 @@ constexpr SignOn::Editor::Result SignOn::Editor::change(unsigned k)
             case 2: draft.base.toggleAim^=1; break;
             case 3: draft.base.toggleCrouch^=1; break;
             case 4: draft.centre^=1; break;
+            case 5: step(look.normal,4); break;
+            case 6: step(look.aim,4); break;
+            case 7: look.crosshair^=1; break;
             }
         }
     } else if (!bindingsOpen && !preferences && !row && draft.base.preset==3 && (k&A)) {
@@ -878,6 +900,16 @@ SignOn::Editor::Result SignOn::Editor::input(unsigned k)
         e.change(Up); e.change(Right); e.change(Down);
         return e.row==3 && e.draft.motors && e.draft.vibration==2 && e.draft.axes[0];
     }());
+    static_assert([] {
+        Editor e{};
+        e.change(Up);
+        if (e.row!=7 || e.first!=3 || !e.look.crosshair) return false;
+        e.change(Left);
+        e.change(Up); e.change(Right);
+        e.change(Up); e.change(Left);
+        return e.look.valid() && !e.look.crosshair && e.look.gain(true)==1 &&
+               e.look.gain(false)==.5f && e.change(Y)==Accept;
+    }());
     return change(k);
 }
 
@@ -918,13 +950,21 @@ void SignOn::Editor::draw(char (&lines)[6][40],int &highlight) const
         return;
     }
     constexpr const char *layouts[]={"Preset A","Preset B","Preset C","Custom"};
-    std::snprintf(lines[0],40,"Setup Controls   Y Back%s",
+    highlight=1+row-first;
+    std::snprintf(lines[0],40,"Controls %u/8   Y Back%s",row+1,
                   !row && draft.base.preset==3 ? "   A Edit" : "");
-    std::snprintf(lines[1],40,"Configuration  < %s >",layouts[draft.base.preset]);
-    std::snprintf(lines[2],40,"Inverse Look  %s",draft.base.invert ? "Yes" : "No");
-    std::snprintf(lines[3],40,"Aim Mode  %s",draft.base.toggleAim ? "Toggle" : "Hold");
-    std::snprintf(lines[4],40,"Crouch Mode  %s",draft.base.toggleCrouch ? "Toggle" : "Hold");
-    std::snprintf(lines[5],40,"Auto Lookahead  %s",draft.centre ? "Yes" : "No");
+    char options[8][40]{};
+    std::snprintf(options[0],40,"Configuration  < %s >",layouts[draft.base.preset]);
+    std::snprintf(options[1],40,"Inverse Look  %s",draft.base.invert ? "Yes" : "No");
+    std::snprintf(options[2],40,"Aim Mode  %s",draft.base.toggleAim ? "Toggle" : "Hold");
+    std::snprintf(options[3],40,"Crouch Mode  %s",draft.base.toggleCrouch ? "Toggle" : "Hold");
+    std::snprintf(options[4],40,"Auto Lookahead  %s",draft.centre ? "Yes" : "No");
+    // This font maps the percent sign to the exclamation glyph.
+    constexpr const char *speeds[]={"0.25x","0.50x","0.75x","Original"};
+    std::snprintf(options[5],40,"Look Speed  < %s >",speeds[look.normal]);
+    std::snprintf(options[6],40,"Aim Speed  < %s >",speeds[look.aim]);
+    std::snprintf(options[7],40,"Crosshair  < %s >",look.crosshair ? "On" : "Off");
+    for (unsigned i=0;i<5;++i) std::memcpy(lines[i+1],options[first+i],40);
 }
 
 void SignOn::draw(Menu &menu,unsigned count)

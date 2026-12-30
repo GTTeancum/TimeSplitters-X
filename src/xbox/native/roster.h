@@ -571,6 +571,7 @@ struct Character {
     Point feet{};
     float yaw = 0, speed = 0, vertical = 0, scale = 1;
     unsigned model = 0, clipOffset = 0, contacts = 0;
+    unsigned droppedAmmo=0;
     unsigned blockedRoutes = 0, stationaryTicks = 0;
     unsigned kills = 0, deaths = 0, choices = 0, routeFailures = 0;
     // hudShowScore starts at one and mirrors the outgoing slide on refresh.

@@ -35,7 +35,7 @@ struct Collector {
 };
 
 struct ItemEvent {
-    enum Kind { Taken, Returned, BagTaken, BagDelivered, BagSecured } kind;
+    enum Kind { Taken, Landed, Returned, BagTaken, BagDelivered, BagSecured } kind;
     unsigned item, actor, sound, variant;
     Point position;
     bool first;
@@ -63,6 +63,7 @@ struct MatchSetup {
     // Original placement indices for difficulty-filtered Story characters
     // whose movement limits use random draws. No bodies or meshes needed.
     uint32_t inactiveSpeeds[4]{};
+    unsigned storyDrops[33]{};
 };
 
 class Match {
@@ -103,6 +104,14 @@ class Match {
     bool animateProp(unsigned index);
     unsigned mode = 0, number = 0;
     bool story = false;
+    struct FallingGun {
+        Point start,delta;
+        unsigned item,age;
+    };
+    std::unique_ptr<FallingGun[]> fallingGuns;
+    unsigned inFlight=0;
+    void advanceDrops(unsigned ticks,ItemNotify notify,void *context);
+    unsigned authoredItems=0, gunsDropped=0, gunsCollected=0, dropsMissed=0;
     unsigned propCount = 0, pickupCount = 0, capacity = 0;
     struct Base { unsigned prop, waypoint; float damage; unsigned wreck=~0u; };
     std::unique_ptr<Base[]> bases;
@@ -200,6 +209,9 @@ public:
     }
     Point itemPosition(unsigned i) const { return states[i].anchor; }
     unsigned itemWaypoint(unsigned i) const { return states[i].waypoint; }
+    unsigned dropAmmo(unsigned choice,Random &rng) const;
+    bool dropGun(unsigned choice,unsigned amount,Point hand,Point feet,float yaw,int waypoint);
+    void reportDrops() const;
     void dropBag(Inventory &inventory, Point feet);
     unsigned defenseCount() const { return baseCount; }
     unsigned damageTargets() const { return targetCount; }

@@ -217,6 +217,7 @@ class Level {
     bool located = false;
     unsigned bytes = 0;
     unsigned startChoice = 0;
+    uint32_t validDrops=0;
     GunSite guns[9]{};
     unsigned gunCount=0;
     unsigned ventCount=0;
@@ -263,6 +264,7 @@ public:
     unsigned pickupCount() const { return header ? header->pickups : 0; }
     const PickupLocation *pickup(unsigned i) const;
     const char *bagIcon() const;
+    bool storyGun(unsigned choice,Pickup &item) const;
     unsigned limit(unsigned group) const { return catalog->capacity[group]; }
     unsigned startingChoice() const { return startChoice; }
     unsigned weaponAt(unsigned position) const { return catalog->weaponOrder[position]; }

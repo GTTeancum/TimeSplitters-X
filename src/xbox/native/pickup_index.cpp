@@ -43,7 +43,7 @@ void PickupIndex::add(unsigned id,const Pickup &p,Point anchor)
     if (p.category==1) type=bags;
     else if (p.category==16) type=goals;
     else if (p.category==4 || p.category==8) type=recovery;
-    else if (p.category==2 && p.location->model>=-5 && p.location->model<=-1)
+    else if (p.category==2 && p.location && p.location->model>=-5 && p.location->model<=-1)
         type=equipment+unsigned(5+p.location->model);
     if (type!=types) {
         entry.typeNext=head[type];
